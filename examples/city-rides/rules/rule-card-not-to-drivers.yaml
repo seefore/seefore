@@ -1,0 +1,6 @@
+kind: place
+name: The card never reaches the Driver app.
+description: A driver has no need of the rider's card, and a phone is easily lost.
+data: data-card
+at: app-driver
+never: true

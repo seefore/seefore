@@ -1,0 +1,353 @@
+import type { Journey, Move } from './answer.ts';
+import { MOST_CONFIGURATIONS, applied, arrived, courseOf, endTests, factsAt, holds, noteChange, noteEnd, noteEntry, noteStored, optionsOf, owes, passed, placesAt, recall, routed, tested } from './course.ts';
+import type { Memory, Note, Onward, State, Step, Where } from './course.ts';
+import type { Noted, Records } from './judge.ts';
+
+/**
+ * The walk of a scenario, as `spec/02-run.md` says it. A configuration is one step with the tag
+ * of every fact the scenario or a rule it meets names, where each Data is, the connections each
+ * part has sent on with an `ok`, the starting case, whether the step is entered again by a
+ * retry, and for a rule with `after` whether that has held. Each configuration is walked once,
+ * so the walk ends; a scenario of more configurations than `MOST_CONFIGURATIONS` is not walked. What it finds is said as findings, each at a step or an ending of the
+ * scenario; what each journey came to as its endings; and what it noted of each rule of place,
+ * of state and of end, for `judge.ts` to judge. What each move does is `course.ts`'s, which
+ * `follow.ts` takes along one path too.
+ */
+
+/** What the walk found that a rule of `02-run.md` says, at a place of the scenario's file. */
+export type Finding = { rule: string; path: string; message: string; fix: string };
+
+/** What the walk of one scenario came to. */
+export type Walked = {
+  /** For each ending, the review among them, how many journeys reach it: each its own way there, with its own facts at the end. */
+  endings: Record<string, number>;
+  /** Why each journey that ends at `review` ends there: an outcome of a step, or a step past which the steps ran out. */
+  review: string[];
+  findings: Finding[];
+  /** How many configurations the walk visited. */
+  configurations: number;
+  /** Whether the scenario has more configurations than a walk takes: then it is not walked, and its one finding says so. */
+  tooLarge?: true;
+  /** What the walk noted of each rule of place, of state and of end that it met. */
+  noted: Record<string, Noted>;
+  /** The rules that a journey of this scenario breaks. */
+  broken: string[];
+  /**
+   * The journeys to follow: one for each way to each ending that `endings` counts, the shortest,
+   * and one through each break of a rule that none of those passes. Those to a declared ending
+   * first, in the order of `ends`, then those to `review`; the shorter first.
+   */
+  journeys: Journey[];
+};
+
+const quote = (text: string): string => `\`${text}\``;
+/** A count as a message says it, its thousands set apart: `10 000`. */
+const counted = (count: number): string => String(count).replace(/\B(?=(\d{3})+$)/g, ' ');
+
+/** One configuration as the queue holds it. */
+type Configuration = { step: number; state: State; from: number; where: Where; key: string; again: boolean; memory: Memory };
+
+/**
+ * Walks one scenario of a model whose records have no error, and notes on the way each rule of
+ * place, of state and of end among `rules`, each sound in its form.
+ */
+export function walk(records: Records, scenarioId: string, rules: readonly string[] = []): Walked {
+  const c = courseOf(records, scenarioId, rules);
+  // A walk asks a model whose records have no error. Read by force, a model may have a step that names no flow, which no walk can take.
+  if (c.missing !== undefined) throw new Error(`The step ${quote(c.missing)} names no flow, so the scenario ${quote(scenarioId)} cannot be walked.`);
+  const { steps, ends, names, starts } = c;
+  /** What is said of a scenario that is not walked, at the field that makes it so large. */
+  const tooLarge = (path: string, configurations: number): Walked => ({
+    endings: {},
+    review: [],
+    findings: [
+      {
+        rule: 'run-too-large',
+        path,
+        message: `The scenario has more than ${counted(MOST_CONFIGURATIONS)} configurations${path === 'init' ? ' in its starting cases alone: each combination of the tags `init` lists is one' : ': each starting case at each step, with each combination of facts it can have there'}. It is not walked.`,
+        fix: 'Let `init` list fewer tags for a fact, or split the scenario in two.',
+      },
+    ],
+    configurations,
+    noted: {},
+    broken: [],
+    journeys: [],
+    tooLarge: true,
+  });
+  if (c.tooMany) return tooLarge('init', 0);
+  const findings = new Map<string, Finding>();
+  const find = (rule: string, path: string, message: string, fix: string) => {
+    const key = `${rule} ${path} ${message}`;
+    if (!findings.has(key)) findings.set(key, { rule, path, message, fix });
+  };
+
+  const noted: Record<string, Noted> = {};
+  const broken = new Set<string>();
+  /** Notes that a rule looked at something; where it breaks, that it breaks, or that the record it names stands in debt. */
+  const note: Note = (id, rule, who, breaks, key = who) => {
+    const seen = (noted[id] ??= { looked: 0, breaks: new Set(), owed: new Set(), met: false });
+    seen.looked++;
+    if (!breaks) return false;
+    if (owes(rule, key)) {
+      seen.owed.add(key);
+      return false;
+    }
+    seen.breaks.add(who);
+    broken.add(id);
+    if (noting !== '') breaksAt.set(noting, (breaksAt.get(noting) ?? new Set()).add(id));
+    return true;
+  };
+  const met = (id: string) => {
+    (noted[id] ??= { looked: 0, breaks: new Set(), owed: new Set(), met: false }).met = true;
+  };
+  /** What has held of each rule with `after`, noting for each that a journey met it. */
+  const remember = (state: State, before?: Memory): Memory => {
+    for (const [id, rule] of c.watched) if (noted[id]?.met !== true && holds(state, rule['after'])) met(id);
+    const mem = recall(c, state, before);
+    for (const [id] of c.memory) if (mem[id] === true) met(id);
+    return mem;
+  };
+
+  const whereKey = (where: Where) =>
+    Object.keys(where)
+      .sort()
+      .map((data) => `${data}@${[...(where[data] as string[])].sort().join('+')}`)
+      .join(';');
+  /**
+   * How the walk left a configuration: the step it took or skipped, and where it went, a configuration
+   * or an ending; and, as it left, what held after the move on this way: a configuration and an
+   * ending keep what held on the first way that reached them, and another way may have its places
+   * in another order, or others at an ending.
+   */
+  type Edge = { step: number; outcome?: string; again?: true; to?: string; end?: string; state?: State; where?: Where };
+  const seen = new Map<string, { step: number; edges: string[]; dead: boolean; state: State; where: Where; from: number; parent?: { key: string; edge: Edge }; out: Edge[] }>();
+  /** The move being made: set before a configuration is visited or an ending reached from it. */
+  let moving: Edge | undefined;
+  /** Where the walk notes a break: a move of a configuration, as `key#outcome`, its entry, as `key#`, or an ending, as `end#…`. */
+  let noting = '';
+  const breaksAt = new Map<string, Set<string>>();
+  /** The first way the walk found to each ending with each result and facts, by those three. */
+  const witnesses = new Map<string, { ending: string; why: string; key: string; edge: Edge; state: State; where: Where; broken: Set<string> }>();
+  const entered = new Set<number>();
+  const queue: Configuration[] = [];
+  // By the ending's id, in a map of its own: a plain object answers `constructor` though no journey ended there.
+  const endings = new Map<string, Set<string>>();
+  const review: string[] = [];
+  let here: string | undefined;
+  /** Whether the walk met one configuration more than it takes. */
+  let over = false;
+
+  const visit = (step: number, state: State, from: number, where: Where, before: Memory | undefined, again = false) => {
+    if (over) return;
+    // A step with no `when` is the same whether it is entered or entered again.
+    const anew = again && steps[step]?.when !== undefined;
+    const mem = remember(state, before);
+    const key = `${anew ? 'again' : ''}${step}|${names.map((name) => state[name]).join(',')}|${from}|${whereKey(where)}|${c.memory.map(([id]) => (mem[id] ? 1 : 0)).join('')}`;
+    if (!seen.has(key)) {
+      if (seen.size >= MOST_CONFIGURATIONS) {
+        over = true;
+        return;
+      }
+      seen.set(key, { step, edges: [], dead: false, state, where, from, out: [], ...(here !== undefined && moving !== undefined ? { parent: { key: here, edge: moving } } : {}) });
+      queue.push({ step, state, from, where, key, again: anew, memory: mem });
+    }
+    if (here !== undefined) {
+      seen.get(here)?.edges.push(key);
+      if (moving !== undefined) seen.get(here)?.out.push({ ...moving, to: key, state, where });
+    }
+  };
+  const end = (ending: string, state: State, from: number, why: string, mem: Memory, where: Where) => {
+    const way = `${why}|${names.map((name) => state[name]).join(',')}`;
+    // What has held by the end of the journey, at `review` too, where no rule of end binds it.
+    const now = remember(state, mem);
+    // A journey that met the `after` of a rule of end and one that did not are two witnesses, so that neither lends the other a break.
+    const witness = `${ending}|${way}|${c.afterEnds.map(([id]) => (now[id] === true ? 1 : 0)).join('')}`;
+    if (here !== undefined) {
+      seen.get(here)?.edges.push('end');
+      if (moving !== undefined) {
+        seen.get(here)?.out.push({ ...moving, end: witness, state, where });
+        if (!witnesses.has(witness)) witnesses.set(witness, { ending, why, key: here, edge: moving, state, where, broken: new Set() });
+      }
+    }
+    endings.set(ending, (endings.get(ending) ?? new Set<string>()).add(way));
+    if (ending === 'review') {
+      review.push(why);
+      return;
+    }
+    noting = `end#${witness}`;
+    noteEnd(c, ending, state, now, note);
+    const asks = endTests(c, ending, state, starts[from]?.facts ?? {});
+    if (!asks.require.every((each) => each.holds)) find('run-ending', `ends.${ending}`, `A journey reaches the ending ${quote(ending)} after ${quote(why)}, and its \`require\` does not hold there.`, 'Route that outcome elsewhere, or add the missing step.');
+    for (const { data, holds: same } of asks.unchanged)
+      if (!same) find('run-changed', `ends.${ending}`, `A journey reaches the ending ${quote(ending)} after ${quote(why)} with ${quote(data)} changed from the start.`, 'Route that outcome to another ending, or undo the change first.');
+  };
+  /** Goes on where a move leads: into a configuration, or to an ending. */
+  const toward = (onward: Onward, state: State, from: number, where: Where, mem: Memory) => ('ending' in onward ? end(onward.ending, state, from, onward.why, mem, where) : visit(onward.step, state, from, where, mem, onward.again));
+
+  starts.forEach((start, index) => {
+    here = undefined;
+    moving = undefined;
+    visit(0, start.facts, index, start.where, undefined);
+  });
+  // Breadth first, by a cursor into the queue, which only grows.
+  for (let head = 0; head < queue.length && !over; head++) {
+    const { step: index, state, from, where, key, again, memory: mem } = queue[head] as Configuration;
+    const step = steps[index] as Step;
+    here = key;
+    const path = `steps[${index}]`;
+    const absent = (data: string, w: Where) =>
+      find(
+        'run-absent',
+        path,
+        `The step ${quote(step.id)} uses ${quote(data)} at ${quote(step.part)}, and it is ${w[data]?.length ? `at ${(w[data] as string[]).map(quote).join(', ')}` : 'nowhere'}: not at that part, nor in the store of its verb.`,
+        'Send it there first, store it where this part fetches it, or let the connection that was sent on accept it, where the far part has it.',
+      );
+    const test = tested(c, index, state, where, again);
+    for (const data of test.absent) absent(data, test.where);
+    if (!test.holds) {
+      moving = { step: index };
+      toward(passed(c, index), state, from, test.where, mem);
+      continue;
+    }
+    entered.add(index);
+    const arrival = arrived(c, index, test.where);
+    for (const data of arrival.absent) absent(data, arrival.where);
+    noting = `${key}#`;
+    noteEntry(c, index, state, note);
+    const offered = optionsOf(c, index, state).filter((each) => each.offered);
+    if (offered.length === 0) {
+      find('run-no-outcome', path, `At the step ${quote(step.id)} no outcome of ${quote(step.flow)} can happen: the \`when\` of each fails.`, 'Add the outcome for that case, or put a `when` on the step.');
+      (seen.get(key) as { dead: boolean }).dead = true;
+      continue;
+    }
+    for (const { id: outcome, outcome: chosen } of offered) {
+      noting = `${key}#${outcome}`;
+      moving = { step: index, outcome, ...(again ? { again: true as const } : {}) };
+      noteChange(c, index, outcome, chosen, state, mem, note);
+      const after = applied(c, index, outcome, chosen, state, arrival.where);
+      noteStored(c, index, outcome, state, after.state, note);
+      toward(routed(c, index, outcome), after.state, from, after.where, mem);
+    }
+  }
+  here = undefined;
+  noting = '';
+  if (over) return tooLarge('steps', seen.size);
+
+  // A configuration from which no ending can be reached.
+  const canEnd = new Set<string>();
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const [key, node] of seen)
+      if (!canEnd.has(key) && node.edges.some((edge) => edge === 'end' || canEnd.has(edge))) {
+        canEnd.add(key);
+        grew = true;
+      }
+  }
+  for (const [key, node] of seen) {
+    if (canEnd.has(key) || node.dead) continue;
+    const step = steps[node.step] as Step;
+    find('run-no-exit', `steps[${node.step}]`, `From the step ${quote(step.id)} a journey can reach no ending: what is possible there comes back to it.`, 'Give the step a result that is possible there and goes on or ends. A retry beside such a result is fine.');
+  }
+  steps.forEach((step, index) => {
+    if (!entered.has(index)) find('step-never-entered', `steps[${index}]`, `The step ${quote(step.id)} is skipped in every journey that reaches it, or none reaches it.`, 'Mend its `when`, or the steps before it.');
+  });
+  for (const ending of Object.keys(ends)) if (!endings.has(ending)) find('ending-unreached', `ends.${ending}`, `No journey reaches the ending ${quote(ending)}.`, 'Mend the conditions before it, or remove it.');
+  const reasons = [...new Set(review)];
+  for (const reason of reasons) {
+    const at = steps.findIndex((step) => reason.startsWith(`${step.id}.`) || reason.startsWith(`after skipping ${step.id},`));
+    find('scenario-incomplete', at >= 0 ? `steps[${at}]` : 'steps', `A journey ends at \`review\`: ${reason}.`, 'Decide what happens there: an ending, or `next`.');
+  }
+  if (c.scenario['init'] !== undefined) find('scenario-assumes', 'init', 'The journey starts with facts that `init` sets: they are assumed, not confirmed by a flow.', 'None, where the journey starts in the middle of a thing\'s life.');
+  return {
+    endings: Object.fromEntries([...endings].map(([ending, journeys]) => [ending, journeys.size])),
+    review: reasons,
+    findings: [...findings.values()],
+    configurations: seen.size,
+    noted,
+    broken: [...broken].sort(),
+    journeys: journeysOf(),
+  };
+
+  /** The journeys to follow, from the ways the walk took: see `Walked`. */
+  function journeysOf(): Journey[] {
+    const brokenAt = (key: string, edge: Edge): string[] => (edge.outcome === undefined ? [] : [...new Set([...(breaksAt.get(`${key}#`) ?? []), ...(breaksAt.get(`${key}#${edge.outcome}`) ?? [])])].sort());
+    /** The edges from a starting case to a configuration, by the way the walk first found it, each with the configuration it reaches. */
+    const pathTo = (key: string): { key: string; edge: Edge }[] => {
+      const path: { key: string; edge: Edge }[] = [];
+      for (let child = key, at = seen.get(key)?.parent; at !== undefined; child = at.key, at = seen.get(at.key)?.parent) path.unshift({ key: at.key, edge: { ...at.edge, to: child } });
+      return path;
+    };
+    /** The move an edge makes: what holds after it is what holds in the configuration it reaches, or at the ending. */
+    const moveOf = (key: string, edge: Edge, state: State, where: Where): Move => ({
+      step: edge.step,
+      ...(edge.outcome !== undefined ? { outcome: edge.outcome } : {}),
+      ...(edge.again ? { again: true as const } : {}),
+      facts: factsAt(c, state),
+      where: placesAt(where),
+      broken: brokenAt(key, edge),
+    });
+    const after = (edge: Edge): { state: State; where: Where } => {
+      if (edge.state !== undefined && edge.where !== undefined) return { state: edge.state, where: edge.where };
+      const reached = edge.to !== undefined ? seen.get(edge.to) : undefined;
+      const witness = edge.end !== undefined ? witnesses.get(edge.end) : undefined;
+      return reached ?? witness ?? { state: {}, where: {} };
+    };
+    const journey = (path: { key: string; edge: Edge }[], id: string, witness: NonNullable<ReturnType<typeof witnesses.get>>): Journey => {
+      const first = seen.get(path[0]?.key ?? witness.key);
+      const from = first?.from ?? 0;
+      const start = starts[from] ?? { facts: {}, where: {} };
+      return {
+        case: from,
+        start: { facts: factsAt(c, first?.state ?? start.facts), where: placesAt(first?.where ?? start.where) },
+        moves: path.map(({ key, edge }) => {
+          const { state, where } = after(edge);
+          return moveOf(key, edge, state, where);
+        }),
+        ending: witness.ending,
+        why: witness.why,
+        broken: [...(breaksAt.get(`end#${id}`) ?? [])].sort(),
+      };
+    };
+    const order = (ending: string) => (ending === 'review' ? Number.MAX_SAFE_INTEGER : Object.keys(ends).indexOf(ending));
+    const found: Journey[] = [...witnesses].map(([id, witness]) => journey([...pathTo(witness.key), { key: witness.key, edge: { ...witness.edge, end: id } }], id, witness));
+    // A break no journey passes: the way to it, then the shortest way on from it to an ending.
+    const passed = new Set(found.flatMap((each) => [...each.moves.flatMap((move) => move.broken), ...each.broken]));
+    for (const [at, rules] of breaksAt) {
+      if ([...rules].every((rule) => passed.has(rule)) || at.startsWith('end#')) continue;
+      const [key = '', outcome] = at.split('#');
+      const edge = seen.get(key)?.out.find((each) => outcome === '' ? each.outcome !== undefined : each.outcome === outcome);
+      if (edge === undefined) continue;
+      const path = [...pathTo(key), { key, edge }];
+      // Onwards, breadth first, to the nearest ending.
+      const came = new Map<string, { key: string; edge: Edge }>();
+      let last: { key: string; edge: Edge } | undefined = edge.end !== undefined ? { key, edge } : undefined;
+      const queue = edge.to !== undefined ? [edge.to] : [];
+      const done = new Set(queue);
+      for (let head = 0; last === undefined && head < queue.length; head++) {
+        const current = queue[head] as string;
+        for (const next of seen.get(current)?.out ?? []) {
+          if (next.end !== undefined) {
+            last = { key: current, edge: next };
+            break;
+          }
+          if (next.to === undefined || done.has(next.to)) continue;
+          done.add(next.to);
+          came.set(next.to, { key: current, edge: next });
+          queue.push(next.to);
+        }
+      }
+      if (last === undefined) continue;
+      const onwards: { key: string; edge: Edge }[] = [];
+      if (last.key !== key || last.edge !== edge) {
+        onwards.unshift(last);
+        for (let at = came.get(last.key); at !== undefined; at = came.get(at.key)) onwards.unshift(at);
+      }
+      const witness = witnesses.get(last.edge.end as string);
+      if (witness === undefined) continue;
+      const added = journey([...path, ...onwards], last.edge.end as string, witness);
+      found.push(added);
+      for (const rule of [...added.moves.flatMap((move) => move.broken), ...added.broken]) passed.add(rule);
+    }
+    return found.sort((a, b) => order(a.ending) - order(b.ending) || a.moves.length - b.moves.length);
+  }
+}

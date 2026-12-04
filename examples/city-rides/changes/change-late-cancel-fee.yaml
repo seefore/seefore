@@ -1,0 +1,168 @@
+name: Charge a fee when a rider cancels late
+prompt: Drivers drive towards a rider who then cancels, and get nothing. Charge the rider a fee when they cancel more than two minutes after a driver took the ride, and pay it to the driver.
+given:
+  - The fee is fixed, and the same in every city.
+  - A rider who cancels within two minutes of a driver taking the ride still pays nothing.
+  - The whole fee goes to the driver.
+assumed:
+  - The fee is taken from the hold on the card, and the Payment service frees the rest of the hold; a card that must be held again for the fee would change that.
+  - The Ride API tells a late cancel by the time the ride was matched, kept in its row; a time taken from the rider's phone would change that.
+  - A fee that the card declines is lost, and the cancel goes on free; a debt kept for the rider would change that.
+add:
+  data/data-fee:
+    name: Late cancel fee
+    description: A fixed fee that a rider pays for cancelling more than two minutes after a driver took the ride. It goes to the driver.
+    states:
+      status:
+        - waived
+        - due
+        - charged
+        - refused
+  flows/flow-check-late:
+    name: Look whether the rider cancelled late
+    at: app-api
+    read: connection-api-rides
+    data: data-ride
+    outcomes:
+      ok:
+        name: Cancelled within two minutes of the take, so no fee
+        set:
+          data-fee:
+            status: waived
+      late:
+        name: Cancelled more than two minutes after the take, so a fee is due
+        set:
+          data-fee:
+            status: due
+  flows/flow-tell-billing-cancel:
+    name: Tell the Billing service of the cancel
+    at: app-api
+    send: connection-api-billing
+    data:
+      - data-ride
+      - data-fee
+  flows/flow-charge-fee:
+    name: Take the fee from the hold
+    description: The charge carries the number of the ride, so the Payment service takes the fee once however often it is asked.
+    at: app-billing
+    send: connection-billing-payment
+    data: data-card
+    outcomes:
+      ok:
+        name: The fee is taken, and the rest of the hold is freed
+        set:
+          data-fee:
+            status: charged
+          data-hold:
+            status: charged
+      declined:
+        name: The card is declined
+        set:
+          data-fee:
+            status: refused
+      no-answer:
+        name: No answer from the Payment service
+  rules/rule-fee-only-when-late:
+    kind: state
+    name: A fee is charged only when the rider cancelled late.
+    change:
+      data-fee: status
+    to: charged
+    must:
+      data-fee:
+        status: due
+update:
+  connections/connection-api-billing:
+    data:
+      - data-card
+      - data-route
+      - data-ride
+      - data-hold
+      - data-fee
+  scenarios/scenario-cancel-a-ride:
+    description: A rider takes back a ride that a driver has taken. The driver is free again, and the driver is told. A rider who cancels more than two minutes after the take pays a fee from the hold, and the rest is freed; otherwise the hold is released. If the driver has just picked the rider up, it is too late.
+    steps:
+      - flow-ask-cancel
+      - flow: flow-cancel-ride
+        on:
+          started: too-late
+      - flow: flow-check-late
+        on:
+          late: next
+      - flow-ask-free-driver
+      - flow-free-driver
+      - flow-tell-billing-cancel
+      - flow-find-hold
+      - flow: flow-charge-fee
+        when:
+          data-fee:
+            status: due
+        on:
+          declined: next
+          no-answer: retry
+      - flow: flow-release-hold
+        when:
+          data-hold:
+            status: held
+        on:
+          no-answer: retry
+      - flow-update-hold
+      - flow-queue-event
+      - flow-take-event
+      - flow: flow-push-message
+        id: tell-driver
+        when:
+          data-hold:
+            status: released
+        on:
+          ok: cancelled
+          no-answer: retry
+      - flow: flow-push-message
+        id: tell-driver-of-fee
+        when:
+          data-hold:
+            status: charged
+        on:
+          ok: cancelled-with-fee
+          no-answer: retry
+    ends:
+      cancelled:
+        name: The ride is cancelled with no fee. The driver is free, the hold is released, and the driver is told.
+        require:
+          data-ride:
+            status: cancelled
+          data-driver:
+            status: free
+          data-hold:
+            status: released
+          data-fee:
+            status:
+              - waived
+              - refused
+          data-event:
+            status: sent
+      cancelled-with-fee:
+        name: The ride is cancelled late. The fee is taken from the hold, the driver is free, and the driver is told.
+        require:
+          data-ride:
+            status: cancelled
+          data-driver:
+            status: free
+          data-hold:
+            status: charged
+          data-fee:
+            status: charged
+          data-event:
+            status: sent
+      too-late:
+        name: The ride has already started, so nothing is cancelled.
+        unchanged:
+          - data-ride
+          - data-hold
+          - data-driver
+  apps/app-billing:
+    description: Holds the fare on the rider's card, then charges it or releases it. When a rider cancels late, it takes the fee from the hold and frees the rest.
+  data/data-hold:
+    description: The fare kept back on the rider's card until the ride ends. It is charged for the fare, or for the fee of a late cancel, and refused when the Payment service says no to the card, to hold it or to charge it.
+remove:
+  - context/context-free-cancel

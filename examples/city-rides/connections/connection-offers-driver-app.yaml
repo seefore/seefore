@@ -1,0 +1,6 @@
+from: component-offers
+to: app-driver
+name: Offers the ride to
+data:
+  - data-ride
+  - data-route

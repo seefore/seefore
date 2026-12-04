@@ -1,0 +1,28 @@
+# The example model
+
+`city-rides/` is a whole model of a made-up ride app: a rider asks for a ride on a phone, a driver
+takes it, and the card is held and then charged. It is here to be checked and opened, and to be
+read as an example of the format.
+
+    seefore check --workdir=examples/city-rides      # says what it holds, and that nothing is wrong with it
+    seefore --server --workdir=examples/city-rides   # the page, at http://127.0.0.1:4400
+
+What to look at on the page:
+
+- **Architecture:** a rider and a driver, each with an app on a phone; a ride API, a matching
+  service with two components, a billing service, and a notifier that reads a queue; a database, a
+  cache and the queue; and three outside services, for payment, maps and push messages.
+- **Features:** four scenarios to follow result by result. "Ask for a ride" can end with no driver
+  in three ways, and each of them releases the hold on the card. The others start a ride, cancel
+  one, and finish one and pay.
+- **Rules:** four rules of the team, of four kinds, which hold. One says that no journey may end
+  with the card still held and no ride; another that the card never reaches the driver's app.
+- **Changes:** one open change, "Charge a fee when a rider cancels late". Its page shows what it
+  writes and the scenario of cancelling as it would be. Its review was written by the four readers
+  of the skill `review`: ten points, seven of which block it, and none is answered yet.
+
+The check tells three things for information: three of the scenarios start in the middle of a
+ride's life, from facts they assume.
+
+A test, `test/example.test.ts`, holds what the check says of the example, and that nothing in it
+stands alone.

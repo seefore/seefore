@@ -1,0 +1,6 @@
+name: Rider app
+in: system-rides
+kind: mobile
+technology: tech-kotlin
+repository: repo-phone
+description: The app on a rider's phone, to ask for a ride and to cancel it.

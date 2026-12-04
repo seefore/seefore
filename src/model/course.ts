@@ -1,0 +1,388 @@
+import { actsOf, arrival, factOf, goesOn, isMap, list, outcomesOf, pairs, prefix, strings, whereFits } from './judge.ts';
+import type { Act, Records } from './judge.ts';
+import type { Asked, Facts, Places, StartCase } from './answer.ts';
+import { STORE_VERBS } from './records.ts';
+
+/**
+ * A scenario made ready to walk, and each thing a move of `spec/02-run.md` does, once: test a
+ * step's `when`, bring in what its flow uses, offer its outcomes, apply the one chosen, route it,
+ * judge an ending, and note the rules of the team on the way. `walk.ts` walks every path with
+ * these, and `follow.ts` one path that a reader chooses; neither does any of it itself.
+ */
+
+/** A rule of the team, by its id, with its fields. */
+type Ruled = [string, Readonly<Record<string, unknown>>];
+
+/** A step of the scenario as a mapping, its id (its own, or its flow's), and what its flow does there. */
+export type Step = {
+  flow: string;
+  id: string;
+  in?: string;
+  when?: Record<string, unknown>;
+  on: Record<string, unknown>;
+  /** The part that runs it: the app its `in` names, else its flow's part; a component's first app. */
+  part: string;
+  /** The fields of its flow; none where it names no flow. */
+  fields: Readonly<Record<string, unknown>>;
+  /** Its flow's outcomes, in file order: its own, or one `ok`. */
+  outcomes: [string, Record<string, unknown>][];
+  /** Its flow's acts, and those of them on a store. */
+  acts: Act[];
+  stored: Act[];
+  /** The Data its flow uses: each that passes on its verb, and each it names in a `when` or `set` of an outcome. */
+  uses: Set<string>;
+  /** The Data that pass on a store verb. */
+  touched: Set<string>;
+};
+
+/**
+ * A scenario made ready to walk: its steps, its endings, the facts the walk tracks, its starting
+ * cases, and the rules of place, of state and of end that it meets. `starts` is what a reader
+ * reads; the rest is for the walk.
+ */
+export type Course = {
+  records: Records;
+  /** The scenario's id, and its fields. */
+  id: string;
+  scenario: Readonly<Record<string, unknown>>;
+  steps: Step[];
+  /** The declared endings, by id. */
+  ends: Record<string, unknown>;
+  /** The facts the walk tracks, each as `data.group`, sorted. */
+  names: string[];
+  /** Each starting case, in the walk's order: each trigger, each case of `init`, each combination of the tags a case lists. */
+  starts: StartCase[];
+  /** Whether it has more starting cases than a walk has configurations: then none is made, and the scenario is not walked. */
+  tooMany?: true;
+  /** The first step that names no flow, by its id: then the scenario cannot be walked. */
+  missing?: string;
+  /** For each step, the rules of place its flow brings a thing to, with the moments it does. */
+  placed: [string, Readonly<Record<string, unknown>>, Set<string>][][];
+  /** The rules of state of a fact a step sets. */
+  stated: Ruled[];
+  /** The rules of end. */
+  ended: Ruled[];
+  /** The rules of state with `never` and `after` whose fact no step sets: whether a journey meets `after` is noted all the same. */
+  watched: Ruled[];
+  /** The rules with `after`, which remember in each configuration whether it has held; and those of them of end. */
+  memory: Ruled[];
+  afterEnds: Ruled[];
+};
+
+/** Where each Data is: at the parts and in the stores it has reached. `~sent` holds the connections a part has sent on with an `ok`, as `connection|part`. */
+export type Where = Readonly<Record<string, readonly string[]>>;
+const SENT = '~sent';
+
+/** The facts as the walk holds them: each tracked fact, as `data.group`, with its tag. */
+export type State = Record<string, string>;
+
+/** What the walk remembers of each rule with `after`: whether it has held. */
+export type Memory = Record<string, boolean>;
+
+/**
+ * Notes that a rule looked at something, and whether it breaks there: `who` is what breaks it,
+ * `key` what its `debt` names. Gives whether that is a break that does not stand in debt.
+ */
+export type Note = (id: string, rule: Readonly<Record<string, unknown>>, who: string, breaks: boolean, key?: string) => boolean;
+
+/** Where a journey goes after a move: to a step, entered again where a retry routes it; or to an ending, `review` among them, with the result that led there. */
+export type Onward = { step: number; again: boolean } | { ending: string; why: string };
+
+/** The app a part acts in: an app is its own, a component its first app. */
+const appOf = (records: Records, id: unknown): string => (prefix(String(id)) === 'component' ? (strings(records.get(String(id))?.['in'])[0] ?? String(id)) : String(id));
+/** The store of a resource; a store is its own. */
+export const storeOf = (records: Records, id: string): string => (prefix(id) === 'resource' ? String(records.get(id)?.['in']) : id);
+/** The same shelf: the very place, or a store and a resource in it. */
+export const sameShelf = (records: Records, shelf: string, place: string): boolean => place === shelf || (prefix(shelf) === 'resource' && place === storeOf(records, shelf)) || (prefix(place) === 'resource' && storeOf(records, place) === shelf);
+
+/** Whether a fact has one of the tags a state map asks of it. */
+const meets = (state: State, fact: string, tags: readonly string[]): boolean => tags.includes(state[fact] as string);
+/** Whether a state map holds. */
+export const holds = (state: State, map: unknown): boolean => pairs(map).every(([fact, tags]) => meets(state, fact, tags));
+/** Each fact a state map asks, with the tags it wants, the tag it has, and whether that is one of them. */
+const asked = (state: State, map: unknown): Asked[] => pairs(map).map(([fact, tags]) => ({ fact, wants: tags, is: state[fact] ?? 'unset', holds: meets(state, fact, tags) }));
+
+/** The demands of a rule: a state map, or a list of them, any of which may hold. */
+const demands = (rule: Readonly<Record<string, unknown>>): unknown[] => list(rule['must']);
+/** Whether a state breaks a rule: it bans the thing, or no state map of its `must` holds. */
+const breaksRule = (rule: Readonly<Record<string, unknown>>, state: State): boolean => rule['never'] === true || !demands(rule).some((demand) => holds(state, demand));
+/** Whether the record a break names stands in the rule's `debt`. */
+export const owes = (rule: Readonly<Record<string, unknown>>, key: string): boolean => strings(rule['debt']).includes(key);
+
+/** The Data a trigger brings: its `data`, else all that its `over` lists, none with no `over` or where it lists none. */
+const brought = (records: Records, trigger: Record<string, unknown>): string[] => {
+  const over = typeof trigger['over'] === 'string' ? records.get(trigger['over']) : undefined;
+  return trigger['data'] !== undefined ? strings(trigger['data']) : over !== undefined && over['data'] !== undefined ? strings(over['data']) : [];
+};
+
+/**
+ * The most configurations a walk takes, the starting cases among them: `run-too-large` of
+ * `spec/02-run.md`. Each fact that `init` gives two tags doubles the starting cases, so that
+ * twenty of them are a million; a scenario past this is not walked, and is told so.
+ */
+export const MOST_CONFIGURATIONS = 10_000;
+
+/** Makes a scenario of a model ready to walk, with each rule of place, of state and of end among `rules`, each sound in its form. */
+export function courseOf(records: Records, scenarioId: string, rules: readonly string[] = []): Course {
+  const scenario = records.get(scenarioId) ?? {};
+  const fields = (id: unknown): Readonly<Record<string, unknown>> => (typeof id === 'string' ? (records.get(id) ?? {}) : {});
+  const steps: Step[] = (Array.isArray(scenario['steps']) ? scenario['steps'] : []).map((raw) => {
+    const step = typeof raw === 'string' ? { flow: raw } : isMap(raw) ? raw : {};
+    const flow = String(step['flow']);
+    const own = fields(flow);
+    const acts = actsOf(records, own);
+    const stored = acts.filter((each) => (STORE_VERBS as readonly string[]).includes(each.verb));
+    const outcomes = outcomesOf(own);
+    const uses = new Set(acts.flatMap((each) => each.data));
+    for (const [, outcome] of outcomes) for (const data of [...Object.keys(isMap(outcome['when']) ? outcome['when'] : {}), ...Object.keys(isMap(outcome['set']) ? outcome['set'] : {})]) uses.add(data);
+    return {
+      flow,
+      id: String(step['id'] ?? step['flow']),
+      ...(typeof step['in'] === 'string' ? { in: step['in'] } : {}),
+      ...(isMap(step['when']) ? { when: step['when'] } : {}),
+      on: isMap(step['on']) ? step['on'] : {},
+      part: typeof step['in'] === 'string' ? step['in'] : appOf(records, own['at']),
+      fields: own,
+      outcomes,
+      acts,
+      stored,
+      uses,
+      touched: new Set(stored.flatMap((each) => each.data)),
+    };
+  });
+  const missing = steps.find((step) => !records.has(step.flow))?.id;
+  const ends = isMap(scenario['ends']) ? scenario['ends'] : {};
+
+  // The facts the walk tracks: those the steps test and set, the endings ask, the rules it meets name, and the starting cases give.
+  const tracked = new Set<string>();
+  const scan = (map: unknown) => pairs(map).forEach(([fact]) => tracked.add(fact));
+  for (const step of steps) {
+    scan(step.when);
+    for (const [, outcome] of step.outcomes) {
+      scan(outcome['when']);
+      scan(outcome['set']);
+    }
+  }
+  for (const ending of Object.values(ends)) {
+    if (!isMap(ending)) continue;
+    scan(ending['require']);
+    for (const data of strings(ending['unchanged'])) for (const group of Object.keys(isMap(fields(data)['states']) ? (fields(data)['states'] as object) : {})) tracked.add(`${data}.${group}`);
+  }
+  // The rules the walk meets: each rule of end; each rule of place where a step's flow brings its thing there; each rule of state of a fact a step sets.
+  const ruled = rules.map((id): Ruled => [id, fields(id)]);
+  const ended = ruled.filter(([, rule]) => rule['kind'] === 'end');
+  const placed = steps.map((step) =>
+    ruled
+      .filter(([, rule]) => rule['kind'] === 'place')
+      .map(([id, rule]): [string, Readonly<Record<string, unknown>>, Set<string>] => [id, rule, arrival(records, step.fields, rule, step.part)])
+      .filter(([, , moments]) => moments.size > 0),
+  );
+  const set = new Set(steps.flatMap((step) => step.outcomes.flatMap(([, outcome]) => pairs(outcome['set']).map(([fact]) => fact))));
+  const stated = ruled.filter(([, rule]) => rule['kind'] === 'state' && set.has(factOf(rule['change'])));
+  // A rule of state with `never` and `after` whose fact no step sets: this scenario cannot break it, but whether a journey meets its `after` is noted all the same, outside the configurations.
+  const watched = ruled.filter(([, rule]) => rule['kind'] === 'state' && rule['never'] === true && rule['after'] !== undefined && !set.has(factOf(rule['change'])));
+  for (const each of placed) for (const [, rule] of each) for (const demand of demands(rule)) scan(demand);
+  for (const [, rule] of [...stated, ...ended]) {
+    scan(rule['after']);
+    for (const demand of demands(rule)) scan(demand);
+  }
+  // The facts of such an `after` that no step sets keep the tag they start with: tracking them adds no configuration.
+  for (const [, rule] of watched) scan(rule['after']);
+  const cases = Array.isArray(scenario['init']) ? scenario['init'] : [scenario['init'] ?? {}];
+  for (const each of cases) scan(each);
+  const names = [...tracked].sort();
+
+  // Each starting case: each trigger, each case of `init`, and each combination of the tags a case lists. What a trigger brings is at the part of the first step.
+  const triggers = scenario['trigger'] === undefined ? [undefined] : Array.isArray(scenario['trigger']) ? scenario['trigger'] : [scenario['trigger']];
+  const first = steps[0];
+  const starts: StartCase[] = [];
+  let tooMany = false;
+  triggers.forEach((trigger: unknown, index) => {
+    const data = isMap(trigger) ? brought(records, trigger) : [];
+    const where: Places = first === undefined ? {} : Object.fromEntries(data.map((each) => [each, [first.part]]));
+    // Who or what starts it: its `by`, else the one its `over` starts at.
+    const over = isMap(trigger) && typeof trigger['over'] === 'string' ? trigger['over'] : undefined;
+    const by = isMap(trigger) && typeof trigger['by'] === 'string' ? trigger['by'] : over !== undefined && typeof fields(over)['from'] === 'string' ? (fields(over)['from'] as string) : undefined;
+    const said = isMap(trigger) ? { trigger: { index, name: String(trigger['name'] ?? ''), ...(by !== undefined ? { by } : {}), ...(over !== undefined ? { over } : {}), data } } : {};
+    cases.forEach((each: unknown, init) => {
+      if (tooMany) return;
+      const given = new Map(pairs(each));
+      let states: State[] = [{}];
+      for (const name of names) {
+        const tags = given.get(name) ?? ['unset'];
+        // Counted before they are made: the cases grow with each fact, and are not made to be thrown away.
+        if (starts.length + states.length * tags.length > MOST_CONFIGURATIONS) {
+          tooMany = true;
+          return;
+        }
+        states = states.flatMap((state) => tags.map((tag) => ({ ...state, [name]: tag })));
+      }
+      for (const state of states) starts.push({ ...said, init, assumed: Object.fromEntries([...given.keys()].map((name) => [name, state[name] as string])), facts: state, where: Object.fromEntries(Object.entries(where).map(([key, at]) => [key, [...at]])) });
+    });
+  });
+  // The rules with `after` remember, in each configuration, whether it has held.
+  const memory = [...stated, ...ended].filter(([, rule]) => rule['after'] !== undefined);
+  const afterEnds = ended.filter(([, rule]) => rule['after'] !== undefined);
+  return { records, id: scenarioId, scenario, steps, ends, names, starts: tooMany ? [] : starts, ...(tooMany ? { tooMany } : {}), ...(missing !== undefined ? { missing } : {}), placed, stated, ended, watched, memory, afterEnds };
+}
+
+/** Every fact the walk tracks, with its tag: `unset` where nothing set it. */
+export const factsAt = (c: Course, state: State): Facts => Object.fromEntries(c.names.map((name) => [name, state[name] ?? 'unset']));
+/** Where each Data is, without the connections sent on. */
+export const placesAt = (where: Where): Places => Object.fromEntries(Object.entries(where).filter(([data]) => data !== SENT).map(([data, at]) => [data, [...at]]));
+
+/** What has held of each rule with `after`, once the facts are `state`: what held `before`, or its `after` now. */
+export const recall = (c: Course, state: State, before?: Memory): Memory => Object.fromEntries(c.memory.map(([id, rule]) => [id, before?.[id] === true || holds(state, rule['after'])]));
+
+/** A Data comes back to a part over a connection this part sent on with an `ok`, that accepts it, and whose far part has it. */
+function comesBack(records: Records, part: string, data: string, where: Where): boolean {
+  return (where[SENT] ?? []).some((sent) => {
+    const [connection, by] = sent.split('|');
+    const c = records.get(connection as string) ?? {};
+    return by === part && (c['data'] === undefined || strings(c['data']).includes(data)) && (where[data] ?? []).includes(appOf(records, c['to']));
+  });
+}
+
+/**
+ * The step's own part tests its `when`, unless a retry enters it `again`: a Data it names that is
+ * somewhere must be at that part, or come back to it. Gives where each Data is after the test,
+ * each Data it found elsewhere, each fact it asks, and whether it holds.
+ */
+export function tested(c: Course, index: number, state: State, where: Where, again: boolean): { where: Where; absent: string[]; asks: Asked[]; holds: boolean } {
+  const step = c.steps[index] as Step;
+  if (step.when === undefined || again) return { where, absent: [], asks: [], holds: true };
+  let after = where;
+  const absent: string[] = [];
+  for (const data of Object.keys(step.when)) {
+    const at = after[data];
+    if (at === undefined || at.length === 0 || at.includes(step.part)) continue;
+    if (comesBack(c.records, step.part, data, after)) after = { ...after, [data]: [...at, step.part] };
+    else absent.push(data);
+  }
+  const asks = asked(state, step.when);
+  return { where: after, absent, asks, holds: asks.every((each) => each.holds) };
+}
+
+/**
+ * What the flow of an entered step uses comes to its part: a Data that is nowhere yet begins there,
+ * and one that is elsewhere comes back where it can. Each Data used must then be at the part; one
+ * that passes on a store verb may be in that store instead. Gives where each Data is on entry, and
+ * each Data that is not where the step uses it.
+ */
+export function arrived(c: Course, index: number, where: Where): { where: Where; absent: string[] } {
+  const step = c.steps[index] as Step;
+  const w: Record<string, readonly string[]> = { ...where };
+  const absent: string[] = [];
+  for (const data of step.uses) {
+    const at = w[data];
+    if (at === undefined || at.length === 0) {
+      w[data] = [step.part];
+      continue;
+    }
+    if (at.includes(step.part)) continue;
+    if (step.touched.has(data) && step.stored.some((each) => each.data.includes(data) && at.some((place) => sameShelf(c.records, String(each.fields['to']), place)))) continue;
+    if (comesBack(c.records, step.part, data, w)) w[data] = [...at, step.part];
+    else absent.push(data);
+  }
+  return { where: w, absent };
+}
+
+/** One outcome of a step's flow, in file order: its id, its fields, each fact its `when` asks, and whether it is offered. */
+export type Option = { id: string; outcome: Record<string, unknown>; asks: Asked[]; offered: boolean };
+
+/** Every outcome of the step's flow, each offered while its own `when` holds. */
+export function optionsOf(c: Course, index: number, state: State): Option[] {
+  return (c.steps[index] as Step).outcomes.map(([id, outcome]) => {
+    const asks = asked(state, outcome['when']);
+    return { id, outcome, asks, offered: asks.every((each) => each.holds) };
+  });
+}
+
+/**
+ * Applies the chosen outcome: its `set` at once; after an `ok`, a send has brought what passed to
+ * the far part, a read to the flow's own; what passed on a store verb is at the flow's part, a
+ * create or an update has put it in the store, and a delete has taken it out. Gives the facts after
+ * it, and where each Data is.
+ */
+export function applied(c: Course, index: number, outcome: string, chosen: Record<string, unknown>, state: State, where: Where): { state: State; where: Where } {
+  const step = c.steps[index] as Step;
+  const next = { ...state };
+  for (const [fact, tags] of pairs(chosen['set'])) next[fact] = tags[0] as string;
+  const act = step.acts[0];
+  if (!goesOn(outcome) || act === undefined) return { state: next, where };
+  const after: Record<string, readonly string[]> = { ...where };
+  const far = act.verb === 'send' ? act.fields['to'] : act.verb === 'read' ? step.part : undefined;
+  if (far !== undefined && ['app', 'component'].includes(prefix(String(far)))) for (const data of act.data) after[data] = [...new Set([...(after[data] ?? []), appOf(c.records, far)])];
+  if (step.stored.length > 0) {
+    for (const data of step.touched) after[data] = [...new Set([...(after[data] ?? []), step.part])];
+    // What is taken out first, then what is put in.
+    for (const each of step.stored) if (each.verb === 'delete') for (const data of each.data) after[data] = (after[data] ?? []).filter((place) => !sameShelf(c.records, String(each.fields['to']), place));
+    for (const each of step.stored) if (each.verb === 'create' || each.verb === 'update') for (const data of each.data) if (!(after[data] ?? []).includes(String(each.fields['to']))) after[data] = [...(after[data] ?? []), String(each.fields['to'])];
+  }
+  if (act.verb === 'send') after[SENT] = [...new Set([...(after[SENT] ?? []), `${act.connection}|${step.part}`])];
+  return { state: next, where: after };
+}
+
+/** Where the journey goes on at a step, by its place in the steps: there, or past the last step to `review`. */
+const goTo = (c: Course, index: number, why: string): Onward => (index < c.steps.length ? { step: index, again: false } : { ending: 'review', why: `${why}, past the last step` });
+
+/** Where the journey goes past a step whose `when` does not hold: on at the next. */
+export const passed = (c: Course, index: number): Onward => goTo(c, index + 1, `after skipping ${(c.steps[index] as Step).id}`);
+
+/**
+ * Where an outcome routes: with a route in `on`, to that ending, on for `next`, or into the same
+ * step again for `retry`; with none, an `ok` goes on, and any other ends at `review`.
+ */
+export function routed(c: Course, index: number, outcome: string): Onward {
+  const step = c.steps[index] as Step;
+  // Its own route: a mapping read from a file answers `constructor` though the file gave it none.
+  const route = Object.hasOwn(step.on, outcome) ? step.on[outcome] : undefined;
+  const why = `${step.id}.${outcome}`;
+  if (route === 'retry') return { step: index, again: true };
+  if (route === 'next' || (route === undefined && goesOn(outcome))) return goTo(c, index + 1, why);
+  return { ending: route === undefined ? 'review' : String(route), why };
+}
+
+/** A rule of place judges what a step brings in as the step is entered. */
+export function noteEntry(c: Course, index: number, state: State, note: Note): void {
+  const step = c.steps[index] as Step;
+  for (const [id, rule, moments] of c.placed[index] ?? []) if (moments.has('entry')) note(id, rule, step.flow, breaksRule(rule, state));
+}
+
+/** A rule of state judges a change just before it: an outcome that gives a fact a tag it has not, where the rule looks, once its `after` has held. */
+export function noteChange(c: Course, index: number, outcome: string, chosen: Record<string, unknown>, state: State, mem: Memory, note: Note): void {
+  const step = c.steps[index] as Step;
+  for (const [fact, tags] of pairs(chosen['set'])) {
+    if (state[fact] === tags[0]) continue;
+    for (const [id, rule] of c.stated) {
+      if (factOf(rule['change']) !== fact || !whereFits(c.records, step.fields, rule, step.part, outcome)) continue;
+      if (rule['to'] !== undefined && !strings(rule['to']).includes(tags[0] as string)) continue;
+      if (rule['after'] !== undefined && mem[id] !== true) continue;
+      note(id, rule, step.flow, breaksRule(rule, state));
+    }
+  }
+}
+
+/** A rule of place judges what is stored after an `ok`, with the facts after it, and what is read or deleted at it, with those before. */
+export function noteStored(c: Course, index: number, outcome: string, state: State, next: State, note: Note): void {
+  if (!goesOn(outcome)) return;
+  const step = c.steps[index] as Step;
+  for (const [id, rule, moments] of c.placed[index] ?? []) {
+    const brokeOk = moments.has('ok') && note(id, rule, step.flow, breaksRule(rule, next));
+    if (!brokeOk && moments.has('before')) note(id, rule, step.flow, breaksRule(rule, state));
+  }
+}
+
+/** At a declared ending each rule of end binds the journey, once its `after` has held (`now`); its `debt` names the scenario. */
+export function noteEnd(c: Course, ending: string, state: State, now: Memory, note: Note): void {
+  for (const [id, rule] of c.ended) if (rule['after'] === undefined || now[id] === true) note(id, rule, `${c.id} at ${ending}`, breaksRule(rule, state), c.id);
+}
+
+/** What an ending asks of a journey that reaches it: each fact of its `require`, and for each Data of its `unchanged` whether every fact of it is as it was at the start. */
+export function endTests(c: Course, ending: string, state: State, start: State): { require: Asked[]; unchanged: { data: string; holds: boolean }[] } {
+  const declared = isMap(c.ends[ending]) ? c.ends[ending] : {};
+  return {
+    require: asked(state, declared['require']),
+    unchanged: strings(declared['unchanged']).map((data) => ({ data, holds: !c.names.some((name) => name.split('.')[0] === data && state[name] !== start[name]) })),
+  };
+}

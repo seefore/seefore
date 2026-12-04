@@ -1,0 +1,198 @@
+/* The styles of steps.tsx: the steps of a scenario in the sidebar's place under its name, the
+   row where the path ends, a step in a side panel, and the red dot where a move breaks a rule.
+   Where you are has no hue: the colour of --current. The head of the place, with the scenario's
+   name, is the frame's. */
+.journey-steps {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-height: 0;
+  padding: 0 var(--space-4) var(--space-5);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  /* What scrolls past the name and the foot fades rather than being cut. */
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, var(--mask-shown) 10px, var(--mask-shown) calc(100% - 10px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, var(--mask-shown) 10px, var(--mask-shown) calc(100% - 10px), transparent 100%);
+}
+.journey-steps::-webkit-scrollbar {
+  display: none;
+}
+
+/* A row: a step with its number and its flow, and under it the result taken or why it was
+   skipped; Ends with its words. The row where the reader stands is lit, its number filled. */
+.journey-row {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  align-items: flex-start;
+  gap: var(--space-4);
+  width: 100%;
+  padding: var(--space-4) var(--space-4);
+  border-radius: var(--radius-card);
+  text-align: left;
+  color: var(--text-body);
+  scroll-margin-block: 10px;
+}
+.journey-row:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+/* The ring of the focus goes round a step inside it: the list it stands in scrolls, and cuts off
+   what is outside. So in the side panel too. */
+.journey-row:focus-visible,
+.panel-step:focus-visible {
+  outline-offset: -3px;
+}
+.journey-row[aria-current='step'] {
+  background: var(--surface-selected);
+}
+.journey-end {
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.journey-ends {
+  margin-top: var(--space-3);
+}
+.journey-end-label {
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-semibold);
+  letter-spacing: 0.03em;
+  color: var(--text-quiet);
+}
+/* On the selected fill of the row where the reader stands, the quiet ink would be under 4.5 to
+   one: the small word takes the body ink there. */
+.journey-row[aria-current='step'] .journey-end-label {
+  color: var(--text-body);
+}
+.journey-end-text {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  font-size: var(--fs-body);
+  line-height: 1.4;
+  color: var(--text-body);
+  overflow-wrap: anywhere;
+}
+.journey-step-number {
+  display: inline-flex;
+  flex: 0 0 22px;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  margin-top: var(--space-1);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-round);
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-quiet);
+}
+.journey-row[aria-current='step'] .journey-step-number,
+.panel-step[aria-current='step'] .journey-step-number {
+  border-color: var(--current);
+  background: var(--current);
+  color: var(--on-current);
+}
+.journey-step-words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.journey-step-flow {
+  font-size: var(--fs-body);
+  font-weight: var(--fw-medium);
+  line-height: 1.35;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+/* Under a step taken, the result taken, quiet, after a small corner arrow. */
+.journey-step-result {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--text-body);
+}
+.journey-step-result svg {
+  width: 12px;
+  height: 12px;
+  margin-top: var(--space-1);
+  color: var(--text-quiet);
+}
+.journey-step-why {
+  margin-top: var(--space-1);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--text-quiet);
+}
+/* A step the path passed is quiet. One it has not reached is faint, as a button that cannot be
+   used: it is not dimmed, its number and its words have the faint ink. */
+.journey-step-skipped .journey-step-flow {
+  color: var(--text-quiet);
+}
+.journey-step-skipped .journey-step-number {
+  border-style: dashed;
+}
+.journey-step-off :is(.journey-step-number, .journey-step-flow, .journey-step-result, .journey-step-result svg, .journey-step-why, .panel-step-name, .panel-step-sub) {
+  color: var(--text-disabled);
+}
+/* One that can be gone to is not faint under the pointer, where the faint ink would be under 3 to
+   one: it takes the quiet ink. */
+:is(.journey-row, .panel-step).journey-step-off:hover:not(:disabled) :is(.journey-step-number, .journey-step-flow, .journey-step-result, .journey-step-result svg, .journey-step-why, .panel-step-name, .panel-step-sub) {
+  color: var(--text-quiet);
+}
+.journey-row:disabled {
+  cursor: default;
+}
+/* Where a move breaks a rule: a red dot. */
+.journey-dot {
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  margin-top: var(--space-4);
+  border-radius: var(--radius-round);
+  background: var(--danger-solid);
+}
+.journey-end-text .journey-dot {
+  margin-top: 0;
+}
+
+/* A step of the scenario in a panel: its number, its flow, what it does there; the current one marked. */
+.panel-step {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-4);
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-control);
+  text-align: left;
+}
+.panel-step:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+.panel-step .journey-step-number {
+  flex-basis: 20px;
+  height: 20px;
+  font-size: var(--fs-caption);
+}
+.panel-step-words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.panel-step-name {
+  font-size: var(--fs-body);
+  font-weight: var(--fw-medium);
+  line-height: var(--lh-body);
+  color: var(--text-strong);
+}
+.panel-step-sub {
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--text-quiet);
+}

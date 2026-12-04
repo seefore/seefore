@@ -1,0 +1,233 @@
+/* The styles of sidepanel.tsx. The side panel: at the top right over the field, the details of
+   what is picked, one thing at a time. Grey labels at the left and plain values at the right,
+   aligned down the panel, as lists.css sets facts; names are text, and one that opens another
+   panel shows so only on hover. No link here has a hue. It is as tall as what it holds, and at the
+   most as tall as the field less its gap at the top and the foot; what does not fit scrolls in its
+   body, under the head, which stays in place. It is never wider than the field it stands over,
+   less its gap at each side. The gap is GAP of sidepanel.tsx. */
+.side-panel {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  width: 368px;
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - 24px);
+  overflow: hidden;
+  border-radius: var(--radius-panel);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-raised);
+  box-shadow: var(--shadow-float);
+}
+/* In a narrow window the panel is a sheet at the foot of the field: as wide as the field less its
+   gap at each side, and with its gap at the most half as tall as the field, SHEET_SHARE of
+   sidepanel.tsx, the room the diagram keeps free for it. */
+.side-panel-sheet {
+  top: auto;
+  bottom: 12px;
+  left: 12px;
+  width: auto;
+  max-width: none;
+  max-height: calc(50% - 12px);
+}
+.panel-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-5);
+  padding: var(--space-6) var(--space-5) var(--space-5) var(--space-6);
+  border-bottom: var(--divider);
+}
+.panel-head > .tile {
+  width: 32px;
+  height: 32px;
+}
+.panel-title {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  padding-top: var(--space-1);
+}
+.panel-name {
+  font-size: var(--fs-section);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-section);
+  letter-spacing: -0.01em;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+.panel-kind {
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--text-quiet);
+}
+.panel-body {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-height: 0;
+  padding: var(--space-5) var(--space-6) var(--space-7);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.panel-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.panel-section-title {
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-caption);
+  letter-spacing: 0;
+  color: var(--text-quiet);
+}
+/* The rows of a section's steps, each a step of steps.tsx. */
+.panel-rows {
+  display: flex;
+  flex-direction: column;
+  margin: 0 calc(-1 * var(--space-4));
+}
+/* A connection: its name, and under it, quiet, its far end. */
+.panel-conn {
+  padding: var(--space-2) 0;
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  color: var(--text-body);
+}
+.panel-conn + .panel-conn {
+  border-top: var(--divider);
+}
+.panel-conn-sub {
+  display: block;
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--text-quiet);
+}
+/* Facts: an entry for each Data, a button that opens it, under the head of a section for each
+   store that keeps them, and last for those kept nowhere; the sections as far apart as those of
+   the panel's body, wherever the list stands. Every tag stands in one column, down the whole
+   list: that of a fact with one state after its name; those of a fact with several groups each
+   after its group's name, quiet, on a line of its own, under the fact's name, which has a line of
+   its own in the strong ink. Under them, quiet, each place it is kept. */
+.facts-sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+.facts-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-4)) 0;
+}
+.facts-entry {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  column-gap: var(--space-5);
+  align-items: baseline;
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-control);
+  font-size: var(--fs-body);
+  line-height: 19px;
+  text-align: left;
+}
+.facts-entry:hover {
+  background: var(--surface-hover);
+}
+.fact-name {
+  min-width: 0;
+  color: var(--text-body);
+  overflow-wrap: anywhere;
+}
+.fact-name-over {
+  grid-column: 1 / -1;
+  color: var(--text-strong);
+}
+.fact-value {
+  min-width: 0;
+  color: var(--text-body);
+  overflow-wrap: anywhere;
+}
+.fact-group {
+  min-width: 0;
+  color: var(--text-quiet);
+  overflow-wrap: anywhere;
+}
+/* A group's line is as high as a line of State in a Data's panel. */
+.fact-group,
+.fact-group + .fact-value {
+  line-height: 24px;
+}
+/* The tags of a Data of several groups, under the head State: each group on a line of its own, its
+   name, quiet, in the column of the labels of the facts, then its tag. */
+.state-lines {
+  display: flex;
+  flex-direction: column;
+}
+.state-lines > div {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  column-gap: var(--space-4);
+  align-items: baseline;
+  font-size: var(--fs-body);
+  line-height: 24px;
+}
+.state-lines dt {
+  min-width: 0;
+  color: var(--text-quiet);
+  overflow-wrap: anywhere;
+}
+.state-lines dd {
+  min-width: 0;
+  color: var(--text-body);
+  overflow-wrap: anywhere;
+}
+.fact-value-text.is-unset {
+  color: var(--text-quiet);
+}
+.fact-value-text.is-now {
+  color: var(--current);
+  font-weight: var(--fw-semibold);
+}
+.facts-where {
+  grid-column: 1 / -1;
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--text-quiet);
+  overflow-wrap: anywhere;
+}
+/* The way back from a Data to Facts, at the panel's head: a plain button, shorter than a small
+   one and set in closer at its arrow, with no edge. */
+.panel-back-row {
+  padding: var(--space-4) var(--space-5) 0;
+}
+.panel-back {
+  gap: var(--space-2);
+  min-height: 0;
+  padding: var(--space-2) var(--space-4) var(--space-2) var(--space-2);
+  border-width: 0;
+  line-height: 18px;
+}
+.panel-back svg {
+  width: 14px;
+  height: 14px;
+}
+/* Open its page: one edged button at the foot of the panel, shorter than most. */
+.panel-foot {
+  padding-top: var(--space-1);
+}
+.panel-open {
+  min-height: 28px;
+  padding: 0 var(--space-5);
+}
+.panel-open svg {
+  width: 13px;
+  height: 13px;
+}

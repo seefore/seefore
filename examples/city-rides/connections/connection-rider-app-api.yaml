@@ -1,0 +1,6 @@
+from: app-rider
+to: app-api
+name: Asks for and cancels rides at
+data:
+  - data-card
+  - data-ride

@@ -1,0 +1,5 @@
+name: Rides database
+in: system-rides
+kind: database
+technology: tech-postgresql
+description: The rides, and the holds on cards.

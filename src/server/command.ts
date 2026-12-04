@@ -1,0 +1,625 @@
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import type { ModelAnswer, ModelRead, Problem } from '../model/answer.ts';
+import { fileURLToPath } from 'node:url';
+import { applyChange } from '../model/apply.ts';
+import { ofModel } from '../model/folders.ts';
+import { guideText } from '../model/guide.ts';
+import { listLines } from '../model/list.ts';
+import { removeRecords } from '../model/remove.ts';
+import { readRenames, renameRecords } from '../model/rename.ts';
+import type { Rename, RenameAccount } from '../model/rename.ts';
+import { blockedWrites, newOfRename, readFolder, readTexts, removeFiles, writeApplied, writeRenamed } from './files.ts';
+import { HOST, startServer } from './server.ts';
+import { ARCHITECTURE, init } from './init.ts';
+
+/** What the command was asked to do. */
+export type Options = { server: boolean; check: boolean; json: boolean; workdir: string; port: number; failOn: 'error' | 'warning' };
+
+/** Where the command writes its lines. */
+export type Io = { out: (line: string) => void; err: (line: string) => void };
+
+/** The port when none is given. A fixed one lets `npm run dev` find the command. */
+export const PORT = 4400;
+
+/** The built page, found from this file, so that the command works from any folder. */
+const PAGE = fileURLToPath(new URL('../../dist/ui/', import.meta.url));
+
+/** The recipes: common situations written in the format, each a model of its own. The skills take them as their examples. */
+const RECIPES = fileURLToPath(new URL('../../recipes/', import.meta.url));
+
+const USAGE = 'run it as "seefore <verb> [<options>]", the verb one of init, check, list, guide, apply, rename, remove and --server; see seefore --help';
+
+const APPLY_USAGE = 'run it as "seefore apply <change> [--workdir=<dir>] [--dry-run]"';
+
+const RENAME_USAGE = 'run it as "seefore rename <old> <new> [--workdir=<dir>] [--dry-run]" or "seefore rename --list=<file> [--workdir=<dir>] [--dry-run]"';
+
+/**
+ * The model's folder, for every verb that reads one: the folder given with `--workdir`; else the
+ * current folder when it holds seefore.yaml; else `architecture/` in it when that holds one; else
+ * the current folder, which the verb then says is not a model.
+ */
+export function findModel(cwd: string, workdir?: string): string {
+  if (workdir !== undefined) return workdir;
+  if (existsSync(join(cwd, 'seefore.yaml'))) return cwd;
+  const architecture = join(cwd, ARCHITECTURE);
+  if (existsSync(join(architecture, 'seefore.yaml'))) return architecture;
+  return cwd;
+}
+
+/** A verb as `--help` says it: how it is called, what it does, and its options with a few words each. */
+type Verb = { verb: string; call: string; what: string; options: readonly (readonly [string, string])[] };
+
+const WORKDIR = ['--workdir=<dir>', 'The model\'s folder. Else the current folder when it holds seefore.yaml, else architecture/ in it'] as const;
+
+const VERBS: readonly Verb[] = [
+  {
+    verb: 'init',
+    call: 'seefore init [<dir>] --name=<name>',
+    what: 'Starts a model: writes its seefore.yaml and five lines in CLAUDE.md',
+    options: [
+      ['<dir>', 'The model\'s folder, made when it is not there; architecture when left out'],
+      ['--name=<name>', 'The name of the model, needed: one line of 1 to 100 characters'],
+    ],
+  },
+  {
+    verb: 'check',
+    call: 'seefore check [--workdir=<dir>] [--json] [--fail-on=<severity>]',
+    what: 'Checks the model and lists each problem with its mend',
+    options: [
+      WORKDIR,
+      ['--json', 'One line of JSON: the problems, how many of each severity, what each walk came to, and the state of each rule'],
+      ['--fail-on=<severity>', 'With warning, it ends with 1 on a warning too, not only on an error; error is the default'],
+    ],
+  },
+  {
+    verb: 'list',
+    call: 'seefore list [<folder>...] [--near=<id>] [--change=<id>] [--workdir=<dir>]',
+    what: 'One line a record: its path, its name, what it is in or its two ends, and its kind',
+    options: [
+      ['<folder>...', 'The records of those folders alone'],
+      ['changes', "One line a change: its path, its name, who is next and its mark, for a review's `read`"],
+      ['--near=<id>', 'The record, each record it names and each that names it'],
+      ['--change=<id>', 'The model as it would be with the change: + adds, ~ updates, - removes'],
+      WORKDIR,
+    ],
+  },
+  {
+    verb: 'guide',
+    call: 'seefore guide [<topic> | recipes | <recipe>]',
+    what: 'The words of the format for a folder or a skill: its keys, limits and one example; or the recipes',
+    options: [
+      ['<topic>', 'A folder, as apps, or a skill, as model. With none, the topics, a line each'],
+      ['recipes', 'The recipes, a line each: common situations written in the format, with what the check says'],
+      ['<recipe>', 'One recipe whole, by its name, as a-lost-reply'],
+    ],
+  },
+  {
+    verb: 'apply',
+    call: 'seefore apply <change> [--workdir=<dir>] [--dry-run]',
+    what: "Lays a change onto the model's files and marks it applied; refuses one that the check faults",
+    options: [
+      ['<change>', 'The id of the change: the name of its file in changes/'],
+      WORKDIR,
+      ['--dry-run', 'Prints what it would do and writes nothing'],
+    ],
+  },
+  {
+    verb: 'rename',
+    call: 'seefore rename <old> <new> [--workdir=<dir>] [--dry-run]',
+    what: 'Renames records and rewrites every place that names them',
+    options: [
+      ['<old> <new>', 'The id a record has and the id it gets'],
+      ['--list=<file>', 'A file of such pairs, a pair a line, in place of <old> <new>'],
+      WORKDIR,
+      ['--dry-run', 'Prints what it would do and writes nothing'],
+    ],
+  },
+  {
+    verb: 'remove',
+    call: 'seefore remove <id>... [--workdir=<dir>] [--dry-run]',
+    what: 'Removes records, and refuses while another record names one of them',
+    options: [
+      ['<id>...', 'The records that go, each by its id, or by its folder and id, as stores/store-orders'],
+      WORKDIR,
+      ['--dry-run', 'Prints what it would do and removes nothing'],
+    ],
+  },
+  {
+    verb: '--server',
+    call: 'seefore --server [--workdir=<dir>] [--port=<n>]',
+    what: 'Shows the model as a page on this machine',
+    options: [WORKDIR, ['--port=<n>', `The port it listens on; ${PORT} when left out`]],
+  },
+];
+
+/**
+ * The options that take a value, each to its form in `--help`, as `--workdir` to `--workdir=<dir>`.
+ * They are read from the help, where such an option is written with its `=`, so that the two cannot part.
+ */
+const VALUED = new Map(
+  VERBS.flatMap((each) => each.options.map(([form]) => form))
+    .filter((form) => /^--[a-z-]+=/.test(form))
+    .map((form) => [form.slice(0, form.indexOf('=')), form]),
+);
+
+/**
+ * The words of the command as every verb reads them: `-h` is `--help`, and an option that takes a
+ * value given after a space, as `--workdir .`, is joined to it, as `--workdir=.`. An option that
+ * takes no value never takes the word after it.
+ */
+function joinValues(args: readonly string[]): string[] | { error: string } {
+  const joined: string[] = [];
+  for (let at = 0; at < args.length; at++) {
+    const arg = args[at] === '-h' ? '--help' : (args[at] as string);
+    const form = VALUED.get(arg);
+    if (form === undefined) {
+      joined.push(arg);
+      continue;
+    }
+    const value = args[at + 1];
+    if (value === undefined || value.startsWith('--') || value === '-h') return { error: `give ${arg} a value, as in ${form}` };
+    joined.push(`${arg}=${value}`);
+    at++;
+  }
+  return joined;
+}
+
+/** Lines of two columns, the first padded so that the second starts at one place. */
+function columns(rows: readonly (readonly [string, string])[]): string[] {
+  const width = Math.max(...rows.map(([first]) => first.length));
+  return rows.map(([first, second]) => `  ${first.padEnd(width)}  ${second}`);
+}
+
+/** What `--help` prints: with no verb, the verbs, a line each; with one, its options, a line each. A verb that is not there gives 1. */
+function help(args: readonly string[], io: Io, fail: (message: string) => number): number {
+  const asked = args.find((arg) => !arg.startsWith('--')) ?? (args.includes('--server') ? '--server' : undefined);
+  if (asked === undefined) {
+    io.out('Run it as "seefore <verb> [<options>]", the verb one of these:');
+    for (const line of columns(VERBS.map((each) => [each.verb, each.what]))) io.out(line);
+    io.out('"seefore <verb> --help" says the options of one.');
+    io.out('"seefore --version" says which version of seefore this is.');
+    return 0;
+  }
+  const verb = VERBS.find((each) => each.verb === asked);
+  if (verb === undefined) return fail(`there is no verb "${asked}"; see seefore --help`);
+  io.out(verb.call);
+  io.out(`${verb.what}.`);
+  for (const line of columns(verb.options)) io.out(line);
+  return 0;
+}
+
+/** What `seefore rename` was asked to do: the old id and the new, or a list of such lines in a file. */
+export type RenameOptions = { workdir: string; dryRun: boolean; ids: string[]; list?: string };
+
+/** Reads the options of `seefore rename`, the verb among them, or says what is wrong with them. */
+export function readRenameOptions(args: readonly string[], cwd: string): RenameOptions | { error: string } {
+  const options: RenameOptions = { workdir: cwd, dryRun: false, ids: [] };
+  let verb = false;
+  let workdir: string | undefined;
+  for (const arg of args) {
+    if (arg === 'rename' && !verb) verb = true;
+    else if (arg === '--dry-run') options.dryRun = true;
+    else if (arg.startsWith('--workdir=')) {
+      workdir = arg.slice('--workdir='.length);
+      if (workdir === '') return { error: 'give a folder, as in --workdir=<dir>' };
+    } else if (arg.startsWith('--list=')) {
+      options.list = arg.slice('--list='.length);
+      if (options.list === '') return { error: 'give a file, as in --list=<file>' };
+    } else if (arg.startsWith('--')) return { error: `"${arg}" does not go with "rename"` };
+    else options.ids.push(arg);
+  }
+  if (options.list !== undefined && options.ids.length > 0) return { error: 'give "<old> <new>" or "--list=<file>", not both' };
+  if (options.list === undefined && options.ids.length !== 2) return { error: RENAME_USAGE };
+  options.workdir = findModel(cwd, workdir);
+  return options;
+}
+
+/** Reads the options, or says what is wrong with them. `cwd` is the folder without `--workdir`. */
+export function readOptions(args: readonly string[], cwd: string): Options | { error: string } {
+  const options: Options = { server: false, check: false, json: false, workdir: cwd, port: PORT, failOn: 'error' };
+  let workdir: string | undefined;
+  for (const arg of args) {
+    if (arg === '--server') {
+      options.server = true;
+    } else if (arg === 'check') {
+      options.check = true;
+    } else if (arg === '--json') {
+      options.json = true;
+    } else if (arg.startsWith('--workdir=')) {
+      workdir = arg.slice('--workdir='.length);
+      if (workdir === '') return { error: 'give a folder, as in --workdir=<dir>' };
+    } else if (arg.startsWith('--port=')) {
+      const text = arg.slice('--port='.length);
+      const port = Number(text);
+      if (!/^[0-9]+$/.test(text) || port < 1 || port > 65535) {
+        return { error: `the port must be a number from 1 to 65535, not "${text}"` };
+      }
+      options.port = port;
+    } else if (arg.startsWith('--fail-on=')) {
+      const text = arg.slice('--fail-on='.length);
+      if (text !== 'error' && text !== 'warning') return { error: `--fail-on must be error or warning, not "${text}"` };
+      options.failOn = text;
+    } else {
+      return { error: `unknown option "${arg}"` };
+    }
+  }
+  options.workdir = findModel(cwd, workdir);
+  return options;
+}
+
+/**
+ * Runs the command. It gives 1 when something is wrong, said in one line. Else it gives 0
+ * once the server listens, and the server keeps running until the person stops it.
+ */
+export async function run(given: readonly string[], cwd: string, io: Io): Promise<number> {
+  const fail = (message: string): number => {
+    io.err(`seefore: ${message}`);
+    return 1;
+  };
+  const args = joinValues(given);
+  if ('error' in args) return fail(args.error);
+  if (args.includes('--help')) return help(args, io, fail);
+  if (args.includes('--version')) {
+    const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
+    io.out(`seefore ${version}`);
+    return 0;
+  }
+  const verb = args.find((arg) => !arg.startsWith('--'));
+  if (verb === 'init') return init(args, cwd, io, fail);
+  if (verb === 'rename') return rename(args, cwd, io, fail);
+  if (verb === 'remove') return remove(args, cwd, io, fail);
+  if (verb === 'apply') return apply(args, cwd, io, fail);
+  if (verb === 'guide') return guide(args, io, fail);
+  if (verb === 'list') return list(args, cwd, io, fail);
+  const options = readOptions(args, cwd);
+  if ('error' in options) return fail(options.error);
+  if (options.server === options.check) return fail(USAGE);
+  if (options.json && !options.check) return fail('--json goes with "check"');
+  if (options.failOn !== 'error' && !options.check) return fail('--fail-on goes with "check"');
+
+  let model: ModelAnswer;
+  try {
+    model = await readFolder(options.workdir);
+  } catch {
+    return fail(`cannot read the folder "${options.workdir}"`);
+  }
+  if (!existsSync(join(options.workdir, 'seefore.yaml'))) return fail(`"${options.workdir}" is not a model: it has no seefore.yaml`);
+  if (options.check) return check(model, options.json, options.failOn, io);
+  if (!existsSync(join(PAGE, 'index.html'))) return fail('the page is not built; run "npm run build"');
+
+  try {
+    await startServer(options.workdir, PAGE, options.port);
+  } catch (cause) {
+    const code = cause instanceof Error && 'code' in cause ? cause.code : undefined;
+    if (code === 'EADDRINUSE') return fail(`port ${options.port} is taken`);
+    return fail(`cannot listen on port ${options.port}`);
+  }
+  io.out(`seefore: ${model.records.length} ${model.records.length === 1 ? 'record' : 'records'} read from ${options.workdir}`);
+  const count = model.problems.length;
+  if (count > 0) io.out(`seefore: ${count} ${count === 1 ? 'problem' : 'problems'}; run "seefore check" to list them`);
+  io.out(`seefore: http://${HOST}:${options.port}`);
+  return 0;
+}
+
+/**
+ * Prints the words of the format for a folder or a skill, or the topics when none is named; with
+ * `recipes`, the recipes a line each, and with the name of one, that recipe whole. It reads no model.
+ */
+function guide(args: readonly string[], io: Io, fail: (message: string) => number): number {
+  const rest = args.filter((arg) => arg !== 'guide');
+  const option = rest.find((arg) => arg.startsWith('--'));
+  if (option !== undefined) return fail(`unknown option "${option}"`);
+  if (rest.length > 1) return fail('name one topic, as in "seefore guide apps"');
+  const recipes = existsSync(RECIPES) ? readdirSync(RECIPES).filter((name) => name.endsWith('.md') && name !== 'README.md').map((name) => name.slice(0, -'.md'.length)) : [];
+  if (rest[0] === 'recipes') {
+    // Each recipe with what it shows, as the recipes' own index has it.
+    const index = existsSync(join(RECIPES, 'README.md')) ? readFileSync(join(RECIPES, 'README.md'), 'utf8') : '';
+    const shows = new Map([...index.matchAll(/^\| \[([a-z0-9-]+)\.md\]\([^)]*\) \| (.+?) \|$/gm)].map((row) => [row[1] as string, row[2] as string]));
+    io.out('seefore guide <recipe>: a common situation written in the format, with what the check says of it.');
+    io.out('');
+    const width = Math.max(...recipes.map((name) => name.length)) + 2;
+    for (const name of [...recipes].sort((a, b) => [...shows.keys()].indexOf(a) - [...shows.keys()].indexOf(b) || (a < b ? -1 : 1))) io.out(`  ${name.padEnd(width)}${shows.get(name) ?? ''}`);
+    return 0;
+  }
+  if (rest[0] !== undefined && recipes.includes(rest[0])) {
+    for (const line of readFileSync(join(RECIPES, `${rest[0]}.md`), 'utf8').replace(/\n$/, '').split('\n')) io.out(line);
+    return 0;
+  }
+  const said = guideText(rest[0]);
+  if ('error' in said) return fail(said.error);
+  for (const line of said.text.replace(/\n$/, '').split('\n')) io.out(line);
+  return 0;
+}
+
+/**
+ * Prints one line a record: all of them, those of the folders named, those near one record, or
+ * the model as it would be with a change; and with `changes`, one line a change with who is next and its mark.
+ */
+async function list(args: readonly string[], cwd: string, io: Io, fail: (message: string) => number): Promise<number> {
+  const asked: { folders: string[]; near?: string; change?: string } = { folders: [] };
+  let workdir: string | undefined;
+  let verb = false;
+  for (const arg of args) {
+    if (arg === 'list' && !verb) verb = true;
+    else if (arg.startsWith('--near=')) asked.near = arg.slice('--near='.length);
+    else if (arg.startsWith('--change=')) asked.change = arg.slice('--change='.length);
+    else if (arg.startsWith('--workdir=')) workdir = arg.slice('--workdir='.length);
+    else if (arg.startsWith('--')) return fail(`unknown option "${arg}"`);
+    else asked.folders.push(arg);
+  }
+  if (workdir === '') return fail('give a folder, as in --workdir=<dir>');
+  if (asked.near === '' || asked.change === '') return fail('give an id, as in --near=app-gateway');
+  const folder = findModel(cwd, workdir);
+  let model: ModelAnswer;
+  try {
+    model = await readFolder(folder);
+  } catch {
+    return fail(`cannot read the folder "${folder}"`);
+  }
+  if (!existsSync(join(folder, 'seefore.yaml'))) return fail(`"${folder}" is not a model: it has no seefore.yaml`);
+  const { folders, ...rest } = asked;
+  const said = listLines(model, { ...rest, ...(folders.length > 0 ? { folders } : {}) });
+  if ('error' in said) return fail(said.error);
+  // A model with nothing to list says so: a skill must tell an empty model from one that is not there.
+  if (said.lines.length === 0) io.out(folders.length === 1 && folders[0] === 'changes' ? 'No changes yet.' : 'No records yet.');
+  for (const line of said.lines) io.out(line);
+  // A file with an error is no record, so no line lists it: say which, or a reader takes the list for whole. With no folder named, a change and a review are not listed, so their files are not said either.
+  const listed = (file: string) => (folders.length === 0 ? ofModel(file.split('/')[0] as string) : folders.some((each) => file.startsWith(`${each}/`)));
+  const left = [...new Set(model.problems.filter((problem) => problem.severity === 'error' && problem.file.includes('/') && listed(problem.file) && !model.records.some((record) => record.file === problem.file)).map((problem) => problem.file))];
+  const laid = asked.change !== undefined || (folders.length === 1 && folders[0] === 'changes');
+  if (left.length > 0 && !laid) io.out(`Not listed, since ${left.length === 1 ? 'it has' : 'they have'} an error: ${left.join(', ')}. \`seefore check\` says what.`);
+  return 0;
+}
+
+/**
+ * Removes records: takes their files away and prints each. It refuses, and removes nothing,
+ * while a record that stays names one of them. With `--dry-run` it prints the same and removes nothing.
+ */
+async function remove(args: readonly string[], cwd: string, io: Io, fail: (message: string) => number): Promise<number> {
+  const ids: string[] = [];
+  let workdir: string | undefined;
+  let dryRun = false;
+  let verb = false;
+  for (const arg of args) {
+    if (arg === 'remove' && !verb) verb = true;
+    else if (arg === '--dry-run') dryRun = true;
+    else if (arg.startsWith('--workdir=')) workdir = arg.slice('--workdir='.length);
+    else if (arg.startsWith('--')) return fail(`unknown option "${arg}"`);
+    else ids.push(arg);
+  }
+  if (workdir === '') return fail('give a folder, as in --workdir=<dir>');
+  if (ids.length === 0) return fail('run it as "seefore remove <id>... [--workdir=<dir>] [--dry-run]"');
+  const folder = findModel(cwd, workdir);
+  let files: Awaited<ReturnType<typeof readTexts>>;
+  try {
+    files = await readTexts(folder);
+  } catch {
+    return fail(`cannot read the folder "${folder}"`);
+  }
+  if (!existsSync(join(folder, 'seefore.yaml'))) return fail(`"${folder}" is not a model: it has no seefore.yaml`);
+  const done = removeRecords(files, ids);
+  if ('refusals' in done) {
+    for (const refusal of done.refusals) io.err(`seefore: ${refusal}`);
+    io.err('seefore: nothing is removed');
+    return 1;
+  }
+  for (const file of done.files) io.out(file);
+  io.out(`${done.files.length} ${done.files.length === 1 ? 'record' : 'records'} removed.`);
+  if (dryRun) {
+    io.out('A dry run: nothing is removed.');
+    return 0;
+  }
+  try {
+    await removeFiles(folder, done.files);
+  } catch {
+    return fail(`cannot remove the files in "${folder}"`);
+  }
+  return 0;
+}
+
+/**
+ * Lays one change onto the model's files and marks it applied. It prints a line a record, what it
+ * says and applies all the same, then the outcome and the last line of the check on the model as
+ * it is afterwards. With `--dry-run` it prints the same and writes nothing. A refusal prints its
+ * lines, writes nothing, and gives 1.
+ */
+async function apply(args: readonly string[], cwd: string, io: Io, fail: (message: string) => number): Promise<number> {
+  const ids: string[] = [];
+  let workdir: string | undefined;
+  let dryRun = false;
+  let verb = false;
+  for (const arg of args) {
+    if (arg === 'apply' && !verb) verb = true;
+    else if (arg === '--dry-run') dryRun = true;
+    else if (arg.startsWith('--workdir=')) workdir = arg.slice('--workdir='.length);
+    else if (arg.startsWith('--')) return fail(`unknown option "${arg}"`);
+    else ids.push(arg);
+  }
+  if (workdir === '') return fail('give a folder, as in --workdir=<dir>');
+  if (ids.length !== 1) return fail(APPLY_USAGE);
+  const folder = findModel(cwd, workdir);
+  let files: Awaited<ReturnType<typeof readTexts>>;
+  try {
+    files = await readTexts(folder);
+  } catch {
+    return fail(`cannot read the folder "${folder}"`);
+  }
+  if (!existsSync(join(folder, 'seefore.yaml'))) return fail(`"${folder}" is not a model: it has no seefore.yaml`);
+  const done = applyChange(files, ids[0] as string);
+  if ('refusals' in done) {
+    for (const refusal of done.refusals) io.err(`seefore: ${refusal}`);
+    for (const problem of done.faults) for (const line of problemLines(problem)) io.err(line);
+    io.err('seefore: nothing is applied');
+    return 1;
+  }
+  // A record the change adds is a new file: looked at before anything is written, and on a dry run too.
+  let blocked: string[];
+  try {
+    blocked = await blockedWrites(folder, done.fresh);
+  } catch {
+    return fail(`cannot read the folder "${folder}"`);
+  }
+  if (blocked.length > 0) {
+    for (const line of blocked) io.err(`seefore: ${line}`);
+    io.err('seefore: nothing is applied');
+    return 1;
+  }
+  for (const line of done.lines) io.out(line);
+  for (const problem of done.warnings) for (const line of problemLines(problem)) io.out(line);
+  for (const line of done.said) io.out(line);
+  const counts = `${done.added} added, ${done.updated} updated, ${done.removed} removed.`;
+  if (dryRun) {
+    io.out(`Would apply: ${counts}`);
+    io.out(summaryLine(done.after));
+    io.out('A dry run: nothing is written.');
+    return 0;
+  }
+  try {
+    await writeApplied(folder, done.written, done.gone, done.change, done.fresh);
+  } catch {
+    // The change's own file is written last, so whatever was stopped, it is still open.
+    return fail(`cannot write the files in "${folder}"; the change is still open, and \`seefore check\` tells what is in`);
+  }
+  io.out(`Applied: ${counts} \`status: applied\` is written.`);
+  io.out(summaryLine(done.after));
+  return 0;
+}
+
+/**
+ * Renames records in the model's files, moves the files of those renamed and prints what it did.
+ * With `--dry-run` it prints the same and writes nothing. A refusal prints its lines, and gives 1.
+ */
+async function rename(args: readonly string[], cwd: string, io: Io, fail: (message: string) => number): Promise<number> {
+  const options = readRenameOptions(args, cwd);
+  if ('error' in options) return fail(options.error);
+  let renames: Rename[];
+  if (options.list === undefined) renames = [{ old: options.ids[0] as string, new: options.ids[1] as string }];
+  else {
+    let text: string;
+    try {
+      text = await readFile(resolve(cwd, options.list), 'utf8');
+    } catch {
+      return fail(`cannot read the list "${options.list}"`);
+    }
+    const read = readRenames(text);
+    if ('refusals' in read) return refuse(read.refusals, io);
+    renames = read;
+  }
+  let files: Awaited<ReturnType<typeof readTexts>>;
+  try {
+    files = await readTexts(options.workdir);
+  } catch {
+    return fail(`cannot read the folder "${options.workdir}"`);
+  }
+  if (!existsSync(join(options.workdir, 'seefore.yaml'))) return fail(`"${options.workdir}" is not a model: it has no seefore.yaml`);
+  const done = renameRecords(files, renames);
+  if ('refusals' in done) return refuse(done.refusals, io);
+  let blocked: string[];
+  try {
+    blocked = await blockedWrites(options.workdir, newOfRename(done.account.files));
+  } catch {
+    return fail(`cannot read the folder "${options.workdir}"`);
+  }
+  if (blocked.length > 0) return refuse(blocked, io);
+  for (const line of renameLines(done.account)) io.out(line);
+  if (options.dryRun) {
+    io.out('A dry run: nothing is written.');
+    return 0;
+  }
+  try {
+    await writeRenamed(options.workdir, done.files, done.account.files);
+  } catch {
+    return fail(`cannot write the files in "${options.workdir}"`);
+  }
+  return 0;
+}
+
+/** Prints why a rename is refused, and gives 1. */
+function refuse(refusals: readonly string[], io: Io): number {
+  for (const refusal of refusals) io.err(`seefore: ${refusal}`);
+  io.err('seefore: nothing is renamed');
+  return 1;
+}
+
+/** What a rename did, in short lines: each record, each file with how many places were rewritten in it, what was left, and the prose. */
+export function renameLines(account: RenameAccount): string[] {
+  const lines: string[] = [];
+  const places = (n: number) => `${n} ${n === 1 ? 'place' : 'places'}`;
+  for (const each of account.renamed) lines.push(`${each.old} -> ${each.new}${each.follows !== undefined ? `, with its end ${each.follows}` : ''}`);
+  for (const file of account.files) lines.push(`${file.from === file.to ? file.to : `${file.from} -> ${file.to}`}${file.places > 0 ? `: ${places(file.places)}` : ''}`);
+  for (const each of account.left) lines.push(`${each.id} is left as it is: ${each.would} names its end, but ${each.why}`);
+  for (const each of account.unsure) lines.push(`${each.file}:${each.line}: ${each.id} is left as it is: two records have that id`);
+  for (const each of account.prose) lines.push(`${each.file}:${each.line}: in prose, left as it is: ${each.text}`);
+  const rewritten = account.files.reduce((sum, file) => sum + file.places, 0);
+  const records = account.renamed.length;
+  lines.push(`${records} ${records === 1 ? 'record' : 'records'} renamed, ${places(rewritten)} rewritten in ${account.files.length} ${account.files.length === 1 ? 'file' : 'files'}.`);
+  return lines;
+}
+
+/** A problem as the check prints it: where it is and what, then how to mend it. */
+function problemLines(problem: Problem): string[] {
+  return [`${problem.file}:${problem.line}:${problem.column}: ${problem.severity}: ${problem.message}`, `  Mend: ${problem.fix}`];
+}
+
+/**
+ * The line the check ends its problems with: how many records were read, and how many errors and
+ * warnings.
+ */
+function summaryLine(model: ModelRead): string {
+  const { errors, warnings, infos } = counts(model);
+  const many = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+  const said = errors + warnings === 0 ? 'No problem.' : `${many(errors, 'error')}, ${many(warnings, 'warning')}.`;
+  return `${many(model.records.length, 'record')} read. ${said}${infos > 0 ? ` ${infos} for information.` : ''}`;
+}
+
+/** The line that says what the rules of the team came to, by state, as `4 rules: 2 hold, 1 broken, 1 looks at nothing.`; none when the model has no rule. */
+function rulesLine(model: ModelRead): string | undefined {
+  const states = Object.values(model.rulings ?? {}).map((ruling) => ruling.state);
+  if (states.length === 0) return undefined;
+  const of = (state: string) => states.filter((each) => each === state).length;
+  const words: [number, string, string][] = [
+    [of('holds'), 'holds', 'hold'],
+    [of('broken'), 'broken', 'broken'],
+    [of('nothing'), 'looks at nothing', 'look at nothing'],
+    [of('not-judged'), 'not judged', 'not judged'],
+  ];
+  const said = words.filter(([n]) => n > 0).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
+  return `${states.length} ${states.length === 1 ? 'rule' : 'rules'}: ${said.join(', ')}.`;
+}
+
+/** How many problems of each severity a model has. */
+function counts(model: ModelRead): { errors: number; warnings: number; infos: number } {
+  const of = (severity: Problem['severity']) => model.problems.filter((problem) => problem.severity === severity).length;
+  return { errors: of('error'), warnings: of('warning'), infos: of('info') };
+}
+
+/** Prints the problems of a model, and gives 1 when there is an error; with `--fail-on=warning`, when there is a warning too. */
+function check(model: ModelAnswer, json: boolean, failOn: Options['failOn'], io: Io): number {
+  const { errors, warnings, infos } = counts(model);
+  const failed = errors > 0 || (failOn === 'warning' && warnings > 0) ? 1 : 0;
+  if (json) {
+    const { folder, name, records, problems, walks, rulings } = model;
+    // The journeys are for the page to follow: the check says what each walk came to without them.
+    const ended = walks === undefined ? undefined : Object.fromEntries(Object.entries(walks).map(([id, { journeys: _journeys, ...walk }]) => [id, walk]));
+    io.out(JSON.stringify({ folder, name, records: records.length, errors, warnings, infos, problems, ...(ended !== undefined ? { walks: ended } : {}), ...(rulings !== undefined ? { rulings } : {}) }));
+    return failed;
+  }
+  for (const problem of model.problems) for (const line of problemLines(problem)) io.out(line);
+  if (model.problems.length > 0) io.out('');
+  io.out(summaryLine(model));
+  // Each open change is laid over the model and read with it. A clean check that says nothing of it leaves its writer unsure that the change was held.
+  const open = model.records.filter((record) => record.kind === 'changes' && record.fields.status === undefined).length;
+  const laid = model.laid?.length ?? 0;
+  if (open > 0) io.out(laid === open ? `Open changes: ${open}, each laid over the model alone and held with it.` : `Open changes: ${open}. ${laid} laid over the model, each alone, and held with it; ${open - laid} not laid, for the errors above.`);
+  // A scenario that is not walked says nothing of itself: say why, so that silence is not taken for a clean walk.
+  const scenarios = model.records.filter((record) => record.kind === 'scenarios').length;
+  // One that is too large to walk has no walk, and its error says why.
+  const walked = Object.keys(model.walks ?? {}).length;
+  if (model.walks !== undefined && scenarios > 0) io.out(walked === scenarios ? `${scenarios} ${scenarios === 1 ? 'scenario' : 'scenarios'} walked.` : `${walked} of ${scenarios} scenarios walked.`);
+  else if (model.walks === undefined && scenarios > 0) io.out('No scenario is walked while a record has an error.');
+  const rules = rulesLine(model);
+  if (rules !== undefined) io.out(rules);
+  return failed;
+}

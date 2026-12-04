@@ -1,0 +1,5 @@
+from: app-billing
+to: resource-holds
+name: Keeps card holds in
+access: read-write
+data: data-hold

@@ -1,0 +1,56 @@
+/* The styles of field.tsx: the middle of a field with nothing to draw and the caption there, the
+   halo under a line, and the label at the mouse. */
+
+/* A field with nothing to draw, or still laid out: the reason sits in its middle. */
+.canvas-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--space-8);
+}
+.canvas-caption {
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  color: var(--text-quiet);
+  padding: var(--space-3) var(--space-5);
+  border-radius: var(--radius-control);
+  background: var(--surface-caption);
+  border: 1px solid var(--border-canvas);
+}
+.canvas-caption.failed {
+  color: var(--danger);
+}
+
+/* Lines: a halo in the field's colour lifts a line over what it crosses. */
+.diagram-edge-halo {
+  pointer-events: none;
+}
+
+/* The label at the mouse: a small raised mark that says what is under it, and takes no click. */
+.diagram-hover-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 5;
+  width: max-content;
+  max-width: 320px;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-raised);
+  box-shadow: var(--shadow-float);
+  font-size: var(--fs-caption);
+  line-height: 1.4;
+  color: var(--text-strong);
+  pointer-events: none;
+}
+.diagram-hover-label strong {
+  display: block;
+  font-weight: var(--fw-semibold);
+}
+.diagram-hover-label small {
+  display: block;
+  font-size: var(--fs-caption);
+  color: var(--text-quiet);
+}

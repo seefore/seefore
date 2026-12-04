@@ -1,0 +1,8 @@
+name: Card hold
+description: The fare kept back on the rider's card until the ride ends. It is refused when the Payment service says no to the card, to hold it or to charge it.
+states:
+  status:
+    - held
+    - charged
+    - released
+    - refused

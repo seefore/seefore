@@ -1,0 +1,65 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { Ajv } from 'ajv';
+import { expect, test } from 'vitest';
+import { schemas } from '../src/model/schema.ts';
+import { goldenModel } from './golden.ts';
+
+const SCHEMA = fileURLToPath(new URL('../schema/', import.meta.url));
+
+test('the files in schema/ are what the shapes write now', () => {
+  for (const [name, text] of Object.entries(schemas())) expect(readFileSync(SCHEMA + name, 'utf8'), `${name}: run "npm run schema"`).toBe(text);
+});
+
+/** Whether the schema of a folder passes a record. The other schemas are at hand by their file names, as the schema of a change refers to them. */
+const passes = (folder: string, record: unknown): boolean => {
+  const ajv = new Ajv({ strict: false });
+  const all = schemas();
+  for (const [name, text] of Object.entries(all)) if (name !== `${folder}.schema.json`) ajv.addSchema(JSON.parse(text) as object, name);
+  return ajv.compile(JSON.parse(all[`${folder}.schema.json`] as string))(record) as boolean;
+};
+
+test('every record of the golden model passes the schema of its folder', () => {
+  const folders: Record<string, string> = { feature: 'features', system: 'systems', person: 'people', app: 'apps', store: 'stores', resource: 'resources', connection: 'connections', data: 'data', flow: 'flows', scenario: 'scenarios' };
+  for (const [id, record] of Object.entries(goldenModel())) expect(passes(folders[id.split('-')[0] as string] as string, record), id).toBe(true);
+});
+
+test('the schemas refuse a key not known, a kind not known and a missing key', () => {
+  expect(passes('apps', { name: 'API', in: 'system-shop', kind: 'service', colour: 'red' })).toBe(false);
+  expect(passes('apps', { name: 'API', in: 'system-shop', kind: 'command' })).toBe(false);
+  expect(passes('stores', { name: 'Orders', kind: 'database' })).toBe(false);
+  expect(passes('seefore', { format: 2, name: 'Shop' })).toBe(true);
+  expect(passes('seefore', { format: 1, name: 'Shop' })).toBe(false);
+});
+
+test('the schema of a change holds a record under `add` by the schema of its folder, the keys under `update` by its folder, and the paths', () => {
+  const input = { name: 'A change', prompt: 'Make it so.' };
+  expect(passes('changes', { ...input, add: { 'apps/app-worker': { name: 'Worker', in: 'system-shop', kind: 'worker' } }, update: { 'apps/app-api': { name: 'Orders API' } }, remove: ['stores/store-old'] })).toBe(true);
+  expect(passes('changes', { ...input, add: { 'apps/app-worker': { name: 'Worker', in: 'system-shop' } } })).toBe(false);
+  expect(passes('changes', { ...input, update: { 'apps/app-api': { colour: 'red' } } })).toBe(false);
+  expect(passes('changes', { ...input, remove: ['reviews/review-x'] })).toBe(false);
+});
+
+test('the schema of a rule holds each kind by its own keys, a selector by its keys and words, and a pick by its few', () => {
+  const rule = (kind: string, rest: Record<string, unknown>) => ({ kind, name: 'A rule', ...rest });
+  expect(passes('rules', rule('shape', { never: { via: 'any', not: { kind: 'apps' }, connection: { from: { kind: 'people' } } } }))).toBe(true);
+  expect(passes('rules', rule('way', { from: { kind: 'people', not: { within: 'app-gateway' } }, to: 'app-engine', through: ['app-gateway'] }))).toBe(true);
+  expect(passes('rules', rule('end', { must: [{ 'data-voucher': { status: ['unset', 'burned'] } }] }))).toBe(true);
+  for (const bad of [
+    rule('shape', { never: { via: 'potato' } }),
+    rule('shape', { never: { not: 'none' } }),
+    rule('shape', { never: { kind: [] } }),
+    rule('way', { from: { access: 'write' }, to: 'app-engine', never: true }),
+    rule('way', { from: { not: { access: 'write' } }, to: 'app-engine', never: true }),
+    rule('state', { change: { 'data-voucher': 'status' }, through: 'app-gateway', never: true }),
+    rule('end', {}),
+  ])
+    expect(passes('rules', bad), JSON.stringify(bad)).toBe(false);
+});
+
+test('the schema of a change lets an update write any key a kind of rule has, as the kind is in the rule', () => {
+  const input = { name: 'A change', prompt: 'Make it so.' };
+  for (const key of ['from', 'through', 'never', 'each', 'must', 'at', 'outside', 'by', 'data', 'change', 'to', 'after'])
+    expect(passes('changes', { ...input, update: { 'rules/rule-a': { [key]: 'x' } } }), key).toBe(true);
+  expect(passes('changes', { ...input, update: { 'rules/rule-a': { colour: 'red' } } })).toBe(false);
+});

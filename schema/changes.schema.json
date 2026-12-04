@@ -1,0 +1,330 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "What the change is called; written last."
+    },
+    "prompt": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4000,
+      "description": "What the person asked for."
+    },
+    "given": {
+      "minItems": 1,
+      "maxItems": 15,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 300
+      },
+      "description": "1 to 15 lines of 1 to 300 characters."
+    },
+    "assumed": {
+      "minItems": 1,
+      "maxItems": 15,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 300
+      },
+      "description": "1 to 15 lines of 1 to 300 characters."
+    },
+    "add": {
+      "description": "The path of a record to the record, whole.",
+      "type": "object",
+      "minProperties": 1,
+      "patternProperties": {
+        "^features/feature-[a-z0-9]+(?:-[a-z0-9]+)*$": {
+          "$ref": "features.schema.json"
+        },
+        "^systems/system-[a-z0-9]+(?:-[a-z0-9]+)*$": {
+          "$ref": "systems.schema.json"
+        },
+        "^people/person-[a-z0-9]+(?:-[a-z0-9]+)*$": {
+          "$ref": "people.schema.json"
+        },
+        "^apps/app-[a-z0-9]+(?:-[a-z0-9]+)*$": {
+          "$ref": "apps.schema.json"
+        },
+        "^components/component-[a-z0-9]+(?:-[a-z0-9]+)*$": {
+          "$ref": "components.schema.json"
+        },
+        "^stores/store-[a-z0-9]+(?:-[a-z0-9]+)*$": {
+          "$ref": "stores.schema.json"
+        },
+        "^resources/resource-[a-z0-9]+(?:-[a-z0-9]+)*$": {
+          "$ref": "resources.schema.json"
+        },
+        "^connections/connection-[a-z0-9]+(?:-[a-z0-9]+)*$": {
+          "$ref": "connections.schema.json"
+        },
+        "^technologies/tech-[a-z0-9]+(?:-[a-z0-9]+)*$": {
+          "$ref": "technologies.schema.json"
+        },
+        "^data/data-[a-z0-9]+(?:-[a-z0-9]+)*$": {
+          "$ref": "data.schema.json"
+        },
+        "^flows/flow-[a-z0-9]+(?:-[a-z0-9]+)*$": {
+          "$ref": "flows.schema.json"
+        },
+        "^scenarios/scenario-[a-z0-9]+(?:-[a-z0-9]+)*$": {
+          "$ref": "scenarios.schema.json"
+        },
+        "^rules/rule-[a-z0-9]+(?:-[a-z0-9]+)*$": {
+          "$ref": "rules.schema.json"
+        },
+        "^context/context-[a-z0-9]+(?:-[a-z0-9]+)*$": {
+          "$ref": "context.schema.json"
+        },
+        "^repositories/repo-[a-z0-9]+(?:-[a-z0-9]+)*$": {
+          "$ref": "repositories.schema.json"
+        }
+      },
+      "additionalProperties": false
+    },
+    "update": {
+      "description": "The path of a record to the keys that change; `null` takes a key out.",
+      "type": "object",
+      "minProperties": 1,
+      "patternProperties": {
+        "^features/feature-[a-z0-9]+(?:-[a-z0-9]+)*$": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "enum": [
+              "name",
+              "description"
+            ]
+          }
+        },
+        "^systems/system-[a-z0-9]+(?:-[a-z0-9]+)*$": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "enum": [
+              "name",
+              "description",
+              "external"
+            ]
+          }
+        },
+        "^people/person-[a-z0-9]+(?:-[a-z0-9]+)*$": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "enum": [
+              "name",
+              "description"
+            ]
+          }
+        },
+        "^apps/app-[a-z0-9]+(?:-[a-z0-9]+)*$": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "enum": [
+              "name",
+              "in",
+              "kind",
+              "technology",
+              "repository",
+              "description"
+            ]
+          }
+        },
+        "^components/component-[a-z0-9]+(?:-[a-z0-9]+)*$": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "enum": [
+              "name",
+              "in",
+              "technology",
+              "description"
+            ]
+          }
+        },
+        "^stores/store-[a-z0-9]+(?:-[a-z0-9]+)*$": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "enum": [
+              "name",
+              "in",
+              "kind",
+              "technology",
+              "description"
+            ]
+          }
+        },
+        "^resources/resource-[a-z0-9]+(?:-[a-z0-9]+)*$": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "enum": [
+              "name",
+              "in",
+              "kind",
+              "description"
+            ]
+          }
+        },
+        "^connections/connection-[a-z0-9]+(?:-[a-z0-9]+)*$": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "enum": [
+              "from",
+              "to",
+              "via",
+              "name",
+              "access",
+              "technology",
+              "data",
+              "description"
+            ]
+          }
+        },
+        "^technologies/tech-[a-z0-9]+(?:-[a-z0-9]+)*$": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "enum": [
+              "name",
+              "description"
+            ]
+          }
+        },
+        "^data/data-[a-z0-9]+(?:-[a-z0-9]+)*$": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "enum": [
+              "name",
+              "description",
+              "states"
+            ]
+          }
+        },
+        "^flows/flow-[a-z0-9]+(?:-[a-z0-9]+)*$": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "enum": [
+              "name",
+              "description",
+              "at",
+              "send",
+              "create",
+              "read",
+              "update",
+              "delete",
+              "data",
+              "outcomes"
+            ]
+          }
+        },
+        "^scenarios/scenario-[a-z0-9]+(?:-[a-z0-9]+)*$": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "enum": [
+              "name",
+              "description",
+              "feature",
+              "trigger",
+              "init",
+              "steps",
+              "ends"
+            ]
+          }
+        },
+        "^rules/rule-[a-z0-9]+(?:-[a-z0-9]+)*$": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "enum": [
+              "kind",
+              "name",
+              "description",
+              "never",
+              "each",
+              "must",
+              "debt",
+              "from",
+              "to",
+              "through",
+              "data",
+              "at",
+              "outside",
+              "by",
+              "change",
+              "after"
+            ]
+          }
+        },
+        "^context/context-[a-z0-9]+(?:-[a-z0-9]+)*$": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "enum": [
+              "must",
+              "prefer",
+              "why",
+              "about"
+            ]
+          }
+        },
+        "^repositories/repo-[a-z0-9]+(?:-[a-z0-9]+)*$": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "enum": [
+              "name",
+              "description",
+              "url"
+            ]
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "remove": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^(?:features|systems|people|apps|components|stores|resources|connections|technologies|data|flows|scenarios|rules|context|repositories)/[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+      },
+      "description": "The paths of the records that go.",
+      "uniqueItems": true
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "applied",
+        "rejected"
+      ],
+      "description": "Only once decided: applied or rejected."
+    },
+    "why": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300,
+      "description": "The person's reason for a no."
+    }
+  },
+  "required": [
+    "name",
+    "prompt"
+  ],
+  "additionalProperties": false,
+  "description": "A proposal: what a person asked for, what they answered, what was assumed, and the records it adds, updates and removes."
+}

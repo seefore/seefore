@@ -1,0 +1,7 @@
+name: Save how the hold ended
+at: app-billing
+update: connection-billing-holds
+data: data-hold
+outcomes:
+  ok:
+    name: The table says how the hold ended

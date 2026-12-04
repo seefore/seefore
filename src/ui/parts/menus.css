@@ -1,0 +1,116 @@
+/* The styles of menus.tsx: a menu, its button and the list it opens, wherever it stands. */
+
+/* A menu: its button, and the list under it, which lies over what is below. */
+.menu {
+  position: relative;
+  min-width: 0;
+}
+/* Its button: an edged button on the raised fill, as tall as the pills of the top row, its words cut short
+   where they are long, and a quiet arrow after them. Its look is the button's. */
+.menu-button {
+  height: 38px;
+  max-width: 300px;
+  padding: 0 var(--space-5);
+}
+.menu-button > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.menu-button svg {
+  width: 13px;
+  height: 13px;
+  color: var(--text-quiet);
+}
+
+/* The list: a card raised over the page. A narrow list cuts an entry short on one line; a wide one
+   lets it take the lines its words need. Neither is wider than the window less the inset of the
+   frame on each side; where one would run out at the right, the menu moves it in. */
+.menu-list {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: min(230px, 100vw - 2 * var(--sidebar-inset));
+  max-width: min(360px, 100vw - 2 * var(--sidebar-inset));
+  max-height: 60dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-2);
+  border: 1px solid var(--border-raised);
+  border-radius: var(--radius-card);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-float);
+}
+.menu-list-wide {
+  width: 460px;
+  max-width: min(460px, 100vw - 2 * var(--sidebar-inset));
+}
+/* An entry: the place of its tick, its words, and its mark. Under the pointer or the keys it has
+   the fill of a thing under the pointer; the chosen one has the selected fill. */
+.menu-entry {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-4);
+  width: 100%;
+  padding: var(--space-4);
+  border-radius: var(--radius-control);
+  text-align: left;
+  color: var(--text-body);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  white-space: nowrap;
+}
+.menu-entry:hover,
+.menu-entry:focus-visible {
+  background: var(--surface-hover);
+}
+.menu-entry[aria-checked='true'] {
+  background: var(--surface-selected);
+}
+.menu-list-wide .menu-entry {
+  align-items: flex-start;
+  white-space: normal;
+}
+.menu-tick {
+  display: inline-flex;
+  flex-shrink: 0;
+  width: 15px;
+}
+.menu-tick svg {
+  width: 15px;
+  height: 15px;
+}
+/* In a wide list the tick stands level with the first line. */
+.menu-list-wide .menu-tick {
+  padding-top: var(--space-1);
+}
+.menu-words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+.menu-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.menu-more {
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--text-quiet);
+}
+/* The entry that is chosen has the selected fill, where the quiet ink would be under 4.5 to one. */
+.menu-entry[aria-checked='true'] .menu-more {
+  color: var(--text-body);
+}
+/* An entry that stands under the one before it, as an app under its system at Components, is set
+   in from it. */
+.menu-entry-under .menu-name {
+  padding-left: var(--space-6);
+}

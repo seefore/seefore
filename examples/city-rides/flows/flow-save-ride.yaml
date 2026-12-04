@@ -1,0 +1,10 @@
+name: Save the ride
+at: app-api
+create: connection-api-rides
+data: data-ride
+outcomes:
+  ok:
+    name: The ride is saved
+    set:
+      data-ride:
+        status: requested

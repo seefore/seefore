@@ -1,0 +1,4 @@
+name: Ask the Billing service to charge the fare
+at: app-api
+send: connection-api-billing
+data: data-ride

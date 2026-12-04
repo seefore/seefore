@@ -1,0 +1,5 @@
+name: Driver cache
+in: system-rides
+kind: kv
+technology: tech-redis
+description: Where each driver is, and whether the driver is free.

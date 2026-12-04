@@ -1,0 +1,29 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "Its own name, as the folder of a plain clone bears it."
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000,
+      "description": "What it is, in 1 to 2,000 characters. Its first sentence says what the thing is."
+    },
+    "url": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "description": "Where it is cloned from: `https://`, `http://`, `ssh://` or `git://` first, or the form `user@host:path`."
+    }
+  },
+  "required": [
+    "name"
+  ],
+  "additionalProperties": false,
+  "description": "A repository that holds code or deploy files of the system."
+}

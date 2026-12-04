@@ -1,0 +1,239 @@
+// What `/api/model` answers. The server makes it and the page reads it; this file is where
+// they meet.
+
+/** A place in the files: a file, a line in it, and the record and field where known. */
+export type Place = {
+  /** The file, relative to the folder, with `/`. */
+  file: string;
+  line: number;
+  /** The column, from 1. */
+  column: number;
+  record?: string;
+  field?: string;
+};
+
+/** Something wrong in the files, said so that a person and an agent can both act on it. */
+export type Problem = Place & {
+  /** The id of the rule that found it. */
+  rule: string;
+  /** An error stops the model; a warning asks for a look; info is said and asks nothing. */
+  severity: 'error' | 'warning' | 'info';
+} & Found;
+
+/** What a rule found: its place, what is wrong and how to mend it. */
+export type Found = Place & {
+  /** What is wrong. */
+  message: string;
+  /** How to mend it, so that an agent can act on it without reading anything else. */
+  fix: string;
+  /** The second place, where two records clash. */
+  second?: Place;
+};
+
+/** One record: its kind (the folder it is in), its id (its file's name), its file and its fields. */
+export type ModelRecord = {
+  kind: string;
+  id: string;
+  file: string;
+  /** What the file holds. The field `kind` of an app or a store is here, not above. */
+  fields: Record<string, unknown>;
+};
+
+/** What is read from the files of a model. */
+export type ModelRead = {
+  /** The name in the marker, when the marker has a good one. */
+  name?: string;
+  records: ModelRecord[];
+  problems: Problem[];
+  /** What the walk of each scenario came to, by its id; left out while a record has an error, since then no scenario is walked. */
+  walks?: Record<string, Walk>;
+  /** What each rule of the team came to, by its id: every rule has a state, `not-judged` where its own file has an error. */
+  rulings?: Record<string, Ruling>;
+  /** Each open change laid over the model, with the records it adds and updates as the check read them there, and what the check says there; a change with an error of its own is not laid. */
+  laid?: Laid[];
+};
+
+/**
+ * One change laid over the model: its id; the records it adds and updates, as the check read them
+ * in the model as it would be; and what the check says of that model: its problems, what the walk
+ * of each scenario came to, and what each rule comes to. That model is walked and judged with
+ * nothing held back, so it has its walks where a record has an error.
+ */
+export type Laid = { change: string; records: ModelRecord[]; problems: Problem[]; walks: Record<string, Walk>; rulings: Record<string, Ruling> };
+
+/**
+ * What the walk of one scenario came to: how many journeys reach each ending, why each that ends
+ * at `review` ends there, the rules a journey breaks, and the journeys to follow: one for each
+ * way to each ending, the shortest, and one through each break of a rule that none of those passes.
+ */
+export type Walk = { endings: Record<string, number>; review: string[]; broken: string[]; journeys: Journey[] };
+
+/** The facts the walk tracks, each as `data.group`, with its tag: `unset` where nothing set it. */
+export type Facts = Record<string, string>;
+
+/** Where each Data is: the parts and the stores it has reached, by its id. */
+export type Places = Record<string, string[]>;
+
+/** One move of a journey: a step skipped, or entered with the result it gave; and what holds after it. */
+export type Move = {
+  /** The step, by its place in the scenario's steps, from 0. */
+  step: number;
+  /** The outcome of the step's flow; none where the step's `when` did not hold and it was skipped. */
+  outcome?: string;
+  /** Whether a retry entered the step again. */
+  again?: true;
+  facts: Facts;
+  where: Places;
+  /** The rules of the team this move breaks, by id. */
+  broken: string[];
+};
+
+/** One journey through a scenario, from a starting case to an ending: each its own way there, with its own facts at the end. */
+export type Journey = {
+  /** The starting case it begins from, by its place among the scenario's starting cases (`StartCase`), from 0. */
+  case: number;
+  start: { facts: Facts; where: Places };
+  moves: Move[];
+  /** The ending it reaches, `review` among them. */
+  ending: string;
+  /** The result that led there, as `pay.declined`, or why it ran out of steps. */
+  why: string;
+  /** The rules of end that the journey breaks at its ending. */
+  broken: string[];
+};
+
+// A path the reader follows through a scenario, by choosing an outcome at each step: what
+// `follow.ts` gives, said as the walk of `spec/02-run.md` would say it along that path.
+
+/** One fact a state map asks: the tags it wants, the tag the fact has now, and whether that is one of them. */
+export type Asked = { fact: string; wants: string[]; is: string; holds: boolean };
+
+/**
+ * One starting case of a scenario, as `spec/02-run.md` says them: each trigger of a trigger list,
+ * each case of an `init` list, and each combination of the tags a case lists, in that order.
+ */
+export type StartCase = {
+  /**
+   * The trigger it begins with: its place in the scenario's list of triggers from 0 (0 for one
+   * trigger), its sentence, who or what starts it (its `by`, else where its `over` starts), the
+   * connection it comes over, and the Data it brings. None where the scenario has no trigger.
+   */
+  trigger?: { index: number; name: string; by?: string; over?: string; data: string[] };
+  /** The case of `init` it takes, by its place in the list from 0; 0 where `init` is one map, or none. */
+  init: number;
+  /** The facts `init` sets in this case, each with the one tag this case gives it: assumed, not set by a flow. */
+  assumed: Facts;
+  /** Every fact the walk tracks, with its tag at the start: `unset` where `init` sets none. */
+  facts: Facts;
+  /** Where each Data is at the start: what the trigger brings is at the part of the first step. */
+  where: Places;
+};
+
+/** Where an outcome leads: the next step entered, those skipped passed over, or the same step again by a retry; or an ending, `review` among them, with the result that led there as a journey's `why` says it. */
+export type Lead = { step: number; again?: true } | { ending: string; why: string };
+
+/** One outcome of an entered step's flow, as the reader meets it there. */
+export type Choice = {
+  /** The outcome's id, and its caption: a flow with no outcomes has one, `ok`, captioned by its own name. */
+  id: string;
+  name: string;
+  /** Whether its `when` holds, so that it can happen here. */
+  offered: boolean;
+  /** Each fact its `when` asks: where it is not offered, those that do not hold say why. None where it has no `when`. */
+  asks: Asked[];
+  /** Where it leads, for an outcome that is offered. */
+  leads?: Lead;
+};
+
+/** A step the path passes, since its `when` does not hold. */
+export type Skipped = {
+  /** The step, by its place in the scenario's steps, from 0. */
+  step: number;
+  /** Each fact its `when` asks: those that do not hold say why it is skipped. */
+  skipped: Asked[];
+  /** Each Data its `when` names while it is at another part or store, and not at its own: `run-absent` on this path. */
+  absent: string[];
+  /** What holds after it: the facts as before; a Data its test found come back is at its part. */
+  facts: Facts;
+  where: Places;
+};
+
+/** A step the path enters: what holds there, its flow's outcomes, and the one taken, where the reader took one. */
+export type Entered = {
+  /** The step, by its place in the scenario's steps, from 0. */
+  step: number;
+  /** Whether a retry entered it again: its `when` is not tested a second time. */
+  again?: true;
+  /** Each Data it uses, or names in its `when`, while it is at another part or store, and neither at its own part nor in the store of its verb: `run-absent` on this path. */
+  absent: string[];
+  /** The facts on entry, and where each Data is once what the flow uses has come to its part. */
+  facts: Facts;
+  where: Places;
+  /** The rules of the team broken as it is entered, by id: a rule of place where the step brings a thing in. */
+  broken: string[];
+  /** Its flow's outcomes, in file order. None offered: no outcome can happen here (`run-no-outcome`), and the path is stuck. */
+  choices: Choice[];
+  /** The outcome taken here, and what holds after it. None where the reader stands here, to choose. */
+  taken?: Taken;
+};
+
+/** An outcome taken at a step: what holds after it, and the rules of the team the move breaks, as `Move.broken` has them (those broken on entry among them). */
+export type Taken = { outcome: string; facts: Facts; where: Places; broken: string[] };
+
+/** Where a path ends: the ending, `review` among them, and what the ending asks there. */
+export type PathEnd = {
+  ending: string;
+  /** The result that led there, as a journey's `why`: `pay.declined`, or `after skipping restore, past the last step`. */
+  why: string;
+  /** Each fact of the ending's `require`; none at `review`. One that does not hold is `run-ending` on this path. */
+  require: Asked[];
+  /** Each Data of the ending's `unchanged`, and whether each fact of it is as it was at the start; none at `review`. One that does not hold is `run-changed` on this path. */
+  unchanged: { data: string; holds: boolean }[];
+  /** The rules of end the journey breaks there, as `Journey.broken`. */
+  broken: string[];
+};
+
+/**
+ * Why a path cannot be followed as far as it asks: `no-case`, the starting case is none of the
+ * scenario's; `no-walk`, the scenario has no step, or a step names no flow; `unknown`, an outcome
+ * its step's flow does not have; `not-offered`, an outcome whose `when` does not hold there;
+ * `ended`, outcomes past the end. `index` is the place of that outcome among those taken, from 0.
+ */
+export type Cannot = { why: 'no-case' | 'no-walk' | 'unknown' | 'not-offered' | 'ended'; index?: number };
+
+/**
+ * A path through a scenario: a starting case, and the outcomes the reader took in order. Each step
+ * it reaches, in order, skipped or entered; then where the reader stands: at the last step, which
+ * has no `taken`, to choose; or at `end`. Where the outcomes taken cannot be, `cannot` says why, and
+ * the stops say how far they go.
+ */
+export type Path = {
+  /** The starting case; none where the case asked is none of the scenario's. */
+  start?: StartCase;
+  stops: (Skipped | Entered)[];
+  end?: PathEnd;
+  cannot?: Cannot;
+};
+
+/** A thing a store holds in a scenario: a Data a flow of it creates, reads, updates or deletes in a store, in a resource of it where there is one. */
+export type Item = { store: string; resource?: string; data: string };
+
+/**
+ * What a path did to an item so far: `untouched`; `stored`, by a create or an update that ended
+ * `ok`; `read`, by a read that ended `ok`, never stored by this path; `taken-out`, by a delete that
+ * ended `ok`. The latest counts, and `step` says the step that made it so.
+ */
+export type Look = Item & { look: 'untouched' | 'stored' | 'read' | 'taken-out'; step?: number };
+
+/** A Data whose facts a scenario uses, with the groups of it that the scenario uses, each in order of first appearance. */
+export type DataFacts = { data: string; groups: string[] };
+
+
+/** What one rule of the team came to: its state, how many things it looked at, what breaks it, and what stands in debt. */
+export type Ruling = { state: 'holds' | 'broken' | 'nothing' | 'not-judged'; looked?: number; breaks: string[]; debt: string[] };
+
+/** The answer of `/api/model`. */
+export type ModelAnswer = ModelRead & {
+  /** The name of the folder that was read. */
+  folder: string;
+};

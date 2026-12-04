@@ -1,0 +1,13 @@
+name: Put a ride event on the queue
+at: app-api
+create: connection-api-events
+data:
+  - data-event
+  - data-ride
+  - data-hold
+outcomes:
+  ok:
+    name: The event is on the queue
+    set:
+      data-event:
+        status: queued

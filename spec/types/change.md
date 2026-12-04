@@ -1,0 +1,70 @@
+# Change
+> Status: `trial` | Folder: `changes/` | Out of scope: the review of a change (`review.md`), merging two changes, an order between changes, a change to a change
+
+A proposal: what a person asked for, what they answered when asked, what the assistant chose without them, and the records the proposal adds, updates and removes. It is checked as the model it would make, before anything is built.
+
+- **Its input comes first.** `prompt` is what the person asked for. `given` holds what they answered when asked, and nothing they did not say. `assumed` holds what the assistant chose without them, each with what would change it. `name` is written last.
+- **Its body is records.** `add` holds each new record whole. `update` holds only the keys that change: a key is replaced whole, and `null` takes it out. `remove` names records. With no body, a change is an input alone.
+- **A change is held alone, against the model as it would be.** That model is checked, walked and judged like any other; a change with an error of its own is not laid. What it says that today's model does not is reported on the change, each under its own check. Two problems are the same only when they name the same thing: the same ending and the result that led to it, the same step, the same Data. A rule's own faults and warnings count too: a change that leaves a rule unjudged, or looking at nothing, is told so. A fault the model has today is not laid on the change, nor one that today's model only withholds: where a record's error keeps a rule from being judged or a scenario from being walked, both are done all the same for this comparison.
+- **Once decided, it bears `status`** and is read in its form alone: its keys, paths and status, not the records it holds. `applied` is written by `seefore apply`, never by hand. `rejected` needs the person's reason in `why`.
+- **A change is no record of the model.** No rule looks at it, the walk does not read it, and it names no other change.
+
+## Shape
+- **Path:** `changes/<id>.yaml`
+- **`id`:** `^change-[a-z0-9]+(?:-[a-z0-9]+)*$` (≤ 80 chars)
+- **path of a record:** `<folder>/<id>`, a folder of `01-base.md` other than `changes` and `reviews`, and an id that fits it (`apps/app-ledger`)
+
+```yaml
+name: string        # required: what the change is called, single line, 1..100 chars; written last
+prompt: string      # required: what the person asked for, 1..4000 chars
+given: list         # optional: what the person answered when asked, 1..15 lines of 1..300 chars
+assumed: list       # optional: what the assistant chose without the person, 1..15 lines of 1..300 chars
+add: map            # optional: path of a record → the record, whole, as its file would hold it
+update: map         # optional: path of a record → only the keys that change, each as it will be; `null` takes a key out
+remove: list        # optional: paths of the records that go
+status: enum        # only once decided: applied | rejected
+why: string         # only with `status: rejected`: the person's reason, single line, 1..300 chars
+```
+
+## Rules (EARS)
+| ID | Sev | Rule | Fix |
+| :--- | :--- | :--- | :--- |
+| `change-id` | error | **WHERE** a file is in `changes/`, its `id` **MUST** match `^change-[a-z0-9]+(?:-[a-z0-9]+)*$` (≤ 80 chars). | Rename to `change-<name>.yaml`. |
+| `change-input` | error | **IF** `name` or `prompt` is missing, **REJECT**. | Write what was asked for; name the change last. |
+| `change-path` | error | **IF** a key of `add` or `update`, or an item of `remove`, is not the path of a record, **REJECT**. | Name the record by its folder and its id, as `apps/app-ledger`. |
+| `change-twice` | error | **IF** one record is named twice in a change, under any of `add`, `update` and `remove`, **REJECT**. | Keep it in one place. A record replaced by another takes another id. |
+| `change-add-exists` | error | **IF** an open change adds a record that is there, **REJECT**. | Put the keys that change under `update`, or take another id. |
+| `change-no-record` | error | **IF** an open change updates or removes a record that is not there, **REJECT**. | Mend the path, or put the record under `add`. |
+| `change-status` | error | **IF** `status` is neither `applied` nor `rejected`, or `rejected` has no `why`, or `why` stands without `rejected`, **REJECT**. | Leave `status` out while the change is open; give the reason for a no. |
+| `change-rule` | warn | **IF** an open change updates or removes a rule, **WARN**, naming the rule. | None, where the promise is meant to change; the person who decides sees it. |
+| `change-no-effect` | warn | **IF** an `update` writes a key as the record has it, or takes out a key the record has not, **WARN**. | Take the line out. |
+| `change-same-key` | warn | **IF** two open changes update the same key of one record to two values, **WARN** on both. | Apply one, then write the other against what it left. |
+
+## Golden Cases
+Given a model with `flow-save-order`, a scenario that ends with the order `saved`, and a rule of state: an order is refunded only once it is saved.
+
+| Input | Expected |
+| :--- | :--- |
+| A change with `name`, `prompt`, `given` and `assumed`, and no body | `PASS` |
+| `add` a flow that refunds, and a scenario that saves and then refunds | `PASS` (the new scenario is walked, and the rule holds) |
+| The same, where the new scenario refunds with no save before it | `ERROR: rules/rule-refund-needs-a-saved-order`, on the change |
+| `add` a scenario that ends `refunded` with no step that refunds | `ERROR: run-ending`, on the change |
+| `remove: [flows/flow-save-order]`, which a scenario still names | `ERROR: scenario-steps`, on the change |
+| `update: {apps/app-api: {name: Orders API, description: null}}` | `PASS` |
+| An ending of the model that fails today, and a change that does not touch it; then a change that mends it | nothing is laid on either change |
+| A rule that is broken today but not judged, because a scenario has an error; a change that only mends the scenario | nothing is laid on the change: the break was there |
+| `flow-refund-order`, and a scenario that refunds with no save before it, whose step names `flow-refund-ordr`; a change that mends the step | `ERROR: rules/rule-refund-needs-a-saved-order`, on the change (the walk cannot take a step that names no flow, so today the break was not there) |
+| An ending that fails today, and a change that makes a second ending of the same scenario fail; a step of a flow at a shared component with no `in` today, and a change that gives it one and takes it from another step of that flow | `ERROR: run-ending`, on the change, for the second ending alone; `ERROR: step-host`, on the change, for the other step (a fault at a step names it by its id) |
+| A record with an error today, and a change elsewhere that adds a scenario whose ending fails, or a connection that breaks a rule | `ERROR: run-ending`; `ERROR: rules/<id>`; each on the change (the error withholds nothing of the comparison) |
+| `update` of a rule so that it names a table that is not there; so that it holds a key of another kind; so that it looks at nothing | `ERROR: rule-ref`; `ERROR: rule-shape`; `WARN: rule-looks-at-nothing`, each on the change, with `WARN: change-rule` |
+| `update` of a rule's `must` to allow one more state; `remove` of a rule | `WARN: change-rule` alone (the rule is still well formed, or gone) |
+| `add` of a rule | no `change-rule`; what the new rule says is laid on the change |
+| A change with no `name`, or no `prompt` | `ERROR: change-input` |
+| `add: {flow/flow-x: …}`; `update: {flows/app-api: …}`; `remove: [changes/change-refund]`; `remove: [reviews/review-refund]` | `ERROR: change-path` |
+| `add` of `apps/app-api`, which is there; `update` or `remove` of a record that is not | `ERROR: change-add-exists`; `change-no-record`; neither is laid, having an error of its own |
+| `update` and `remove` of one record | `ERROR: change-twice` |
+| `update` of `name` to what it is; `description: null` on a record with no description | `WARN: change-no-effect` |
+| `status: applied`, or `rejected` with `why`; then `rejected` with no `why`, `why` with no `status`, or `status: done` | `PASS`; `ERROR: change-status` |
+| `status: applied` on a change that adds a record that is there, or one with a key its folder does not have | `PASS` (a decided change is read in its form alone) |
+| Two open changes that update `name` of `apps/app-api` to two names; then to one name | `WARN: change-same-key`, on both; nothing |
+| `changes/refund.yaml`; a key `owner` | `ERROR: change-id`; `unknown-key` |

@@ -1,0 +1,5 @@
+name: Event queue
+in: system-rides
+kind: broker
+technology: tech-rabbitmq
+description: Ride events that wait to be sent as messages.

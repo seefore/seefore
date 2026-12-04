@@ -1,0 +1,54 @@
+/* The styles of links.tsx: a link to a page among words, the marks of names and ids in a text, and
+   a name that opens its panel. */
+
+/* A link to a page among words, wherever it stands: in the ink of the words around it, with a
+   quiet underline; under the pointer, in the strong ink, and its underline in the colour of its
+   text. */
+.text-link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--line-faint);
+  text-underline-offset: var(--underline-offset);
+  transition:
+    text-decoration-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
+}
+.text-link:hover {
+  color: var(--text-strong);
+  text-decoration-color: currentColor;
+}
+
+/* A name with none, an id that names no record, and an id or a key in the text. */
+.quiet {
+  color: var(--text-quiet);
+  font-weight: var(--fw-regular);
+}
+.dangling {
+  color: var(--text-quiet);
+}
+.code {
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-small);
+  background: var(--surface-page);
+  font-family: var(--font-mono);
+  font-size: var(--fs-code-mark);
+}
+
+/* A name in a sentence is a word: it opens its panel on a click, and shows so only on hover. */
+.name-link {
+  display: inline;
+  padding: 0;
+  border-radius: var(--radius-small);
+  color: inherit;
+  text-align: inherit;
+  text-decoration: underline;
+  text-decoration-color: transparent;
+  text-underline-offset: var(--underline-offset);
+  transition:
+    text-decoration-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
+}
+.name-link:hover {
+  color: var(--text-strong);
+  text-decoration-color: var(--text-quiet);
+}

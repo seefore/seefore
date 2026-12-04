@@ -1,0 +1,245 @@
+// What a change writes, as its page shows it (src/model/diff.ts): each record with what it held
+// before and what it holds after; a list or a map of entries by the entries that differ, with one
+// entry as before at each side and the rest counted; an entry that changed by its lines that
+// differ. Before is the model as it is, for an open change and a rejected one; an applied change
+// has none. Then the model as it would be with an open change, which the pages under the change
+// are drawn on, on the sample of the demo: the answer, the scenarios the change touches, and what
+// it does to each outcome of a flow.
+import { expect, test } from 'vitest';
+import type { ModelRecord } from '../src/model/answer.ts';
+import { catalogueOf } from '../src/model/catalogue.ts';
+import { asBeforeWords, asItWouldBe, changeWrites, entriesBetween, keyWritten, linesBetween, outcomesOf, outcomesWritten, scenariosTouched } from '../src/model/diff.ts';
+import { readModel } from '../src/model/read.ts';
+import type { SourceFile } from '../src/model/read.ts';
+import { SAMPLE, SAMPLE_FILES } from '../src/ui/demo/sample.ts';
+
+/** A record's file, a line an argument. */
+const file = (path: string, ...lines: string[]): SourceFile => ({ path: `${path}.yaml`, text: `${lines.join('\n')}\n` });
+
+/** A small shop: an API that writes the orders, an old store, and a scenario of four steps. */
+const SHOP: SourceFile[] = [
+  { path: 'seefore.yaml', text: 'format: 2\nname: Shop\n' },
+  file('systems/system-shop', 'name: Shop'),
+  file('apps/app-api', 'name: API', 'in: system-shop', 'kind: service', 'description: Takes the orders.', 'technology:', '  - tech-go', '  - tech-sqlite'),
+  file('stores/store-orders', 'name: Orders', 'in: system-shop', 'kind: database'),
+  file('stores/store-old', 'name: Old orders', 'in: system-shop', 'kind: files'),
+  file('technologies/tech-go', 'name: Go'),
+  file('technologies/tech-sqlite', 'name: SQLite'),
+  file('connections/connection-api-orders', 'from: app-api', 'to: store-orders', 'access: write', 'name: Saves the order'),
+];
+
+/** The shop with one change in it, its body as lines after its name and prompt; and what the change writes, as its page shows it. */
+function written(...body: string[]) {
+  const model = readModel([...SHOP, file('changes/change-a', 'name: A change', 'prompt: Make it so.', ...body)]);
+  const catalogue = catalogueOf(model.records);
+  return changeWrites(catalogue.record('change-a') as NonNullable<ReturnType<typeof catalogue.record>>, catalogue);
+}
+
+test('a short value stands for the one before; a key the record had not has no value before', () => {
+  expect(keyWritten('description', 'Takes and keeps the orders.', { description: 'Takes the orders.' })).toEqual({ key: 'description', was: { text: 'Takes the orders.' }, now: { text: 'Takes and keeps the orders.' } });
+  expect(keyWritten('description', 'Takes the orders.', { name: 'API' })).toEqual({ key: 'description', now: { text: 'Takes the orders.' } });
+  // A value that is no string is YAML, as its file writes it; a list for a value that was none is no list of entries.
+  expect(keyWritten('external', true, { external: false })).toEqual({ key: 'external', was: { yaml: 'false' }, now: { yaml: 'true' } });
+  expect(keyWritten('technology', ['tech-go'], { technology: 'tech-go' })).toEqual({ key: 'technology', was: { text: 'tech-go' }, now: { yaml: '- tech-go' } });
+});
+
+test('a key taken out shows its value before, where there was one', () => {
+  expect(keyWritten('technology', null, { technology: ['tech-go', 'tech-sqlite'] })).toEqual({ key: 'technology', was: { yaml: '- tech-go\n- tech-sqlite' }, out: true });
+  expect(keyWritten('technology', null, { name: 'API' })).toEqual({ key: 'technology', out: true });
+});
+
+test('of a list, only the entries that differ are shown, with one entry as before at each side, and a run of two or more as before said in words', () => {
+  const before = ['flow-take-payment', 'flow-reserve-stock', 'flow-pick-items', 'flow-pack-parcel', 'flow-print-label', { flow: 'flow-book-courier', on: { 'no-slot': 'next' } }, 'flow-hand-to-courier', 'flow-thank', 'flow-close'];
+  // One changed, one put in after it, and one gone at the end.
+  const after = [...before.slice(0, 5), { flow: 'flow-book-courier', on: { 'no-slot': 'courier-not-booked' } }, { flow: 'flow-copy-to-archive', in: 'app-engine' }, 'flow-hand-to-courier', 'flow-thank'];
+  expect(entriesBetween('steps', before, after)).toEqual([
+    { asBefore: '4 steps as before' },
+    { same: '- flow-print-label' },
+    // Of the entry that changed, only the line that differs is struck and written anew.
+    { changed: [{ same: '- flow: flow-book-courier' }, { same: '  on:' }, { was: '    no-slot: next' }, { now: '    no-slot: courier-not-booked' }] },
+    { put: '- flow: flow-copy-to-archive\n  in: app-engine' },
+    { same: '- flow-hand-to-courier' },
+    { same: '- flow-thank' },
+    { gone: '- flow-close' },
+  ]);
+  // A string gone and another put in are two entries, not one that changed; one as before alone between two changes is shown, not counted.
+  expect(entriesBetween('technology', ['tech-go', 'tech-sqlite'], ['tech-go', 'tech-postgres'])).toEqual([{ same: '- tech-go' }, { gone: '- tech-sqlite' }, { put: '- tech-postgres' }]);
+  // An entry is known by the flow it names: a step written short and then long is one that changed.
+  expect(entriesBetween('steps', ['flow-a', 'flow-b'], ['flow-a', { flow: 'flow-b', in: 'app-x' }])).toEqual([{ same: '- flow-a' }, { changed: [{ was: '- flow-b' }, { now: '- flow: flow-b' }, { now: '  in: app-x' }] }]);
+  // Nothing differs: every entry is as before.
+  expect(entriesBetween('steps', ['flow-a', 'flow-b'], ['flow-a', 'flow-b'])).toEqual([{ asBefore: '2 steps as before' }]);
+});
+
+test('of a map of entries, each entry is known by its key: one renamed, one put in and one gone, the rest as before', () => {
+  const before = { ok: { name: 'Saved' }, full: { name: 'The store is full' }, slow: { name: 'No answer', set: { 'data-order': { status: 'late' } } }, lost: { name: 'Lost' } };
+  const after = { ok: { name: 'Saved' }, full: { name: 'The store is full' }, slow: { name: 'No answer in time', set: { 'data-order': { status: 'late' } } }, kept: { name: 'Kept for later' } };
+  expect(entriesBetween('outcomes', before, after)).toEqual([
+    { same: 'ok:\n  name: Saved' },
+    { same: 'full:\n  name: The store is full' },
+    { changed: [{ same: 'slow:' }, { was: '  name: No answer' }, { now: '  name: No answer in time' }, { same: '  set:' }, { same: '    data-order:' }, { same: '      status: late' }] },
+    { gone: 'lost:\n  name: Lost' },
+    { put: 'kept:\n  name: Kept for later' },
+  ]);
+  // A list for a map is no list of entries.
+  expect(entriesBetween('outcomes', before, ['ok'])).toBeUndefined();
+});
+
+test('the lines of two texts, and how a run of entries as before is said', () => {
+  expect(linesBetween('a\nb\nc', 'a\nB\nc\nd')).toEqual([{ same: 'a' }, { was: 'b' }, { now: 'B' }, { same: 'c' }, { now: 'd' }]);
+  expect([asBeforeWords(1, 'steps'), asBeforeWords(4, 'steps'), asBeforeWords(1, 'technology'), asBeforeWords(3, 'data'), asBeforeWords(2, 'access')]).toEqual(['1 step as before', '4 steps as before', '1 entry as before', '3 entries as before', '2 entries as before']);
+});
+
+const BODY = [
+  'add:',
+  '  stores/store-new:',
+  '    name: New orders',
+  '    in: system-shop',
+  '    kind: files',
+  '  connections/connection-api-new:',
+  '    from: app-api',
+  '    to: store-new',
+  '    access: write',
+  'update:',
+  '  apps/app-api:',
+  '    description: Takes and keeps the orders.',
+  '    technology:',
+  '      - tech-go',
+  '      - tech-postgres',
+  '    kind: null',
+  'remove:',
+  '  - stores/store-old',
+];
+
+test('an open change: a record added is its lines and the name it gives it, one removed the lines the model holds, and an update its keys against the model', () => {
+  expect(written(...BODY)).toEqual({
+    before: true,
+    records: [
+      { verb: 'add', path: 'stores/store-new', id: 'store-new', name: 'New orders', lines: 'name: New orders\nin: system-shop\nkind: files' },
+      // A connection with no name is known by its ends, a record the change adds by the name it gives it.
+      { verb: 'add', path: 'connections/connection-api-new', id: 'connection-api-new', name: 'API → New orders', lines: 'from: app-api\nto: store-new\naccess: write' },
+      {
+        verb: 'update',
+        path: 'apps/app-api',
+        id: 'app-api',
+        name: 'API',
+        keys: [
+          { key: 'description', was: { text: 'Takes the orders.' }, now: { text: 'Takes and keeps the orders.' } },
+          { key: 'technology', entries: [{ same: '- tech-go' }, { gone: '- tech-sqlite' }, { put: '- tech-postgres' }] },
+          { key: 'kind', was: { text: 'service' }, out: true },
+        ],
+      },
+      { verb: 'remove', path: 'stores/store-old', id: 'store-old', name: 'Old orders', lines: 'name: Old orders\nin: system-shop\nkind: files' },
+    ],
+  });
+});
+
+test('a rejected change is shown against the model as it is, as an open one; a record it names that the model has not has no value before', () => {
+  const rejected = written(...BODY, 'status: rejected', 'why: Not now.');
+  expect(rejected).toEqual({ ...written(...BODY), before: true });
+  const gone = written('update:', '  apps/app-gone:', '    description: Here.', 'remove:', '  - stores/store-gone', 'status: rejected', 'why: Not now.');
+  expect(gone.records).toEqual([
+    { verb: 'update', path: 'apps/app-gone', id: 'app-gone', name: 'app-gone', keys: [{ key: 'description', now: { text: 'Here.' } }] },
+    { verb: 'remove', path: 'stores/store-gone', id: 'store-gone', name: 'store-gone' },
+  ]);
+});
+
+test('an applied change has no before: each key is the value it wrote alone, a key taken out says only that, and a record removed has no lines', () => {
+  expect(written(...BODY, 'status: applied')).toEqual({
+    before: false,
+    records: [
+      { verb: 'add', path: 'stores/store-new', id: 'store-new', name: 'New orders', lines: 'name: New orders\nin: system-shop\nkind: files' },
+      { verb: 'add', path: 'connections/connection-api-new', id: 'connection-api-new', name: 'API → New orders', lines: 'from: app-api\nto: store-new\naccess: write' },
+      {
+        verb: 'update',
+        path: 'apps/app-api',
+        id: 'app-api',
+        name: 'API',
+        keys: [
+          { key: 'description', now: { text: 'Takes and keeps the orders.' } },
+          { key: 'technology', now: { yaml: '- tech-go\n- tech-postgres' } },
+          { key: 'kind', out: true },
+        ],
+      },
+      { verb: 'remove', path: 'stores/store-old', id: 'store-old', name: 'Old orders' },
+    ],
+  });
+});
+
+test('a change with no body writes nothing', () => {
+  expect(written()).toEqual({ before: true, records: [] });
+});
+
+// ---- the model as it would be, on the sample of the demo
+
+/** The sample, with the text of a file changed as given. */
+const sample = (path: string, change: (text: string) => string): SourceFile[] => SAMPLE_FILES.map((file) => (file.path === path ? { ...file, text: change(file.text) } : file));
+const FEE = 'changes/change-late-cancel-fee.yaml';
+
+test('the answer as it would be with an open change: the records it adds and updates as the check read them, none it removes, every other as it is, and what the check says of that model', () => {
+  const after = asItWouldBe(SAMPLE, 'change-late-cancel-fee');
+  if (after === undefined) throw new Error('The sample lays its fuller change.');
+  const ids = (records: readonly ModelRecord[]) => records.map((record) => record.id);
+  // The records it adds are there, and the line of context it removes is not; the changes and the reviews stay.
+  expect(ids(after.records)).toEqual(expect.arrayContaining(['data-fee', 'flow-check-late', 'flow-tell-billing-cancel', 'flow-charge-fee', 'rule-fee-only-when-late', 'change-late-cancel-fee', 'review-late-cancel-fee']));
+  expect(ids(after.records)).not.toContain('context-free-cancel');
+  expect(after.records).toHaveLength(SAMPLE.records.length + 5 - 1);
+  // A record it updates is as the check read it there; one it does not write is today's, the same.
+  const laid = SAMPLE.laid?.find((each) => each.change === 'change-late-cancel-fee');
+  expect(after.records.find((record) => record.id === 'scenario-cancel-a-ride')).toBe(laid?.records.find((record) => record.id === 'scenario-cancel-a-ride'));
+  expect(after.records.find((record) => record.id === 'flow-release-hold')).toBe(SAMPLE.records.find((record) => record.id === 'flow-release-hold'));
+  // In the order of their files, as the check reads them.
+  expect(after.records.map((record) => record.file)).toEqual(after.records.map((record) => record.file).sort());
+  // What the check says there: the scenario it rewrites walked anew, the rule broken today holding, its new rule holding, no error, and nothing laid.
+  expect(after.walks?.['scenario-cancel-a-ride']?.endings).toEqual({ cancelled: 2, 'cancelled-with-fee': 1, 'too-late': 1 });
+  expect(after.rulings?.['rule-no-hold-left']?.state).toBe('holds');
+  expect(after.rulings?.['rule-fee-only-when-late']?.state).toBe('holds');
+  expect(after.problems.filter((problem) => problem.severity === 'error')).toEqual([]);
+  expect(after.problems.map((problem) => `${problem.rule} ${problem.file}`)).toContain('scenario-assumes scenarios/scenario-cancel-a-ride.yaml');
+  expect([after.name, after.folder, after.laid]).toEqual(['City rides', 'city-rides', undefined]);
+});
+
+test('there is no answer as it would be with a change that is not laid: none of that id, one decided, or one with an error of its own', () => {
+  expect(asItWouldBe(SAMPLE, 'change-none')).toBeUndefined();
+  expect(asItWouldBe(SAMPLE, 'review-late-cancel-fee')).toBeUndefined();
+  const applied = { ...readModel(sample(FEE, (text) => `${text}status: applied\n`)), folder: 'city-rides' };
+  expect(asItWouldBe(applied, 'change-late-cancel-fee')).toBeUndefined();
+  const faulty = { ...readModel(sample(FEE, (text) => text.replace('  - context/context-free-cancel', '  - context/context-no-such'))), folder: 'city-rides' };
+  expect(faulty.problems.some((problem) => problem.file === FEE && problem.severity === 'error')).toBe(true);
+  expect(asItWouldBe(faulty, 'change-late-cancel-fee')).toBeUndefined();
+  // The other change is laid all the same.
+  expect(asItWouldBe(faulty, 'change-cache-sessions')?.records.some((record) => record.id === 'connection-api-sessions')).toBe(true);
+});
+
+test('the scenarios a change touches: those it writes, in the order of its body, then those that run a flow it writes, by name; none where it writes neither', () => {
+  const touched = (files: readonly SourceFile[], id: string) => {
+    const model = { ...readModel(files), folder: 'city-rides' };
+    const after = asItWouldBe(model, id);
+    return after === undefined ? undefined : scenariosTouched(catalogueOf(model.records).record(id) as ModelRecord, catalogueOf(after.records));
+  };
+  // The fuller change rewrites one scenario; the flows it adds run in that one alone.
+  expect(touched(SAMPLE_FILES, 'change-late-cancel-fee')).toEqual([{ id: 'scenario-cancel-a-ride', verb: 'update' }]);
+  expect(touched(SAMPLE_FILES, 'change-cache-sessions')).toEqual([]);
+  // A change that updates a flow alone changes each scenario that runs it, by name; one that removes a scenario removes it.
+  const small = 'changes/change-cache-sessions.yaml';
+  expect(touched(sample(small, (text) => `${text}  flows/flow-free-driver:\n    name: Free the driver\n`), 'change-cache-sessions')).toEqual([
+    { id: 'scenario-cancel-a-ride', verb: 'update' },
+    { id: 'scenario-finish-and-pay', verb: 'update' },
+  ]);
+  expect(touched(sample(small, (text) => `${text}remove:\n  - scenarios/scenario-ask-for-a-ride\n`), 'change-cache-sessions')).toEqual([{ id: 'scenario-ask-for-a-ride', verb: 'remove' }]);
+});
+
+test('the outcomes of a flow as a change would make it: each with what the change does to it, against the flow as it is, and those it takes out last; a flow with none has its one `ok`', () => {
+  const hold = { name: 'Hold the fare on the card', outcomes: { ok: { name: 'The fare is held' }, refused: { name: 'The card is refused' }, 'no-answer': { name: 'No answer' } } };
+  expect(outcomesWritten({ ...hold, outcomes: { ok: { name: 'The fare is held' }, refused: { name: 'The bank refuses the card' }, expired: { name: 'The card has expired' } } }, hold)).toEqual([
+    { id: 'ok', fields: { name: 'The fare is held' } },
+    { id: 'refused', fields: { name: 'The bank refuses the card' }, verb: 'update' },
+    { id: 'expired', fields: { name: 'The card has expired' }, verb: 'add' },
+    { id: 'no-answer', fields: { name: 'No answer' }, verb: 'remove' },
+  ]);
+  // A flow that writes no outcome has one, `ok`, named by the flow: given outcomes, the one it had is changed where they differ.
+  expect(outcomesOf({ name: 'Ask for a ride' })).toEqual([['ok', { name: 'Ask for a ride' }]]);
+  expect(outcomesWritten({ name: 'Give the fare back', outcomes: { ok: { name: 'The fare is given back' }, 'no-answer': { name: 'No answer' } } }, { name: 'Give the fare back' }).map((each) => `${each.id} ${each.verb ?? 'as before'}`)).toEqual(['ok update', 'no-answer add']);
+  expect(outcomesWritten({ name: 'Ask for a ride', at: 'app-b' }, { name: 'Ask for a ride', at: 'app-a' })).toEqual([{ id: 'ok', fields: { name: 'Ask for a ride' } }]);
+  // A flow the change adds has none before: each of its outcomes is added.
+  expect(outcomesWritten(hold, undefined).map((each) => each.verb)).toEqual(['add', 'add', 'add']);
+});

@@ -1,0 +1,7 @@
+name: Save the hold
+at: app-billing
+create: connection-billing-holds
+data: data-hold
+outcomes:
+  ok:
+    name: The hold is saved

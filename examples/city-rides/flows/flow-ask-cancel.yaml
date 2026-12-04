@@ -1,0 +1,4 @@
+name: Ask to cancel the ride
+at: app-rider
+send: connection-rider-app-api
+data: data-ride

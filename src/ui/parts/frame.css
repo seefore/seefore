@@ -1,0 +1,310 @@
+/* The styles of frame.tsx: the window, a sidebar that floats inside it, the place a page takes
+   there, a transparent toolbar row on a fade, and the page beside them; in a narrow window, the
+   sidebar folded away, the drawer it opens into over the page, and the button that opens it. */
+.app-shell {
+  position: relative;
+  min-height: 100dvh;
+  isolation: isolate;
+}
+.app-fade {
+  position: fixed;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 76px;
+  z-index: 15;
+  pointer-events: none;
+  background: var(--bg-fade);
+}
+/* The link to skip to the page: out of sight above the window, and in sight only while a key has
+   brought it the focus, on the fill of where one stands with the ink that goes on it. */
+.skip-link {
+  position: fixed;
+  top: -80px;
+  left: 16px;
+  z-index: 100;
+  padding: var(--space-4) var(--space-6);
+  background: var(--current);
+  color: var(--on-current);
+  border-radius: var(--radius-card);
+}
+.skip-link:focus-visible {
+  top: 12px;
+}
+
+/* The sidebar floats inside the window on every side. */
+.desktop-sidebar {
+  position: fixed;
+  top: var(--sidebar-inset);
+  bottom: var(--sidebar-inset);
+  left: var(--sidebar-inset);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  width: var(--sidebar-width);
+  padding: var(--space-5) var(--space-4) var(--space-4);
+  overflow-y: auto;
+  border-radius: var(--radius-panel);
+  background: var(--surface-panel);
+  border: 1px solid var(--border-panel);
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  width: fit-content;
+  padding: var(--space-2) var(--space-5) var(--space-7);
+  color: var(--text-strong);
+}
+.brand > span {
+  font-family: var(--font-sans);
+  font-size: var(--fs-heading);
+  font-weight: var(--fw-bold);
+  line-height: 1;
+  letter-spacing: -0.035em;
+  color: var(--text-strong);
+}
+.brand-dot {
+  color: var(--accent);
+}
+/* The tool's name with the project's beside it, on one line. */
+.brand-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-2) var(--space-5) var(--space-7);
+}
+.brand-row .brand {
+  flex: none;
+  padding: 0;
+}
+.brand-project {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-sans);
+  font-size: var(--fs-body);
+  font-weight: var(--fw-medium);
+  line-height: 1;
+  color: var(--text-quiet);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sidebar-navigation {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: var(--space-1);
+  padding: 0;
+}
+.nav-link {
+  display: flex;
+  position: relative;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: 32px;
+  padding: var(--space-2) var(--space-5);
+  border-radius: var(--radius-button);
+  color: var(--text-strong);
+  font-size: var(--fs-body);
+  font-weight: var(--fw-medium);
+}
+.nav-link:hover {
+  background: var(--surface-hover);
+  color: var(--text-strong);
+}
+.nav-link.active {
+  background: var(--surface-selected);
+  color: var(--text-strong);
+  font-weight: var(--fw-semibold);
+}
+.nav-link > svg {
+  width: 16px;
+  height: 16px;
+  color: var(--text-quiet);
+}
+.nav-link.active > svg {
+  color: currentColor;
+}
+/* The name takes the room the row has, so that what comes after it, as a dot, stands at the end. */
+.nav-link .nav-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The dot an entry may hold: red while a rule is broken, else yellow. Where it stands is its
+   row's to say. */
+.nav-dot {
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-round);
+}
+.nav-dot-broken {
+  background: var(--danger-solid);
+}
+.nav-dot-not-judged {
+  background: var(--warning-solid);
+}
+
+/* Where a page takes the sidebar in the place of the navigation, as a scenario or a change, what
+   it puts there stands closer under the name. While a scenario is read the sidebar is wider, and
+   its steps scroll by themselves under the name, in their place. */
+.app-shell-side .brand-row {
+  padding-bottom: var(--space-5);
+}
+.app-shell-reading {
+  --sidebar-width: 340px;
+}
+.app-shell-reading .desktop-sidebar {
+  overflow: hidden;
+  padding-bottom: 0;
+}
+/* The place a page fills is as wide as the sidebar: what fills it keeps its own room at the
+   sides. */
+.sidebar-slot {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  margin: 0 calc(-1 * var(--space-4));
+}
+/* Its head: the name of what fills it, whole, in line with the model's name, over a hairline. */
+.sidebar-head {
+  margin: 0 var(--space-7) var(--space-4);
+  padding: var(--space-2) 0 var(--space-5);
+  border-bottom: 1px solid var(--border-hairline);
+}
+.sidebar-title {
+  font-size: var(--fs-section);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-section);
+  letter-spacing: -0.01em;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+/* Under the name, quietly, what the thing is read on where that is not the model of today: so a
+   scenario under a change. */
+.sidebar-under {
+  margin-top: var(--space-2);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--text-quiet);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+/* The entries of a page that has pages of its own, as a change, in line with those of the
+   navigation; and the way back at the foot, under a hairline as long as that of the head. */
+.side-navigation {
+  margin: 0 var(--space-4);
+}
+.side-back {
+  margin: var(--space-7) var(--space-4) 0;
+}
+.side-back::before {
+  content: '';
+  display: block;
+  margin: 0 var(--space-5) var(--space-4);
+  border-top: 1px solid var(--border-hairline);
+}
+
+/* The page beside the sidebar and its toolbar row. */
+.app-inset {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  min-width: 0;
+  margin-left: calc(var(--sidebar-width) + 2 * var(--sidebar-inset));
+}
+.top-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: var(--toolbar-height);
+  padding: var(--sidebar-inset) var(--content-gutter) 0;
+  background: transparent;
+}
+/* The place of the way back, in the top bar. */
+.header-slot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.history-divider {
+  flex-shrink: 0;
+  width: 1px;
+  height: 16px;
+  margin: 0 var(--space-2);
+  background: var(--border-hairline);
+}
+.page-content {
+  flex: 1;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: var(--space-9) var(--content-gutter) var(--space-11);
+  outline: none;
+}
+/* The page takes the focus when something on it that cannot hold it is clicked. It shows no
+   ring for it, also after a key such as Escape is pressed: a ring round the whole page says
+   nothing. */
+main.page-content:focus-visible {
+  outline: none;
+}
+
+/* In a narrow window the sidebar is folded away: it is not drawn, and the page takes the whole
+   width. Opened, it is drawn over the page at the left, as a drawer, as wide as it is in its
+   place but never so wide that no strip of the page is left beside it to click; it slides in,
+   and the page behind it is dimmed. */
+.app-shell-folded .app-inset {
+  margin-left: 0;
+}
+.sidebar-folded {
+  display: none;
+}
+.sidebar-drawer {
+  width: min(var(--sidebar-width), 100vw - 2 * var(--sidebar-inset) - 40px);
+  box-shadow: var(--shadow-float);
+  animation: sidebar-in var(--duration-fast) var(--ease);
+}
+.sidebar-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 29;
+  background: var(--scrim);
+  animation: scrim-in var(--duration-fast) var(--ease);
+}
+@keyframes sidebar-in {
+  from {
+    transform: translateX(calc(-100% - var(--sidebar-inset)));
+  }
+}
+@keyframes scrim-in {
+  from {
+    opacity: 0;
+  }
+}
+/* The button that opens it: the dot of the navigation, where an entry holds one, at the top right
+   of the icon. */
+.drawer-button {
+  position: relative;
+}
+.drawer-dot {
+  position: absolute;
+  top: 5px;
+  right: 6px;
+  display: flex;
+}
+
+@media (max-width: 1200px) {
+  :root {
+    --sidebar-width: 232px;
+  }
+}

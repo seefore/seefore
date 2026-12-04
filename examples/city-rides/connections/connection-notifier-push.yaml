@@ -1,0 +1,4 @@
+from: app-notifier
+to: system-push
+name: Sends messages to phones through
+data: data-event

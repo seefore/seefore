@@ -1,0 +1,6 @@
+name: Matching service
+in: system-rides
+kind: service
+technology: tech-go
+repository: repo-services
+description: Finds a free driver near the rider, and offers the ride.

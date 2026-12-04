@@ -1,0 +1,8 @@
+kind: state
+name: A hold is charged only once it is held.
+change:
+  data-hold: status
+to: charged
+must:
+  data-hold:
+    status: held

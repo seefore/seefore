@@ -1,0 +1,23 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "format": {
+      "type": "number",
+      "const": 2,
+      "description": "The format of the model: 2. A model of the earlier format says 1."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "The name of the model, one line of 1 to 100 characters."
+    }
+  },
+  "required": [
+    "format",
+    "name"
+  ],
+  "additionalProperties": false,
+  "description": "The marker at the top of a model: `format: 2` and the name of the model."
+}

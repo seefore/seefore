@@ -1,0 +1,6 @@
+name: Ride event
+description: What happened to a ride, put on the queue for the Notifier to send as a message.
+states:
+  status:
+    - queued
+    - sent

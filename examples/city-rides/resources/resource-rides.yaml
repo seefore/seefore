@@ -1,0 +1,4 @@
+name: Rides
+in: store-db
+kind: table
+description: One row a ride, from the ask to its end.

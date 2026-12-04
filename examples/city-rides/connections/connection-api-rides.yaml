@@ -1,0 +1,5 @@
+from: app-api
+to: resource-rides
+name: Keeps rides in
+access: read-write
+data: data-ride

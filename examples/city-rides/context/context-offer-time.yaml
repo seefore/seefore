@@ -1,0 +1,3 @@
+must: An offer waits at most 15 seconds for a driver's answer, then goes to the next driver.
+why: Riders give up when no driver takes the ride within two minutes, as the first month in the city showed.
+about: component-offers

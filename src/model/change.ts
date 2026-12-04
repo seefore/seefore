@@ -1,0 +1,87 @@
+import { FOLDER_NAMES, idFits, ofModel } from './folders.ts';
+
+/**
+ * A change of `spec/types/change.md` as the model sees it: the record each of its paths names,
+ * and the model as it would be with the change laid over it. A change is no record of the model,
+ * so it is laid over the records alone: no change and no review is in what it makes.
+ */
+
+/** The fields of a record, as its file holds them. */
+type Fields = Readonly<Record<string, unknown>>;
+
+const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The record a path of a change names, as `apps/app-ledger`: its folder and its id, when the path is one. */
+export function pathOf(path: string): { folder: string; id: string } | undefined {
+  const [folder, id, ...rest] = path.split('/');
+  if (rest.length > 0 || folder === undefined || id === undefined || !ofModel(folder) || !FOLDER_NAMES.includes(folder) || !idFits(folder, id)) return undefined;
+  return { folder, id };
+}
+
+/** What a change writes: each record it adds and updates, by its path, and each it removes. */
+export type Written = { verb: 'add' | 'update' | 'remove'; path: string; folder: string; id: string };
+
+/** The records a change names, in the order of its body: `add`, `update`, `remove`. A path that names no record is left out; the check tells it. */
+export function writtenBy(change: Fields): Written[] {
+  const keys = (value: unknown) => (isMap(value) ? Object.keys(value) : []);
+  const paths: ['add' | 'update' | 'remove', string][] = [
+    ...keys(change['add']).map((path): ['add', string] => ['add', path]),
+    ...keys(change['update']).map((path): ['update', string] => ['update', path]),
+    ...(Array.isArray(change['remove']) ? change['remove'] : []).filter((path): path is string => typeof path === 'string').map((path): ['remove', string] => ['remove', path]),
+  ];
+  return paths.flatMap(([verb, path]) => {
+    const record = pathOf(path);
+    return record === undefined ? [] : [{ verb, path, ...record }];
+  });
+}
+
+/**
+ * The records as they would be with a change, by id: what it adds, whole; what it updates, with
+ * each key it writes replaced whole, and taken out where it writes `null`; what it removes, gone.
+ * The records given are not changed.
+ */
+export function layOver(records: ReadonlyMap<string, Fields>, change: Fields): Map<string, Fields> {
+  const after = new Map(records);
+  const add = isMap(change['add']) ? change['add'] : {};
+  const update = isMap(change['update']) ? change['update'] : {};
+  for (const { verb, path, id } of writtenBy(change)) {
+    if (verb === 'remove') after.delete(id);
+    else if (verb === 'add') after.set(id, isMap(add[path]) ? add[path] : {});
+    else {
+      const merged: Record<string, unknown> = { ...(records.get(id) ?? {}) };
+      for (const [key, value] of Object.entries(isMap(update[path]) ? update[path] : {})) {
+        if (value === null) delete merged[key];
+        else merged[key] = value;
+      }
+      after.set(id, merged);
+    }
+  }
+  return after;
+}
+
+/**
+ * Whether an address of a review names something in these records: the path of a record; an
+ * outcome of a flow, as `flows/<id>#<outcome>`, where a flow that lists none has `ok`; an ending
+ * or a step of a scenario, as `scenarios/<id>#<ending>` or `#<step>`, by the step's id; or `need`.
+ */
+export function names(records: ReadonlyMap<string, Fields>, address: string): boolean {
+  if (address === 'need') return true;
+  const [path = '', part, ...rest] = address.split('#');
+  const record = pathOf(path);
+  const fields = record === undefined ? undefined : records.get(record.id);
+  if (fields === undefined || rest.length > 0) return false;
+  if (part === undefined) return true;
+  if (record?.folder === 'flows') return Object.hasOwn(isMap(fields['outcomes']) ? fields['outcomes'] : { ok: {} }, part);
+  if (record?.folder === 'scenarios') return (isMap(fields['ends']) && Object.hasOwn(fields['ends'], part)) || partsOf(fields).steps.includes(part);
+  return false;
+}
+
+/** What an address may name after `#` in a record: the outcomes of a flow; the endings and the step ids of a scenario. */
+export function partsOf(fields: Fields): { outcomes: string[]; ends: string[]; steps: string[] } {
+  const steps = (Array.isArray(fields['steps']) ? fields['steps'] : []).flatMap((step): string[] => {
+    if (typeof step === 'string') return [step];
+    const id = isMap(step) ? (step['id'] ?? step['flow']) : undefined;
+    return typeof id === 'string' ? [id] : [];
+  });
+  return { outcomes: Object.keys(isMap(fields['outcomes']) ? fields['outcomes'] : { ok: {} }), ends: Object.keys(isMap(fields['ends']) ? fields['ends'] : {}), steps };
+}

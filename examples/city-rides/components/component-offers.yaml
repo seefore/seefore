@@ -1,0 +1,4 @@
+name: Ride offers
+in: app-matching
+technology: tech-go
+description: Offers the ride to one driver after another, until one takes it.

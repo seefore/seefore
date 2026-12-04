@@ -1,0 +1,3 @@
+name: Maps service
+description: The outside service that finds the way between two places, and what a ride on it costs.
+external: true

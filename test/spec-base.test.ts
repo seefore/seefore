@@ -1,0 +1,195 @@
+// The golden rows of spec/01-base.md, each a test: the marker, the files, and the base rules.
+import { expect, test } from 'vitest';
+import { changeMark } from '../src/model/mark.ts';
+import { goldenModel, read, told, verdict } from './golden.ts';
+
+const SHOP = { 'system-shop': { name: 'Shop' } };
+
+test('`seefore.yaml` (`format: 2`, `name: Shop`) + plain YAML record: PASS', () => {
+  expect(verdict(SHOP)).toEqual(['PASS']);
+  expect(read(SHOP)).toMatchObject({ name: 'Shop', records: [{ kind: 'systems', id: 'system-shop', file: 'systems/system-shop.yaml', fields: { name: 'Shop' } }] });
+});
+
+test('a model folder with no `seefore.yaml`: marker-missing', () => {
+  expect(verdict(SHOP, false, null)).toEqual(['ERROR: marker-missing']);
+});
+
+test('`format: "2"`, or `format: 3`: marker-format', () => {
+  expect(verdict(SHOP, false, 'format: "2"\nname: Shop\n')).toEqual(['ERROR: marker-format']);
+  expect(verdict(SHOP, false, 'format: 3\nname: Shop\n')).toEqual(['ERROR: marker-format']);
+});
+
+test('`format: 1`: marker-format, the earlier format', () => {
+  const problems = read(SHOP, 'format: 1\nname: Shop\n').problems;
+  expect(problems.map((problem) => problem.rule)).toEqual(['marker-format']);
+  expect(problems[0]?.fix).toContain('the earlier format');
+});
+
+test('a marker of format 1, or one that does not read, beside records of that format: marker-format alone, and no record is read', () => {
+  const old = { 'owners/owner-team.yaml': { name: 'Team' }, 'app-api': { name: 'API', in: 'system-shop', owner: 'owner-team' } };
+  for (const marker of ['format: 1\nname: Shop\n', 'format: [\n']) {
+    expect(verdict(old, true, marker)).toEqual(['ERROR: marker-format']);
+    expect(read(old, marker).records).toEqual([]);
+  }
+});
+
+test('a file with a comment, an anchor or a key twice: yaml-strict', () => {
+  for (const text of ['name: Shop # a note\n', 'name: &shop Shop\n', 'name: Shop\nname: Shop\n']) expect(verdict({ 'systems/system-shop.yaml': text }), text).toEqual(['ERROR: yaml-strict']);
+});
+
+test('a key `1: x` or `true: x`, or a `%YAML 1.2` directive: yaml-strict', () => {
+  for (const text of ['name: Shop\n1: x\n', 'name: Shop\ntrue: x\n', '%YAML 1.2\n---\nname: Shop\n']) expect(verdict({ 'systems/system-shop.yaml': text }), text).toEqual(['ERROR: yaml-strict']);
+});
+
+test('`flow/flow-pay.yaml`, or `notes/todo.yaml`: unknown-folder', () => {
+  expect(verdict({ ...SHOP, 'flow/flow-pay.yaml': { name: 'Pay' } })).toEqual(['ERROR: unknown-folder']);
+  expect(verdict({ ...SHOP, 'notes/todo.yaml': { name: 'Todo' } })).toEqual(['ERROR: unknown-folder']);
+});
+
+test('`technologies/tech-go.yaml` and `data/data-receipt.yaml`, which no other record names: record-unused, for each', () => {
+  const problems = read({ ...SHOP, 'tech-go': { name: 'Go' }, 'data-receipt': { name: 'Receipt' } }).problems;
+  expect(problems.map((problem) => `${problem.severity} ${problem.rule} ${problem.record}`)).toEqual(['info record-unused data-receipt', 'info record-unused tech-go']);
+});
+
+test('an app whose component alone a connection names, and a store whose table alone one names: PASS; then a second component of that app, which none names: part-alone', () => {
+  const model = {
+    ...SHOP,
+    'person-shopper': { name: 'Shopper' },
+    'app-web': { name: 'Web', in: 'system-shop', kind: 'service' },
+    'component-cart': { name: 'Cart', in: 'app-web' },
+    'store-db': { name: 'Database', in: 'system-shop', kind: 'database' },
+    'resource-orders': { name: 'Orders', in: 'store-db', kind: 'table' },
+    'connection-shopper-cart': { from: 'person-shopper', to: 'component-cart' },
+    'connection-cart-orders': { from: 'component-cart', to: 'resource-orders', access: 'write' },
+  };
+  expect(verdict(model, true)).toEqual(['PASS']);
+  const alone = read({ ...model, 'component-mailer': { name: 'Mailer', in: 'app-web' } }).problems;
+  expect(alone.map((problem) => `${problem.severity} ${problem.rule} ${problem.record}`)).toEqual(['info part-alone component-mailer']);
+});
+
+test('a record with the key `color: red`: unknown-key', () => {
+  expect(verdict({ 'system-shop': { name: 'Shop', color: 'red' } })).toEqual(['ERROR: unknown-key']);
+});
+
+test('`name: " Stripe "`, `name: "Line 1\\nLine 2"`, `description: "   "`: string-format', () => {
+  for (const text of ['name: " Stripe "\n', 'name: "Line 1\\nLine 2"\n', 'name: Stripe\ndescription: "   "\n']) expect(verdict({ 'systems/system-stripe.yaml': text }), text).toEqual(['ERROR: string-format']);
+});
+
+test('`name: "Line 1\\u2028Line 2"` or `name: "Line 1\\u0085Line 2"`: string-format, each breaks a line', () => {
+  for (const text of ['name: "Line 1\\u2028Line 2"\n', 'name: "Line 1\\u0085Line 2"\n']) expect(verdict({ 'systems/system-stripe.yaml': text }), text).toEqual(['ERROR: string-format']);
+});
+
+test('`add: {}` or `update: {apps/app-api: {}}` in a change; `points: {}` in a review: list-unique, an empty map', () => {
+  const change = (body: Record<string, unknown>) => ({ name: 'A change', prompt: 'Make it so.', ...body });
+  const app = { 'app-api': { name: 'API', in: 'system-shop', kind: 'service' } };
+  expect(verdict({ ...SHOP, ...app, 'change-x': change({ add: {} }) })).toEqual(['ERROR: list-unique']);
+  expect(verdict({ ...SHOP, ...app, 'change-x': change({ update: { 'apps/app-api': {} } }) })).toEqual(['ERROR: list-unique']);
+  const input = change({});
+  expect(verdict({ ...SHOP, 'change-x': input, 'review-x': { read: changeMark(input), points: {} } })).toEqual(['ERROR: list-unique']);
+});
+
+test('`to: [burned, burned]` or `by: [read, read]` in a rule; a `trigger` or an `init` list with one item twice; a state map with a tag twice: list-unique, an item twice; an empty list of tags: state-ref', () => {
+  const rule = (body: Record<string, unknown>) => verdict({ ...goldenModel(), 'rule-a': { name: 'A rule', ...body } });
+  expect(rule({ kind: 'state', change: { 'data-voucher': 'status' }, to: ['burned', 'burned'], must: { 'data-voucher': { status: 'locked' } } })).toEqual(['ERROR: list-unique']);
+  expect(rule({ kind: 'place', data: 'data-voucher', at: 'resource-vouchers', by: ['read', 'read'], never: true })).toEqual(['ERROR: list-unique']);
+  const scenario = (change: (s: Record<string, unknown>, steps: unknown[]) => void) => {
+    const m = goldenModel();
+    change(m['scenario-pay'], m['scenario-pay']['steps'] as unknown[]);
+    return m;
+  };
+  // Two state maps that say the same with their Data in another order are one item.
+  const both = { 'data-voucher': { status: 'locked' }, 'data-card': { status: 'active' } };
+  const turned = { 'data-card': { status: 'active' }, 'data-voucher': { status: 'locked' } };
+  expect(rule({ kind: 'state', change: { 'data-voucher': 'status' }, to: 'burned', must: [both, turned] })).toEqual(['ERROR: list-unique']);
+  const trigger = scenario((s) => (s['trigger'] = [s['trigger'], s['trigger']]));
+  expect(verdict(trigger)).toEqual(['ERROR: list-unique']);
+  // A mapping twice is said as the same as one before it, at its place.
+  expect(read(trigger).problems.find((problem) => problem.rule === 'list-unique')?.message).toBe('The second trigger is the same as an item before it. Keep one.');
+  expect(verdict(scenario((s) => (s['init'] = [{ 'data-card': { status: 'active' } }, { 'data-card': { status: 'active' } }])))).toEqual(['ERROR: list-unique']);
+  const when = (status: unknown) => scenario((_, steps) => (steps[4] = { flow: 'flow-burn', when: { 'data-payment': { status } }, on: { ok: 'paid' } }));
+  expect(verdict(when(['approved', 'approved']))).toEqual(['ERROR: list-unique']);
+  expect(verdict(when([]))).toEqual(['ERROR: state-ref']);
+});
+
+test('two files of one id: id-unique', () => {
+  expect(verdict({ ...SHOP, 'apps/app-api.yaml': { name: 'API', in: 'system-shop', kind: 'service' }, 'stores/app-api.yaml': { name: 'API', in: 'system-shop', kind: 'database' } })).toContain('ERROR: id-unique');
+});
+
+test('`apps/app-api.yaml` beside `rules/app-api.yaml`, and a connection to `app-api`: id-unique at both files, and rule-id; the connection is not faulted, and every rule is not-judged', () => {
+  const model = {
+    ...SHOP,
+    'person-shopper': { name: 'Shopper' },
+    'apps/app-api.yaml': { name: 'API', in: 'system-shop', kind: 'service' },
+    'rules/app-api.yaml': { kind: 'shape', name: 'Named as the app is', never: { kind: 'topic' } },
+    'connection-shopper-api': { from: 'person-shopper', to: 'app-api' },
+  };
+  expect(told(model).sort()).toEqual(['id-unique apps/app-api.yaml', 'id-unique rules/app-api.yaml', 'rule-id rules/app-api.yaml']);
+  expect(read(model).rulings).toEqual({ 'app-api': { state: 'not-judged', breaks: [], debt: [] } });
+});
+
+test('`stores/store-bad.yaml` that does not read, and a connection to `store-bad`: yaml-strict alone, the file still holds its id', () => {
+  const model = { ...SHOP, 'app-api': { name: 'API', in: 'system-shop', kind: 'service' }, 'stores/store-bad.yaml': 'name: [\n', 'connection-api-bad': { from: 'app-api', to: 'store-bad', access: 'write' } };
+  expect(told(model)).toEqual(['yaml-strict stores/store-bad.yaml']);
+});
+
+test('`people/shopper.yaml`, and a connection from `shopper`: person-id alone, the record is read', () => {
+  const model = { ...SHOP, 'app-api': { name: 'API', in: 'system-shop', kind: 'service' }, 'people/shopper.yaml': { name: 'Shopper' }, 'connection-shopper-api': { from: 'shopper', to: 'app-api' } };
+  expect(told(model)).toEqual(['person-id people/shopper.yaml']);
+});
+
+test('`apps/app-api.yaml` with `colour: red` and `in: system-shopp`: unknown-key alone; app-in once the key is mended', () => {
+  expect(verdict({ ...SHOP, 'app-api': { name: 'API', in: 'system-shopp', kind: 'service', colour: 'red' } })).toEqual(['ERROR: unknown-key']);
+  expect(verdict({ ...SHOP, 'app-api': { name: 'API', in: 'system-shopp', kind: 'service' } })).toEqual(['ERROR: app-in']);
+});
+
+test('a record with a fault of its own form brings no fault to what names it: a Data with a tag twice leaves the flows that set it alone', () => {
+  const model = {
+    ...SHOP,
+    'app-api': { name: 'API', in: 'system-shop', kind: 'service' },
+    'data-order': { name: 'Order', states: { status: ['saved', 'saved'] } },
+    'flow-save': { name: 'Save', at: 'app-api', outcomes: { ok: { name: 'Saved', set: { 'data-order': { status: 'saved' } } } } },
+    'feature-ordering': { name: 'Ordering' },
+    'scenario-order': { name: 'Order', feature: 'feature-ordering', steps: ['flow-save'] },
+  };
+  expect(told(model)).toEqual(['data-states data/data-order.yaml']);
+});
+
+test('a value of the wrong kind is told under the rule of its field: `in` of an app, a description, the endings, the outcomes', () => {
+  const app = { 'app-api': { name: 'API', in: 'system-shop', kind: 'service' } };
+  expect(verdict({ ...SHOP, 'app-api': { name: 'API', in: 5, kind: 'service' } })).toEqual(['ERROR: app-in']);
+  expect(verdict({ ...SHOP, 'system-stock': { name: 'Stock', description: 5 } })).toEqual(['ERROR: string-format']);
+  expect(verdict({ ...SHOP, ...app, 'flow-x': { name: 'X', at: 'app-api', outcomes: ['ok'] } })).toEqual(['ERROR: flow-outcomes']);
+  expect(verdict({ ...SHOP, ...app, 'feature-f': { name: 'F' }, 'flow-x': { name: 'X', at: 'app-api' }, 'scenario-x': { name: 'X', feature: 'feature-f', steps: ['flow-x'], ends: ['done'] } })).toEqual(['ERROR: ending-form']);
+});
+
+// ---- carried from the release before v1: the fixes that teach, which no row of spec/ says, since they hold no meaning of the model
+
+test('the fix of an id that does not fit its folder is the command that renames it; one with another folder’s word may be a file to move', () => {
+  const fixOf = (files: Record<string, string | Record<string, unknown>>, rule: string) => read({ ...SHOP, ...files }).problems.find((problem) => problem.rule === rule);
+  expect(fixOf({ 'apps/monitoring.yaml': { name: 'Monitoring', in: 'system-shop', kind: 'service' } }, 'app-id')?.fix).toBe('Run `seefore rename monitoring app-monitoring`: it renames the file and every place that names it.');
+  expect(fixOf({ 'apps/store-front.yaml': { name: 'Store front', in: 'system-shop', kind: 'service' } }, 'app-id')).toMatchObject({
+    message: 'The id `store-front` begins with `store-`, the word of `stores/`, and the file is in `apps/`: an id there is `app-<name>`.',
+    fix: 'If it is an app, run `seefore rename store-front app-store-front`. If it is a store, move the file to `stores/`.',
+  });
+  expect(fixOf({ 'technologies/tech.yaml': { name: 'Tech' } }, 'tech-id')?.fix).toBe('Give it a name after the word: run `seefore rename tech tech-<name>`.');
+  // Two files hold the id: the command names it by its path. An id of bad form, and a change, are renamed by hand.
+  expect(fixOf({ 'people/clerk.yaml': { name: 'Clerk' }, 'technologies/clerk.yaml': { name: 'Clerk' } }, 'person-id')?.fix).toBe('Run `seefore rename people/clerk person-clerk`: it renames the file and every place that names it.');
+  expect(fixOf({ 'apps/App-Api.yaml': { name: 'API', in: 'system-shop', kind: 'service' } }, 'app-id')?.fix).toBe('Rename the file to `app-<name>.yaml`.');
+  expect(fixOf({ 'changes/refund.yaml': { name: 'Refund', prompt: 'Refund it.' } }, 'change-id')?.fix).toBe('Rename the file to `change-<name>.yaml`.');
+});
+
+test('fixes that teach: an app in an app becomes a component of its host; a store in `via` becomes one connection to it from each side; a store in a store puts both in the system', () => {
+  const model = read({
+    ...SHOP,
+    'app-api': { name: 'API', in: 'system-shop', kind: 'service' },
+    'app-web': { name: 'Web', in: 'app-api', kind: 'browser' },
+    'store-orders': { name: 'Orders', in: 'system-shop', kind: 'database' },
+    'store-jobs': { name: 'Jobs', in: 'store-orders', kind: 'kv' },
+    'connection-web-api': { from: 'app-web', to: 'app-api', via: ['store-orders'] },
+  });
+  const said = (rule: string) => model.problems.find((problem) => problem.rule === rule);
+  expect(said('app-in')).toMatchObject({ message: '`in` names `app-api`, which is an app: it names a system. An app is in a system, not in another app.', fix: 'If it runs only inside the host, write it as a component of the host. If it runs on its own, put both apps in the system.' });
+  expect(said('store-in')).toMatchObject({ message: '`in` names `store-orders`, which is a store: it names a system or an app. A store is never in a store.' });
+  expect(said('store-in')?.fix).toContain('Put both stores in the system.');
+  expect(said('connection-via')?.fix).toBe('Write one connection to the store from each side, and take it out of `via`.');
+});

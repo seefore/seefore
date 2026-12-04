@@ -1,0 +1,499 @@
+// The golden rows of context, change, review and the form of a rule, each a test: those held on the
+// records alone, and those that lay a change over the model and tell at the change what the model
+// would say with it. The states a rule is judged to be in are in spec-rules.test.ts.
+import { expect, test } from 'vitest';
+import { changeMark } from '../src/model/mark.ts';
+import { goldenModel, read, told, verdict, verdictBut } from './golden.ts';
+import type { Files } from './golden.ts';
+
+const each = (expected: string[], ...models: Files[]) => {
+  for (const model of models) expect(verdict(model), JSON.stringify(model)).toEqual(expected);
+};
+
+// ---- context.md
+
+const PARTS = { 'system-shop': { name: 'Shop' }, 'app-api': { name: 'API', in: 'system-shop', kind: 'service' }, 'store-db': { name: 'DB', in: 'system-shop', kind: 'database' }, 'data-order': { name: 'Order' } };
+const LINE = (fields: Record<string, unknown>) => ({ ...PARTS, 'context-a': fields });
+
+test('context: a line that binds, one that decides, and lines about records: PASS', () => {
+  each(['PASS'], LINE({ must: 'Nothing is deployed in the 30 minutes before a sale opens.', why: 'A deploy once took the shop down as a sale began.' }));
+  each(['PASS'], LINE({ prefer: 'A new store is a PostgreSQL database.', why: 'The team runs one kind of database. It yields where a search needs another.' }));
+  each(['PASS'], LINE({ must: 'A line.', why: 'A reason.', about: 'app-api' }), LINE({ must: 'A line.', why: 'A reason.', about: ['data-order', 'store-db'] }));
+});
+
+test('context: `must` beside `prefer`, or neither: context-line; no `why`: context-why', () => {
+  each(['ERROR: context-line'], LINE({ must: 'A line.', prefer: 'Another.', why: 'A reason.' }), LINE({ why: 'A reason.' }));
+  each(['ERROR: context-why'], LINE({ must: 'A line.' }));
+});
+
+test('context: `about` a record that is not there, a flow, or a rule: context-about', () => {
+  const more = { 'flow-save-order': { name: 'Save the order', at: 'app-api' }, 'rule-order-in-its-table': { kind: 'shape', name: 'A rule', never: { kind: 'topic' } } };
+  for (const about of ['app-no-such', 'flow-save-order', 'rule-order-in-its-table']) expect(verdictBut({ ...more, ...LINE({ must: 'A line.', why: 'A reason.', about }) }, ['WARN: flow-unused']), about).toEqual(['ERROR: context-about']);
+});
+
+test('context: one sentence in two files, in another case and with two spaces: context-twice', () => {
+  each(['ERROR: context-twice'], { ...LINE({ prefer: 'A new store is a PostgreSQL database.', why: 'One kind.' }), 'context-b': { must: 'a new  store is a postgresql database.', why: 'One kind.' } });
+});
+
+test('context: `system`, `name` or `until`: unknown-key; `context/eu-data.yaml`: context-id; `must` over two lines or of 301 characters: string-format', () => {
+  each(['ERROR: unknown-key'], LINE({ must: 'A line.', why: 'A reason.', system: 'system-shop' }), LINE({ must: 'A line.', why: 'A reason.', name: 'A line' }), LINE({ must: 'A line.', why: 'A reason.', until: '2028-12' }));
+  each(['ERROR: context-id'], { 'context/eu-data.yaml': { must: 'A line.', why: 'A reason.' } });
+  each(['ERROR: string-format'], LINE({ must: 'One line\nand a second', why: 'A reason.' }), LINE({ must: 'a'.repeat(301), why: 'A reason.' }));
+});
+
+test('context: twelve lines: PASS; thirteen: context-many', () => {
+  const lines = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, at) => [`context-line-${at + 1}`, { must: `Sentence ${at + 1}.`, why: 'A reason.' }]));
+  each(['PASS'], lines(12));
+  each(['WARN: context-many'], lines(13));
+});
+
+// ---- change.md
+
+/** The model of the Golden Cases of change.md: an order saved by the API, a scenario that ends with it saved, and a rule of state. */
+const ORDERS = {
+  'feature-ordering': { name: 'Ordering' },
+  'system-shop': { name: 'Shop' },
+  'app-api': { name: 'Order API', in: 'system-shop', kind: 'service', description: 'Takes orders.' },
+  'store-db': { name: 'Database', in: 'system-shop', kind: 'database' },
+  'resource-orders': { name: 'Orders', in: 'store-db', kind: 'table' },
+  'connection-api-orders': { from: 'app-api', to: 'resource-orders', access: 'read-write', data: 'data-order' },
+  'data-order': { name: 'Order', states: { status: ['saved', 'refunded'] } },
+  'flow-save-order': { name: 'Save the order', at: 'app-api', create: 'connection-api-orders', outcomes: { ok: { name: 'Saved', set: { 'data-order': { status: 'saved' } } } } },
+  'scenario-order': { name: 'Place an order', feature: 'feature-ordering', steps: [{ flow: 'flow-save-order', on: { ok: 'placed' } }], ends: { placed: { name: 'The order is saved.', require: { 'data-order': { status: 'saved' } } } } },
+  'rule-refund-needs-a-saved-order': { kind: 'state', name: 'An order is refunded only once it is saved', change: { 'data-order': 'status' }, to: 'refunded', must: { 'data-order': { status: 'saved' } } },
+};
+const INPUT = { name: 'Refund an order', prompt: 'Let a customer get their money back for a saved order.' };
+const CHANGE = (body: Record<string, unknown>, id = 'change-refund') => ({ ...ORDERS, [id]: { ...INPUT, ...body } });
+
+test('change: an input alone, with what was given and assumed: PASS; an update of a name, and a key taken out: PASS', () => {
+  each(['PASS'], CHANGE({ given: ['Only whole orders are refunded.'], assumed: ['No refund window, as nobody gave one.'] }));
+  each(['PASS'], CHANGE({ update: { 'apps/app-api': { name: 'Orders API', description: null } } }));
+});
+
+test('change: no `name`, or no `prompt`: change-input', () => {
+  each(['ERROR: change-input'], { ...ORDERS, 'change-refund': { prompt: 'P.' } }, { ...ORDERS, 'change-refund': { name: 'N' } });
+});
+
+test('change: a wrong folder, an id that does not fit its folder, a change, a review: change-path', () => {
+  const refund = { name: 'Refund', at: 'app-api' };
+  each(['ERROR: change-path'], CHANGE({ add: { 'flow/flow-x': refund } }), CHANGE({ update: { 'flows/app-api': { name: 'X' } } }), CHANGE({ remove: ['changes/change-other'] }), CHANGE({ remove: ['reviews/review-refund'] }));
+});
+
+test('change: `add` of a record that is there: change-add-exists; `update` or `remove` of one that is not: change-no-record', () => {
+  each(['ERROR: change-add-exists'], CHANGE({ add: { 'apps/app-api': { name: 'API', in: 'system-shop', kind: 'service' } } }));
+  each(['ERROR: change-no-record'], CHANGE({ update: { 'apps/app-no-such': { name: 'X' } } }), CHANGE({ remove: ['flows/flow-no-such'] }));
+});
+
+test('change: `update` and `remove` of one record: change-twice', () => {
+  each(['ERROR: change-twice'], CHANGE({ update: { 'apps/app-api': { name: 'X' } }, remove: ['apps/app-api'] }));
+});
+
+test('change: `update` of `name` to what it is, and `null` for a key the record has not: change-no-effect', () => {
+  each(['WARN: change-no-effect'], CHANGE({ update: { 'apps/app-api': { name: 'Order API' } } }), CHANGE({ update: { 'stores/store-db': { description: null } } }));
+});
+
+test('change: `status: applied`, and `status: rejected` with `why`: PASS; rejected with no `why`, `why` alone, `status: done`: change-status', () => {
+  each(['PASS'], CHANGE({ status: 'applied' }), CHANGE({ status: 'rejected', why: 'Refunds are handled by the bank.' }));
+  each(['ERROR: change-status'], CHANGE({ status: 'rejected' }), CHANGE({ why: 'No.' }), CHANGE({ status: 'done' }));
+});
+
+test('change: an applied change that adds a record that is there, or one with a key its folder has not: PASS', () => {
+  each(['PASS'], CHANGE({ status: 'applied', add: { 'apps/app-api': { name: 'API', in: 'system-shop', kind: 'service' } } }));
+  each(['PASS'], CHANGE({ status: 'applied', add: { 'apps/app-worker': { name: 'Worker', in: 'system-shop', kind: 'worker', owner: 'owner-shop' } } }));
+});
+
+test('change: two open changes that update `name` of `apps/app-api` to two names: change-same-key, on both; to one name: nothing', () => {
+  const two = (second: string) => ({ ...CHANGE({ update: { 'apps/app-api': { name: 'Orders API' } } }), 'change-rename': { name: 'Rename', prompt: 'Call it otherwise.', update: { 'apps/app-api': { name: second } } } });
+  expect(told(two('Shop API')).sort()).toEqual(['change-same-key changes/change-refund.yaml', 'change-same-key changes/change-rename.yaml']);
+  each(['PASS'], two('Orders API'));
+});
+
+// A mapping says the same whatever the order of its keys, so two that differ in that alone are one value.
+test('change: `update` of a mapping to what it is, its keys in another order: change-no-effect; two open changes that write one mapping, each in its own order: nothing', () => {
+  const OUTCOMES = { ok: { name: 'Saved', set: { 'data-order': { status: 'saved' } } } };
+  const turned = { ok: { set: { 'data-order': { status: 'saved' } }, name: 'Saved' } };
+  each(['WARN: change-no-effect'], CHANGE({ update: { 'flows/flow-save-order': { outcomes: turned } } }));
+  const both = { ok: { name: 'Stored', set: { 'data-order': { status: 'saved' } } } };
+  const bothTurned = { ok: { set: { 'data-order': { status: 'saved' } }, name: 'Stored' } };
+  expect(OUTCOMES).toEqual(ORDERS['flow-save-order'].outcomes);
+  each(['PASS'], { ...CHANGE({ update: { 'flows/flow-save-order': { outcomes: both } } }), 'change-rename': { name: 'Rename', prompt: 'Call it otherwise.', update: { 'flows/flow-save-order': { outcomes: bothTurned } } } });
+});
+
+test('change: an update of a rule, or its removal: change-rule; the add of a rule: no change-rule', () => {
+  const rule = ORDERS['rule-refund-needs-a-saved-order'];
+  each(['WARN: change-rule'], CHANGE({ update: { 'rules/rule-refund-needs-a-saved-order': { must: [rule.must, { 'data-order': { status: 'refunded' } }] } } }), CHANGE({ remove: ['rules/rule-refund-needs-a-saved-order'] }));
+  each(['PASS'], CHANGE({ add: { 'rules/rule-new': { kind: 'state', name: 'An order is never unrefunded', change: { 'data-order': 'status' }, after: { 'data-order': { status: 'refunded' } }, never: true } } }));
+});
+
+test('change: `changes/refund.yaml`: change-id; a key `owner`: unknown-key', () => {
+  each(['ERROR: change-id'], { ...ORDERS, 'changes/refund.yaml': INPUT });
+  each(['ERROR: unknown-key'], CHANGE({ owner: 'owner-shop' }));
+});
+
+// ---- change.md: the model as it would be with the change
+
+const WORD = { error: 'ERROR', warning: 'WARN', info: 'INFO' } as const;
+/** All that is told at a change, of every severity, each once, as `ERROR: run-ending`; `PASS` when nothing is. */
+const atChange = (model: Files, id = 'change-refund'): string[] => {
+  const said = [...new Set(read(model).problems.filter((problem) => problem.file === `changes/${id}.yaml`).map((problem) => `${WORD[problem.severity]}: ${problem.rule}`))].sort();
+  return said.length === 0 ? ['PASS'] : said;
+};
+/** Whether a change was laid over the model. */
+const laid = (model: Files, id = 'change-refund'): boolean => (read(model).laid ?? []).some((each) => each.change === id);
+const REFUND_ORDER = { name: 'Refund the order', at: 'app-api', update: 'connection-api-orders', outcomes: { ok: { name: 'Refunded', set: { 'data-order': { status: 'refunded' } } } } };
+const REFUNDING = (steps: unknown[]) => ({ name: 'Refund an order', feature: 'feature-ordering', steps, ends: { refunded: { name: 'The order is refunded.', require: { 'data-order': { status: 'refunded' } } } } });
+/** The model with its changes, changed as a row says. */
+const withChanges = (changes: Record<string, Record<string, unknown>>, change?: (m: Record<string, Record<string, unknown>>) => void) => {
+  const m: Record<string, Record<string, unknown>> = structuredClone(ORDERS);
+  change?.(m);
+  return { ...m, ...Object.fromEntries(Object.entries(changes).map(([id, body]) => [id, { ...INPUT, ...body }])) };
+};
+
+test('change, laid: an input alone: PASS, laid with nothing new', () => {
+  const m = CHANGE({ given: ['Only whole orders are refunded.'], assumed: ['No refund window, as nobody gave one.'] });
+  expect(atChange(m)).toEqual(['PASS']);
+  expect(laid(m)).toBe(true);
+});
+
+test('change, laid: `add` a flow that refunds, and a scenario that saves and then refunds: PASS, the new scenario is walked and the rule holds', () => {
+  const m = CHANGE({ add: { 'flows/flow-refund-order': REFUND_ORDER, 'scenarios/scenario-refund': REFUNDING(['flow-save-order', { flow: 'flow-refund-order', on: { ok: 'refunded' } }]) } });
+  expect(atChange(m)).toEqual(['PASS']);
+  // What is laid keeps the records the change writes, as read there, and what the check says of the model as it would be.
+  const [laid] = read(m).laid ?? [];
+  expect(laid).toMatchObject({ change: 'change-refund', records: expect.arrayContaining([expect.objectContaining({ file: 'flows/flow-refund-order.yaml' }), expect.objectContaining({ file: 'scenarios/scenario-refund.yaml' })]) });
+  expect(laid?.records).toHaveLength(2);
+  expect(laid?.walks['scenario-refund']?.endings).toEqual({ refunded: 1 });
+  expect(laid?.rulings['rule-refund-needs-a-saved-order']?.state).toBe('holds');
+  expect(laid?.problems.filter((problem) => problem.severity === 'error')).toEqual([]);
+});
+
+test('change, laid: the same, where the new scenario refunds with no save before it: `rules/rule-refund-needs-a-saved-order`, on the change, at the line of the flow in it', () => {
+  const m = CHANGE({ add: { 'flows/flow-refund-order': REFUND_ORDER, 'scenarios/scenario-refund': REFUNDING([{ flow: 'flow-refund-order', on: { ok: 'refunded' } }]) } });
+  expect(atChange(m)).toEqual(['ERROR: rules/rule-refund-needs-a-saved-order']);
+  const told = read(m).problems.find((problem) => problem.file === 'changes/change-refund.yaml');
+  expect(told?.message).toMatch(/^With this change, `flows\/flow-refund-order`: /);
+  // The change's file: name, prompt, then `add:` and the flow's path under it.
+  expect(told).toMatchObject({ record: 'change-refund', field: 'add', line: 4 });
+});
+
+test('change, laid: `add` a scenario that ends `refunded` with no step that refunds: run-ending, on the change', () => {
+  expect(atChange(CHANGE({ add: { 'scenarios/scenario-refund': REFUNDING([{ flow: 'flow-save-order', on: { ok: 'refunded' } }]) } }))).toEqual(['ERROR: run-ending']);
+});
+
+test('change, laid: `remove: [flows/flow-save-order]`, which a scenario still names: scenario-steps, on the change, at `remove`', () => {
+  const m = CHANGE({ remove: ['flows/flow-save-order'] });
+  expect(atChange(m)).toContain('ERROR: scenario-steps');
+  expect(read(m).problems.find((problem) => problem.rule === 'scenario-steps')).toMatchObject({ file: 'changes/change-refund.yaml', field: 'remove' });
+});
+
+/** `placed` asks for the order refunded: an ending that fails today. */
+const failing = (m: Record<string, Record<string, unknown>>) => ((m['scenario-order']['ends'] as Record<string, Record<string, unknown>>)['placed'] = { name: 'The order is saved.', require: { 'data-order': { status: 'refunded' } } });
+
+test('change, laid: an ending of the model that fails today, and a change that does not touch it; then a change that mends it: nothing is laid on either change', () => {
+  expect(atChange(withChanges({ 'change-refund': { update: { 'apps/app-api': { name: 'Orders API' } } } }, failing))).toEqual(['PASS']);
+  const mend = { update: { 'scenarios/scenario-order': { ends: { placed: { name: 'The order is saved.', require: { 'data-order': { status: 'saved' } } } } } } };
+  expect(atChange(withChanges({ 'change-refund': mend }, failing))).toEqual(['PASS']);
+});
+
+/** A rule broken today and not judged: one flow twice with no step id is an error, which keeps the rule back. */
+const hidden = (m: Record<string, Record<string, unknown>>) => {
+  m['rule-api-only-creates'] = { kind: 'shape', name: 'The API has write access alone', each: { from: { id: 'app-api' }, to: { id: 'resource-orders' } }, must: { access: 'write' } };
+  m['scenario-order']['steps'] = ['flow-save-order', { flow: 'flow-save-order', on: { ok: 'placed' } }];
+};
+const IDS = { update: { 'scenarios/scenario-order': { steps: ['flow-save-order', { flow: 'flow-save-order', id: 'save-again', on: { ok: 'placed' } }] } } };
+
+test('change, laid: a rule that is broken today but not judged, because a scenario has an error; a change that only mends the scenario: nothing is laid, the break was there', () => {
+  expect(atChange(withChanges({ 'change-refund': IDS }, hidden))).toEqual(['PASS']);
+  // The same, where the change also adds a second connection that breaks the rule: that one is laid.
+  const more = { ...IDS, add: { 'connections/connection-api-orders-too': { from: 'app-api', to: 'resource-orders', access: 'read' } } };
+  expect(atChange(withChanges({ 'change-refund': more }, hidden))).toEqual(['ERROR: rules/rule-api-only-creates']);
+});
+
+test('change, laid: `flow-refund-order`, and a scenario that refunds with no save, whose step names `flow-refund-ordr`; a change that mends the step: the break, on the change', () => {
+  const typo = (m: Record<string, Record<string, unknown>>) => {
+    m['flow-refund-order'] = REFUND_ORDER;
+    m['scenario-refund'] = REFUNDING([{ flow: 'flow-refund-ordr', on: { ok: 'refunded' } }]);
+  };
+  const mend = { update: { 'scenarios/scenario-refund': { steps: [{ flow: 'flow-refund-order', on: { ok: 'refunded' } }] } } };
+  expect(atChange(withChanges({ 'change-refund': mend }, typo))).toEqual(['ERROR: rules/rule-refund-needs-a-saved-order']);
+});
+
+test('change, laid: an ending that fails today, and a change that makes a second ending of the same scenario fail: run-ending, on the change, for the second ending alone', () => {
+  const two = (m: Record<string, Record<string, unknown>>) => {
+    (m['flow-save-order']['outcomes'] as Record<string, unknown>)['failed'] = { name: 'Not saved' };
+    m['scenario-order']['steps'] = [{ flow: 'flow-save-order', on: { ok: 'placed', failed: 'refused' } }];
+    (m['scenario-order']['ends'] as Record<string, unknown>)['refused'] = { name: 'Refused, and the money is back.', require: { 'data-order': { status: 'refunded' } } };
+  };
+  const m = withChanges({ 'change-refund': { update: { 'flows/flow-save-order': { outcomes: { ok: { name: 'Saved' }, failed: { name: 'Not saved' } } } } } }, two);
+  const endings = read(m).problems.filter((problem) => problem.file === 'changes/change-refund.yaml' && problem.rule === 'run-ending');
+  expect(endings.map((problem) => problem.message)).toEqual([expect.stringContaining('the ending `placed`')]);
+});
+
+test('change, laid: a step of a flow at a shared component with no `in` today, and a change that gives it one and takes it from another step of that flow: step-host, on the change, for the other step', () => {
+  const shared = (m: Record<string, Record<string, unknown>>) => {
+    m['app-worker'] = { name: 'Worker', in: 'system-shop', kind: 'worker' };
+    m['component-orders'] = { name: 'Orders module', in: ['app-api', 'app-worker'] };
+    m['connection-module-orders'] = { from: 'component-orders', to: 'resource-orders', access: 'read-write', data: 'data-order' };
+    m['flow-save-order'] = { ...m['flow-save-order'], at: 'component-orders', create: 'connection-module-orders' };
+    m['scenario-order']['steps'] = [{ flow: 'flow-save-order' }, { flow: 'flow-save-order', id: 'save-again', in: 'app-worker', on: { ok: 'placed' } }];
+  };
+  const moved = { update: { 'scenarios/scenario-order': { steps: [{ flow: 'flow-save-order', in: 'app-api' }, { flow: 'flow-save-order', id: 'save-again', on: { ok: 'placed' } }] } } };
+  const m = withChanges({ 'change-refund': moved }, shared);
+  expect(read(m).problems.filter((problem) => problem.rule === 'step-host').map((problem) => [problem.file, problem.message.split(',')[0]])).toEqual([
+    ['changes/change-refund.yaml', 'With this change'],
+    ['scenarios/scenario-order.yaml', 'At the step `flow-save-order`'],
+  ]);
+  expect(read(m).problems.find((problem) => problem.file === 'changes/change-refund.yaml' && problem.rule === 'step-host')?.message).toContain('At the step `save-again`');
+});
+
+test('change, laid: a record with an error today, and a change elsewhere that adds a scenario whose ending fails, or a connection that breaks a rule: run-ending; rules/<id>; each on the change', () => {
+  // An app whose system is not there: an error of its own, which withholds the walk and the rules of the model.
+  const broken = (m: Record<string, Record<string, unknown>>) => {
+    m['app-old'] = { name: 'Old', in: 'system-gone', kind: 'service' };
+    m['rule-api-alone'] = { kind: 'shape', name: 'The API alone writes the orders', each: { to: { id: 'resource-orders' }, access: ['write', 'read-write'] }, must: { from: { id: 'app-api' } } };
+  };
+  expect(atChange(withChanges({ 'change-refund': { add: { 'scenarios/scenario-refund': REFUNDING([{ flow: 'flow-save-order', on: { ok: 'refunded' } }]) } } }, broken))).toEqual(['ERROR: run-ending']);
+  expect(atChange(withChanges({ 'change-refund': { add: { 'connections/connection-old-orders': { from: 'app-old', to: 'resource-orders', access: 'write' } } } }, broken))).toEqual(['ERROR: rules/rule-api-alone']);
+});
+
+/** Two rules more: an order changes only in its table; an order is saved only once. */
+const rules = (m: Record<string, Record<string, unknown>>) => {
+  m['rule-saved-in-its-table'] = { kind: 'state', name: 'An order changes only in its table', change: { 'data-order': 'status' }, outside: 'resource-orders', never: true };
+  m['rule-saved-from-nothing'] = { kind: 'state', name: 'An order is saved only once', change: { 'data-order': 'status' }, to: 'saved', must: { 'data-order': { status: 'unset' } } };
+};
+
+test('change, laid: `update` of a rule so that it names a table that is not there; so that it holds a key of another kind; so that it looks at nothing: rule-ref; rule-shape; rule-looks-at-nothing, each on the change, with change-rule', () => {
+  const update = (path: string, keys: Record<string, unknown>) => withChanges({ 'change-refund': { update: { [path]: keys } } }, rules);
+  expect(atChange(update('rules/rule-saved-in-its-table', { outside: 'resource-no-such' }))).toEqual(['ERROR: rule-ref', 'WARN: change-rule']);
+  expect(atChange(update('rules/rule-saved-in-its-table', { through: 'app-api' }))).toEqual(['ERROR: rule-shape', 'WARN: change-rule']);
+  expect(atChange(update('rules/rule-saved-from-nothing', { to: 'refunded' }))).toEqual(['WARN: change-rule', 'WARN: rule-looks-at-nothing']);
+});
+
+test("change, laid: `update` of a rule's `must` to allow one more state; `remove` of a rule: change-rule alone, the rule is still well formed, or gone", () => {
+  const must = [{ 'data-order': { status: 'unset' } }, { 'data-order': { status: 'refunded' } }];
+  expect(atChange(withChanges({ 'change-refund': { update: { 'rules/rule-saved-from-nothing': { must } } } }, rules))).toEqual(['WARN: change-rule']);
+  expect(atChange(withChanges({ 'change-refund': { remove: ['rules/rule-saved-in-its-table'] } }, rules))).toEqual(['WARN: change-rule']);
+});
+
+test('change, laid: `add` of a rule: no change-rule; what the new rule says is laid on the change', () => {
+  const rule = { kind: 'state', name: 'An order is never unrefunded', change: { 'data-order': 'status' }, after: { 'data-order': { status: 'refunded' } }, never: true };
+  expect(atChange(withChanges({ 'change-refund': { add: { 'rules/rule-new': rule } } }, rules))).toEqual(['WARN: rule-looks-at-nothing']);
+});
+
+test('change, laid: `add` of a record that is there, `update` or `remove` of one that is not: neither is laid, having an error of its own', () => {
+  for (const body of [{ add: { 'apps/app-api': { name: 'API', in: 'system-shop', kind: 'service' } } }, { update: { 'apps/app-no-such': { name: 'X' } } }, { remove: ['flows/flow-no-such'] }]) expect(laid(CHANGE(body)), JSON.stringify(body)).toBe(false);
+});
+
+test('change, laid: a decided change is not laid', () => {
+  expect(laid(CHANGE({ status: 'applied', remove: ['flows/flow-save-order'] }))).toBe(false);
+});
+
+test('change, laid: two open changes are each held alone, so both may add the same record', () => {
+  const add = { add: { 'flows/flow-refund-order': REFUND_ORDER, 'scenarios/scenario-refund': REFUNDING(['flow-save-order', { flow: 'flow-refund-order', on: { ok: 'refunded' } }]) } };
+  const m = withChanges({ 'change-refund': add, 'change-again': add });
+  expect([atChange(m), atChange(m, 'change-again')]).toEqual([['PASS'], ['PASS']]);
+});
+
+// ---- review.md
+
+const REFUND_FLOW = { name: 'Refund the order', at: 'app-api', update: 'connection-api-orders', outcomes: { ok: { name: 'Refunded', set: { 'data-order': { status: 'refunded' } } } } };
+/** The change of the review rows: it adds the refund, and a scenario that saves an order and refunds it. */
+const REFUND_SCENARIO = { name: 'Refund an order', feature: 'feature-ordering', steps: ['flow-save-order', { flow: 'flow-refund-order', on: { ok: 'refunded' } }], ends: { refunded: { name: 'The order is refunded.' } } };
+const REFUND = { ...INPUT, add: { 'flows/flow-refund-order': REFUND_FLOW, 'scenarios/scenario-refund': REFUND_SCENARIO } };
+const MARK = changeMark(REFUND);
+/** A point in form: a note about the need, with the keys given over it. */
+const POINT = (fields: Record<string, unknown> = {}) => ({ name: 'A point', severity: 'note', about: ['need'], finding: 'Something is not right.', ...fields });
+const REVIEW = (review: Record<string, unknown>, change: Record<string, unknown> = REFUND) => ({ ...ORDERS, 'change-refund': change, 'review-refund': { read: MARK, ...review } });
+
+test('review: `read` alone; points about records, outcomes, endings and steps; statuses with the comments they need: PASS', () => {
+  each(['PASS'], REVIEW({}));
+  each(
+    ['PASS'],
+    REVIEW({
+      points: {
+        'no-window': POINT({ severity: 'block', about: ['flows/flow-refund-order', 'need'], recommendation: 'Say the window.' }),
+        'refused-stays': POINT({ about: ['flows/flow-save-order#ok', 'scenarios/scenario-order#placed', 'scenarios/scenario-order#flow-save-order'] }),
+      },
+    }),
+  );
+  each(
+    ['PASS'],
+    REVIEW({
+      points: {
+        a: POINT({ status: 'fixed', comments: ['Done.'] }),
+        b: POINT({ status: 'closed', comments: ['Done.'] }),
+        c: POINT({ status: 'declined', comments: ['No.'] }),
+        d: POINT({ status: 'reopened', comments: ['Done.', 'Not yet.'] }),
+        e: POINT({ status: 'settled', comments: ['No.', 'The person said it stands.'] }),
+      },
+    }),
+  );
+});
+
+test('review: a `reopened` point whose two comments say the same words: PASS, a thread is a sequence', () => {
+  each(['PASS'], REVIEW({ points: { a: POINT({ status: 'reopened', comments: ['Done.', 'Done.'] }) } }));
+});
+
+test('review: `review-returns`, where no `change-returns` is there: review-no-change', () => {
+  each(['ERROR: review-no-change'], { ...ORDERS, 'change-refund': REFUND, 'review-returns': { read: MARK } });
+});
+
+test('review: no `read`, an unquoted number, seven characters, capitals: review-read', () => {
+  each(['ERROR: review-read'], REVIEW({ read: undefined }), { ...ORDERS, 'change-refund': REFUND, 'reviews/review-refund.yaml': 'read: 12345678\n' }, REVIEW({ read: 'c10dcc9' }), REVIEW({ read: 'C10DCC9B' }));
+});
+
+test('review: a point with no name, no finding, a severity of its own, no address, four, or one twice: review-point', () => {
+  const { name: _name, ...noName } = POINT();
+  const { finding: _finding, ...noFinding } = POINT();
+  each(
+    ['ERROR: review-point'],
+    REVIEW({ points: { p: noName } }),
+    REVIEW({ points: { p: noFinding } }),
+    REVIEW({ points: { p: POINT({ severity: 'major' }) } }),
+    REVIEW({ points: { p: POINT({ about: [] }) } }),
+    REVIEW({ points: { p: POINT({ about: ['need', 'apps/app-api', 'stores/store-db', 'data/data-order'] }) } }),
+    REVIEW({ points: { p: POINT({ about: ['need', 'need'] }) } }),
+  );
+});
+
+test('review: a block with no recommendation, `fixed` with no comment, `reopened` with one, `status: done`: review-status; a note with no recommendation: PASS', () => {
+  each(['ERROR: review-status'], REVIEW({ points: { p: POINT({ severity: 'block' }) } }), REVIEW({ points: { p: POINT({ status: 'fixed' }) } }), REVIEW({ points: { p: POINT({ status: 'reopened', comments: ['Done.'] }) } }), REVIEW({ points: { p: POINT({ status: 'done' }) } }));
+  each(['PASS'], REVIEW({ points: { p: POINT() } }));
+});
+
+test('review: thirteen points: review-many; a reopened point with five comments: review-thread; a settled one with five: PASS', () => {
+  const thirteen = Object.fromEntries(Array.from({ length: 13 }, (_, at) => [`point-${at + 1}`, POINT()]));
+  each(['WARN: review-many'], REVIEW({ points: thirteen }));
+  const five = ['One.', 'Two.', 'Three.', 'Four.', 'Five.'];
+  each(['WARN: review-thread'], REVIEW({ points: { p: POINT({ status: 'reopened', comments: five }) } }));
+  each(['PASS'], REVIEW({ points: { p: POINT({ status: 'settled', comments: five }) } }));
+});
+
+test('review: a line added to `given` after the reading: review-behind; the change decided after it: PASS', () => {
+  each(['WARN: review-behind'], REVIEW({}, { ...REFUND, given: ['A refund is whole.'] }));
+  each(['PASS'], REVIEW({}, { ...REFUND, status: 'applied' }));
+});
+
+test('review: the review of a decided change, with thirteen points about a record that is gone: PASS', () => {
+  const thirteen = Object.fromEntries(Array.from({ length: 13 }, (_, at) => [`point-${at + 1}`, POINT({ about: ['apps/app-gone'] })]));
+  each(['PASS'], REVIEW({ read: '00000000', points: thirteen }, { ...REFUND, status: 'rejected', why: 'Not now.' }));
+});
+
+test('review: `about: [apps/app-no-such]`; `flows/flow-save-order#saves`; `flows/flow-refund-order#declined`; `apps/app-api#placed`: review-about', () => {
+  for (const address of ['apps/app-no-such', 'flows/flow-save-order#saves', 'flows/flow-refund-order#declined', 'apps/app-api#placed']) each(['ERROR: review-about'], REVIEW({ points: { a: POINT({ about: [address] }) } }));
+});
+
+test('review: an address that names what only the change adds, or what only the model has today, names something; the review of a decided change is not asked', () => {
+  each(['PASS'], REVIEW({ points: { a: POINT({ about: ['flows/flow-refund-order#ok', 'scenarios/scenario-refund#refunded', 'scenarios/scenario-refund#flow-refund-order'] }) } }));
+  const removes = { ...INPUT, remove: ['flows/flow-save-order'], update: { 'scenarios/scenario-order': { steps: [] } } };
+  expect(told({ ...ORDERS, 'change-refund': removes, 'review-refund': { read: changeMark(removes), points: { a: POINT({ about: ['flows/flow-save-order#ok'] }) } } }).filter((each) => each.startsWith('review-'))).toEqual([]);
+  each(['PASS'], REVIEW({ points: { a: POINT({ about: ['apps/app-gone'] }) } }, { ...REFUND, status: 'applied' }));
+});
+
+test('review: `reviews/refund.yaml`: review-id; a key `reviewer`, or `owner` on a point: unknown-key', () => {
+  // The id alone is told: a review that names no change by its id is not said to read none.
+  expect(verdict({ ...ORDERS, 'change-refund': REFUND, 'reviews/refund.yaml': { read: MARK } })).toEqual(['ERROR: review-id']);
+  each(['ERROR: unknown-key'], REVIEW({ reviewer: 'Ann' }), REVIEW({ points: { p: POINT({ owner: 'owner-shop' }) } }));
+});
+
+// ---- the form of a rule: rule.md and rule-*.md
+
+const GOLDEN = goldenModel();
+const RULE = (rule: Record<string, unknown>) => ({ ...GOLDEN, 'rule-a': { name: 'A rule', ...rule } });
+const BURN = { kind: 'state', change: { 'data-voucher': 'status' }, to: 'burned', must: { 'data-voucher': { status: 'locked' } } };
+
+test('rule: `kind: route`, a key `through`, `must` beside `never`, neither, `never: false`, no `name`: rule-shape', () => {
+  const { name: _name, ...noName } = { name: '', ...BURN };
+  each(
+    ['ERROR: rule-shape'],
+    RULE({ ...BURN, kind: 'route' }),
+    RULE({ ...BURN, through: 'app-gateway' }),
+    RULE({ ...BURN, never: true }),
+    RULE({ kind: 'state', change: { 'data-voucher': 'status' } }),
+    RULE({ kind: 'state', change: { 'data-voucher': 'status' }, never: false }),
+    { ...GOLDEN, 'rule-a': noName },
+  );
+});
+
+test('rule: `debt: flow-no-such`: rule-ref; `debt: scenario-pay` or `app-engine` on a rule of state: rule-shape', () => {
+  each(['ERROR: rule-ref'], RULE({ ...BURN, debt: 'flow-no-such' }));
+  each(['ERROR: rule-shape'], RULE({ ...BURN, debt: 'scenario-pay' }), RULE({ ...BURN, debt: 'app-engine' }));
+});
+
+test('rule of shape: an `id` of a flow, a `within` of a Data or of a connection; a key not known; `each` with no `must`; a value no record has: rule-shape', () => {
+  each(
+    ['ERROR: rule-shape'],
+    RULE({ kind: 'shape', never: { id: 'flow-pay' } }),
+    RULE({ kind: 'shape', never: { within: 'data-card' } }),
+    RULE({ kind: 'shape', each: { within: 'connection-gateway-engine' }, must: { kind: 'apps' } }),
+    RULE({ kind: 'shape', never: { colour: 'red' } }),
+    RULE({ kind: 'shape', each: { kind: 'apps' } }),
+    RULE({ kind: 'shape', never: { from: { kind: 'peopl' } } }),
+    RULE({ kind: 'shape', each: { access: 'writ' }, must: { kind: 'apps' } }),
+    RULE({ kind: 'shape', never: { kind: 'flows' } }),
+  );
+});
+
+test('rule of shape: `never: {via: potato}`, `{not: none}`, `{from: any}` or `{kind: 123}`; a rule of ways with `from: {not: {access: write}}`: rule-shape', () => {
+  each(
+    ['ERROR: rule-shape'],
+    RULE({ kind: 'shape', never: { via: 'potato' } }),
+    RULE({ kind: 'shape', never: { not: 'none' } }),
+    RULE({ kind: 'shape', never: { from: 'any' } }),
+    RULE({ kind: 'shape', never: { to: 'none' } }),
+    RULE({ kind: 'shape', never: { kind: 123 } }),
+    RULE({ kind: 'way', from: { kind: 'people', not: { access: 'write' } }, to: 'app-engine', never: true }),
+  );
+  // What `via` and `connection` take is said with the value that is none of it.
+  const via = read(RULE({ kind: 'shape', never: { via: 'potato' } })).problems.find((problem) => problem.rule === 'rule-shape');
+  expect(via).toMatchObject({ file: 'rules/rule-a.yaml', line: 4, field: 'never' });
+  expect(via?.message).toBe('`never.via` must be one of `any` and `none`, or a mapping, and this is `potato`.');
+});
+
+test('rule of shape: `never: {}`, `{kind: []}` or `{kind: [apps, apps]}`: list-unique', () => {
+  each(['ERROR: list-unique'], RULE({ kind: 'shape', never: {} }), RULE({ kind: 'shape', never: { kind: [] } }), RULE({ kind: 'shape', never: { kind: ['apps', 'apps'] } }));
+});
+
+test('rule of shape: `within: system-shopp`: rule-ref', () => {
+  each(['ERROR: rule-ref'], RULE({ kind: 'shape', never: { within: 'system-shopp' } }));
+});
+
+test('rule of ways: `through` with no end, `through` beside `never`, a pick with `access` or a kind no record has, a pick of a connection, a flow or a Data: rule-shape; `to: app-no-such`: rule-ref', () => {
+  const gate = { kind: 'way', from: { kind: 'people' }, to: 'app-engine', through: 'app-gateway' };
+  each(
+    ['ERROR: rule-shape'],
+    RULE({ kind: 'way', through: 'app-gateway' }),
+    RULE({ ...gate, never: true }),
+    RULE({ kind: 'way', from: { access: 'write' }, to: 'app-engine', never: true }),
+    RULE({ kind: 'way', from: { kind: 'peopl' }, to: 'app-engine', never: true }),
+    RULE({ ...gate, to: 'connection-gateway-engine' }),
+    RULE({ ...gate, through: 'flow-pass' }),
+    RULE({ ...gate, from: { within: 'data-card' } }),
+  );
+  each(['ERROR: rule-ref'], RULE({ ...gate, to: 'app-no-such' }));
+});
+
+test('rule of place: `at` beside `outside`, `by: post`, places of two kinds: rule-shape; `at: app-no-such`: rule-ref; a tag the Data has not in `must`: state-ref', () => {
+  const card = { kind: 'place', data: 'data-card', at: 'system-payment', must: { 'data-payment': { status: 'unset' } } };
+  each(['ERROR: rule-shape'], RULE({ ...card, outside: 'store-db' }), RULE({ ...card, by: 'post' }), RULE({ kind: 'place', data: 'data-voucher', outside: ['store-db', 'app-engine'], never: true }));
+  each(['ERROR: rule-ref'], RULE({ ...card, at: 'app-no-such' }));
+  each(['ERROR: state-ref'], RULE({ ...card, must: { 'data-payment': { status: 'shredded' } } }));
+});
+
+test('rule of state: `change` that is no map or names no group, a tag the group has not, `at` beside `outside`, a place that is none: rule-shape; `change` of a Data that is not there: rule-ref', () => {
+  each(
+    ['ERROR: rule-shape'],
+    RULE({ ...BURN, change: 'data-voucher' }),
+    RULE({ ...BURN, change: { 'data-voucher': 'use' } }),
+    RULE({ ...BURN, to: 'shredded' }),
+    RULE({ ...BURN, at: 'app-engine', outside: 'app-gateway' }),
+    RULE({ ...BURN, at: 'person-shopper' }),
+    RULE({ ...BURN, outside: 'data-card' }),
+  );
+  each(['ERROR: rule-ref'], RULE({ ...BURN, change: { 'data-basket': 'status' } }));
+});
+
+test('rule of end: `debt: flow-pay`, or `never: true`: rule-shape', () => {
+  const end = { kind: 'end', must: { 'data-voucher': { status: ['unset', 'burned', 'released'] } } };
+  each(['ERROR: rule-shape'], RULE({ ...end, debt: 'flow-pay' }), RULE({ kind: 'end', never: true }));
+});

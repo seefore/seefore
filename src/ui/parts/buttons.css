@@ -1,0 +1,108 @@
+/* The styles of buttons.tsx: a button in its two looks and its three sizes, on, and in the faint
+   ink where it cannot be used; the raised fill, and the pill that holds a few buttons. */
+
+/* A button: a pill as wide as what it holds, in the usual size. It has an edge in either look, so
+   that both are as big: in the plain look the edge cannot be seen. */
+.button {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  min-height: 34px;
+  padding: 0 var(--space-6);
+  border: 1px solid transparent;
+  border-radius: var(--radius-button);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  white-space: nowrap;
+  text-decoration: none;
+}
+.button svg {
+  width: 15px;
+  height: 15px;
+}
+/* Small: shorter, in the size of a caption. */
+.button-small {
+  min-height: 26px;
+  padding: 0 var(--space-5);
+  font-size: var(--fs-caption);
+}
+/* An icon alone. */
+.button-icon {
+  width: 32px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+}
+.button-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* The two looks, each said once. Both are in the body ink at medium weight. Plain: no fill and no
+   edge. Edged: a hairline on the raised fill. A bare button put straight into a pill, as
+   the buttons to zoom are, is plain; a result of a step, in bar.css, is edged in a shape of its own,
+   and takes the fill, the edge and the states of the look from here, but not its ink. */
+.button,
+.pill > button:not(.button) {
+  color: var(--text-body);
+  font-weight: var(--fw-medium);
+}
+.button-plain,
+.pill > button:not(.button) {
+  background: transparent;
+}
+.button-edged {
+  border-color: var(--border-hairline);
+  background: var(--surface-raised);
+}
+/* Under the pointer, and while the list it opens is open: the fill of a thing under the pointer and
+   the strong ink. */
+:is(.button-plain, .button-edged):not(:disabled, [aria-pressed='true']):is(:hover, [aria-expanded='true']),
+.pill > button:not(.button, :disabled):hover {
+  background: var(--surface-hover);
+  color: var(--text-strong);
+}
+/* On, as Facts while its list is open: the selected fill and the strong ink, under the pointer too. */
+:is(.button-plain, .button-edged)[aria-pressed='true'] {
+  background: var(--surface-selected);
+  color: var(--text-strong);
+}
+/* One that cannot be used: not dimmed, but its label and icon in the faint ink, at full strength,
+   and the same under the pointer, which it does not answer. It has no fill of its own: an edged
+   one keeps its hairline, and one on a pill of the top row keeps the pill's ground, as a menu's
+   button that stands by itself there does. A result that cannot happen keeps its own look, in
+   bar.css: its dashed edge and its quiet words. */
+.button:disabled,
+.pill > button:not(.button):disabled {
+  color: var(--text-disabled);
+}
+.button-edged.button:disabled:not(.raised) {
+  background: transparent;
+}
+
+/* What the pills of the top row stand on: the raised fill. A pill, and a button that stands by
+   itself among them, as the button of a menu does, edged. Under the pointer such a button takes the
+   fill of its look all the same. */
+.raised,
+.pill {
+  background: var(--surface-raised);
+}
+/* A pill: a few buttons, or tabs, in a row, on the raised fill with its edge. */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border-radius: var(--radius-button);
+  border: 1px solid var(--border-raised);
+}
+/* What it holds stands edge to edge in it: each button as tall as its inside, with no edge of its
+   own. */
+.pill > :is(button, .button) {
+  height: 30px;
+  min-height: 30px;
+  border-width: 0;
+}

@@ -1,0 +1,6 @@
+name: Ride API
+in: system-rides
+kind: service
+technology: tech-go
+repository: repo-services
+description: Takes every call of both apps, keeps the rides, and puts what happens to them on the queue.

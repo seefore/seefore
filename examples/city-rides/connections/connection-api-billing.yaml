@@ -1,0 +1,8 @@
+from: app-api
+to: app-billing
+name: Asks to hold, charge or release the card at
+data:
+  - data-card
+  - data-route
+  - data-ride
+  - data-hold

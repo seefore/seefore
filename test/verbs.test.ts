@@ -1,0 +1,220 @@
+// The verbs that read and write a model, run as the command runs them: list, guide, rename,
+// remove and apply, on the shop of the guide's examples written as a folder, and what each prints.
+import { existsSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { expect, test } from 'vitest';
+import { EXAMPLES } from '../src/model/guide.ts';
+import { readRenameOptions, run } from '../src/server/command.ts';
+import { listFiles, readFolder } from '../src/server/files.ts';
+
+/** The lines the command prints, to either stream, and how it ends, run from a folder. */
+async function runIn(cwd: string, ...args: string[]): Promise<{ code: number; out: string[]; err: string[] }> {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await run(args, cwd, { out: (line) => out.push(line), err: (line) => err.push(line) });
+  return { code, out, err };
+}
+
+/** A new folder that holds the files given, each path to its text. */
+async function folderOf(files: Record<string, string>): Promise<string> {
+  const folder = await mkdtemp(join(tmpdir(), 'seefore-verbs-'));
+  for (const [path, text] of Object.entries(files)) {
+    await mkdir(dirname(join(folder, path)), { recursive: true });
+    await writeFile(join(folder, path), text);
+  }
+  return folder;
+}
+
+/** The shop of the guide's examples: seventeen records with no problem, an open change among them. */
+const shop = () => folderOf({ 'seefore.yaml': 'format: 2\nname: Shop\n', ...Object.fromEntries(Object.values(EXAMPLES).map((example) => [example.path, `${example.text}\n`])) });
+
+test('list prints one line a record, those of a folder, those near one, the model with a change, and the changes', async () => {
+  const folder = await shop();
+  const all = await runIn(folder, 'list');
+  expect(all.code).toBe(0);
+  expect(all.out).toContain('apps/app-order-api  Order API  in system-shop  service');
+  expect(all.out).toContain('connections/connection-checkout-orders  Saves the order  component-checkout -> resource-order-table');
+  expect(all.out).toContain('flows/flow-save-order  Save the order  at component-checkout  create connection-checkout-orders');
+  expect((await runIn(folder, 'list', 'stores', 'technologies')).out).toEqual(['stores/store-orders  Orders  in system-shop  database', 'technologies/tech-postgres  PostgreSQL']);
+  expect((await runIn(folder, 'list', '--near=tech-postgres')).out).toEqual(['technologies/tech-postgres  PostgreSQL', 'named by:', '  stores/store-orders  Orders  in system-shop  database']);
+  expect((await runIn(folder, 'list', 'apps', 'technologies', '--change=change-api-on-node')).out).toEqual(['~ apps/app-order-api  Order API  in system-shop  service', '+ technologies/tech-node  Node.js', '  technologies/tech-postgres  PostgreSQL']);
+  expect((await runIn(folder, 'list', 'changes')).out).toEqual(['changes/change-api-on-node  Say what the Order API runs on  nothing open  fe4dcd81']);
+  // What is not there gives 1 and one line.
+  for (const args of [['list', 'drafts'], ['list', '--near=app-nothing'], ['list', '--change=change-nothing'], ['list', '--colour']]) {
+    const wrong = await runIn(folder, ...args);
+    expect([wrong.code, wrong.out, wrong.err.length], args.join(' ')).toEqual([1, [], 1]);
+  }
+  await rm(folder, { recursive: true, force: true });
+});
+
+test('every verb takes the value of an option after a space as after =, and says the same', async () => {
+  const folder = await shop();
+  const list = `${folder}-list.txt`;
+  await writeFile(list, 'store-orders store-orderbook\n');
+  const before = await listFiles(folder);
+  // Each from another folder, with its model given by --workdir too; the dry runs write nothing.
+  for (const [spaced, joined] of [
+    [['list', '--near', 'tech-postgres'], ['list', '--near=tech-postgres']],
+    [['list', 'apps', '--change', 'change-api-on-node'], ['list', 'apps', '--change=change-api-on-node']],
+    [['rename', '--list', list, '--dry-run'], ['rename', `--list=${list}`, '--dry-run']],
+    [['remove', '--dry-run', 'context-one-region'], ['remove', '--dry-run', 'context-one-region']],
+    [['apply', 'change-api-on-node', '--dry-run'], ['apply', 'change-api-on-node', '--dry-run']],
+  ]) {
+    const said = await runIn(tmpdir(), ...spaced, '--workdir', folder);
+    expect(said.code, spaced.join(' ')).toBe(0);
+    expect(said, spaced.join(' ')).toEqual(await runIn(tmpdir(), ...joined, `--workdir=${folder}`));
+  }
+  expect(await listFiles(folder)).toEqual(before);
+  expect(await runIn(folder, 'list', '--near')).toEqual({ code: 1, out: [], err: ['seefore: give --near a value, as in --near=<id>'] });
+  await rm(folder, { recursive: true, force: true });
+  await rm(list);
+});
+
+test('list says so when there is nothing to list, so that an empty model is told from one that is not there, and names a file it could not list', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'seefore-'));
+  const none = await runIn(folder, 'list');
+  expect([none.code, none.out, none.err.length]).toEqual([1, [], 1]);
+  expect((await runIn(folder, 'init', '--name=Shop')).code).toBe(0);
+  expect(await runIn(folder, 'list')).toEqual({ code: 0, out: ['No records yet.'], err: [] });
+  expect(await runIn(folder, 'list', 'apps')).toEqual({ code: 0, out: ['No records yet.'], err: [] });
+  expect(await runIn(folder, 'list', 'changes')).toEqual({ code: 0, out: ['No changes yet.'], err: [] });
+  await writeFile(join(folder, 'architecture/seefore.yaml'), 'format: 2\nname: Shop\n');
+  await mkdir(join(folder, 'architecture/stores'));
+  await writeFile(join(folder, 'architecture/stores/store-broken.yaml'), 'name: Pg: the database\n');
+  expect((await runIn(folder, 'list', 'stores')).out).toEqual(['No records yet.', 'Not listed, since it has an error: stores/store-broken.yaml. `seefore check` says what.']);
+  // A faulty review, or change, is no record that `list` lists: with no folder named it is not said.
+  await mkdir(join(folder, 'architecture/reviews'));
+  await writeFile(join(folder, 'architecture/reviews/review-gone.yaml'), 'read: "12345678"\n');
+  expect((await runIn(folder, 'list')).out).toEqual(['No records yet.', 'Not listed, since it has an error: stores/store-broken.yaml. `seefore check` says what.']);
+  await rm(folder, { recursive: true, force: true });
+});
+
+test('guide prints the words of the format for a folder and for a skill, and the topics with none', async () => {
+  const apps = await runIn(process.cwd(), 'guide', 'apps');
+  expect(apps.code).toBe(0);
+  expect(apps.out[0]).toBe('# apps: one app a file');
+  expect(apps.out).toContain('  repository (may be left out)');
+  const model = await runIn(process.cwd(), 'guide', 'model');
+  expect(model.out.filter((line) => line.startsWith('# ')).map((line) => line.split(':')[0])).toEqual(['# people', '# systems', '# apps', '# components', '# stores', '# resources', '# connections', '# technologies', '# repositories']);
+  expect((await runIn(process.cwd(), 'guide')).out).toContain('  answer        changes and reviews');
+  for (const args of [['guide', 'nothing'], ['guide', 'apps', 'stores'], ['guide', '--all']]) {
+    const wrong = await runIn(process.cwd(), ...args);
+    expect([wrong.code, wrong.out, wrong.err.length], args.join(' ')).toEqual([1, [], 1]);
+  }
+});
+
+test('rename rewrites the folder, moves the files and prints a file a line; a dry run prints the same and writes nothing', async () => {
+  const folder = await shop();
+  const before = await listFiles(folder);
+  const dry = await runIn(folder, 'rename', '--dry-run', 'store-orders', 'store-orderbook');
+  expect(dry.code).toBe(0);
+  expect(dry.out.at(-1)).toBe('A dry run: nothing is written.');
+  expect(await listFiles(folder)).toEqual(before);
+  const ran = await runIn(folder, 'rename', 'store-orders', 'store-orderbook');
+  expect(ran).toEqual({ code: 0, out: dry.out.slice(0, -1), err: [] });
+  expect(ran.out).toEqual(['store-orders -> store-orderbook', 'resources/resource-order-table.yaml: 1 place', 'stores/store-orders.yaml -> stores/store-orderbook.yaml', '1 record renamed, 1 place rewritten in 2 files.']);
+  expect(await readFile(join(folder, 'resources/resource-order-table.yaml'), 'utf8')).toContain('in: store-orderbook\n');
+  // The model reads as it did: with no problem, its change laid with nothing new.
+  expect((await readFolder(folder)).problems).toEqual([]);
+  await rm(folder, { recursive: true, force: true });
+});
+
+test('rename takes a list from a file; a refusal prints its lines, gives 1 and writes nothing', async () => {
+  const folder = await shop();
+  const list = join(folder, '..', `${folder.split('/').pop()}-list.txt`);
+  await writeFile(list, 'component-checkout component-till\nresource-order-table resource-orders\n');
+  const ran = await runIn(folder, 'rename', `--list=${list}`);
+  expect(ran.code).toBe(0);
+  expect(ran.out).toContain('connection-checkout-orders -> connection-till-orders, with its end component-checkout');
+  expect((await readFolder(folder)).problems).toEqual([]);
+  const before = await listFiles(folder);
+  expect(await runIn(folder, 'rename', 'component-till', 'store-orders')).toEqual({
+    code: 1,
+    out: [],
+    err: ['seefore: `store-orders` is taken: `stores/store-orders.yaml` has it. Give `component-till` another id, or rename that one too in a list.', 'seefore: nothing is renamed'],
+  });
+  expect((await runIn(folder, 'rename', 'component-till', 'component-orders')).err).toEqual([]);
+  expect(await runIn(folder, 'rename', 'component-orders', 'resource-orders')).toEqual({ code: 1, out: [], err: ['seefore: `resource-orders` is taken: `resources/resource-orders.yaml` has it. Give `component-orders` another id, or rename that one too in a list.', 'seefore: nothing is renamed'] });
+  expect((await listFiles(folder)).length).toBe(before.length);
+  expect((await runIn(folder, 'rename', 'app-order-api')).err).toEqual(['seefore: run it as "seefore rename <old> <new> [--workdir=<dir>] [--dry-run]" or "seefore rename --list=<file> [--workdir=<dir>] [--dry-run]"']);
+  expect((await runIn(folder, 'rename', '--list=nowhere.txt')).err).toEqual(['seefore: cannot read the list "nowhere.txt"']);
+  await rm(folder, { recursive: true, force: true });
+});
+
+test('rename, a dry run among them, and apply refuse a model whose marker does not say format 2, and write nothing', async () => {
+  const folder = await folderOf({
+    'seefore.yaml': 'format: 1\nname: Shop\n',
+    'people/person-customer.yaml': 'name: Customer\n',
+    'connections/connection-customer-orders.yaml': 'from: person-customer\nto: store-orders\n',
+    'flows/flow-order.yaml': 'name: Order\ndoes: connection-customer-orders\n',
+    'changes/change-a.yaml': 'name: A\nprompt: B\nupdate:\n  people/person-customer:\n    name: Buyer\n',
+  });
+  const before = await listFiles(folder);
+  const refused = '`seefore.yaml` does not read as format 2, so no record is read, and what names a record is not known: a model of the earlier format is moved to format 2 first.';
+  for (const dry of [['--dry-run'], []]) expect(await runIn(folder, 'rename', 'connection-customer-orders', 'connection-customer-checkout', ...dry)).toEqual({ code: 1, out: [], err: [`seefore: ${refused}`, 'seefore: nothing is renamed'] });
+  expect((await runIn(folder, 'apply', 'change-a', '--dry-run')).err[0]).toBe('seefore: `seefore.yaml` does not read as format 2, so no record is read, and the change cannot be held against them: a model of the earlier format is moved to format 2 first.');
+  expect(await listFiles(folder)).toEqual(before);
+  expect(await readFile(join(folder, 'flows/flow-order.yaml'), 'utf8')).toBe('name: Order\ndoes: connection-customer-orders\n');
+  await rm(folder, { recursive: true, force: true });
+});
+
+test('the options of rename read right and wrong', () => {
+  expect(readRenameOptions(['rename', 'app-api', 'app-backend'], '/here')).toEqual({ workdir: '/here', dryRun: false, ids: ['app-api', 'app-backend'] });
+  expect(readRenameOptions(['--dry-run', 'rename', '--list=names.txt', '--workdir=shop'], '/here')).toEqual({ workdir: 'shop', dryRun: true, ids: [], list: 'names.txt' });
+  expect(readRenameOptions(['rename', 'a', 'b', '--list=names.txt'], '/here')).toEqual({ error: 'give "<old> <new>" or "--list=<file>", not both' });
+  expect(readRenameOptions(['rename', 'a', 'b', '--json'], '/here')).toEqual({ error: '"--json" does not go with "rename"' });
+});
+
+test('remove takes records away, and refuses while a record that stays names one of them; a dry run says what would go', async () => {
+  const folder = await shop();
+  const refused = await runIn(folder, 'remove', 'tech-postgres');
+  expect(refused).toEqual({ code: 1, out: [], err: ['seefore: `tech-postgres` stays: stores/store-orders.yaml:4:14 names it', 'seefore: remove what names it in the same call, or change it first', 'seefore: nothing is removed'] });
+  expect((await runIn(folder, 'remove', 'context-one-region', '--dry-run')).out).toEqual(['context/context-one-region.yaml', '1 record removed.', 'A dry run: nothing is removed.']);
+  expect(existsSync(join(folder, 'context/context-one-region.yaml'))).toBe(true);
+  expect(await runIn(folder, 'remove', 'context-one-region')).toEqual({ code: 0, out: ['context/context-one-region.yaml', '1 record removed.'], err: [] });
+  expect(existsSync(join(folder, 'context/context-one-region.yaml'))).toBe(false);
+  expect((await runIn(folder, 'remove', 'app-web')).err).toEqual(['seefore: there is no record `app-web`', 'seefore: nothing is removed']);
+  await rm(folder, { recursive: true, force: true });
+});
+
+test("apply lays the guide's change onto the files and marks it applied, after a dry run that writes nothing; check is clean afterwards", async () => {
+  const folder = await shop();
+  const change = await readFile(join(folder, 'changes/change-api-on-node.yaml'), 'utf8');
+  const lines = ['+ technologies/tech-node', '~ apps/app-order-api: technology', 'Review: nothing open.'];
+  const before = await listFiles(folder);
+  // While the change is open the check says that it laid it: a clean check else does not show that a change was held.
+  expect((await runIn(folder, 'check')).out.slice(0, 2)).toEqual(['17 records read. No problem.', 'Open changes: 1, each laid over the model alone and held with it.']);
+  const dry = await runIn(folder, 'apply', 'change-api-on-node', '--dry-run');
+  expect(dry).toEqual({ code: 0, out: [...lines, 'Would apply: 1 added, 1 updated, 0 removed.', '18 records read. No problem.', 'A dry run: nothing is written.'], err: [] });
+  expect(await listFiles(folder)).toEqual(before);
+  expect(await runIn(folder, 'apply', 'change-api-on-node')).toEqual({ code: 0, out: [...lines, 'Applied: 1 added, 1 updated, 0 removed. `status: applied` is written.', '18 records read. No problem.'], err: [] });
+  expect(await readFile(join(folder, 'changes/change-api-on-node.yaml'), 'utf8')).toBe(`${change}status: applied\n`);
+  expect(await readFile(join(folder, 'technologies/tech-node.yaml'), 'utf8')).toBe('name: Node.js\ndescription: The runtime the services of the shop run on.\n');
+  const checked = await runIn(folder, 'check');
+  expect([checked.code, checked.out[0]]).toEqual([0, '18 records read. No problem.']);
+  // Once applied, it is refused; so is a change the check faults, with each error as the check prints it.
+  expect(await runIn(folder, 'apply', 'change-api-on-node')).toEqual({ code: 1, out: [], err: ['seefore: `changes/change-api-on-node` is applied already.', 'seefore: nothing is applied'] });
+  await writeFile(join(folder, 'changes/change-more.yaml'), 'name: More\nprompt: Copy more.\nupdate:\n  stores/store-copies:\n    kind: database\n');
+  const faulted = await runIn(folder, 'apply', 'change-more');
+  expect(faulted.code).toBe(1);
+  expect(faulted.err[0]).toBe('seefore: The check faults `changes/change-more`:');
+  expect(faulted.err[1]).toMatch(/^changes\/change-more\.yaml:4:3: error: `update` names `stores\/store-copies`/);
+  expect(faulted.err.at(-1)).toBe('seefore: nothing is applied');
+  expect((await runIn(folder, 'apply')).err).toEqual(['seefore: run it as "seefore apply <change> [--workdir=<dir>] [--dry-run]"']);
+  expect((await runIn(folder, 'apply', 'change-more', '--json')).err).toEqual(['seefore: unknown option "--json"']);
+  await rm(folder, { recursive: true, force: true });
+});
+
+test('guide recipes lists the recipes, a line each with what it shows, and guide <recipe> prints one whole: the examples the skills follow', async () => {
+  const recipes = await runIn(process.cwd(), 'guide', 'recipes');
+  expect(recipes.code).toBe(0);
+  expect(recipes.out[0]).toMatch(/^seefore guide <recipe>: /);
+  expect(recipes.out).toContainEqual(expect.stringMatching(/^ {2}a-lost-reply +Trying again, and finding out what the first try did$/));
+  expect(recipes.out.filter((line) => line.startsWith('  '))).toHaveLength(17);
+  const one = await runIn(process.cwd(), 'guide', 'a-lost-reply');
+  expect([one.code, one.out[0]]).toEqual([0, '# A lost reply']);
+  expect(one.out).toContain('expect:');
+  expect((await runIn(process.cwd(), 'guide')).out.at(-1)).toBe('Recipes, common situations written in the format: `seefore guide recipes`.');
+});

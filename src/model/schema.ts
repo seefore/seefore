@@ -1,0 +1,55 @@
+import { z } from 'zod';
+import { ID } from './id.ts';
+import { FOLDERS, ofModel } from './folders.ts';
+import { MarkerSchema, SHAPES, keysOf } from './records.ts';
+
+/** The words of the metadata that say which rule a field breaks: the check's own, and no keyword of JSON Schema. */
+const CHECK_ONLY = new Set(['rule', 'text', 'covers', 'own', 'keys']);
+
+/** A schema with the check's own words taken out, at every depth. */
+function cleaned(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(cleaned);
+  if (typeof value !== 'object' || value === null) return value;
+  return Object.fromEntries(Object.entries(value).filter(([key]) => !CHECK_ONLY.has(key)).map(([key, inner]) => [key, cleaned(inner)]));
+}
+
+/** The folders a change may name: every folder of the model. */
+const CHANGED = FOLDERS.map((each) => each.folder).filter(ofModel);
+
+/** A key of `add` or `update`, or an item of `remove`: the path of a record of a folder, as `apps/app-ledger`. */
+const pathOf = (folder: string, prefix: string): string => `^${folder}/${prefix}-[a-z0-9]+(?:-[a-z0-9]+)*$`;
+
+/**
+ * The body of a change in JSON Schema. Under `add` a record is held by the schema of its folder,
+ * which lies beside this one. Under `update` the keys are those of its folder, of a rule those of
+ * any kind, since the kind is in the rule's own file; their values are free: the check holds them
+ * on the record as it would be.
+ */
+function withBody(schema: { properties: Record<string, Record<string, unknown>> }): void {
+  const add: Record<string, unknown> = {};
+  const update: Record<string, unknown> = {};
+  for (const { folder, prefix } of FOLDERS.filter((each) => CHANGED.includes(each.folder))) {
+    add[pathOf(folder, prefix)] = { $ref: `${folder}.schema.json` };
+    update[pathOf(folder, prefix)] = { type: 'object', minProperties: 1, propertyNames: { enum: keysOf(folder) } };
+  }
+  const { add: adds, update: updates, remove } = schema.properties;
+  schema.properties.add = { description: adds?.description, type: 'object', minProperties: 1, patternProperties: add, additionalProperties: false };
+  schema.properties.update = { description: updates?.description, type: 'object', minProperties: 1, patternProperties: update, additionalProperties: false };
+  schema.properties.remove = { ...remove, uniqueItems: true, items: { type: 'string', pattern: `^(?:${CHANGED.join('|')})/${ID.source.slice(1, -1)}$` } };
+}
+
+/**
+ * The JSON Schema of each folder and of the marker, written from the `zod` shapes: a file name,
+ * such as `apps.schema.json`, and its text. `npm run schema` writes them into `schema/`.
+ */
+export function schemas(): Record<string, string> {
+  const files: Record<string, string> = {};
+  const write = (name: string, shape: z.ZodType): void => {
+    const schema = cleaned(z.toJSONSchema(shape, { target: 'draft-7', io: 'input', unrepresentable: 'any' })) as { properties: Record<string, Record<string, unknown>> };
+    if (name === 'changes') withBody(schema);
+    files[`${name}.schema.json`] = JSON.stringify(schema, null, 2) + '\n';
+  };
+  for (const { folder } of FOLDERS) write(folder, SHAPES[folder] as z.ZodType);
+  write('seefore', MarkerSchema);
+  return files;
+}

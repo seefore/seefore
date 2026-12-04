@@ -1,0 +1,95 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "read": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}$",
+      "description": "The mark of the change as it was read: eight characters 0-9 a-f, in quotes."
+    },
+    "points": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "maxLength": 80,
+        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "description": "The fault, as one sentence that reads alone."
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "block",
+              "note"
+            ],
+            "description": "block or note."
+          },
+          "about": {
+            "minItems": 1,
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Where to look: 1 to 3 addresses, the nearest first."
+          },
+          "finding": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "description": "One fault: what the records say, and what goes wrong for whom."
+          },
+          "recommendation": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300,
+            "description": "Needed on a block. What must be true of the change for the point to close, or a question."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "fixed",
+              "declined",
+              "closed",
+              "reopened",
+              "settled"
+            ],
+            "description": "Left out, it is open."
+          },
+          "comments": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            },
+            "description": "One line for each change of status."
+          }
+        },
+        "required": [
+          "name",
+          "severity",
+          "about",
+          "finding"
+        ],
+        "additionalProperties": false,
+        "description": "One point of a review."
+      },
+      "description": "Point id to point, the weightiest first."
+    }
+  },
+  "required": [
+    "read"
+  ],
+  "additionalProperties": false,
+  "description": "The reading of one change: the mark of the change as it was read, and the points the reader found."
+}

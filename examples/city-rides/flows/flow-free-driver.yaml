@@ -1,0 +1,10 @@
+name: Mark the driver free
+at: component-finder
+update: connection-finder-cache
+data: data-driver
+outcomes:
+  ok:
+    name: The driver is free again
+    set:
+      data-driver:
+        status: free

@@ -1,0 +1,50 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "must": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300,
+      "description": "A line that binds a design."
+    },
+    "prefer": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300,
+      "description": "A line that decides between designs that are allowed."
+    },
+    "why": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300,
+      "description": "Its reason and its source; for `prefer`, also when it yields."
+    },
+    "about": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+          "description": "The ids of the records it concerns."
+        },
+        {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 80,
+            "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+            "description": "The ids of the records it concerns."
+          }
+        }
+      ],
+      "description": "The ids of the records it concerns."
+    }
+  },
+  "required": [
+    "why"
+  ],
+  "additionalProperties": false,
+  "description": "One sentence a design must obey or should prefer, that no rule can judge, with its reason."
+}

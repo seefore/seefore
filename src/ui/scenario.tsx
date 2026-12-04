@@ -1,0 +1,395 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import type { Journey, ModelAnswer, ModelRecord, Path, Problem } from '../model/answer.ts';
+import type { Catalogue } from '../model/catalogue.ts';
+import { problemsOf } from '../model/catalogue.ts';
+import { scenariosTouched } from '../model/diff.ts';
+import type { Course } from '../model/course.ts';
+import { courseIn, factsOf, itemsOf } from '../model/follow.ts';
+import {
+  afterWords,
+  brokenAt,
+  dataPanel,
+  endingWords,
+  endLists,
+  enteredOf,
+  factEntries,
+  factsPanel,
+  itemKey,
+  itemRows,
+  journeyEntries,
+  journeyPlace,
+  linePanel,
+  momentsOf,
+  opens,
+  placeFrom,
+  resultButtons,
+  searchOf,
+  settle,
+  shelfOf,
+  standOf,
+  startButtons,
+  startWords,
+  stepRows,
+  stepWords,
+  thingPanel,
+} from '../model/reading.ts';
+import type { Button as Choice, Place, Scene, Stand, Words } from '../model/reading.ts';
+import { arrowOf, litByItem, recordOf, scenarioView, stepLight, thingsOf, withRows } from '../model/view.ts';
+import { RecordLink, useModel } from './common.tsx';
+import { Diagram } from './diagram.tsx';
+import { recordKind, SidePanel } from './panel.tsx';
+import { BarQuiet, BarText, EndLists, JourneyBar, Line, Lines, NotWalked, ProblemLines, Results } from './parts/bar.tsx';
+import type { Row } from './parts/boxes.tsx';
+import { FactsButton, JumpMenu, UndoRestart } from './parts/controls.tsx';
+import { CanvasEmpty } from './parts/field.tsx';
+import { Missing, Said } from './parts/links.tsx';
+import { CanvasFrame, EmptyState, FieldPage } from './parts/panels.tsx';
+import { StepsList } from './parts/steps.tsx';
+import { useTitle } from './parts/titles.tsx';
+
+/** What the side panel is of: a box by its record, a line, a row of a store's box by its key, a Data, or the facts. */
+type Pick = { kind: 'thing' | 'line'; id: string } | { kind: 'row'; key: string } | { kind: 'data'; id: string; back?: true } | { kind: 'facts' };
+
+/** How many changes of the path Undo keeps. */
+const MOST = 200;
+
+/** The changes Undo takes back, kept with each entry of the browser's history: the addresses before. */
+type Kept = { undo: string[] };
+const keptOf = (state: unknown): string[] => (typeof state === 'object' && state !== null && Array.isArray((state as Kept).undo) ? (state as Kept).undo.filter((each) => typeof each === 'string') : []);
+
+/** Whether a journey takes the outcomes taken, in order. */
+const sameTaken = (journey: Journey, taken: readonly string[]): boolean => {
+  const own = journey.moves.flatMap((move) => (move.outcome !== undefined ? [move.outcome] : []));
+  return own.length === taken.length && own.every((outcome, index) => outcome === taken[index]);
+};
+
+/**
+ * What the steps say under the name of a scenario read under a change: what the change does to it,
+ * in the words of the list of the change's scenarios, "Added by" or "Changed by" and the change's
+ * name; and for a scenario the change does not touch, which can be opened under it all the same,
+ * that it is read as it would be with the change. `after` is the model as it would be.
+ */
+function underWords(after: Catalogue, change: string, scenario: string): string {
+  const record = after.record(change);
+  const does = record === undefined ? undefined : scenariosTouched(record, after).find((each) => each.id === scenario)?.verb;
+  const name = after.nameOf(change);
+  return does === 'add' ? `Added by ${name}` : does === 'update' ? `Changed by ${name}` : `As it would be with ${name}`;
+}
+
+/**
+ * The page of a scenario, `/scenarios/<id>?case=<n>&took=<outcomes>&at=<k>`: its steps in the
+ * sidebar's place, the bar of where the reader stands, the diagram of its parts, and in the top
+ * row the menu of its journeys, Undo and Restart, and Facts. Where the sidebar is folded away, in
+ * a narrow window, the bar says at which step the reader stands, as the steps are out of sight,
+ * and the side panel is a sheet at the foot of the diagram. Under a change, at
+ * `/changes/<change>/scenarios/<id>`, the page is drawn on the model as it would be with the
+ * change: its steps say under its name what the change does to it, and the way back to the change
+ * stands at their foot.
+ */
+export function ScenarioPage() {
+  const { id = '' } = useParams();
+  const { answer, catalogue, crumbs, side, folded, change, line } = useModel();
+  const scenario = catalogue?.record(id);
+  useTitle(scenario?.kind === 'scenarios' ? catalogue?.nameOf(id) ?? id : 'Scenarios');
+  if (answer === undefined || catalogue === undefined) return line;
+  if (scenario?.kind !== 'scenarios') return <Missing list={{ to: '/features', title: 'Features' }} />;
+  // Another scenario is a page of its own: what was picked and laid out is let go.
+  return <ScenarioBody key={id} scenario={scenario} answer={answer} catalogue={catalogue} header={crumbs} slot={side} folded={folded} change={change} />;
+}
+
+/**
+ * The reader stands at a step, takes one of its results, and sees what follows. The path, the
+ * starting case and the results taken, and where the reader stands are in the address, so that a
+ * reload, the browser's back and a copied link keep the place; each change of the path is an entry
+ * of the browser's history, which keeps the addresses before it for Undo.
+ */
+function ScenarioBody({
+  scenario,
+  answer,
+  catalogue,
+  header,
+  slot,
+  folded,
+  change,
+}: {
+  scenario: ModelRecord;
+  answer: ModelAnswer;
+  catalogue: Catalogue;
+  header: HTMLElement | null;
+  slot: HTMLElement | null;
+  folded: boolean;
+  change?: string | undefined;
+}) {
+  const walk = answer.walks?.[scenario.id];
+  const journeys = useMemo(() => walk?.journeys ?? [], [walk]);
+  // The scenario made ready to follow: one pass over the records, for this answer.
+  const course = useMemo(() => courseIn(answer, scenario.id), [answer, scenario.id]);
+  const items = useMemo(() => itemsOf(course), [course]);
+  const facts = useMemo(() => factsOf(course), [course]);
+  const view = useMemo(() => withRows(scenarioView(answer.records, scenario.id), items), [answer.records, scenario.id, items]);
+  const things = useMemo(() => thingsOf(answer.records), [answer.records]);
+
+  // The place the address names, followed; an older address, or one the path cannot follow as far, is written anew.
+  const location = useLocation();
+  const navigate = useNavigate();
+  const asked = useMemo(() => {
+    const params = new URLSearchParams(location.search);
+    return placeFrom((name) => params.get(name), journeys);
+  }, [location.search, journeys]);
+  const { place, path } = useMemo((): { place: Place; path?: Path } => (walk !== undefined ? settle(course, asked.place) : { place: { taken: [] } }), [walk, course, asked]);
+  const search = searchOf(place);
+  const written = search === '' ? '' : `?${search}`;
+  useEffect(() => {
+    if (written !== location.search) void navigate({ pathname: location.pathname, search: written }, { replace: true, state: location.state });
+  }, [written, location.search, location.pathname, location.state, navigate]);
+
+  // Each change of the path is an entry of the history, with what Undo takes back.
+  const undo = useMemo(() => keptOf(location.state), [location.state]);
+  const go = useCallback(
+    (next: Place) => {
+      const to = searchOf(next);
+      if (to === search) return;
+      void navigate({ pathname: location.pathname, search: to === '' ? '' : `?${to}` }, { state: { undo: [...undo, search].slice(-MOST) } satisfies Kept });
+    },
+    [navigate, location.pathname, search, undo],
+  );
+  const back = useCallback(() => {
+    const before = undo.at(-1);
+    if (before === undefined) return;
+    void navigate({ pathname: location.pathname, search: before === '' ? '' : `?${before}` }, { state: { undo: undo.slice(0, -1) } satisfies Kept });
+  }, [navigate, location.pathname, undo]);
+
+  const stand = useMemo(() => standOf(path, place), [path, place]);
+  const last = enteredOf(path).length + (path?.end !== undefined ? 1 : 0);
+  /** A place on this path, `at` none where it is the last. */
+  const toAt = useCallback((at: number): Place => ({ ...(place.start !== undefined ? { start: place.start } : {}), taken: place.taken, ...(at < last ? { at } : {}) }), [place, last]);
+  // The starting case shown at step 0: the one taken, else the first.
+  const shown = path?.start ?? course.starts[0];
+  const moments = useMemo(() => momentsOf(course, path, stand, shown), [course, path, stand, shown]);
+
+  // The buttons of the bar where the reader stands, and what taking one does.
+  const choices = useMemo(
+    (): Choice[] => (stand.kind === 'zero' ? (walk !== undefined && course.steps.length > 0 ? startButtons(course, catalogue, place.start) : []) : stand.kind === 'stop' ? resultButtons(course, catalogue, stand.stop) : []),
+    [stand, walk, course, catalogue, place.start],
+  );
+  const take = useCallback(
+    (choice: Choice) => {
+      if (!choice.offered) return;
+      if (stand.kind === 'zero') go(choice.taken ? toAt(1) : { start: Number(choice.id), taken: [] });
+      // The result taken before goes on along the path; another drops what followed.
+      else if (stand.kind === 'stop') go(choice.taken ? toAt(stand.k + 1) : { start: place.start as number, taken: [...place.taken.slice(0, stand.k - 1), choice.id] });
+    },
+    [stand, go, toAt, place],
+  );
+
+  // What is lit: the line of the step, or its part; at step 0 the line the trigger comes over; at the end nothing.
+  const lit = useMemo(() => {
+    if (stand.kind === 'stop') {
+      const step = course.steps[stand.stop.step];
+      return step === undefined ? undefined : stepLight(view, answer.records, step.flow, step.in);
+    }
+    if (stand.kind === 'zero' && shown?.trigger?.over !== undefined) return arrowOf(view, shown.trigger.over, course.steps[0]?.in);
+    return undefined;
+  }, [stand, course, view, answer.records, shown]);
+
+  // The panel stays open as the reader takes results; Escape, its close button or a click on the empty field closes it.
+  const [pick, setPick] = useState<Pick>();
+  const onPick = useCallback((id?: string) => setPick(id === undefined ? undefined : view.arrows.some((arrow) => arrow.id === id) ? { kind: 'line', id } : { kind: 'thing', id }), [view]);
+  const onRow = useCallback((key: string) => setPick({ kind: 'row', key }), []);
+  const opener = useCallback((id: string) => opens({ catalogue, view, data: true }, id), [catalogue, view]);
+  const onOpen = useCallback((target: string) => (target.startsWith('data:') ? setPick({ kind: 'data', id: target.slice('data:'.length) }) : onPick(target)), [onPick]);
+  const onDiagram = pick?.kind === 'thing' || pick?.kind === 'line' || pick?.kind === 'row';
+  const rowItem = pick?.kind === 'row' ? items.find((item) => itemKey(item) === pick.key) : undefined;
+  // A row picked lights its store and the lines that carry its Data there.
+  const rowLight = useMemo(() => (rowItem !== undefined ? litByItem(view, answer.records, rowItem.store, shelfOf(rowItem), rowItem.data) : undefined), [rowItem, view, answer.records]);
+
+  // The rows of the stores' boxes, by the box's id; the row the current step acts on lit while nothing on the diagram is picked.
+  const rows = useMemo(() => {
+    const step = stand.kind === 'stop' && !onDiagram ? stand.stop.step : undefined;
+    const byStore = new Map<string, Row[]>();
+    for (const row of itemRows(course, catalogue, moments.now.looks, moments.moved, step))
+      byStore.set(row.store, [
+        ...(byStore.get(row.store) ?? []),
+        { key: row.key, name: row.name, look: row.look, did: row.did, ...(row.lit ? { lit: true as const } : {}), ...(row.changed ? { changed: true as const } : {}), ...(pick?.kind === 'row' && pick.key === row.key ? { picked: true as const } : {}) },
+      ]);
+    return new Map(view.boxes.flatMap((box): [string, Row[]][] => (byStore.has(recordOf(box)) ? [[box.id, byStore.get(recordOf(box)) as Row[]]] : [])));
+  }, [stand, onDiagram, course, catalogue, moments, pick, view]);
+
+  const scene = useMemo((): Scene => ({ catalogue, view, things, kindWords: recordKind, reading: { course, path, stand, now: moments.now, changed: moments.changed, start: shown } }), [catalogue, view, things, course, path, stand, moments, shown]);
+  const panel = useMemo(() => {
+    if (pick === undefined) return undefined;
+    if (pick.kind === 'thing') return thingPanel(scene, pick.id);
+    if (pick.kind === 'line') return linePanel(scene, pick.id);
+    if (pick.kind === 'data') return dataPanel(scene, pick.id, undefined, pick.back);
+    if (pick.kind === 'row') return rowItem === undefined ? undefined : dataPanel(scene, rowItem.data, shelfOf(rowItem));
+    return factsPanel(factEntries(catalogue, facts, moments.now, moments.changed));
+  }, [pick, scene, rowItem, catalogue, facts, moments]);
+
+  // The steps of the sidebar, and where a step in a panel takes the reader: to its place on the
+  // path, or else to the first journey of the check that enters it.
+  const steps = useMemo(() => stepRows(course, catalogue, path, stand), [course, catalogue, path, stand]);
+  const stepTo = useCallback(
+    (number: number): (() => void) | undefined => {
+      if (number === 0) return place.start !== undefined ? () => go(toAt(0)) : undefined;
+      const k = steps[number - 1]?.k;
+      if (k !== undefined) return () => go(toAt(k));
+      for (const journey of journeys) {
+        const move = journey.moves.findIndex((each) => each.step === number - 1 && each.outcome !== undefined);
+        if (move >= 0) return () => go(journeyPlace(journey, move + 1));
+      }
+      return undefined;
+    },
+    [place.start, steps, journeys, go, toAt],
+  );
+
+  // The keys, where nothing else takes them: the left arrow is Undo, the right arrow takes the one
+  // result offered, and Escape closes the panel. The listener is changed as the page is drawn, not
+  // a moment after it: else a key pressed in that moment goes to the listener of the step before,
+  // which takes the same result again, and the press is lost.
+  const offered = choices.filter((choice) => choice.offered);
+  useLayoutEffect(() => {
+    const key = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [role="menu"]') !== null)) return;
+      if (event.key === 'ArrowLeft' && undo.length > 0) back();
+      else if (event.key === 'ArrowRight' && offered.length === 1) take(offered[0] as Choice);
+      else if (event.key === 'Escape' && pick !== undefined) setPick(undefined);
+      else return;
+      event.preventDefault();
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [undo, back, offered, take, pick]);
+
+  const problems = problemsOf(answer.problems, scenario.file);
+  const entries = useMemo(() => journeyEntries(course, catalogue, journeys), [course, catalogue, journeys]);
+  const on = journeys.findIndex((journey) => journey.case === place.start && sameTaken(journey, place.taken));
+  const trigger = shown?.trigger?.name !== undefined && shown.trigger.name !== '' ? shown.trigger.name : catalogue.nameOf(scenario.id);
+  const said = (words: Words) => <Said words={words} opens={opener} onOpen={onOpen} />;
+  const step = stand.kind === 'stop' ? course.steps[stand.stop.step] : undefined;
+  // Where the steps are out of sight, the bar says at which the reader stands; at an ending its "Ends" says it.
+  const stepAt = folded && walk !== undefined && course.steps.length > 0 && stand.kind !== 'end' ? { at: stand.kind === 'stop' ? stand.stop.step + 1 : 0, of: course.steps.length } : undefined;
+
+  return (
+    <FieldPage>
+      {header !== null &&
+        createPortal(
+          <>
+            <JumpMenu entries={entries} on={on} onChoose={(index) => go(journeyPlace(journeys[index] as Journey))} />
+            <UndoRestart canUndo={undo.length > 0} canRestart={place.start !== undefined} onUndo={back} onRestart={() => go({ taken: [] })} />
+            <FactsButton on={pick?.kind === 'facts'} onClick={() => setPick(pick?.kind === 'facts' ? undefined : { kind: 'facts' })} />
+          </>,
+          header,
+        )}
+      {slot !== null &&
+        createPortal(
+          <StepsList
+            name={catalogue.nameOf(scenario.id)}
+            trigger={trigger}
+            stand={stand}
+            steps={steps}
+            ending={path?.end !== undefined ? { words: endingWords(course, path.end.ending), breaks: path.end.broken.length > 0 } : undefined}
+            under={change !== undefined ? { says: underWords(catalogue, change, scenario.id), back: { to: `/changes/${change}/scenarios`, title: 'Back to the change' } } : undefined}
+            onZero={() => place.start !== undefined && go(toAt(0))}
+            onStep={(k) => go(toAt(k))}
+            onEnd={() => go(toAt(last))}
+          />,
+          slot,
+        )}
+      <JourneyBar
+        title={walk === undefined ? catalogue.nameOf(scenario.id) : stand.kind === 'zero' ? trigger : stand.kind === 'end' ? endingWords(course, stand.end.ending) : catalogue.nameOf(step?.flow ?? '')}
+        ends={stand.kind === 'end'}
+        step={stepAt}
+        place={search}
+      >
+        {walk === undefined ? (
+          <NotWalked
+            alone={answer.walks !== undefined}
+            problems={problems.filter((problem) => problem.severity !== 'info')}
+            feature={typeof scenario.fields.feature === 'string' ? <RecordLink catalogue={catalogue} id={scenario.fields.feature} /> : undefined}
+          />
+        ) : course.steps.length === 0 ? (
+          <BarText>No journey: the scenario has no step to walk.</BarText>
+        ) : stand.kind === 'zero' ? (
+          <>
+            {shown !== undefined && startWords(catalogue, shown).length > 0 && <BarText>{said(startWords(catalogue, shown))}</BarText>}
+            {typeof scenario.fields.description === 'string' && <BarQuiet>{scenario.fields.description}</BarQuiet>}
+            <ProblemLines problems={problems.filter((problem) => problem.severity !== 'info' || problem.rule === 'scenario-incomplete')} />
+            <Results choices={choices} onTake={take} />
+          </>
+        ) : stand.kind === 'stop' ? (
+          <>
+            <BarText>{said(stepWords(course, catalogue, stand.stop.step))}</BarText>
+            <Breaks rules={brokenAt(stand)} catalogue={catalogue} />
+            <ProblemLines problems={problems.filter((problem) => problem.field === 'steps' && problem.message.includes(`\`${step?.id ?? ''}\``))} />
+            <Results choices={choices} onTake={take} />
+          </>
+        ) : (
+          <EndLines course={course} catalogue={catalogue} end={stand} path={path} problems={problems} said={said} />
+        )}
+      </JourneyBar>
+      {view.boxes.length === 0 ? (
+        <CanvasFrame label="Diagram of the scenario">
+          <CanvasEmpty>
+            <EmptyState bare title="Nothing to draw yet." />
+          </CanvasEmpty>
+        </CanvasFrame>
+      ) : (
+        <Diagram
+          view={view}
+          depth="components"
+          picked={pick?.kind === 'thing' || pick?.kind === 'line' ? pick.id : pick?.kind === 'row' ? undefined : lit}
+          light={rowLight}
+          rows={rows}
+          onPick={onPick}
+          onRow={onRow}
+          room={panel === undefined ? undefined : folded ? 'foot' : 'right'}
+        >
+          {panel !== undefined && (
+            <SidePanel
+              panel={panel}
+              catalogue={catalogue}
+              opens={opener}
+              onOpen={onOpen}
+              onStep={stepTo}
+              onEntry={(data) => setPick({ kind: 'data', id: data, back: true })}
+              onBack={() => setPick({ kind: 'facts' })}
+              onClose={() => setPick(undefined)}
+              sheet={folded}
+            />
+          )}
+        </Diagram>
+      )}
+    </FieldPage>
+  );
+}
+
+/** The rules a move or an ending breaks, each a line whose label "Breaks" is in the kind of an error: its mark and its red. */
+function Breaks({ rules, catalogue }: { rules: readonly string[]; catalogue: Catalogue }) {
+  if (rules.length === 0) return null;
+  return (
+    <Lines>
+      {rules.map((rule) => (
+        <Line key={rule} label="Breaks" severity="error">
+          <RecordLink catalogue={catalogue} id={rule} />
+        </Line>
+      ))}
+    </Lines>
+  );
+}
+
+/** The end: what led there in a sentence, the rules of end it breaks, and what the ending requires and keeps unchanged, side by side. */
+function EndLines({ course, catalogue, end, path, problems, said }: { course: Course; catalogue: Catalogue; end: Extract<Stand, { kind: 'end' }>; path: Path | undefined; problems: readonly Problem[]; said: (words: Words) => ReactNode }) {
+  const { require, unchanged } = endLists(catalogue, end.end);
+  return (
+    <>
+      {path !== undefined && <BarText>{afterWords(course, catalogue, path)}</BarText>}
+      {end.end.ending === 'review' && <BarQuiet>No route says what happens here: the journey ends where nobody decided.</BarQuiet>}
+      <Breaks rules={end.end.broken} catalogue={catalogue} />
+      <ProblemLines problems={problems.filter((problem) => problem.field === 'ends' && problem.message.includes(`\`${end.end.ending}\``))} />
+      <EndLists require={require} unchanged={unchanged} said={said} />
+    </>
+  );
+}

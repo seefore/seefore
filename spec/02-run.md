@@ -1,0 +1,76 @@
+# 02 — Running a Scenario
+> Status: `trial` | Out of scope: time, crash recovery, concurrent runs, every order of independent steps, a part's own copy of a fact
+
+How a scenario of `types/scenario.md` is walked, what the walk reports, and where the rules of `types/rule.md` are judged in it. A **configuration** is one step with the current tag of every fact the scenario or a rule it meets names (`unset` for a fact nothing has set yet), the parts and the stores each Data has reached, the connections each part has sent on with an `ok`, the starting case the journey began from, whether the step is entered again by a retry, and for a rule with `after` whether that has held. Steps only go forward, except that a result routed to `retry` enters its step again. Each configuration is walked once, so the walk ends; whether every journey can end is `run-no-exit`. A scenario of more than 10 000 configurations is not walked: `run-too-large`.
+
+## Shape
+The walk, for each starting case. A journey takes these steps in order.
+
+| Step | What happens | What is judged |
+| :--- | :--- | :--- |
+| `start` | Every fact is `unset`, and `init` sets the facts it names. Each case of an `init` list, each combination of tag lists within a case, and each trigger of a trigger list is one starting case. What a trigger brings is at the part of the first step: its `data`, or with none, all that its `over` lists. | Nothing. |
+| `step` | The part of the step's flow tests the step's `when`. A step whose `when` does not hold is skipped, and the journey goes on at the next step. | A Data the `when` names that is somewhere must be at that part, or come back to it as under `arrive`. The test places nothing and fetches nothing: a Data that is nowhere yet stays nowhere, and one that is only in a store is not at the part. |
+| `arrive` | The flow uses each Data that passes on its verb, and each it names in a `when` or `set` of an outcome. A Data that is nowhere yet begins at the part when a flow uses it. A Data comes back to the part over a connection that this part sent on with an `ok`, that accepts the Data, and whose far part has it. | Each Data used must be at the flow's part; one that passes on a create, read, update or delete may be in that store instead. Then each rule of place, where the step brings a thing in. |
+| `choose` | Every outcome whose own `when` holds is offered, in file order. | Nothing. |
+| `apply` | The `set` of the chosen outcome is applied at once. After an `ok`, a send has brought what passed to the far part. What passed on a create, read, update or delete is at the flow's part. A create or an update has put it in the store, and a delete has taken it out; a read leaves the store as it was. | Each rule of state, against the changes of the chosen outcome, before its `set` is applied. Then each rule of place, where the thing is stored or read. |
+| `route` | With a route in `on`: the journey ends at that ending, goes on for `next`, or enters the same step again for `retry`, at `arrive`: its `when` is not tested a second time. With none: an `ok` outcome goes on, any other ends at `review`. | Nothing. |
+| `past` | Past the last step the journey ends at `review`. | Nothing. |
+| `end` | The journey ends. | The ending's `require`, and its `unchanged` against the starting case. At a declared ending, each rule of end. |
+
+- **A part is an app, and a store is a place too** (`01-base.md`, Inside). A part finds in a store what a part put there, and what is put in one table is not in the table beside it. A component in several apps does not receive.
+- **`ok`** means an outcome whose id is `ok` or begins with `ok-`.
+- **A fact has one value for all.** A part that has a Data sees its state as it is now, and a Data comes back whenever the far part has it, not only at the moment of the call. What a part has learned is written as a fact of its own, set by its own call.
+- **`unset` is a reserved tag.** A condition may name it; `set` and a Data's own list may not.
+- **The walk reports and goes on.** An error does not stop it, so one run shows every fault, and each names the step by its id. Only a step where no outcome is possible ends its journey there.
+- **A scenario is complete** when it raises no error, no journey ends at `review`, and none is stuck.
+
+## Rules (EARS)
+| ID | Sev | Rule | Fix |
+| :--- | :--- | :--- | :--- |
+| `run-absent` | error | **IF** a reachable step uses a Data, or names it in its `when`, while it is at another part or store and neither at its own part nor in the store of its verb, **REJECT**. | Send it there first, store it where this part fetches it, or let the connection that was sent on accept it, where the far part has it. |
+| `run-no-outcome` | error | **IF** at a reachable step no outcome's `when` holds, **REJECT**. | Add the outcome for that case, or put a `when` on the step. |
+| `run-ending` | error | **IF** the `require` of a reachable ending does not hold, **REJECT**. | Route that outcome elsewhere, or add the missing step. |
+| `run-changed` | error | **IF** at a reachable ending a Data in its `unchanged` differs from the starting case, **REJECT**. | Route that outcome to another ending, or undo the change first. |
+| `run-no-exit` | error | **IF** a reachable configuration can reach no ending, **REJECT**. | Give the step a result that is possible there and goes on or ends. A retry beside such a result is fine. |
+| `run-too-large` | error | **IF** a scenario has more than 10 000 reachable configurations, its starting cases among them, **REJECT**: it is not walked, and no other rule of this table is told of it. | Let `init` list fewer tags for a fact, or split the scenario in two. |
+| `scenario-assumes` | info | **IF** `init` sets a fact, **REPORT** it as assumed, not confirmed by a flow. | None, where the journey starts in the middle of a thing's life. |
+| `scenario-incomplete` | info | **IF** a journey ends at `review`, **REPORT** each such outcome, or the last step. | Decide what happens there: an ending, or `next`. |
+| `ending-unreached` | warn | **IF** no journey reaches a declared ending, **WARN**. | Mend the conditions before it, or remove it. |
+| `step-never-entered` | warn | **IF** a step is skipped in every journey that reaches it, or none reaches it, **WARN**. | Mend its `when`, or the steps before it. |
+
+## Golden Cases
+Given steps `verify` (at the gateway: `ok` sets the card `active`, `expired`), `pass` (the gateway `send`s the card and the voucher to the engine), `lock` (the engine `update`s the voucher in the checkout's own name, so asking again is safe: `ok` sets it `locked`, `duplicate` when another checkout holds it, `timeout`), `pay` (the engine `send`s the card to a payment service: `ok` sets the payment `approved`, `declined` sets it `declined`), `burn` under `when` the payment is `approved` (`ok` sets the voucher `burned`), `restore` under `when` it is `declined` (`ok` sets the voucher `released`); a trigger that brings the card and the voucher to the gateway; and endings `paid` (`require` the voucher `burned`) and `stopped`. The model is here to show the walk; how to try a call again safely is in the recipe `a-lost-reply.md`. Where a row takes a step out, its flow stays in the model, and `flow-unused` is raised as well.
+
+| Input | Expected |
+| :--- | :--- |
+| `on`: `expired → stopped`, `duplicate → stopped`, `timeout → retry`, `declined → next`, burn `ok → paid`, restore `ok → stopped` | `PASS` (complete) |
+| The same without the route for `duplicate` | `INFO: scenario-incomplete` (`lock.duplicate` ends at `review`) |
+| The same without the route for burn's `ok` | `INFO: scenario-incomplete` (past the last step); `WARN: ending-unreached`, `ending-unused` (`paid`) |
+| The same without the route for `declined` | `INFO: scenario-incomplete`; `WARN: step-never-entered` (`restore`) |
+| `pass` removed | `ERROR: run-absent` (the card and the voucher never reach the engine) |
+| A last step at the gateway that tests the payment in an outcome's `when`, where the connection to the engine accepts the payment; then where it does not | `PASS` (it comes back); `ERROR: run-absent` |
+| The same test moved to the step's `when` | the same: `PASS`; `ERROR: run-absent` |
+| A first step at the gateway under `when` the payment is `approved`, before any step has used the payment | skipped, and no `run-absent` later: the test did not place the payment at the gateway |
+| A `read` under a step `when` that tests a Data only its store holds; then the same test in the `when` of the read's outcome | `ERROR: run-absent`; `PASS` |
+| A gateway that `send`s the card to the engine on a connection that lists no `data`, a payment set at the engine, and a last step at the gateway that tests it | `PASS` (it comes back) |
+| The same, where the `send` has a `failed` result routed to `next`; or where the payment is set at a third app | `ERROR: run-absent` (no `ok` send on that path; the engine never had it) |
+| A flow at a component that is in the gateway and the engine stores the voucher, on a step with `in` the gateway; then a step at the engine tests the voucher without reading it | `ERROR: run-absent` (the flow acted in the gateway) |
+| `pass` with no `data`, on a connection that lists none; then with `data` the card and the voucher | `ERROR: run-absent` (nothing named, nothing moves); `PASS` |
+| `pass` sends only the card, and the trigger names no `data` over a connection that lists both; then the trigger names only the card | `ERROR: run-absent` (the voucher came to the gateway); `PASS` (it begins at the engine) |
+| A trigger `by` the engine with `data` and no `over` | `PASS` (what it brings is at the gateway, the part of the first step) |
+| `pass` sends only the card, after a step where the gateway `create`s the voucher in the store that `lock` updates | `PASS` (the engine finds it in the store) |
+| The same, where the gateway `create`s it in another table of that database; then in the database with no table named | `ERROR: run-absent`; `PASS` |
+| The same without that step; with its failed result routed to `next`; with a `read` in place of the `create`; or with a `delete` of the voucher from that store before `lock` | `ERROR: run-absent` (a read puts nothing in the store) |
+| One flow at the gateway `create`s the voucher in its table and the card in another table of that database; the engine reads the card from that table, then from the voucher table | `PASS`; `ERROR: run-absent` (each Data is in the table it was written to) |
+| The same, with the failed result of that flow routed to `next` | `ERROR: run-absent` for the card and for the voucher (one result undoes both writes) |
+| `pay` under `when` the payment is `unset`, with `declined` routed to `retry` | `WARN: step-never-entered` (`restore`): the retry enters `pay` again, though its `when` no longer holds |
+| A second `pay` step with `id: pay-again`, under a `when` that never holds; then under a `when` on a Data that is not at the engine | `WARN: step-never-entered`; `ERROR: run-absent`, each naming `pay-again` |
+| `lock` with `ok` and `duplicate` possible only for a `locked` voucher | `ERROR: run-no-exit` (only the retried result can happen); `WARN: step-never-entered`, `ending-unreached` |
+| burn's `ok` routed to `stopped`, where `stopped` has `require` the voucher is `unset`, `locked` or `released` | `ERROR: run-ending`; `WARN: ending-unreached`, `ending-unused` (`paid`) |
+| `stopped` with `unchanged` the voucher | `ERROR: run-changed` (reached after `restore`) |
+| `pay` with every `set` removed | `WARN: step-never-entered` (`burn`, `restore`: the payment stays `unset`), `ending-unreached`; `INFO: scenario-incomplete` |
+| `burn` under `when` the voucher is `unset` | `WARN: step-never-entered`, `ending-unreached`; `INFO: scenario-incomplete` |
+| `verify` with its only outcome under `when` the card is `expired` | `ERROR: run-no-outcome`; `WARN: step-never-entered`, `ending-unreached` |
+| `init` that sets the voucher `locked` | `INFO: scenario-assumes` |
+| `init` that lists both tags of each of 14 facts of a new Data (16 384 starting cases); then of 3 of them | `ERROR: run-too-large`, and nothing else of the walk; `INFO: scenario-assumes` |
+| `set` that names `unset`; a Data that lists `unset` | `ERROR: state-ref`; `ERROR: data-states` |

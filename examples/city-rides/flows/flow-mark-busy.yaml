@@ -1,0 +1,10 @@
+name: Mark the driver busy
+at: component-finder
+update: connection-finder-cache
+data: data-driver
+outcomes:
+  ok:
+    name: The driver is busy
+    set:
+      data-driver:
+        status: busy

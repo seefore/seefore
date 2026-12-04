@@ -1,0 +1,13 @@
+name: Take the ride event off the queue
+at: app-notifier
+delete: connection-notifier-events
+data:
+  - data-event
+  - data-ride
+  - data-hold
+outcomes:
+  ok:
+    name: The event is taken off the queue
+    when:
+      data-event:
+        status: queued

@@ -1,0 +1,14 @@
+kind: end
+name: No journey ends with the card still held, unless the ride is matched or started.
+description: A hold that nobody charges or releases keeps the rider's money back for days.
+must:
+  - data-hold:
+      status:
+        - unset
+        - charged
+        - released
+        - refused
+  - data-ride:
+      status:
+        - matched
+        - started

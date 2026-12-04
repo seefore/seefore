@@ -1,0 +1,68 @@
+name: Finish the ride and pay
+description: The driver ends the ride, the fare is charged from the hold, the driver is free again, and the rider gets a receipt. A card that is declined leaves the fare unpaid, and the rider is told.
+feature: feature-take-a-ride
+trigger:
+  name: A driver ends the ride
+  by: person-driver
+  over: connection-driver-phone
+  data: data-ride
+init:
+  data-ride:
+    status: started
+  data-hold:
+    status: held
+  data-driver:
+    status: busy
+steps:
+  - flow-ask-finish
+  - flow-finish-ride
+  - flow-ask-charge
+  - flow-find-hold
+  - flow: flow-charge-hold
+    on:
+      declined: next
+      no-answer: retry
+  - flow-update-hold
+  - flow-ask-free-driver
+  - flow-free-driver
+  - flow-queue-event
+  - flow-take-event
+  - flow: flow-push-message
+    id: send-receipt
+    when:
+      data-hold:
+        status: charged
+    on:
+      ok: paid
+      no-answer: retry
+  - flow: flow-push-message
+    id: tell-card-declined
+    when:
+      data-hold:
+        status: refused
+    on:
+      ok: unpaid
+      no-answer: retry
+ends:
+  paid:
+    name: The ride is finished and paid, the driver is free, and the rider has a receipt.
+    require:
+      data-ride:
+        status: finished
+      data-hold:
+        status: charged
+      data-driver:
+        status: free
+      data-event:
+        status: sent
+  unpaid:
+    name: The ride is finished and the card is declined. The driver is free, and the rider is told.
+    require:
+      data-ride:
+        status: finished
+      data-hold:
+        status: refused
+      data-driver:
+        status: free
+      data-event:
+        status: sent

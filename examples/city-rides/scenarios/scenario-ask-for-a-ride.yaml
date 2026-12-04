@@ -1,0 +1,106 @@
+name: Ask for a ride
+description: The fare is held on the card, the ride is saved, and the ride is offered to free drivers near until one takes it. Every way out with no driver releases the hold.
+feature: feature-take-a-ride
+trigger:
+  name: A rider asks for a ride
+  by: person-rider
+  over: connection-rider-phone
+steps:
+  - flow-ask-ride
+  - flow: flow-price-ride
+    on:
+      no-answer: retry
+  - flow-ask-hold
+  - flow: flow-hold-card
+    on:
+      refused: refused
+      no-answer: retry
+  - flow-save-hold
+  - flow-save-ride
+  - flow-ask-driver
+  - flow: flow-find-driver
+    on:
+      none: next
+  - flow: flow-offer-ride
+    when:
+      data-driver:
+        status: free
+    on:
+      turned-down: retry
+      no-answer: retry
+      none-left: next
+  - flow: flow-mark-busy
+    when:
+      data-driver:
+        answer: took
+  - flow: flow-mark-matched
+    when:
+      data-driver:
+        status: busy
+  - flow: flow-ask-release
+    when:
+      data-ride:
+        status: requested
+  - flow: flow-find-hold
+    when:
+      data-ride:
+        status: requested
+  - flow: flow-release-hold
+    when:
+      data-ride:
+        status: requested
+    on:
+      no-answer: retry
+  - flow: flow-update-hold
+    when:
+      data-ride:
+        status: requested
+  - flow: flow-cancel-ride
+    when:
+      data-ride:
+        status: requested
+  - flow-queue-event
+  - flow-take-event
+  - flow: flow-push-message
+    id: tell-rider-matched
+    when:
+      data-ride:
+        status: matched
+    on:
+      ok: matched
+      no-answer: retry
+  - flow: flow-push-message
+    id: tell-rider-no-driver
+    when:
+      data-ride:
+        status: cancelled
+    on:
+      ok: no-driver
+      no-answer: retry
+ends:
+  matched:
+    name: A driver has taken the ride, the fare is held, and the rider is told.
+    require:
+      data-ride:
+        status: matched
+      data-driver:
+        status: busy
+      data-hold:
+        status: held
+      data-event:
+        status: sent
+  no-driver:
+    name: No driver took the ride. It is cancelled, the hold is released, and the rider is told.
+    require:
+      data-ride:
+        status: cancelled
+      data-hold:
+        status: released
+      data-event:
+        status: sent
+  refused:
+    name: The card is refused, and no ride is saved.
+    require:
+      data-hold:
+        status: refused
+    unchanged: data-ride

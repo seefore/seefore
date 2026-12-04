@@ -1,0 +1,3 @@
+name: rides-services
+description: The code of the Ride API, the Matching service, the Billing service and the Notifier.
+url: https://example.com/city-rides/rides-services.git

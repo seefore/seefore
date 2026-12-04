@@ -1,0 +1,18 @@
+/* The styles of controls.tsx: Jump to, Undo and Restart, and Facts, in the top row of the page of
+   a scenario. Jump to is a menu, whose look is in menus.css, and the others are buttons, whose
+   look is in buttons.css; here is only what is their own. */
+
+/* Jump to: the red dot of a journey that breaks a rule stands level with its first line. */
+.menu-entry > .journey-dot {
+  margin-top: var(--space-2);
+}
+
+/* Undo, Restart and Facts: plain buttons in a pill, each an icon and a word, set in a
+   little closer at the icon than a button is, with a smaller icon. Their look is the button's. */
+.journey-control {
+  padding: 0 var(--space-5) 0 var(--space-4);
+}
+.journey-control svg {
+  width: 14px;
+  height: 14px;
+}

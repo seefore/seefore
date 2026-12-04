@@ -1,0 +1,66 @@
+/* The styles of problems.tsx: the word of a problem's kind after its mark, a problem as a few lines
+   of text, and the list of them. */
+
+/* The kind of a problem: a small mark of its own shape before the word, both in the colour of the
+   kind, the word set as the label of a fact is. The mark stands in the middle of the line. */
+.severity {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-semibold);
+  line-height: 20px;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+.severity svg {
+  flex-shrink: 0;
+  align-self: center;
+  width: 13px;
+  height: 13px;
+}
+.severity-error {
+  color: var(--danger);
+}
+.severity-warning {
+  color: var(--warning);
+}
+.severity-info {
+  color: var(--text-quiet);
+}
+
+/* The list: problems one under another, a little room between two, and no line. */
+.problems {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+/* A problem: the word of its kind in the column of the label of a fact, 74 wide, and beside it the
+   message in the ink of a text, 68 characters wide at the most; under it, quietly, how to mend
+   it, and the file with its line and the rule, smaller, in the mono type. */
+.problem {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  column-gap: var(--space-4);
+  align-items: baseline;
+}
+.problem-message,
+.problem-fix {
+  max-width: 68ch;
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  color: var(--text-body);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.problem-fix {
+  margin-top: var(--space-1);
+  color: var(--text-quiet);
+}
+.problem-place {
+  margin-top: var(--space-1);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--text-quiet);
+  overflow-wrap: anywhere;
+}

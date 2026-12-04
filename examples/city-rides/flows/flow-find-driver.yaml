@@ -1,0 +1,12 @@
+name: Find the nearest free driver
+at: component-finder
+read: connection-finder-cache
+data: data-driver
+outcomes:
+  ok:
+    name: A free driver is near
+    set:
+      data-driver:
+        status: free
+  none:
+    name: No free driver is near

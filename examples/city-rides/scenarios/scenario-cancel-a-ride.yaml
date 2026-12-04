@@ -1,0 +1,59 @@
+name: Cancel a ride
+description: A rider takes back a ride that a driver has taken. The driver is free again, the hold is released, and the driver is told. If the driver has just picked the rider up, it is too late.
+feature: feature-cancel-a-ride
+trigger:
+  name: A rider cancels the ride
+  by: person-rider
+  over: connection-rider-phone
+  data: data-ride
+init:
+  - data-ride:
+      status: matched
+    data-hold:
+      status: held
+    data-driver:
+      status: busy
+  - data-ride:
+      status: started
+    data-hold:
+      status: held
+    data-driver:
+      status: busy
+steps:
+  - flow-ask-cancel
+  - flow: flow-cancel-ride
+    on:
+      started: too-late
+  - flow-ask-free-driver
+  - flow-free-driver
+  - flow-ask-release
+  - flow-find-hold
+  - flow: flow-release-hold
+    on:
+      no-answer: retry
+  - flow-update-hold
+  - flow-queue-event
+  - flow-take-event
+  - flow: flow-push-message
+    id: tell-driver
+    on:
+      ok: cancelled
+      no-answer: retry
+ends:
+  cancelled:
+    name: The ride is cancelled, the driver is free, the hold is released, and the driver is told.
+    require:
+      data-ride:
+        status: cancelled
+      data-driver:
+        status: free
+      data-hold:
+        status: released
+      data-event:
+        status: sent
+  too-late:
+    name: The ride has already started, so nothing is cancelled.
+    unchanged:
+      - data-ride
+      - data-hold
+      - data-driver

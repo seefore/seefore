@@ -1,0 +1,121 @@
+/* The diagram: React Flow read through the tokens on the field of parts/panels.css, its zoom
+   column at the lower left, and what is picked and what is not lit. The boxes, the rows,
+   the frames and the bands are parts of their own, in parts/boxes.css, and the halo, the label at
+   the mouse and the caption in parts/field.css. What stays here styles what React Flow draws
+   itself, by its own class names: the node it wraps each box in, its lines and their paths, the
+   pane, its zoom column, and the points the lines hang on. */
+
+/* The bridge from the tokens to React Flow: the field shows through. */
+.canvas-frame .react-flow {
+  --xy-background-color: transparent;
+  --xy-node-background-color: var(--surface-raised);
+  --xy-node-color: var(--text-body);
+  --xy-node-border: 1px solid var(--border-strong);
+  --xy-edge-stroke: var(--graph-edge);
+  --xy-edge-stroke-width: var(--graph-line-width);
+}
+
+/* Zoom in, zoom out and fit: the column at the field's lower left. React Flow draws the
+   column and its buttons; the classes of the pill are ours. Its buttons are bare buttons in a
+   pill, which buttons.css gives the plain look of a button and the height of the pill;
+   here they are as wide as they are tall. */
+.pill-column {
+  flex-direction: column;
+  box-shadow: var(--shadow-float);
+}
+.canvas-frame .react-flow__controls {
+  margin: var(--space-6);
+}
+/* While the sheet of a narrow window is open at the field's foot, the zoom column stands at the
+   lower left of the half above it, which the sheet never reaches: SHEET_SHARE of
+   parts/sidepanel.tsx. */
+.canvas-frame .react-flow__controls.zoom-over-sheet {
+  bottom: 50%;
+}
+.canvas-frame .react-flow__controls-button {
+  width: 30px;
+  padding: 0;
+  border-radius: var(--radius-button);
+}
+.canvas-frame .react-flow__controls-button svg {
+  width: 15px;
+  height: 15px;
+  max-width: none;
+  max-height: none;
+}
+.canvas-frame .react-flow__controls-button svg.lucide {
+  fill: none;
+}
+/* A button of the column that cannot be used, as zoom in at the closest, has its icon in the faint
+   ink of buttons.css at full strength: React Flow's own fading of it is undone. */
+.canvas-frame .react-flow__controls-button:disabled svg {
+  fill-opacity: 1;
+}
+
+/* An arrow hangs on these points; they are not shown and cannot be used. */
+.architecture-node .diagram-handle {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* A box, a frame and a line can be clicked; the hand shows over a box, a frame's heading and a
+   line. A line takes no mouse itself, so that a drag moves the field wherever it starts: the
+   diagram finds the line the mouse means, and marks the field while it is on one. What is picked
+   is marked in the colour of where you are, which has no hue: a box and a frame by their own
+   border, a line, and its heads, brighter and thicker. Nothing else changes. */
+.canvas-frame .react-flow__edge {
+  pointer-events: none;
+}
+.canvas-frame .react-flow__node-box,
+.canvas-frame .react-flow__node-frame .architecture-node-heading,
+.canvas-frame .react-flow[data-on-line] .react-flow__pane,
+.canvas-frame .react-flow[data-on-line] .react-flow__node-frame {
+  cursor: pointer;
+}
+.canvas-frame .react-flow__node.picked > .architecture-node {
+  border-color: var(--current);
+}
+.canvas-frame .react-flow__edge.picked .react-flow__edge-path {
+  stroke: var(--current);
+  stroke-width: var(--graph-line-width-picked);
+}
+
+/* While a box or a line is in focus, by the mouse or by a pick, and on the page of a scenario all
+   the time, what is not lit is faint, at once. Nothing fades as a whole, so every name can still
+   be read. A box that is not lit has a hairline border with no hue, and its name, its icon and
+   its stack in the faint ink; the rows of a store's box have faint names, hairline borders and no
+   fill. A frame has its outline a step weaker and its heading faint: the boxes inside it are
+   nodes of their own. A line and its heads have the subdued colour of the theme; the heads take
+   it in diagram.tsx. What is picked keeps its mark though it is not lit, and so does a row the
+   step acts on, and a row the last result changed: its store is often not lit at the step after.
+   A band never changes. */
+.canvas-frame .react-flow__edge.faded:not(.picked) .react-flow__edge-path {
+  stroke: var(--graph-edge-unlit);
+}
+.canvas-frame .react-flow__node.faded:not(.picked) > .architecture-node {
+  border-color: var(--border-hairline);
+}
+.canvas-frame .react-flow__node.faded:not(.picked) > .architecture-boundary {
+  border-color: var(--border-strong);
+}
+.canvas-frame .react-flow__node.faded .architecture-node-heading strong,
+.canvas-frame .react-flow__node.faded .architecture-node-heading > .tile,
+.canvas-frame .react-flow__node.faded .architecture-node > .diagram-inside {
+  color: var(--text-disabled);
+}
+.canvas-frame .react-flow__node.faded .diagram-row:not(.is-lit, .is-changed, .is-picked) {
+  border-color: var(--border-hairline);
+  color: var(--text-disabled);
+}
+.canvas-frame .react-flow__node.faded .diagram-row:not(.is-lit, .is-changed, .is-picked) .diagram-row-note {
+  color: var(--text-disabled);
+}
+.canvas-frame .react-flow__node.faded .diagram-row:not(.is-lit, .is-changed, .is-picked, :hover) {
+  background: transparent;
+}
+/* Under the pointer such a row has the fill of a thing under the pointer, where the faint ink
+   would be under 3 to one: its words take the quiet ink. */
+.canvas-frame .react-flow__node.faded .diagram-row:not(.is-lit, .is-changed, .is-picked):hover,
+.canvas-frame .react-flow__node.faded .diagram-row:not(.is-lit, .is-changed, .is-picked):hover .diagram-row-note {
+  color: var(--text-quiet);
+}

@@ -1,0 +1,350 @@
+// What the page of a scenario says where the reader stands, and what its side panel shows: the
+// sentences, the buttons and their leads, the rows of the sidebar and of the stores, Facts, the
+// panels, the menu of journeys, and the address that keeps the place. On the golden model of
+// spec/02-run.md and on recipes.
+import { expect, test } from 'vitest';
+import type { ModelRead, ModelRecord } from '../src/model/answer.ts';
+import { catalogueOf } from '../src/model/catalogue.ts';
+import type { Catalogue } from '../src/model/catalogue.ts';
+import type { Course } from '../src/model/course.ts';
+import { courseIn, factsOf, follow, itemsOf } from '../src/model/follow.ts';
+import {
+  afterWords,
+  caseWords,
+  dataPanel,
+  endLists,
+  enteredOf,
+  factEntries,
+  factsPanel,
+  itemRows,
+  journeyAddress,
+  journeyEntries,
+  journeyPlace,
+  linePanel,
+  momentsOf,
+  needWords,
+  opens,
+  placeFrom,
+  resultButtons,
+  searchOf,
+  settle,
+  standOf,
+  startButtons,
+  startWords,
+  stepRows,
+  stepWords,
+  textOf,
+  thingPanel,
+  whyWords,
+} from '../src/model/reading.ts';
+import type { Panel, Place, Scene, Words } from '../src/model/reading.ts';
+import { scenarioView, thingsOf, withRows } from '../src/model/view.ts';
+import { changed, goldenModel, read, recipe } from './golden.ts';
+import type { Files } from './golden.ts';
+
+/** A model read, its catalogue and the course of one of its scenarios. */
+function open(files: Files, scenario: string): { model: ModelRead; catalogue: Catalogue; c: Course } {
+  const model = read(files);
+  return { model, catalogue: catalogueOf(model.records), c: courseIn(model, scenario) };
+}
+const golden = (change?: Parameters<typeof changed>[0]) => open(change === undefined ? goldenModel() : changed(change), 'scenario-pay');
+/** What a panel says, its words as text: its head, each fact as `label: value`, each step and connection. */
+const said = (panel: Panel) => ({
+  head: [panel.name, panel.kind].filter((each) => each !== undefined).join(', '),
+  facts: panel.facts.map((fact) => `${fact.label}: ${textOf(fact.value)}`),
+  ...(panel.steps !== undefined ? { steps: [panel.steps.title, ...panel.steps.rows.map((row) => `${row.step} ${row.name}: ${textOf(row.does)}${row.state === 'reached' ? '' : ` (${row.state})`}`)] } : {}),
+  ...(panel.connections !== undefined ? { connections: panel.connections.map((link) => `${textOf([link.name])} ${textOf(link.far)}`) } : {}),
+});
+const kindWords = (record: ModelRecord) => (record.fields.external === true ? `External ${record.kind}` : record.kind);
+/** Where the reader stands on a place of a scenario, as a panel reads it. */
+function scene({ model, catalogue, c }: ReturnType<typeof open>, place: Place): Scene {
+  const { path } = settle(c, place);
+  const stand = standOf(path, place);
+  const start = path?.start ?? c.starts[0];
+  const { now, changed: set } = momentsOf(c, path, stand, start);
+  const view = withRows(scenarioView(model.records, c.id), itemsOf(c));
+  return { catalogue, view, things: thingsOf(model.records), kindWords, reading: { course: c, path, stand, now, changed: set, start } };
+}
+
+test('step 0 says who starts it and over what, what it brings to where, and what it assumes, leaving out what does not apply', () => {
+  const { catalogue, c } = golden();
+  expect(textOf(startWords(catalogue, c.starts[0] as NonNullable<(typeof c.starts)[0]>))).toBe('Shopper starts it over Shopper → Gateway. It brings Card and Voucher to Gateway.');
+  const assumed = golden((m) => (m['scenario-pay']['init'] = { 'data-card': { status: 'active' }, 'data-voucher': { status: 'locked' } }));
+  expect(textOf(startWords(assumed.catalogue, assumed.c.starts[0] as NonNullable<(typeof c.starts)[0]>))).toBe('Shopper starts it over Shopper → Gateway. It brings Card and Voucher to Gateway. It assumes Card is active and Voucher is locked.');
+  // Its names are names of records, which the page may open.
+  expect(startWords(catalogue, c.starts[0] as NonNullable<(typeof c.starts)[0]>)[0]).toEqual({ id: 'person-shopper', name: 'Shopper' });
+  const bare = golden((m) => delete m['scenario-pay']['trigger']);
+  expect(startWords(bare.catalogue, bare.c.starts[0] as NonNullable<(typeof c.starts)[0]>)).toEqual([]);
+});
+
+test('one starting case is "Start"; several each say what tells them apart: the trigger where the triggers differ, the facts assumed where those do; each leads to its first step', () => {
+  const { catalogue, c } = golden();
+  expect(startButtons(c, catalogue, undefined)).toEqual([{ id: '0', caption: 'Start', offered: true, lead: 'Verify the card', why: '', taken: false }]);
+  expect(startButtons(c, catalogue, 0)[0]?.taken).toBe(true);
+  const two = golden((m) => {
+    m['scenario-pay']['trigger'] = [m['scenario-pay']['trigger'], { name: 'A shopper pays by card alone', over: 'connection-shopper-gateway', data: 'data-card' }];
+    m['scenario-pay']['init'] = [{ 'data-card': { status: ['active', 'expired'] } }, { 'data-voucher': { status: 'locked' } }];
+  });
+  expect(caseWords(two.c, two.catalogue)).toEqual([
+    'A shopper pays; Card is active',
+    'A shopper pays; Card is expired',
+    'A shopper pays; Voucher is locked',
+    'A shopper pays by card alone; Card is active',
+    'A shopper pays by card alone; Card is expired',
+    'A shopper pays by card alone; Voucher is locked',
+  ]);
+});
+
+test('a step says where it acts and what it does in one sentence, verbs joined with "and"; a flow with no verb decides; the part is the step\'s `in`, else its flow\'s', () => {
+  const { catalogue, c } = golden((m) => {
+    m['flow-pay']['update'] = 'connection-engine-vouchers';
+  });
+  expect(c.steps.map((_, index) => textOf(stepWords(c, catalogue, index)))).toEqual([
+    'Gateway decides.',
+    'Gateway sends to Engine.',
+    'Engine updates in Vouchers.',
+    'Engine sends to Payment service and updates in Vouchers.',
+    'Engine updates in Vouchers.',
+    'Engine updates in Vouchers.',
+  ]);
+  const shared = open(recipe('one-module-in-two-apps.md').records, 'scenario-handle-payment-event');
+  expect(textOf(stepWords(shared.c, shared.catalogue, 0))).toBe('Event worker creates in Cart locks.');
+});
+
+test('each outcome is a button in file order: its caption, and where it leads, the next step entered, the ending, or the step again; one not offered says what it needs', () => {
+  const { catalogue, c } = golden();
+  const at = (taken: string[]) => resultButtons(c, catalogue, enteredOf(follow(c, 0, taken)).at(-1) as NonNullable<ReturnType<typeof enteredOf>[0]>);
+  expect(at(['ok', 'ok']).map((each) => `${each.caption} -> ${each.lead}`)).toEqual(['Locked -> Pay', 'Already locked -> Ends: Stopped.', 'No answer -> Tries this step again']);
+  // A declined payment leads past `burn`, which its `when` passes, to `restore`.
+  expect(at(['ok', 'ok', 'ok']).map((each) => `${each.caption} -> ${each.lead}`)).toEqual(['Approved -> Burn the voucher', 'Declined -> Put the voucher back']);
+  // Where the reader went back to a step taken, the result taken is marked.
+  const back = resultButtons(c, catalogue, enteredOf(follow(c, 0, ['ok', 'ok', 'ok', 'declined']))[3] as NonNullable<ReturnType<typeof enteredOf>[0]>);
+  expect(back.map((each) => each.taken)).toEqual([false, true]);
+  const later = open(recipe('an-answer-that-comes-later.md').records, 'scenario-ask-and-ask-again');
+  const fetch = resultButtons(later.c, later.catalogue, enteredOf(follow(later.c, 0, ['ok', 'ok', 'ok'])).at(-1) as NonNullable<ReturnType<typeof enteredOf>[0]>);
+  expect(fetch[1]).toEqual({ id: 'not-ready', caption: 'The server is still building', offered: false, lead: '', why: 'Needs Configuration build to be started; it is done.', taken: false });
+  expect(needWords(catalogue, [{ fact: 'data-payment.status', wants: ['approved', 'unset'], is: 'unset', holds: false }])).toBe('Payment to be approved or not set; it is not set');
+});
+
+test('the end says what led there in a sentence, and what its ending requires and keeps unchanged, each with whether it holds', () => {
+  const { catalogue, c } = golden();
+  const paid = follow(c, 0, ['ok', 'ok', 'ok', 'ok', 'ok']);
+  expect(afterWords(c, catalogue, paid)).toBe('After step 5, Burn the voucher: Burned.');
+  expect(endLists(catalogue, paid.end as NonNullable<typeof paid.end>)).toEqual({ require: [{ name: { id: 'data-voucher', name: 'Voucher' }, value: 'burned', holds: true }], unchanged: [] });
+  const shared = open(recipe('one-module-in-two-apps.md').records, 'scenario-check-out');
+  const refused = follow(shared.c, 0, ['busy']);
+  expect(endLists(shared.catalogue, refused.end as NonNullable<typeof refused.end>).unchanged.map((row) => `${row.name.toString() === row.name ? row.name : (row.name as { name: string }).name} ${row.value} ${row.holds}`)).toEqual(['Cart as at the start true', 'Lock on a cart as at the start true']);
+  // Past the last step the journey's own words say why.
+  const unrouted = golden((m) => {
+    const burn = (m['scenario-pay']['steps'] as Record<string, unknown>[])[4] as { on?: unknown };
+    delete burn.on;
+  });
+  const past = follow(unrouted.c, 0, ['ok', 'ok', 'ok', 'ok', 'ok']);
+  expect(afterWords(unrouted.c, unrouted.catalogue, past)).toBe('Past the last step, after skipping Put the voucher back.');
+  // A flow that lists no outcome is said by its name alone.
+  const later = open(recipe('an-answer-that-comes-later.md').records, 'scenario-ask-and-ask-again');
+  expect(afterWords(later.c, later.catalogue, follow(later.c, 0, ['ok', 'ok', 'ok', 'ok', 'ok']))).toBe('After step 5, Apply the configuration.');
+});
+
+test('the sidebar: each step entered, with the result taken where its flow has more than one; one passed says why; the current one; those not reached; a move that breaks a rule', () => {
+  const { catalogue, c } = golden();
+  const path = follow(c, 0, ['ok', 'ok', 'ok', 'declined']);
+  const rows = stepRows(c, catalogue, path, standOf(path, { start: 0, taken: ['ok', 'ok', 'ok', 'declined'] }));
+  expect(rows.map((row) => [row.step + 1, row.name, row.state, row.k, row.result ?? row.why ?? ''].join(' | '))).toEqual([
+    '1 | Verify the card | reached | 1 | Card is active',
+    '2 | Pass both to the engine | reached | 2 | ',
+    '3 | Lock the voucher | reached | 3 | Locked',
+    '4 | Pay | reached | 4 | Declined',
+    '5 | Burn the voucher | skipped |  | Skipped: needs Payment to be approved; it is declined.',
+    '6 | Put the voucher back | current | 5 | ',
+  ]);
+  // Back at the lock, what follows is still on the path; nothing past the path is reached.
+  const back = stepRows(c, catalogue, follow(c, 0, ['ok']), standOf(follow(c, 0, ['ok']), { start: 0, taken: ['ok'], at: 1 }));
+  expect(back.map((row) => row.state)).toEqual(['current', 'reached', 'off', 'off', 'off', 'off']);
+  const hold = open(recipe('hold-across-an-outside-call.md').records, 'scenario-forget-the-restore');
+  const declined = follow(hold.c, 0, ['ok', 'declined']);
+  expect(stepRows(hold.c, hold.catalogue, declined, standOf(declined, { start: 0, taken: ['ok', 'declined'] })).map((row) => row.breaks)).toEqual([false, false, false]);
+  expect(declined.end?.broken).toEqual(['rule-no-voucher-left-locked']);
+});
+
+test('the address keeps the starting case, the results taken and where the reader stands, and reads the older links: a journey at a move, and a step', () => {
+  const { model, c } = golden();
+  const journeys = model.walks?.['scenario-pay']?.journeys ?? [];
+  const params = (search: string) => {
+    const read = new URLSearchParams(search);
+    return (name: string) => read.get(name);
+  };
+  expect(placeFrom(params(''), journeys)).toEqual({ place: { taken: [] }, old: false });
+  expect(placeFrom(params('case=1&took=ok.ok.timeout&at=2'), journeys)).toEqual({ place: { start: 0, taken: ['ok', 'ok', 'timeout'], at: 2 }, old: false });
+  expect(searchOf({ start: 0, taken: ['ok', 'ok', 'timeout'], at: 2 })).toBe('case=1&took=ok.ok.timeout&at=2');
+  expect(searchOf({ start: 1, taken: [] })).toBe('case=2');
+  expect(searchOf({ taken: [] })).toBe('');
+  // The journey through `restore` takes its outcomes; its fifth move skips `burn`, so the place is the next step entered, the fifth.
+  const restore = journeys.findIndex((journey) => journey.why === 'flow-restore.ok');
+  expect(placeFrom(params(`journey=${restore + 1}&at=5`), journeys)).toEqual({ place: { start: 0, taken: ['ok', 'ok', 'ok', 'declined', 'ok'], at: 5 }, old: true });
+  expect(placeFrom(params(`journey=${restore + 1}&at=2`), journeys).place.at).toBe(2);
+  expect(placeFrom(params(`journey=${restore + 1}&at=7`), journeys).place).toEqual({ start: 0, taken: ['ok', 'ok', 'ok', 'declined', 'ok'] });
+  expect(placeFrom(params(`journey=${restore + 1}&at=0`), journeys).place.at).toBe(0);
+  // A step from a flow's page: the first journey that enters it, at it.
+  expect(placeFrom(params('step=6'), journeys)).toEqual({ place: { start: 0, taken: ['ok', 'ok', 'ok', 'declined', 'ok'], at: 5 }, old: true });
+  expect(journeyAddress('scenario-pay', journeys[restore] as NonNullable<(typeof journeys)[0]>, 4)).toBe('/scenarios/scenario-pay?case=1&took=ok.ok.ok.declined.ok&at=4');
+  expect(journeyPlace(journeys[restore] as NonNullable<(typeof journeys)[0]>)).toEqual({ start: 0, taken: ['ok', 'ok', 'ok', 'declined', 'ok'] });
+  // A place is held on its path: outcomes it cannot take are dropped, and `at` past the last place is none.
+  expect(settle(c, { start: 0, taken: ['ok', 'nonsense', 'ok'] }).place).toEqual({ start: 0, taken: ['ok'] });
+  expect(settle(c, { start: 0, taken: ['expired', 'ok'] }).place).toEqual({ start: 0, taken: ['expired'] });
+  expect(settle(c, { start: 0, taken: ['ok'], at: 9 }).place).toEqual({ start: 0, taken: ['ok'] });
+  expect(settle(c, { start: 4, taken: ['ok'] }).place).toEqual({ taken: [] });
+  // Where the reader stands: step 0, a step entered, or the end.
+  const { path } = settle(c, { start: 0, taken: ['expired'] });
+  expect(standOf(path, { start: 0, taken: ['expired'] }).kind).toBe('end');
+  expect(standOf(path, { start: 0, taken: ['expired'], at: 1 })).toMatchObject({ kind: 'stop', k: 1 });
+  expect(standOf(path, { start: 0, taken: ['expired'], at: 0 }).kind).toBe('zero');
+  expect(standOf(undefined, { taken: [] }).kind).toBe('zero');
+});
+
+test('Jump to lists the journeys, the one where all goes well first, by ending and how; two that read the same say where they part', () => {
+  const hold = open(recipe('hold-across-an-outside-call.md').records, 'scenario-pay-with-a-voucher');
+  const entries = journeyEntries(hold.c, hold.catalogue, hold.model.walks?.['scenario-pay-with-a-voucher']?.journeys ?? []);
+  expect(entries.map((entry) => `${entry.ending} / ${entry.how}`)).toEqual([
+    'The payment went through and the voucher is burned. / Burn the voucher: Voucher is burned',
+    'Nothing was paid and the voucher is free. / Lock the voucher: Another sale holds the voucher',
+    'Nothing was paid and the voucher is free. / Put the voucher back: Voucher is released',
+    'A case is open for a person to settle the payment and the voucher. / Hand the case to a person: The case is on record for a person, after The payment service does not answer',
+    'A case is open for a person to settle the payment and the voucher. / Hand the case to a person: The case is on record for a person, after Payment is approved',
+    'A case is open for a person to settle the payment and the voucher. / Hand the case to a person: The case is on record for a person, after Payment is declined',
+  ]);
+  const forget = open(recipe('hold-across-an-outside-call.md').records, 'scenario-forget-the-restore');
+  expect(journeyEntries(forget.c, forget.catalogue, forget.model.walks?.['scenario-forget-the-restore']?.journeys ?? []).map((entry) => entry.breaks)).toEqual([false, false, true, true, true]);
+  expect(whyWords(forget.c, forget.catalogue, 'flow-pay.declined')).toBe('Ask the payment service: Payment is declined');
+});
+
+test('what the last result changed: the facts it gave another tag, and the items whose look it changed; the rows of the stores, the one the current step acts on lit', () => {
+  const { catalogue, c } = golden();
+  const at = (taken: string[], place?: number) => {
+    const path = follow(c, 0, taken);
+    const stand = standOf(path, { start: 0, taken, ...(place !== undefined ? { at: place } : {}) });
+    const moments = momentsOf(c, path, stand, path.start);
+    return { ...moments, rows: itemRows(c, catalogue, moments.now.looks, moments.moved, stand.kind === 'stop' ? stand.stop.step : undefined) };
+  };
+  // At the lock, the voucher is not touched yet, and the lock acts on it.
+  expect(at(['ok', 'ok']).rows).toEqual([{ store: 'store-db', resource: 'resource-vouchers', data: 'data-voucher', key: 'resource-vouchers|data-voucher', name: 'Voucher', look: 'untouched', did: 'not touched yet', lit: true, changed: false }]);
+  // Once locked, it is stored, and the last result changed it and its fact.
+  const locked = at(['ok', 'ok', 'ok']);
+  expect(locked.rows[0]).toMatchObject({ look: 'stored', did: 'stored', lit: false, changed: true });
+  expect([...locked.changed]).toEqual(['data-voucher.status']);
+  // Back at step 0 nothing changed.
+  expect(at(['ok', 'ok', 'ok'], 0).changed.size).toBe(0);
+  // A delete takes it out.
+  const shared = open(recipe('one-module-in-two-apps.md').records, 'scenario-check-out');
+  const path = follow(shared.c, 0, ['ok', 'ok', 'ok']);
+  const end = momentsOf(shared.c, path, standOf(path, { start: 0, taken: ['ok', 'ok', 'ok'] }), path.start);
+  expect(itemRows(shared.c, shared.catalogue, end.now.looks, end.moved, undefined).map((row) => `${row.name} ${row.look} ${row.changed}`)).toEqual(['Lock on a cart taken-out true']);
+});
+
+test('Facts: each Data the scenario uses, its tag now, the one the last result set bright, one not set none; each place it is kept and what the path did to it there; by the first store that keeps it, those kept nowhere last', () => {
+  const { catalogue, c } = golden();
+  const path = follow(c, 0, ['ok', 'ok', 'ok']);
+  const stand = standOf(path, { start: 0, taken: ['ok', 'ok', 'ok'] });
+  const { now, changed: set } = momentsOf(c, path, stand, path.start);
+  const entries = factEntries(catalogue, factsOf(c), now, set);
+  expect(entries).toEqual([
+    { data: 'data-voucher', name: 'Voucher', lines: [{ value: 'locked', changed: true }], kept: [{ store: 'Database', resource: 'Vouchers', did: 'stored' }] },
+    { data: 'data-card', name: 'Card', lines: [{ value: 'active', changed: false }], kept: [] },
+    { data: 'data-payment', name: 'Payment', lines: [{ changed: false }], kept: [] },
+  ]);
+  // A Data kept in two stores comes by the first, in the order of the scenario's stores, and names
+  // each place in that order; those of one store come in the order the scenario uses them; a place
+  // in a store with no resource names none.
+  const looks = [
+    { store: 'store-cache', data: 'data-payment', look: 'read' as const, step: 1 },
+    { store: 'store-db', resource: 'resource-vouchers', data: 'data-card', look: 'untouched' as const },
+    { store: 'store-cache', data: 'data-card', look: 'taken-out' as const, step: 2 },
+  ];
+  expect(factEntries(catalogue, factsOf(c), { facts: now.facts, looks }, set).map((entry) => [entry.name, entry.kept])).toEqual([
+    ['Card', [{ store: 'store-cache', did: 'taken out' }, { store: 'Database', resource: 'Vouchers', did: 'not touched yet' }]],
+    ['Payment', [{ store: 'store-cache', did: 'only read' }]],
+    ['Voucher', []],
+  ]);
+  // A Data kept in two resources of one store names both.
+  const two = open(recipe('two-tables-changed-together.md').records, 'scenario-read-the-wrong-table');
+  const begun = follow(two.c, 0, []);
+  const zero = momentsOf(two.c, begun, standOf(begun, { start: 0, taken: [] }), begun.start);
+  expect(factEntries(two.catalogue, factsOf(two.c), zero.now, zero.changed).map((entry) => [entry.name, entry.kept.map((place) => `${place.store} › ${place.resource} · ${place.did}`)])).toEqual([
+    ['Account', ['Accounts database › Accounts · not touched yet']],
+    ['Notice of the change', ['Accounts database › Outbox · not touched yet', 'Accounts database › Accounts · not touched yet']],
+  ]);
+  expect(factsPanel(entries)).toEqual({ icon: 'facts', name: 'Facts', facts: [], entries });
+  // A Data with several groups has a line for each, its group named.
+  const later = open(recipe('an-answer-that-comes-later.md').records, 'scenario-ask-and-ask-again');
+  const built = follow(later.c, 0, ['ok', 'ok', 'ok']);
+  const moments = momentsOf(later.c, built, standOf(built, { start: 0, taken: ['ok', 'ok', 'ok'] }), built.start);
+  expect(factEntries(later.catalogue, factsOf(later.c), moments.now, moments.changed)[0]?.lines).toEqual([
+    { group: 'answer', value: 'pending', changed: false },
+    { group: 'build', value: 'done', changed: true },
+  ]);
+});
+
+test("a box's panel: its kind, what it is in, its technology, the steps that act there, write or read a store, or reach an outside system, and the connections the scenario uses at it", () => {
+  const golden_ = golden();
+  const here = scene(golden_, { start: 0, taken: ['ok', 'ok', 'ok', 'declined'] });
+  expect(said(thingPanel(here, 'store-db'))).toEqual({
+    head: 'Database, stores',
+    facts: ['In: Shop'],
+    steps: ['Steps that write or read it', '3 Lock the voucher: updates in Vouchers', '5 Burn the voucher: updates in Vouchers (skipped)', '6 Put the voucher back: updates in Vouchers (current)'],
+    connections: ['Engine → Vouchers from Engine'],
+  });
+  expect(said(thingPanel(here, 'system-payment'))).toMatchObject({ head: 'Payment service, External systems', steps: ['Steps that reach it', '4 Pay: sends to Payment service'] });
+  expect(said(thingPanel(here, 'app-gateway')).steps).toEqual(['Steps that act here', '1 Verify the card: at Gateway', '2 Pass both to the engine: sends to Engine']);
+  // A frame: what crosses its edge.
+  expect(said(thingPanel(here, 'system-shop')).connections).toEqual(['Shopper → Gateway from Shopper', 'Engine → Payment service to Payment service']);
+  // A component in two apps runs in the one drawn here, and also in the other.
+  const shared = open(recipe('one-module-in-two-apps.md').records, 'scenario-check-out');
+  expect(said(thingPanel(scene(shared, { taken: [] }), 'component-locks')).facts).toEqual(['In: Shop › Server', 'Runs in: Server here; also in Event worker']);
+});
+
+test("a line's panel: each connection with its ends, its access and its Data, and the steps on it; on the diagram of the model, no steps", () => {
+  const golden_ = golden();
+  const here = scene(golden_, { start: 0, taken: ['ok', 'ok'] });
+  const arrow = here.view.arrows.find((each) => each.connections.includes('connection-engine-vouchers'))?.id as string;
+  expect(said(linePanel(here, arrow))).toEqual({
+    head: 'Engine → Vouchers, Connection',
+    facts: ['From: Engine', 'To: Vouchers in Database', 'Access: Reads and writes', 'Data: Voucher'],
+    steps: ['Steps on it', '3 Lock the voucher: updates in Vouchers (current)', '5 Burn the voucher: updates in Vouchers (off)', '6 Put the voucher back: updates in Vouchers (off)'],
+  });
+  expect(linePanel({ ...here, reading: undefined }, arrow).steps).toBeUndefined();
+  expect(linePanel(here, arrow).open).toBe('connection-engine-vouchers');
+});
+
+test("a row's panel, and a Data's from Facts: where it is kept, what this path did to it, its tags now, and the steps that act on it there, or that set or test it with step 0", () => {
+  const golden_ = golden((m) => (m['scenario-pay']['init'] = { 'data-voucher': { status: ['unset', 'released'] } }));
+  const here = scene(golden_, { start: 0, taken: ['ok', 'ok', 'ok'] });
+  const row = dataPanel(here, 'data-voucher', 'resource-vouchers');
+  expect(said(row)).toEqual({
+    head: 'Voucher, Data',
+    facts: ['In: Database › Vouchers', 'This path: Stored at step 3'],
+    steps: ['Steps that act on it here', '3 Lock the voucher: updates in Vouchers', '5 Burn the voucher: updates in Vouchers (off)', '6 Put the voucher back: updates in Vouchers (off)'],
+  });
+  expect(row.state).toEqual([{ value: 'locked', changed: true }]);
+  expect(row.back).toBeUndefined();
+  const fromFacts = dataPanel(here, 'data-voucher', undefined, true);
+  expect(fromFacts.back).toBe(true);
+  expect(said(fromFacts).steps).toEqual(['Steps that set or test it', '0 A shopper pays: assumes not set or released', '3 Lock the voucher: sets locked', '5 Burn the voucher: sets burned (off)', '6 Put the voucher back: sets released (off)']);
+  expect(said(dataPanel(here, 'data-card')).facts).toEqual(['In: No store in this scenario']);
+  expect(said(dataPanel(scene(golden_, { taken: [] }), 'data-voucher', 'resource-vouchers')).facts).toEqual(['In: Database › Vouchers', 'This path: Not touched on this path yet']);
+});
+
+test('a name opens a panel where it has one on this drawing: a thing or a connection drawn, a table by its store, a Data on the page of a scenario', () => {
+  const golden_ = golden();
+  const { view } = scene(golden_, { taken: [] });
+  const on = (id: string, data = true) => opens({ catalogue: golden_.catalogue, view, data }, id);
+  expect(on('app-engine')).toBe('app-engine');
+  expect(on('connection-engine-vouchers')).toBe('app-engine->store-db');
+  expect(on('resource-vouchers')).toBe('store-db');
+  expect(on('data-card')).toBe('data:data-card');
+  expect(on('data-card', false)).toBeUndefined();
+  expect(on('flow-pay')).toBeUndefined();
+  expect(on('nothing')).toBeUndefined();
+  // Words that are no names are text.
+  const words: Words = ['Engine ', { id: 'app-engine', name: 'Engine' }];
+  expect(textOf(words)).toBe('Engine Engine');
+});

@@ -1,0 +1,604 @@
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { MouseEvent, ReactNode, RefObject } from 'react';
+import { BaseEdge, ControlButton, Controls, Handle, MarkerType, Position, ReactFlow, useReactFlow, useViewportStore } from '@xyflow/react';
+import type { Edge, EdgeProps, Node, NodeProps, ReactFlowInstance } from '@xyflow/react';
+import { Scan } from 'lucide-react';
+import type { ElkPoint } from 'elkjs/lib/elk-api.js';
+import { litBy, recordOf } from '../model/view.ts';
+import type { Box, Depth, View } from '../model/view.ts';
+import { engine } from './elk.ts';
+import { keeper, nearestRoute } from './layout.ts';
+import type { Band, Layout } from './layout.ts';
+import { FrameBox, ThingBox, ZoneBand } from './parts/boxes.tsx';
+import type { Row } from './parts/boxes.tsx';
+import { CanvasCaption, CanvasEmpty, LineHalo, MouseLabel } from './parts/field.tsx';
+import { KIND, typeWords } from './parts/kinds.tsx';
+import { CanvasFrame } from './parts/panels.tsx';
+import { PANEL_ROOM, SHEET_SHARE } from './parts/sidepanel.tsx';
+
+type BoxNode = Node<{ box: Box; rows?: readonly Row[] }, 'box' | 'frame'>;
+type BandNode = Node<{ band: Band }, 'band'>;
+type RouteEdge = Edge<{ points: ElkPoint[] }, 'route'>;
+
+/** The room a fitted diagram leaves at each edge of the field, in pixels. */
+const FIT = { padding: 40 };
+/** How far out and how close the field goes. */
+const MIN_ZOOM = 0.05;
+const MAX_ZOOM = 2;
+
+/** The kind of a box in words: "External system", or "Store · database". */
+export function kindWords(box: Pick<Box, 'kind' | 'external' | 'type'>): string {
+  if (box.external) return `External ${(KIND[box.kind]?.word ?? box.kind).toLowerCase()}`;
+  return typeWords(box.kind, box.type);
+}
+
+/** The points an arrow's line hangs on; React Flow needs them to draw an arrow at all. */
+function Ends() {
+  return (
+    <>
+      <Handle className="diagram-handle" type="target" position={Position.Left} isConnectable={false} />
+      <Handle className="diagram-handle" type="source" position={Position.Right} isConnectable={false} />
+    </>
+  );
+}
+
+/** What the small stack on a closed box says, by the depth of the view that opens the box. */
+const INSIDE: Partial<Record<Depth, string>> = { containers: 'Has containers inside', components: 'Has components inside' };
+
+// The node types below are thin: each hands its part, from parts/boxes.tsx, the plain values of
+// its box, and the points its lines hang on. React Flow wraps each in a node of its own, and the
+// classes of what is picked and what fades go on that node, so diagram.css holds those marks.
+
+/**
+ * A box, with its rows on the page of a scenario. It is drawn again only when its box or its rows
+ * change, not when its class does: `data-drawn` counts the times it is drawn, so that a test holds
+ * it, since what it costs is seen in Safari, where none runs.
+ */
+const BoxCard = memo(function BoxCard({ data: { box, rows } }: NodeProps<BoxNode>) {
+  const inside = box.opens !== undefined ? INSIDE[box.opens] : undefined;
+  const drawn = useRef(0);
+  drawn.current += 1;
+  return <ThingBox id={box.id} kind={box.kind} name={box.name} words={kindWords(box)} inside={inside} rows={rows} drawn={drawn.current} ends={<Ends />} />;
+});
+
+/** An opened system or app, that holds its boxes. */
+const FrameCard = memo(function FrameCard({ data: { box } }: NodeProps<BoxNode>) {
+  return <FrameBox id={box.id} kind={box.kind} name={box.name} words={kindWords(box)} ends={<Ends />} />;
+});
+
+/** A zone at the Systems depth, behind its boxes. */
+function BandCard({ data: { band } }: NodeProps<BandNode>) {
+  return <ZoneBand title={band.title} />;
+}
+
+/**
+ * An arrow along the route ELK gave it, on its halo, its head at the far end, and at the start too
+ * when it goes both ways. React Flow draws the line itself and its heads, which diagram.css marks
+ * when picked or not lit. It has no path to catch the mouse: the diagram finds the line the mouse
+ * means.
+ */
+const RouteLine = memo(function RouteLine({ id, data, markerStart, markerEnd }: EdgeProps<RouteEdge>) {
+  const points = data?.points ?? [];
+  if (points.length < 2) return null;
+  const path = points.map((point, index) => `${index === 0 ? 'M' : 'L'}${point.x},${point.y}`).join(' ');
+  return (
+    <>
+      <LineHalo path={path} />
+      <BaseEdge id={id} path={path} markerStart={markerStart} markerEnd={markerEnd} interactionWidth={0} />
+    </>
+  );
+});
+
+const nodeTypes = { box: BoxCard, frame: FrameCard, band: BandCard };
+const HEAD = { type: MarkerType.ArrowClosed, color: 'var(--graph-edge)' };
+/** The heads of the picked line, in the colour of where you are. */
+const PICKED_HEAD = { type: MarkerType.ArrowClosed, color: 'var(--current)' };
+/** The heads of a line that is not lit, in the subdued colour the theme gives such a line. */
+const UNLIT_HEAD = { type: MarkerType.ArrowClosed, color: 'var(--graph-edge-unlit)' };
+const edgeTypes = { route: RouteLine };
+
+/**
+ * Where the diagram keeps room free for a panel open over the field: at its right, as wide as the
+ * side panel with its gap; or at its foot, for the sheet of a narrow window, the most the sheet can
+ * take, a share of the field's height.
+ */
+export type Room = 'right' | 'foot';
+
+/** The room a panel takes at the right of a field and at its foot, in pixels, for a field so tall. */
+const roomOf = (room: Room | undefined, height: number): { right: number; bottom: number } => ({ right: room === 'right' ? PANEL_ROOM : 0, bottom: room === 'foot' ? height * SHEET_SHARE : 0 });
+
+/** How the diagram is fitted to a field so tall: with the room a panel takes at its right or at its foot left out. */
+const fitFor = (room: Room | undefined, height: number) => {
+  if (room === undefined) return FIT;
+  const taken = roomOf(room, height);
+  return { padding: { top: FIT.padding, bottom: FIT.padding + taken.bottom, left: FIT.padding, right: FIT.padding + taken.right } };
+};
+
+/** The button in the zoom column that fits the whole diagram to the field, beside a panel that is open. */
+function FitButton({ room }: { room: Room | undefined }) {
+  const { fitView } = useReactFlow();
+  const height = useViewportStore((state) => state.height);
+  return (
+    <ControlButton aria-label="Fit" title="Fit the diagram" onClick={() => void fitView(fitFor(room, height))}>
+      <Scan />
+    </ControlButton>
+  );
+}
+
+/** How the field comes to a new place by itself: in a short glide, or at once when the system asks for less motion. */
+const glide = (): { duration: number } => ({ duration: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : GLIDE });
+
+/** How long the mouse rests on a box, a line or nothing before the highlight follows it, in milliseconds. */
+const REST = 100;
+/** The zoom below which the names on the boxes are too small to read, and the label says a box's name. */
+const SMALL = 0.6;
+/**
+ * The lift of a bright line over the faded ones. React Flow lifts a line by the depth of the boxes
+ * it joins, which are at most two frames deep, so a bright line lies over every faded one.
+ */
+const LIFT = 3;
+/** The label stands this far right of and below the mouse, and this far inside the field's edge. */
+const LABEL = { offset: 14, edge: 8 };
+/** How far from a line the mouse still means it, on each side, in the diagram's own pixels. */
+const REACH = 12;
+/** The zoom a double click on a box lands at, where its name can be read; one that is closer stays. */
+const READ = 0.8;
+/** How long the field takes to come to a new place by itself, in milliseconds. */
+const GLIDE = 200;
+/** How far inside the field's edge, and the edge of a panel over it, what is lit is kept, in pixels. */
+const KEEP = 24;
+/** A hand that slips fewer pixels than this between press and release has clicked, not dragged. */
+const SLIP = 4;
+/** The second click of a double click comes within this time of the first, in milliseconds, and no farther from it than this, in pixels. */
+const TWICE = { within: 800, near: 8 };
+
+/** The layouts made on this page, kept so that a view seen before stands at once. */
+const layouts = keeper();
+
+/** What the mouse means where it is: a row of a store's box, by its key; a box; a line within its reach; a frame; or the field with nothing on it. */
+type Meant = { kind: 'box' | 'line' | 'frame'; id: string } | { kind: 'row'; id: string; box: string } | { kind: 'field' };
+
+/**
+ * One object for each node or line and each look of it, made once: a change of focus gives a new
+ * object only to what changes its look, and React Flow passes over the rest.
+ */
+function looks<T>(): (key: string, make: () => T) => T {
+  const made = new Map<string, T>();
+  return (key, make) => {
+    let found = made.get(key);
+    if (found === undefined) {
+      found = make();
+      made.set(key, found);
+    }
+    return found;
+  };
+}
+
+/**
+ * The label at the mouse: over a line, the two boxes it joins; over a box, its name and its type,
+ * but only while the names on the boxes are too small to read. It moves with the mouse by `place`,
+ * without a render.
+ */
+function HoverLabel({ hovered, view, label, place }: { hovered: string | undefined; view: View; label: RefObject<HTMLDivElement | null>; place: () => void }) {
+  const small = useViewportStore((state) => state.transform[2] < SMALL);
+  const boxes = useMemo(() => new Map(view.boxes.map((box) => [box.id, box])), [view]);
+  const arrow = view.arrows.find((each) => each.id === hovered);
+  // The hover is a box or a line; a box by its record, which a component in several apps has a box of in each.
+  const box = hovered === undefined ? undefined : (boxes.get(hovered) ?? view.boxes.find((each) => each.record === hovered));
+  const name = (id: string) => boxes.get(id)?.name ?? id;
+  const words: [string, string?] | undefined =
+    arrow !== undefined ? [`${name(arrow.from)} ${arrow.back !== undefined ? '↔' : '→'} ${name(arrow.to)}`] : box !== undefined && !box.frame && small ? [box.name, kindWords(box)] : undefined;
+  const text = words?.join('\n');
+  useLayoutEffect(() => place(), [text, place]);
+  if (words === undefined) return null;
+  return <MouseLabel ref={label} words={words} />;
+}
+
+/**
+ * The diagram of a view: laid out by ELK, then drawn by React Flow on its field. A click
+ * on a box, a frame or a line picks it, and a click on the empty field or a band clears the
+ * pick; the page holds it, and marks it by its border. The mouse over a box or a line, or else the
+ * pick, or else what `light` names, fades all but it and what it joins, and a label at the mouse
+ * says what is under it. A box is picked and lit by its record: a component in several apps
+ * lights in each.
+ *
+ * On the page of a scenario a store's box holds the `rows` the page hands it, by its box's id: the
+ * layout made room for them, and a click on the page draws again only the boxes whose rows look
+ * otherwise. A click on a row is `onRow`'s, by the row's key. What the page puts in `children`
+ * stands over the field, a panel for which the diagram keeps `room` free: at its right, or at its
+ * foot for the sheet of a narrow window. While it is open what is lit is kept in view in the room
+ * left of or above it, Fit fits the diagram to that room, and with a sheet the zoom column stands
+ * above it, clear of the sheet. When the bar over the field grows or shrinks, the diagram keeps its
+ * place on the screen, held at the field's foot.
+ *
+ * A line takes no mouse itself: the mouse means the line that runs nearest to it within its
+ * reach, so a drag moves the field wherever it starts. A double click brings what its first click
+ * meant near enough to read: a box to the middle of the field, a frame fitted into it, the empty
+ * field twice as close. A layout is kept, so a view seen before stands at once.
+ */
+export function Diagram({
+  view,
+  depth,
+  picked,
+  light,
+  rows,
+  onPick,
+  onRow,
+  room,
+  children,
+}: {
+  view: View;
+  depth: Depth;
+  picked: string | undefined;
+  light?: { boxes: readonly string[]; arrows: readonly string[] } | undefined;
+  rows?: ReadonlyMap<string, readonly Row[]>;
+  onPick: (id?: string) => void;
+  onRow?: (key: string) => void;
+  room?: Room | undefined;
+  children?: ReactNode;
+}) {
+  // A view laid out before on this page stands at once.
+  const [layout, setLayout] = useState<Layout | undefined>(() => layouts.get(view, depth));
+  const [failed, setFailed] = useState(false);
+  const [flow, setFlow] = useState<ReactFlowInstance<BoxNode | BandNode, RouteEdge>>();
+  useEffect(() => {
+    let current = true;
+    layouts.lay(view, depth, engine()).then(
+      (done) => current && setLayout(done),
+      () => current && setFailed(true),
+    );
+    return () => {
+      current = false;
+    };
+  }, [view, depth]);
+
+  // The nodes and lines as laid out, with nothing in focus.
+  const placed = useMemo(
+    () => [
+      // The bands first, under the lines and the boxes.
+      ...(layout?.bands ?? []).map(
+        (band): BandNode => ({
+          id: `#band-${band.zone}`,
+          type: 'band',
+          position: { x: band.x, y: band.y },
+          width: band.width,
+          height: band.height,
+          zIndex: -1,
+          // A band takes no click: the field under it does.
+          style: { pointerEvents: 'none' },
+          data: { band },
+          draggable: false,
+          selectable: false,
+          connectable: false,
+          focusable: false,
+        }),
+      ),
+      ...(layout?.placed ?? []).map(
+        ({ box, x, y, width, height }): BoxNode => ({
+          id: box.id,
+          type: box.frame ? 'frame' : 'box',
+          position: { x, y },
+          ...(box.in !== undefined ? { parentId: box.in } : {}),
+          width,
+          height,
+          // Its size is known, so that a node given anew for a change of class keeps where its
+          // lines end, and its lines do not blink out while it is measured again.
+          measured: { width, height },
+          data: { box },
+          draggable: false,
+          selectable: false,
+          connectable: false,
+          focusable: false,
+        }),
+      ),
+    ],
+    [layout],
+  );
+  const lines = useMemo(
+    () =>
+      view.arrows.map(
+        (arrow): RouteEdge => ({
+          id: arrow.id,
+          source: arrow.from,
+          target: arrow.to,
+          type: 'route',
+          data: { points: layout?.routes.get(arrow.id) ?? [] },
+          ...(arrow.back !== undefined ? { markerStart: HEAD } : {}),
+          markerEnd: HEAD,
+          selectable: false,
+          focusable: false,
+        }),
+      ),
+    [view, layout],
+  );
+  // The looks last as long as the nodes and lines they are made from. A box with rows has its data
+  // made once for each look of its rows, so that a box whose rows look as they did is not drawn again.
+  const nodeLook = useMemo(() => looks<BoxNode | BandNode>(), [placed]);
+  const rowLook = useMemo(() => looks<BoxNode['data']>(), [placed]);
+  const lineLook = useMemo(() => looks<RouteEdge>(), [lines]);
+
+  // What the mouse is over, a box or a line, as it moves. It becomes the hover once it has stayed
+  // the same for a moment, and not while the field is dragged or zoomed. The hover shows over the
+  // pick, and when there is none the pick's highlight holds.
+  const [hovered, setHovered] = useState<string>();
+  const [moving, setMoving] = useState(false);
+  const under = useRef<string | undefined>(undefined);
+  const still = useRef(true);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const settle = () => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setHovered(under.current), REST);
+  };
+  const over = (id: string | undefined) => {
+    if (id === under.current) return;
+    under.current = id;
+    if (still.current) settle();
+  };
+  // What the page lights: what is picked and what it joins, or else what `light` names. The hover shows over it.
+  const own = useMemo(() => (picked !== undefined ? litBy(view, picked) : light), [view, picked, light]);
+  const lit = useMemo(() => (hovered !== undefined ? litBy(view, hovered) : own), [view, hovered, own]);
+  // The record of each box, which the mouse and the pick go by.
+  const records = useMemo(() => new Map(view.boxes.map((box) => [box.id, recordOf(box)])), [view]);
+  const recordFor = (box: string): string => records.get(box) ?? box;
+
+  const nodes = useMemo(() => {
+    const bright = lit && new Set(lit.boxes);
+    return placed.map((node) => {
+      if (node.type === 'band') return node;
+      const { data } = node as BoxNode;
+      // A store's rows, by its box's id, from what the page hands: the layout only made room for them.
+      const shown = rows?.get(node.id) ?? [];
+      const said = shown.length > 0 ? JSON.stringify(shown) : '';
+      const held = said === '' ? data : rowLook(`${node.id} ${said}`, () => ({ ...data, rows: shown }));
+      // What is in focus is the box's class. The pick is a box, or a record with all its boxes.
+      const chosen = picked !== undefined && (node.id === picked || data.box.record === picked);
+      const className = [chosen ? 'picked' : '', bright && !bright.has(node.id) ? 'faded' : ''].filter((each) => each !== '').join(' ');
+      return className === '' && held === data ? node : nodeLook(`${node.id} ${className} ${said}`, (): BoxNode => ({ ...(node as BoxNode), ...(className !== '' ? { className } : {}), data: held }));
+    });
+  }, [placed, nodeLook, rowLook, rows, lit, picked]);
+  const edges = useMemo(() => {
+    const bright = lit && new Set(lit.arrows);
+    return lines.map((line) => {
+      const chosen = line.id === picked;
+      const faded = bright !== undefined && !bright.has(line.id);
+      const lifted = bright !== undefined && !faded;
+      if (!chosen && !faded && !lifted) return line;
+      return lineLook(`${line.id} ${chosen} ${faded} ${lifted}`, () => {
+        const { markerStart, markerEnd, ...rest } = line;
+        const head = chosen ? PICKED_HEAD : faded ? UNLIT_HEAD : undefined;
+        const heads = head !== undefined ? { markerEnd: head, ...(markerStart !== undefined ? { markerStart: head } : {}) } : { markerStart, markerEnd };
+        return {
+          ...rest,
+          ...heads,
+          className: [chosen ? 'picked' : '', faded ? 'faded' : ''].filter((each) => each !== '').join(' '),
+          ...(lifted ? { zIndex: LIFT } : {}),
+        };
+      });
+    });
+  }, [lines, lineLook, lit, picked]);
+
+  // The label follows the mouse: each move writes where it stands, and no render is made for it.
+  // It keeps inside the field; where there is no room right of or below the mouse, it stands
+  // left of or above it.
+  const label = useRef<HTMLDivElement>(null);
+  const mouse = useRef<{ x: number; y: number }>(undefined);
+  const place = useCallback(() => {
+    const tag = label.current;
+    const field = tag?.offsetParent?.getBoundingClientRect();
+    if (tag === null || field === undefined || mouse.current === undefined) return;
+    const right = field.width - LABEL.edge;
+    const bottom = field.height - LABEL.edge;
+    const x = mouse.current.x - field.left;
+    const y = mouse.current.y - field.top;
+    const left = x + LABEL.offset + tag.offsetWidth <= right ? x + LABEL.offset : x - LABEL.offset - tag.offsetWidth;
+    const top = y + LABEL.offset + tag.offsetHeight <= bottom ? y + LABEL.offset : y - LABEL.offset - tag.offsetHeight;
+    tag.style.transform = `translate(${Math.round(Math.max(LABEL.edge, left))}px, ${Math.round(Math.max(LABEL.edge, top))}px)`;
+  }, []);
+  /**
+   * What the mouse means at a point of the screen, with what the browser finds under it there: a
+   * box before a line, a line before the frame or the field it runs over, the nearest of those
+   * within reach. Nothing over the zoom column, and nothing outside the field.
+   */
+  const meantAt = (target: EventTarget | null, x: number, y: number): Meant | undefined => {
+    if (!(target instanceof Element) || target.closest('.react-flow') === null || target.closest('.react-flow__panel') !== null) return undefined;
+    const node = target.closest('.react-flow__node');
+    const id = node?.getAttribute('data-id') ?? undefined;
+    const row = target.closest('[data-item]')?.getAttribute('data-item');
+    if (row !== null && row !== undefined && id !== undefined) return { kind: 'row', id: row, box: id };
+    if (id !== undefined && node?.classList.contains('react-flow__node-box')) return { kind: 'box', id };
+    const line = flow && layout ? nearestRoute(layout.routes, flow.screenToFlowPosition({ x, y }), REACH) : undefined;
+    if (line !== undefined) return { kind: 'line', id: line };
+    return id !== undefined && node?.classList.contains('react-flow__node-frame') ? { kind: 'frame', id } : { kind: 'field' };
+  };
+  const meant = (event: MouseEvent): Meant | undefined => meantAt(event.target, event.clientX, event.clientY);
+  /** What the hover is on: a box or a line. Over a line the hand shows, as over a box. */
+  const root = useRef<HTMLDivElement>(null);
+  const hoverOn = (at: Meant | undefined) => {
+    root.current?.toggleAttribute('data-on-line', at?.kind === 'line');
+    // Over a row, the hover is its box's.
+    over(at?.kind === 'box' ? recordFor(at.id) : at?.kind === 'row' ? recordFor(at.box) : at?.kind === 'line' ? at.id : undefined);
+  };
+  const follow = (event: MouseEvent) => {
+    mouse.current = { x: event.clientX, y: event.clientY };
+    if (label.current !== null) place();
+    hoverOn(meant(event));
+  };
+  // The click before, for the second click of a double click: what it meant, and where and when it was.
+  const first = useRef<{ at: Meant; x: number; y: number; time: number }>(undefined);
+  const doubled = (event: MouseEvent): boolean => {
+    const was = first.current;
+    return event.detail === 2 && was !== undefined && event.timeStamp - was.time < TWICE.within && Math.hypot(event.clientX - was.x, event.clientY - was.y) < TWICE.near;
+  };
+
+  /**
+   * A double click brings what its first click meant near enough to read. A box comes to the
+   * middle of the field, at the zoom of reading or closer if the field is closer; a frame is
+   * fitted into the field, at most at its drawn size; the empty field comes twice as close about
+   * the mouse, or goes twice as far with Shift held. On a line it does nothing.
+   */
+  const bring = ({ at, x: left, y: top }: { at: Meant; x: number; y: number }, away: boolean) => {
+    const field = root.current?.getBoundingClientRect();
+    if (flow === undefined || field === undefined || at.kind === 'line' || at.kind === 'row') return;
+    const { x, y, zoom } = flow.getViewport();
+    if (at.kind === 'field') {
+      const to = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, away ? zoom / 2 : zoom * 2));
+      const [px, py] = [left - field.left, top - field.top];
+      void flow.setViewport({ x: px - ((px - x) * to) / zoom, y: py - ((py - y) * to) / zoom, zoom: to }, glide());
+      return;
+    }
+    const node = flow.getInternalNode(at.id);
+    if (node === undefined) return;
+    const [width, height] = [node.width ?? node.measured.width ?? 0, node.height ?? node.measured.height ?? 0];
+    const fitted = Math.min(1, (field.width - 2 * FIT.padding) / Math.max(1, width), (field.height - 2 * FIT.padding) / Math.max(1, height));
+    const to = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, at.kind === 'box' ? Math.max(zoom, READ) : fitted));
+    const middle = { x: node.internals.positionAbsolute.x + width / 2, y: node.internals.positionAbsolute.y + height / 2 };
+    void flow.setViewport({ x: field.width / 2 - middle.x * to, y: field.height / 2 - middle.y * to, zoom: to }, glide());
+  };
+
+  /**
+   * A click on the field: one picks what it means, a box, a line or a frame, or clears the pick.
+   * The second of a double click brings what the first one meant. A third does nothing.
+   */
+  const pick = (event: MouseEvent) => {
+    if (event.detail > 1) {
+      if (doubled(event) && first.current !== undefined) bring(first.current, event.shiftKey);
+      return;
+    }
+    const at = meant(event);
+    first.current = at === undefined ? undefined : { at, x: event.clientX, y: event.clientY, time: event.timeStamp };
+    if (at?.kind === 'row') return onRow?.(at.id);
+    onPick(at === undefined || at.kind === 'field' ? undefined : at.kind === 'line' ? at.id : recordFor(at.id));
+  };
+
+  // With a panel open, what is lit stays in view in the room left of it or above it: the boxes the
+  // page lights, or the box picked. The field glides only as far as it must, and comes farther out
+  // only where they are larger than that room.
+  const kept = useMemo(() => {
+    const frames = new Set(view.boxes.filter((box) => box.frame).map((box) => box.id));
+    const boxes = (own?.boxes ?? []).filter((id) => !frames.has(id));
+    return boxes.length > 0 ? boxes : view.boxes.filter((box) => picked !== undefined && (box.id === picked || box.record === picked)).map((box) => box.id);
+  }, [view, own, picked]);
+  const keptKey = kept.join(' ');
+  useEffect(() => {
+    const field = root.current?.getBoundingClientRect();
+    if (flow === undefined || field === undefined || room === undefined || kept.length === 0) return;
+    const rects = kept.flatMap((id) => {
+      const node = flow.getInternalNode(id);
+      if (node === undefined) return [];
+      const { x, y } = node.internals.positionAbsolute;
+      return [{ x, y, right: x + (node.width ?? node.measured.width ?? 0), bottom: y + (node.height ?? node.measured.height ?? 0) }];
+    });
+    if (rects.length === 0) return;
+    const box = { x: Math.min(...rects.map((each) => each.x)), y: Math.min(...rects.map((each) => each.y)), right: Math.max(...rects.map((each) => each.right)), bottom: Math.max(...rects.map((each) => each.bottom)) };
+    const taken = roomOf(room, field.height);
+    const space = { left: KEEP, top: KEEP, right: field.width - taken.right - KEEP, bottom: field.height - taken.bottom - KEEP };
+    const { x, y, zoom } = flow.getViewport();
+    const to = Math.max(MIN_ZOOM, Math.min(zoom, (space.right - space.left) / Math.max(1, box.right - box.x), (space.bottom - space.top) / Math.max(1, box.bottom - box.y)));
+    // Farther out about the middle of what is kept, where it stands now; then the least move along
+    // each way that brings it within the room.
+    const middle = { x: (box.x + box.right) / 2, y: (box.y + box.bottom) / 2 };
+    const scaled = { x: middle.x * zoom + x - middle.x * to, y: middle.y * zoom + y - middle.y * to };
+    const shift = (low: number, high: number, from: number, until: number) => (low < from ? from - low : high > until ? until - high : 0);
+    const next = { x: scaled.x + shift(box.x * to + scaled.x, box.right * to + scaled.x, space.left, space.right), y: scaled.y + shift(box.y * to + scaled.y, box.bottom * to + scaled.y, space.top, space.bottom), zoom: to };
+    if (Math.abs(next.x - x) > 0.5 || Math.abs(next.y - y) > 0.5 || next.zoom !== zoom) void flow.setViewport(next, glide());
+    // What is kept is named by its key, so that it moves only when that changes.
+  }, [flow, room, keptKey]);
+
+  // The field grows and shrinks with the bar over it: the diagram keeps its place on the screen,
+  // held at the field's foot, which does not move.
+  useEffect(() => {
+    const field = root.current;
+    if (flow === undefined || field === null) return;
+    let height = field.getBoundingClientRect().height;
+    const watch = new ResizeObserver(() => {
+      const now = field.getBoundingClientRect().height;
+      if (Math.abs(now - height) < 0.5) return;
+      const { x, y, zoom } = flow.getViewport();
+      void flow.setViewport({ x, y: y + now - height, zoom });
+      height = now;
+    });
+    watch.observe(field);
+    return () => watch.disconnect();
+  }, [flow]);
+
+  // React Flow names the heads of the lines by the diagram's id and their colour: each diagram has
+  // an id of its own, so that where a page shows several, each draws its own heads.
+  const flowId = useId();
+
+  return (
+    <CanvasFrame label="Architecture diagram">
+      {layout === undefined ? (
+        <CanvasEmpty>
+          <CanvasCaption failed={failed}>{failed ? 'The diagram could not be laid out.' : 'Laying out…'}</CanvasCaption>
+        </CanvasEmpty>
+      ) : (
+        <ReactFlow<BoxNode | BandNode, RouteEdge>
+          id={flowId}
+          ref={root}
+          proOptions={{ hideAttribution: true }}
+          nodes={nodes}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
+          fitView
+          fitViewOptions={FIT}
+          minZoom={MIN_ZOOM}
+          maxZoom={MAX_ZOOM}
+          nodesDraggable={false}
+          nodesConnectable={false}
+          nodesFocusable={false}
+          edgesFocusable={false}
+          elementsSelectable={false}
+          deleteKeyCode={null}
+          // The double click is the diagram's own: it brings what is under it near enough to read.
+          zoomOnDoubleClick={false}
+          // A hand that slips a little on a line or a box has clicked it still.
+          paneDragThreshold={SLIP}
+          onInit={setFlow}
+          // A click on a box picks it; one on a frame or on the field picks the line that runs
+          // within reach of it, else the frame, or clears the pick. The second of two brings it.
+          onNodeClick={pick}
+          onPaneClick={pick}
+          // A box the field brings under a mouse that rests is the hover too; a frame holds other
+          // boxes and a band is no thing of the model, so over them it is the line, or none.
+          onNodeMouseEnter={(_event, node) => node.type === 'box' && over(recordFor(node.id))}
+          onNodeMouseLeave={(_event, node) => node.type === 'box' && over(undefined)}
+          onMoveStart={() => {
+            still.current = false;
+            clearTimeout(timer.current);
+            root.current?.removeAttribute('data-on-line');
+            setMoving(true);
+          }}
+          onMoveEnd={(event) => {
+            still.current = true;
+            setMoving(false);
+            // No move of the mouse is heard while the field is dragged: the mouse is where it was let go.
+            if (event !== null && 'clientX' in event && (event.type === 'mouseup' || mouse.current === undefined)) mouse.current = { x: event.clientX, y: event.clientY };
+            // Moved by a hand, the field has what the mouse means under it still, found anew. Moved
+            // by itself, after a double click, it has brought something else under a mouse that
+            // rests: the hover is none until the mouse moves, so that what was picked is not
+            // faded for a line that happens to lie there.
+            const at = mouse.current;
+            hoverOn(event !== null && at !== undefined ? meantAt(document.elementFromPoint(at.x, at.y), at.x, at.y) : undefined);
+            settle();
+          }}
+          onMouseMove={follow}
+          onMouseLeave={() => {
+            mouse.current = undefined;
+            hoverOn(undefined);
+          }}
+        >
+          {/* The zoom column is React Flow's own, with its zoom in and zoom out, and Fit in it; only
+              the classes of the pill are ours, and diagram.css styles it by React Flow's names.
+              With a sheet open at the foot it stands above the sheet. */}
+          <Controls className={room === 'foot' ? 'pill pill-column zoom-over-sheet' : 'pill pill-column'} position="bottom-left" showInteractive={false} showFitView={false}>
+            <FitButton room={room} />
+          </Controls>
+          <HoverLabel hovered={moving ? undefined : hovered} view={view} label={label} place={place} />
+        </ReactFlow>
+      )}
+      {children}
+    </CanvasFrame>
+  );
+}

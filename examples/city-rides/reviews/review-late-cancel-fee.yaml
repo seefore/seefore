@@ -1,0 +1,89 @@
+read: "78f535af"
+points:
+  fee-never-reaches-driver:
+    name: "Nothing takes the fee to the driver, though the need asks for it."
+    severity: block
+    about:
+      - "need"
+      - "scenarios/scenario-cancel-a-ride#cancelled-with-fee"
+      - "flows/flow-charge-fee#ok"
+    finding: "The need says \"pay it to the driver\", and `given` says the whole fee goes to the driver. `flow-charge-fee` takes the fee from the rider's hold and stops there. No flow, connection or Data moves the fee, or a claim to it, to the driver, and the ending `cancelled-with-fee` asks only that the fee is charged. The rider pays, and the driver still gets nothing."
+    recommendation: "A path ends with the whole fee paid to the driver of the ride, or kept as owed to them. Or ask the person: is paying drivers outside this system, and to be named as such?"
+  rider-not-told-of-fee:
+    name: "The rider is charged a fee with no word before the cancel and none after."
+    severity: block
+    about:
+      - "scenarios/scenario-cancel-a-ride#cancelled-with-fee"
+      - "scenarios/scenario-cancel-a-ride#tell-driver-of-fee"
+      - "need"
+    finding: "The cancel goes from `flow-ask-cancel` straight on to the charge. No step tells the rider that a fee applies before they confirm, and the only messages after it, `tell-driver` and `tell-driver-of-fee`, go to the driver. A fare charged in `scenario-finish-and-pay` sends the rider a receipt. The change also takes out the line of context that promised a free cancel, and nothing says where the rider agrees to a fee from the hold."
+    recommendation: "Ask the person: must the rider be told of the fee, and be able to keep the ride, before a late cancel goes through? Do they agree to it before a driver takes the ride? Do they get a receipt for it, as for a fare?"
+  fee-kept-in-no-store:
+    name: "No store keeps the fee, and a hold charged for a fee looks like one charged for a fare."
+    severity: block
+    about:
+      - "data/data-fee"
+      - "flows/flow-update-hold"
+      - "resources/resource-holds"
+    finding: "`data-fee` travels over `connection-api-billing` alone, between two services. No connection to a store carries it: `flow-update-hold` saves `data-hold` alone to `resource-holds`. After a late cancel the one trace is a hold that is `charged`, as after a fare. A rider who disputes the charge, and whoever pays the driver, find nothing that says it was a fee, or for which ride."
+    recommendation: "The fee's outcome for each ride, charged or refused, is kept in a named store by a named part, and a hold charged for a fee can be told from one charged for a fare."
+  declined-fee-is-lost:
+    name: "When the card declines the fee, the driver loses it and is told the same as for a free cancel."
+    severity: block
+    about:
+      - "flows/flow-charge-fee#declined"
+      - "scenarios/scenario-cancel-a-ride#cancelled"
+      - "need"
+    finding: "`assumed` says that a fee the card declines is lost, and the cancel goes on free. `flow-charge-fee#declined` sets the fee `refused`, the whole hold is released, and the journey ends at `cancelled`, \"cancelled with no fee\", which takes a fee `waived` or `refused` alike. `given` says the whole fee goes to the driver. The driver gets nothing, and cannot tell this from a cancel within two minutes."
+    recommendation: "Ask the person: when the card declines the fee, does the driver still get it, and who carries the loss? And is the driver told that a fee was due and not paid?"
+  fee-larger-than-hold:
+    name: "Nothing says what happens when the fixed fee is more than the fare held on the card."
+    severity: block
+    about:
+      - "flows/flow-charge-fee"
+      - "data/data-hold"
+      - "need"
+    finding: "`given` says the fee is fixed and the same in every city. `data-hold` is the fare of one ride, so its size differs from ride to ride. The fee is taken from the hold alone, and `flow-charge-fee` has no outcome for a hold smaller than the fee. For a short ride the fare may be less than the fee, and no line of the need, of `given` or of `assumed` says what the rider then pays and what the driver gets."
+    recommendation: "Ask the person: may the fee ever be more than the fare held on the card, and if so, what does the rider pay?"
+  clock-of-the-two-minutes:
+    name: "The change takes the server's clock for the two minutes, and the ride keeps no time of the take."
+    severity: block
+    about:
+      - "flows/flow-check-late#late"
+      - "data/data-ride"
+      - "need"
+    finding: "`assumed` says the Ride API tells a late cancel by the time the ride was matched, kept in its row. `flow-check-late` runs at `app-api` after the cancel has arrived, so the two minutes end when the server gets the request, and a rider who cancels at 1:58 on a slow line pays. `given` says only \"within two minutes of a driver taking the ride\". `data-ride` names no time of the take, and the change adds none."
+    recommendation: "Ask the person: do the two minutes end when the rider cancels on the phone, or when the server gets the cancel? And the ride keeps the time a driver took it."
+  part-of-a-hold-unconfirmed:
+    name: "No record says that the Payment service can take part of a hold and free the rest."
+    severity: block
+    about:
+      - "flows/flow-charge-fee#ok"
+      - "systems/system-payment"
+      - "connections/connection-billing-payment"
+    finding: "`assumed` says the fee is taken from the hold and the Payment service frees the rest. `flow-charge-fee` adds that the charge carries the number of the ride, so the fee is taken once however often it is asked. `system-payment` is outside, and is described only as holding and charging a card. If it cannot do either, the rest of the hold stays on the rider's card, or the try after no answer takes the fee twice."
+    recommendation: "Whoever holds the contract with the Payment service confirms that it takes part of a hold, frees the rest, and takes a repeated charge once; or the change stops leaning on it."
+  driver-message-has-no-fee:
+    name: "The message that tells the driver of the fee is made from an event that carries no fee."
+    severity: note
+    about:
+      - "scenarios/scenario-cancel-a-ride#tell-driver-of-fee"
+      - "flows/flow-queue-event"
+    finding: "The step `tell-driver-of-fee` sends the event that `flow-queue-event` put on the queue at `app-api`. That flow and `connection-api-events` carry `data-event`, `data-ride` and `data-hold`, not `data-fee`, and `flow-tell-billing-cancel` brings no result of the charge back to `app-api`. The one sign of a fee in the message is a hold that is `charged`, as after a fare."
+    recommendation: "The event carries the fee's outcome, and the part that queues it learns that outcome."
+  free-window-in-no-context:
+    name: "With the line of context gone, the free two minutes stand in no record of context."
+    severity: note
+    about:
+      - "need"
+      - "flows/flow-check-late#ok"
+    finding: "The change removes `context-free-cancel`, whose own reason says that it yields once drivers lose too much to late cancels. `given` keeps part of it: a rider who cancels within two minutes still pays nothing. That promise, its two minutes and its reason now live in the names of the outcomes of `flow-check-late` alone."
+    recommendation: "The free two minutes and their reason stand in a line of context."
+  payment-connection-unnamed-fee:
+    name: "The charge of the fee sends more to the Payment service than its connection names."
+    severity: note
+    about:
+      - "flows/flow-charge-fee"
+      - "connections/connection-billing-payment"
+    finding: "`flow-charge-fee` goes over `connection-billing-payment` to the outside Payment service with `data-card`. Its description says the charge carries the number of the ride, and it must carry the amount of the fee. The change adds `data-fee` to `connection-api-billing`, and leaves `connection-billing-payment` as it was. The model says that less leaves City rides than does."
+    recommendation: "The data of `flow-charge-fee` and of `connection-billing-payment` name what of the fee and of the ride goes to the Payment service."

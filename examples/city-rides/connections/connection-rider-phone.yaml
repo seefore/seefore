@@ -1,0 +1,6 @@
+from: person-rider
+to: app-rider
+name: Asks for and cancels rides with
+data:
+  - data-card
+  - data-ride

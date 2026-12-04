@@ -1,0 +1,10 @@
+name: Find the hold of the ride
+at: app-billing
+read: connection-billing-holds
+data: data-hold
+outcomes:
+  ok:
+    name: The hold is found
+    when:
+      data-hold:
+        status: held

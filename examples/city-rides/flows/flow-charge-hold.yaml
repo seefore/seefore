@@ -1,0 +1,18 @@
+name: Charge the fare from the hold
+description: The charge carries the number of the ride, so the Payment service charges once however often it is asked.
+at: app-billing
+send: connection-billing-payment
+data: data-card
+outcomes:
+  ok:
+    name: The fare is charged
+    set:
+      data-hold:
+        status: charged
+  declined:
+    name: The card is declined
+    set:
+      data-hold:
+        status: refused
+  no-answer:
+    name: No answer from the Payment service

@@ -1,0 +1,211 @@
+import type { DataFacts, Entered, Item, Journey, Lead, Look, ModelRead, Path, PathEnd, Skipped } from './answer.ts';
+import { applied, arrived, courseOf, endTests, factsAt, noteChange, noteEnd, noteEntry, noteStored, optionsOf, owes, passed, placesAt, recall, routed, sameShelf, storeOf, tested } from './course.ts';
+import type { Course, Memory, Note, Onward, Option, State, Step, Where } from './course.ts';
+import { ofModel } from './folders.ts';
+import { goesOn, isMap, prefix } from './judge.ts';
+
+/**
+ * One path through a scenario, as a reader follows it on its page: a starting case, then an
+ * outcome chosen at each step. Each move is made by the code the walk of `walk.ts` makes it with
+ * (`course.ts`), so the path says what the walk would say along it. No walk of all paths is made:
+ * only the path's own steps, and for each outcome offered on it the steps up to where it leads,
+ * so a path can be followed again on each click. Here too is what the page draws beside it: the
+ * items each store holds, what the path did to them, the facts the scenario uses, and the order of
+ * the journeys the walk found, for a menu.
+ */
+
+/**
+ * The scenario of a model as the check walked it, from what `/api/model` answers: its records, and
+ * the rules the walks noted, each the judging came to a state for, and each a cut walk kept back;
+ * not those whose own file has an error. Made once for a scenario, and followed on each click.
+ */
+export function courseIn(model: ModelRead, scenarioId: string): Course {
+  const records = new Map(model.records.filter((record) => ofModel(record.kind)).map((record) => [record.id, record.fields]));
+  const kept = new Set(model.problems.filter((problem) => problem.rule === 'rule-not-judged').map((problem) => problem.record));
+  const rules = Object.entries(model.rulings ?? {})
+    .filter(([id, ruling]) => ruling.state !== 'not-judged' || kept.has(id))
+    .map(([id]) => id);
+  return courseOf(records, scenarioId, rules);
+}
+
+/** A note that keeps each rule that breaks and does not stand in debt. */
+const into =
+  (broken: Set<string>): Note =>
+  (id, rule, who, breaks, key = who) => {
+    if (!breaks || owes(rule, key)) return false;
+    broken.add(id);
+    return true;
+  };
+
+/** Where an outcome leads: what it routes to, past the steps whose `when` does not hold once it is applied. */
+function leadOf(c: Course, index: number, option: Option, state: State, where: Where): Lead {
+  const after = applied(c, index, option.id, option.outcome, state, where);
+  let onward = routed(c, index, option.id);
+  let w = after.where;
+  while (!('ending' in onward) && !onward.again) {
+    const test = tested(c, onward.step, after.state, w, false);
+    if (test.holds) return { step: onward.step };
+    w = test.where;
+    onward = passed(c, onward.step);
+  }
+  return 'ending' in onward ? { ending: onward.ending, why: onward.why } : { step: onward.step, again: true };
+}
+
+/** What an ending asks of the path that reaches it, and the rules of end the path breaks there; nothing at `review`. */
+function endOf(c: Course, ending: string, why: string, state: State, now: Memory, start: State): PathEnd {
+  if (ending === 'review') return { ending, why, require: [], unchanged: [], broken: [] };
+  const broken = new Set<string>();
+  noteEnd(c, ending, state, now, into(broken));
+  return { ending, why, ...endTests(c, ending, state, start), broken: [...broken].sort() };
+}
+
+/**
+ * Follows a path: the starting case `start`, by its place in `course.starts`, and the outcomes
+ * `taken` in order, one at each step entered. Gives each step the path reaches, what holds there
+ * and after each outcome, the rules each move breaks, and where the reader stands: at the last step
+ * entered, to choose, or at the end. Where an outcome cannot be taken, or more are taken than the
+ * path has room for, it stops there and says why.
+ */
+export function follow(c: Course, start: number, taken: readonly string[]): Path {
+  const begin = c.starts[start];
+  if (begin === undefined) return { stops: [], cannot: { why: 'no-case' } };
+  if (c.missing !== undefined || c.steps.length === 0) return { start: begin, stops: [], cannot: { why: 'no-walk' } };
+  const stops: (Skipped | Entered)[] = [];
+  let index = 0;
+  let again = false;
+  let state: State = begin.facts;
+  let where: Where = begin.where;
+  let mem = recall(c, state);
+  let next = 0;
+  for (;;) {
+    const test = tested(c, index, state, where, again);
+    let onward: Onward;
+    if (!test.holds) {
+      stops.push({ step: index, skipped: test.asks, absent: test.absent, facts: factsAt(c, state), where: placesAt(test.where) });
+      where = test.where;
+      onward = passed(c, index);
+    } else {
+      const arrival = arrived(c, index, test.where);
+      const entry = new Set<string>();
+      noteEntry(c, index, state, into(entry));
+      const options = optionsOf(c, index, state);
+      const stop: Entered = {
+        step: index,
+        ...(again ? { again: true as const } : {}),
+        absent: [...test.absent, ...arrival.absent],
+        facts: factsAt(c, state),
+        where: placesAt(arrival.where),
+        broken: [...entry].sort(),
+        choices: options.map((option) => ({ id: option.id, name: String(option.outcome['name'] ?? ''), offered: option.offered, asks: option.asks, ...(option.offered ? { leads: leadOf(c, index, option, state, arrival.where) } : {}) })),
+      };
+      stops.push(stop);
+      if (next === taken.length) return { start: begin, stops };
+      const outcome = taken[next] as string;
+      const option = options.find((each) => each.id === outcome);
+      if (option === undefined || !option.offered) return { start: begin, stops, cannot: { why: option === undefined ? 'unknown' : 'not-offered', index: next } };
+      next++;
+      // The move breaks what its entry broke, and what its outcome breaks.
+      const moved = new Set(entry);
+      noteChange(c, index, outcome, option.outcome, state, mem, into(moved));
+      const after = applied(c, index, outcome, option.outcome, state, arrival.where);
+      noteStored(c, index, outcome, state, after.state, into(moved));
+      stop.taken = { outcome, facts: factsAt(c, after.state), where: placesAt(after.where), broken: [...moved].sort() };
+      state = after.state;
+      where = after.where;
+      onward = routed(c, index, outcome);
+    }
+    if ('ending' in onward) {
+      const end = endOf(c, onward.ending, onward.why, state, recall(c, state, mem), begin.facts);
+      return { start: begin, stops, end, ...(next < taken.length ? { cannot: { why: 'ended' as const, index: next } } : {}) };
+    }
+    mem = recall(c, state, mem);
+    index = onward.step;
+    again = onward.again;
+  }
+}
+
+/**
+ * The items of a scenario's stores: each Data a flow of a step creates, reads, updates or deletes
+ * in a store, over a connection that ends at the store or at a resource in it; what passes is what
+ * the flow names, else what the connection lists. In the order of the first step that touches each.
+ */
+export function itemsOf(c: Course): Item[] {
+  const items = new Map<string, Item>();
+  for (const step of c.steps)
+    for (const act of step.stored) {
+      const to = String(act.fields['to']);
+      if (prefix(to) !== 'store' && prefix(to) !== 'resource') continue;
+      for (const data of act.data) if (!items.has(`${to} ${data}`)) items.set(`${to} ${data}`, { store: storeOf(c.records, to), ...(prefix(to) === 'resource' ? { resource: to } : {}), data });
+    }
+  return [...items.values()];
+}
+
+/**
+ * What a path did so far to each item of the scenario's stores, as the walk places it: after an
+ * `ok`, what is taken out of a store, and of a resource and the store it is in, first; then what a
+ * create or an update puts in. A read stores nothing. An item is `stored` exactly where the walk
+ * has its Data at its resource, or its store.
+ */
+export function looksOf(c: Course, path: Path): Look[] {
+  const looks: Look[] = itemsOf(c).map((item) => ({ ...item, look: 'untouched' }));
+  const stored = new Set<Look>();
+  for (const stop of path.stops) {
+    if (!('choices' in stop) || stop.taken === undefined || !goesOn(stop.taken.outcome)) continue;
+    const step = c.steps[stop.step] as Step;
+    for (const look of looks) {
+      const place = look.resource ?? look.store;
+      const acts = step.stored.filter((act) => act.data.includes(look.data));
+      const to = (verb: string) => acts.filter((act) => act.verb === verb).map((act) => String(act.fields['to']));
+      let now: Look['look'] | undefined;
+      if ([...to('create'), ...to('update')].includes(place)) now = 'stored';
+      else if (to('delete').some((shelf) => sameShelf(c.records, shelf, place))) now = 'taken-out';
+      else if (to('read').includes(place) && !stored.has(look)) now = 'read';
+      if (now === undefined) continue;
+      look.look = now;
+      look.step = stop.step;
+      if (now === 'stored') stored.add(look);
+    }
+  }
+  return looks;
+}
+
+/**
+ * The facts a scenario uses: each Data whose facts its `init`, a step's `when`, an outcome's
+ * `when` or `set`, or an ending's `require` names, with the groups of it named, each in order of
+ * first appearance.
+ */
+export function factsOf(c: Course): DataFacts[] {
+  const found = new Map<string, string[]>();
+  const add = (map: unknown) => {
+    if (!isMap(map)) return;
+    for (const [data, groups] of Object.entries(map)) {
+      if (!isMap(groups)) continue;
+      const known = found.get(data) ?? [];
+      for (const group of Object.keys(groups)) if (!known.includes(group)) known.push(group);
+      found.set(data, known);
+    }
+  };
+  const init = c.scenario['init'];
+  for (const each of Array.isArray(init) ? init : [init]) add(each);
+  for (const step of c.steps) {
+    add(step.when);
+    for (const [, outcome] of step.outcomes) {
+      add(outcome['when']);
+      add(outcome['set']);
+    }
+  }
+  for (const ending of Object.values(c.ends)) if (isMap(ending)) add(ending['require']);
+  return [...found].map(([data, groups]) => ({ data, groups }));
+}
+
+/**
+ * The order of a scenario's journeys for a menu, by their places in the walk's list: those whose
+ * every outcome is `ok` or begins with `ok-` first, the one that takes the most outcomes at the
+ * top; then the others, the one that takes the fewest first; the walk's own order where they tie.
+ */
+export function menuOrder(journeys: readonly Journey[]): number[] {
+  const taken = (index: number) => (journeys[index] as Journey).moves.flatMap((move) => (move.outcome !== undefined ? [move.outcome] : []));
+  const smooth = (index: number) => taken(index).every(goesOn);
+  const all = journeys.map((_, index) => index);
+  return [...all.filter(smooth).sort((a, b) => taken(b).length - taken(a).length || a - b), ...all.filter((index) => !smooth(index)).sort((a, b) => taken(a).length - taken(b).length || a - b)];
+}

@@ -1,0 +1,36 @@
+name: Start the ride
+description: The driver picks the rider up, and the rider is told that the ride has started. If the rider has just cancelled, nothing changes.
+feature: feature-take-a-ride
+trigger:
+  name: A driver picks the rider up
+  by: person-driver
+  over: connection-driver-phone
+  data: data-ride
+init:
+  - data-ride:
+      status: matched
+  - data-ride:
+      status: cancelled
+steps:
+  - flow-ask-start
+  - flow: flow-start-ride
+    on:
+      cancelled: cancelled
+  - flow-queue-event
+  - flow-take-event
+  - flow: flow-push-message
+    id: tell-rider
+    on:
+      ok: started
+      no-answer: retry
+ends:
+  started:
+    name: The ride has started, and the rider is told.
+    require:
+      data-ride:
+        status: started
+      data-event:
+        status: sent
+  cancelled:
+    name: The rider had cancelled, so nothing changes.
+    unchanged: data-ride

@@ -1,0 +1,114 @@
+/* The demo's own layout, and nothing of a part's look: the labels of the sidebar's groups, the
+   grid of examples with the name over each, the room a side panel, a sidebar, the list of a menu,
+   the link to skip and the label at the mouse stand in, and the shapes that show a value of the
+   theme. Every value is one of the theme's. */
+
+.demo-nav-group {
+  padding: var(--space-6) var(--space-5) var(--space-2);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  font-weight: var(--fw-semibold);
+  color: var(--text-quiet);
+}
+.demo-nav-group:first-child {
+  padding-top: 0;
+}
+
+.demo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(calc(var(--space-12) * 4), 1fr));
+  gap: var(--gap-sections);
+  align-items: start;
+}
+.demo-example {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.demo-wide {
+  grid-column: 1 / -1;
+}
+.demo-name,
+.demo-value {
+  font-family: var(--font-mono);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--text-quiet);
+  overflow-wrap: anywhere;
+}
+.demo-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap-controls);
+}
+
+/* The room a side panel stands in, as it stands over the field of a diagram: it is placed at the
+   top right of what holds it, or as a sheet at its foot, and at the most as tall. The field, where
+   the page Side panel draws one, fills it. A short room is too short for a long panel. */
+.demo-field {
+  position: relative;
+  height: calc(var(--space-12) * 10);
+}
+.demo-field > .canvas-frame {
+  height: 100%;
+}
+.demo-field-short {
+  height: calc(var(--space-12) * 5);
+}
+/* The room a sidebar stands in, by itself: as wide as the frame's at the most, as tall as a short
+   window, on its fill, with its edge and its room inside, so that what a page puts in its place
+   stands as it does there. */
+.demo-sidebar {
+  display: flex;
+  flex-direction: column;
+  width: var(--sidebar-width);
+  max-width: 100%;
+  height: calc(var(--space-12) * 6);
+  padding: var(--space-5) var(--space-4) var(--space-4);
+  border: 1px solid var(--border-panel);
+  border-radius: var(--radius-panel);
+  background: var(--surface-panel);
+}
+/* The room the list of a menu opens into, under the top row the menu stands in. */
+.demo-menu {
+  height: calc(var(--space-12) * 4);
+}
+/* The room the link to skip stands in, as it stands in the window once a key brings it into sight:
+   what holds it is the window to it, and keeps its place at the top left. */
+.demo-skip {
+  position: relative;
+  height: var(--space-12);
+  contain: layout paint;
+}
+.demo-skip .skip-link {
+  top: 12px;
+}
+/* The room the label at the mouse stands in, as it stands over the field: it is placed at the top
+   left of what holds it, where the diagram moves it from. */
+.demo-place {
+  position: relative;
+  height: var(--space-12);
+}
+
+.demo-swatch {
+  display: block;
+  height: var(--space-11);
+  border-radius: var(--radius-control);
+  border: var(--divider);
+}
+.demo-space {
+  display: block;
+  height: var(--space-4);
+  border-radius: var(--radius-small);
+  background: var(--accent);
+}
+.demo-shape {
+  display: block;
+  width: var(--space-12);
+  height: var(--space-12);
+  border-radius: var(--radius-control);
+  border: var(--divider);
+  background: var(--surface-raised);
+}

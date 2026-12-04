@@ -1,0 +1,10 @@
+name: Driver
+description: A driver near the rider, as the Matching service sees them, and how they answered the offer of the ride.
+states:
+  status:
+    - free
+    - busy
+  answer:
+    - took
+    - turned-down
+    - silent

@@ -1,0 +1,180 @@
+/* The styles of boxes.tsx: the box of a thing, the frame of an opened system or app, the rows of
+   a store's box and the band of a zone. A box picked or not lit is marked on the node React Flow
+   wraps it in, in diagram.css. */
+
+/* A box: its icon and its name, in its middle; its kind is in its label. Its outline has the
+   colour of its kind, so that people, systems, apps, stores and components can be told apart at a
+   glance. A store's box on the page of a scenario holds its rows under its name. */
+.architecture-node {
+  --kind: var(--border-strong);
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-card);
+  border: 2px solid var(--kind);
+  background: var(--surface-raised);
+  color: var(--text-body);
+}
+.architecture-node-heading {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.architecture-node.has-rows,
+.architecture-boundary {
+  align-items: flex-start;
+}
+.architecture-node-heading > div {
+  min-width: 0;
+  flex: 1;
+}
+.architecture-node-heading strong {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-semibold);
+  line-height: 1.3;
+  color: var(--text-strong);
+}
+/* The colour of each kind, from the theme. */
+.architecture-node-people {
+  --kind: var(--kind-people);
+}
+.architecture-node-systems {
+  --kind: var(--kind-systems);
+}
+.architecture-node-apps {
+  --kind: var(--kind-apps);
+}
+.architecture-node-stores {
+  --kind: var(--kind-stores);
+}
+.architecture-node-components {
+  --kind: var(--kind-components);
+}
+/* A closed box that a deeper view opens: a small stack at its lower right, clear of its kind. */
+.architecture-node > .diagram-inside {
+  position: absolute;
+  right: 9px;
+  bottom: 8px;
+  display: inline-flex;
+  color: var(--text-quiet);
+}
+.architecture-node > .diagram-inside svg {
+  width: 14px;
+  height: 14px;
+}
+/* A frame keeps a quiet dashed outline: its colour would compete with the boxes inside it. */
+.architecture-boundary {
+  border: 1.5px dashed var(--line-faint);
+  background: var(--graph-boundary);
+}
+.architecture-boundary .architecture-node-heading {
+  max-width: 270px;
+}
+
+/* A row of a store's box: an item a flow of the scenario acts on there, and what the path did to
+   it so far. Not touched yet is hollow, dashed and quiet; stored and only read are solid, the
+   second with the word; taken out is struck. What the current step acts on is lit, as its line;
+   what the last result changed has the brighter neutral fill; the item whose panel is open is
+   picked. The rows stand where layout.ts made room for them. */
+.diagram-rows {
+  position: absolute;
+  top: 50px;
+  right: 10px;
+  left: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.diagram-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  height: 24px;
+  padding: 0 var(--space-4);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-medium);
+  line-height: var(--lh-caption);
+  text-align: left;
+  white-space: nowrap;
+  color: var(--text-strong);
+  cursor: pointer;
+}
+.diagram-row-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The word "read" stands on the selected fill of its row, where the quiet ink would be under 4.5
+   to one: it has the body ink. */
+.diagram-row-note {
+  flex-shrink: 0;
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-regular);
+  color: var(--text-body);
+}
+.diagram-row.look-untouched {
+  border-style: dashed;
+  border-color: var(--border-strong);
+  color: var(--text-quiet);
+}
+.diagram-row.look-stored,
+.diagram-row.look-read {
+  background: var(--surface-selected);
+  border-color: var(--border-raised);
+}
+.diagram-row.look-taken-out {
+  border-color: var(--border-hairline);
+  color: var(--text-quiet);
+}
+.diagram-row.look-taken-out .diagram-row-name {
+  text-decoration: line-through;
+  text-decoration-color: var(--text-quiet);
+}
+.diagram-row:hover {
+  background-color: var(--surface-hover);
+}
+.diagram-row.is-changed {
+  background: var(--changed-tint);
+  border-style: solid;
+  border-color: var(--changed-border);
+  color: var(--text-strong);
+}
+.diagram-row.is-lit {
+  border-style: solid;
+  border-color: var(--current);
+  color: var(--text-strong);
+}
+.diagram-row.is-picked {
+  padding: 0 var(--space-4);
+  border: 2px solid var(--current);
+  background: var(--surface-selected);
+  color: var(--text-strong);
+}
+
+/* A zone at the Systems depth: a quiet band behind its boxes and lines. It is no frame of the
+   model, so it has no border, only a faint fill and its title at the top left. */
+.diagram-band {
+  width: 100%;
+  height: 100%;
+  padding: var(--space-5) var(--space-6);
+  border-radius: var(--radius-panel);
+  background: var(--surface-soft);
+}
+.diagram-band-title {
+  font-size: var(--fs-section);
+  line-height: var(--lh-section);
+  font-weight: var(--fw-semibold);
+  color: var(--text-quiet);
+}

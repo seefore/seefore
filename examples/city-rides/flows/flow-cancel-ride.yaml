@@ -1,0 +1,20 @@
+name: Mark the ride cancelled
+at: app-api
+update: connection-api-rides
+data: data-ride
+outcomes:
+  ok:
+    name: The ride is cancelled
+    when:
+      data-ride:
+        status:
+          - requested
+          - matched
+    set:
+      data-ride:
+        status: cancelled
+  started:
+    name: The ride has already started
+    when:
+      data-ride:
+        status: started

@@ -1,0 +1,351 @@
+// The golden rows of spec/02-run.md, each a test, on the model its "Given" line describes: the
+// walk of `scenario-pay`. Where a row takes a step out, its flow stays in the model, and
+// flow-unused is raised as well.
+import { expect, test } from 'vitest';
+import { changed, goldenModel, read, st, steps, unroute, walkVerdict } from './golden.ts';
+import type { Model, Step } from './golden.ts';
+
+const outcomes = (m: Model, flow: string) => m[flow]['outcomes'] as Record<string, Record<string, unknown>>;
+const trigger = (m: Model) => m['scenario-pay']['trigger'] as Record<string, unknown>;
+const ends = (m: Model) => m['scenario-pay']['ends'] as Record<string, Record<string, unknown>>;
+const walked = (m: Model) => read(m).walks?.['scenario-pay'];
+
+test('every route given: PASS, complete', () => {
+  expect(walkVerdict(goldenModel())).toEqual(['PASS']);
+  expect(walked(goldenModel())).toMatchObject({ endings: { paid: 1, stopped: 3 }, review: [], broken: [] });
+});
+
+test('no route for `duplicate`: scenario-incomplete, `lock.duplicate` ends at review', () => {
+  const m = changed((m) => delete st(m, 'flow-lock').on?.['duplicate']);
+  expect(walkVerdict(m)).toEqual(['INFO: scenario-incomplete']);
+  expect(walked(m)?.review).toEqual(['flow-lock.duplicate']);
+});
+
+test("no route for burn's `ok`: scenario-incomplete past the last step; ending-unreached and ending-unused of `paid`", () => {
+  const m = changed((m) => unroute(st(m, 'flow-burn'), 'ok'));
+  expect(walkVerdict(m)).toEqual(['INFO: scenario-incomplete', 'WARN: ending-unreached', 'WARN: ending-unused']);
+  expect(walked(m)?.review).toEqual(['after skipping flow-restore, past the last step']);
+});
+
+test('no route for `declined`: scenario-incomplete; step-never-entered of `restore`', () => {
+  const m = changed((m) => unroute(st(m, 'flow-pay'), 'declined'));
+  expect(walkVerdict(m)).toEqual(['INFO: scenario-incomplete', 'WARN: step-never-entered']);
+  expect(walked(m)?.review).toEqual(['flow-pay.declined']);
+});
+
+test('`pass` removed: run-absent, the card and the voucher never reach the engine', () => {
+  expect(walkVerdict(changed((m) => steps(m).splice(1, 1)))).toEqual(['ERROR: run-absent', 'WARN: flow-unused']);
+});
+
+/** A last step at the gateway that tests the payment, in an outcome's `when` or in the step's own. */
+const tell = (inStep: boolean, accepts: boolean) =>
+  changed((m) => {
+    if (accepts) (m['connection-gateway-engine']['data'] as string[]).push('data-payment');
+    m['flow-tell'] = { name: 'Tell the shopper', at: 'app-gateway', outcomes: { ok: { name: 'The shopper is told', ...(inStep ? {} : { when: { 'data-payment': { status: 'approved' } } }) } } };
+    unroute(st(m, 'flow-burn'));
+    steps(m).push({ flow: 'flow-tell', ...(inStep ? { when: { 'data-payment': { status: 'approved' } } } : {}), on: { ok: 'paid' } });
+  });
+
+test("a last step at the gateway tests the payment in an outcome's `when`: PASS where the connection to the engine accepts it, it comes back; run-absent where it does not", () => {
+  expect(walkVerdict(tell(false, true))).toEqual(['PASS']);
+  expect(walkVerdict(tell(false, false))).toEqual(['ERROR: run-absent']);
+});
+
+test("the same test in the step's `when`: the same", () => {
+  expect(walkVerdict(tell(true, true))).toEqual(['PASS']);
+  expect(walkVerdict(tell(true, false))).toEqual(['ERROR: run-absent']);
+});
+
+test('a first step at the gateway under `when` the payment is approved, before any step used the payment: skipped, and no run-absent later', () => {
+  const m = changed((m) => {
+    m['flow-greet'] = { name: 'Greet', at: 'app-gateway' };
+    steps(m).unshift({ flow: 'flow-greet', when: { 'data-payment': { status: 'approved' } } });
+    m['scenario-pay']['trigger'] = { ...trigger(m), over: undefined, by: 'person-shopper' };
+    delete (m['scenario-pay']['trigger'] as Record<string, unknown>)['over'];
+  });
+  expect(walkVerdict(m)).toEqual(['WARN: step-never-entered']);
+});
+
+/** A step at the engine that reads the voucher from its table: its test in the step's `when`, or in its outcome's. */
+const lookUp = (inStep: boolean) =>
+  changed((m) => {
+    m['connection-gateway-vouchers'] = { from: 'app-gateway', to: 'resource-vouchers', access: 'write', data: 'data-voucher' };
+    m['flow-keep'] = { name: 'Keep the voucher', at: 'app-gateway', create: 'connection-gateway-vouchers', outcomes: { ok: { name: 'Kept', set: { 'data-voucher': { status: 'locked' } } } } };
+    m['flow-pass']['data'] = 'data-card';
+    m['flow-look'] = { name: 'Look the voucher up', at: 'app-engine', read: 'connection-engine-vouchers', outcomes: { ok: { name: 'Found', ...(inStep ? {} : { when: { 'data-voucher': { status: 'locked' } } }) } } };
+    steps(m).splice(1, 0, 'flow-keep');
+    steps(m).splice(3, 0, { flow: 'flow-look', ...(inStep ? { when: { 'data-voucher': { status: 'locked' } } } : {}) });
+  });
+
+test("a `read` under a step `when` that tests a Data only its store holds: run-absent; the same test in the `when` of the read's outcome: PASS", () => {
+  expect(walkVerdict(lookUp(true))).toEqual(['ERROR: run-absent']);
+  expect(walkVerdict(lookUp(false))).toEqual(['PASS']);
+});
+
+/** The gateway sends the card to the engine on a connection that lists no `data`; the engine sets the payment; a last step at the gateway tests it. */
+const back = (change: (m: Model) => void = () => {}) =>
+  changed((m) => {
+    delete m['connection-gateway-engine']['data'];
+    m['flow-pass']['data'] = ['data-card', 'data-voucher'];
+    m['flow-tell'] = { name: 'Tell the shopper', at: 'app-gateway', outcomes: { ok: { name: 'Told', when: { 'data-payment': { status: 'approved' } } }, 'ok-not': { name: 'Told no', when: { 'data-payment': { status: 'declined' } } } } };
+    unroute(st(m, 'flow-burn'));
+    unroute(st(m, 'flow-restore'));
+    steps(m).push({ flow: 'flow-tell', on: { ok: 'paid', 'ok-not': 'stopped' } });
+    change(m);
+  });
+
+test('a send on a connection that lists no `data`, a payment set at the engine, and a last step at the gateway that tests it: PASS, it comes back', () => {
+  expect(walkVerdict(back())).toEqual(['PASS']);
+});
+
+test('the same, where the send has a `failed` result routed to `next`, or the payment is set at a third app: run-absent', () => {
+  const failed = back((m) => {
+    m['flow-pass']['outcomes'] = { ok: { name: 'Passed' }, failed: { name: 'Not passed' } };
+    steps(m)[1] = { flow: 'flow-pass', on: { failed: 'next' } };
+  });
+  expect(walkVerdict(failed)).toEqual(["ERROR: run-absent"]);
+  const third = back((m) => {
+    m['app-bank'] = { name: 'Bank', in: 'system-shop', kind: 'service' };
+    m['connection-engine-bank'] = { from: 'app-engine', to: 'app-bank' };
+    m['flow-pay'] = { ...m['flow-pay'], at: 'app-bank' };
+    delete m['flow-pay']['send'];
+  });
+  expect(walkVerdict(third)).toEqual(["ERROR: run-absent"]);
+});
+
+test('a flow at a component in the gateway and the engine stores the voucher, run in the gateway; a step at the engine then tests the voucher without reading it: run-absent', () => {
+  const m = changed((m) => {
+    m['component-codec'] = { name: 'Codec', in: ['app-gateway', 'app-engine'] };
+    m['connection-codec-vouchers'] = { from: 'component-codec', to: 'resource-vouchers', access: 'read-write', data: 'data-voucher' };
+    m['flow-store'] = { name: 'Store the voucher', at: 'component-codec', create: 'connection-codec-vouchers', outcomes: { ok: { name: 'Stored', set: { 'data-voucher': { status: 'locked' } } } } };
+    m['flow-check'] = { name: 'Check the voucher', at: 'app-engine', outcomes: { ok: { name: 'Checked', when: { 'data-voucher': { status: 'locked' } } } } };
+    m['flow-pass']['data'] = 'data-card';
+    steps(m).splice(1, 0, { flow: 'flow-store', in: 'app-gateway' } as Step);
+    steps(m).splice(3, 0, 'flow-check');
+  });
+  expect(walkVerdict(m)).toEqual(["ERROR: run-absent"]);
+});
+
+test('`pass` with no `data`, on a connection that lists none: run-absent, nothing named, nothing moves; then with `data` the card and the voucher: PASS', () => {
+  expect(walkVerdict(changed((m) => delete m['connection-gateway-engine']['data']))).toEqual(['ERROR: run-absent']);
+  expect(
+    walkVerdict(
+      changed((m) => {
+        delete m['connection-gateway-engine']['data'];
+        m['flow-pass']['data'] = ['data-card', 'data-voucher'];
+      }),
+    ),
+  ).toEqual(['PASS']);
+});
+
+test('`pass` sends only the card, and the trigger names no `data` over a connection that lists both: run-absent; then the trigger names only the card: PASS, the voucher begins at the engine', () => {
+  const card = (data: unknown) =>
+    changed((m) => {
+      m['flow-pass']['data'] = 'data-card';
+      if (data === undefined) delete trigger(m)['data'];
+      else trigger(m)['data'] = data;
+    });
+  expect(walkVerdict(card(undefined))).toEqual(['ERROR: run-absent']);
+  expect(walkVerdict(card('data-card'))).toEqual(['PASS']);
+});
+
+test('a trigger by the engine with `data` and no `over`: PASS, what it brings is at the gateway', () => {
+  expect(walkVerdict(changed((m) => (m['scenario-pay']['trigger'] = { name: 'The engine wakes up', by: 'app-engine', data: ['data-card', 'data-voucher'] })))).toEqual(['PASS']);
+});
+
+/** `pass` sends only the card, after a step where the gateway keeps the voucher in a store, as a change of the row says. */
+const keep = (change: (m: Model) => void = () => {}) =>
+  changed((m) => {
+    m['connection-gateway-vouchers'] = { from: 'app-gateway', to: 'resource-vouchers', access: 'write', data: 'data-voucher' };
+    m['flow-keep'] = { name: 'Keep the voucher', at: 'app-gateway', create: 'connection-gateway-vouchers', outcomes: { ok: { name: 'Kept' }, failed: { name: 'Not kept' } } };
+    m['flow-pass']['data'] = 'data-card';
+    steps(m).splice(1, 0, { flow: 'flow-keep', on: { failed: 'stopped' } });
+    change(m);
+  });
+
+test('`pass` sends only the card, after a step where the gateway creates the voucher in the store that `lock` updates: PASS', () => {
+  expect(walkVerdict(keep())).toEqual(['PASS']);
+});
+
+test('the same, in another table of that database: run-absent; in the database with no table named: PASS', () => {
+  expect(
+    walkVerdict(
+      keep((m) => {
+        m['resource-archive'] = { name: 'Archive', in: 'store-db', kind: 'table' };
+        m['connection-gateway-vouchers']['to'] = 'resource-archive';
+      }),
+    ),
+  ).toEqual(['ERROR: run-absent']);
+  expect(walkVerdict(keep((m) => (m['connection-gateway-vouchers']['to'] = 'store-db')))).toEqual(['PASS']);
+});
+
+test('the same without that step, with its failed result going on, with a read in place of the create, or with a delete before `lock`: run-absent', () => {
+  expect(walkVerdict(changed((m) => (m['flow-pass']['data'] = 'data-card')))).toEqual(['ERROR: run-absent']);
+  expect(walkVerdict(keep((m) => (st(m, 'flow-keep').on = { failed: 'next' })))).toEqual(['ERROR: run-absent']);
+  expect(
+    walkVerdict(
+      keep((m) => {
+        m['connection-gateway-vouchers']['access'] = 'read';
+        m['flow-keep'] = { name: 'Look the voucher up', at: 'app-gateway', read: 'connection-gateway-vouchers', outcomes: { ok: { name: 'Found' }, failed: { name: 'Not found' } } };
+      }),
+    ),
+  ).toEqual(['ERROR: run-absent']);
+  expect(
+    walkVerdict(
+      keep((m) => {
+        m['flow-drop'] = { name: 'Drop the voucher', at: 'app-gateway', delete: 'connection-gateway-vouchers' };
+        steps(m).splice(2, 0, 'flow-drop');
+      }),
+    ),
+  ).toEqual(['ERROR: run-absent']);
+});
+
+/** One flow at the gateway creates the voucher in its table and the card in another; the engine reads the card from the table given. */
+const both = (readFrom: string, change: (m: Model) => void = () => {}) =>
+  changed((m) => {
+    m['resource-cards'] = { name: 'Cards', in: 'store-db', kind: 'table' };
+    m['connection-gateway-vouchers'] = { from: 'app-gateway', to: 'resource-vouchers', access: 'write', data: 'data-voucher' };
+    m['connection-gateway-cards'] = { from: 'app-gateway', to: 'resource-cards', access: 'write', data: 'data-card' };
+    m['connection-engine-cards'] = { from: 'app-engine', to: readFrom, access: 'read', data: 'data-card' };
+    m['flow-keep'] = { name: 'Keep the voucher and the card', at: 'app-gateway', create: ['connection-gateway-vouchers', 'connection-gateway-cards'], outcomes: { ok: { name: 'Both are kept' }, failed: { name: 'Neither is kept' } } };
+    m['flow-fetch'] = { name: 'Read the card', at: 'app-engine', read: 'connection-engine-cards' };
+    steps(m).splice(1, 1, { flow: 'flow-keep', on: { failed: 'stopped' } }, 'flow-fetch');
+    change(m);
+  });
+
+test('one flow creates the voucher in its table and the card in another; the engine reads the card from that table: PASS; from the voucher table: run-absent', () => {
+  expect(walkVerdict(both('resource-cards'))).toEqual(['WARN: flow-unused']);
+  expect(walkVerdict(both('resource-vouchers'))).toEqual(['ERROR: run-absent', 'WARN: flow-unused']);
+});
+
+test('the same, with the failed result of that flow going on: run-absent, one result undoes both writes', () => {
+  expect(walkVerdict(both('resource-cards', (m) => (st(m, 'flow-keep').on = { failed: 'next' })))).toEqual(['ERROR: run-absent', 'WARN: flow-unused']);
+});
+
+test('`pay` under `when` the payment is `unset`, with `declined` routed to `retry`: step-never-entered of `restore`', () => {
+  const m = changed((m) => {
+    st(m, 'flow-pay').when = { 'data-payment': { status: 'unset' } };
+    st(m, 'flow-pay').on = { declined: 'retry' };
+  });
+  expect(walkVerdict(m)).toEqual(['WARN: step-never-entered']);
+});
+
+test('a second `pay` with `id: pay-again` under a `when` that never holds: step-never-entered; under a `when` on a Data that is not at the engine: run-absent; each naming `pay-again`', () => {
+  const never = changed((m) => steps(m).splice(4, 0, { flow: 'flow-pay', id: 'pay-again', when: { 'data-card': { status: 'expired' } }, on: { declined: 'next' } }));
+  expect(walkVerdict(never)).toEqual(['WARN: step-never-entered']);
+  expect(read(never).problems.find((problem) => problem.rule === 'step-never-entered')?.message).toContain('`pay-again`');
+  const absent = changed((m) => {
+    m['data-note'] = { name: 'Note', states: { status: ['kept', 'lost'] } };
+    m['flow-keep-note'] = { name: 'Keep a note', at: 'app-gateway', outcomes: { ok: { name: 'Kept', set: { 'data-note': { status: 'kept' } } } } };
+    steps(m).splice(1, 0, 'flow-keep-note');
+    steps(m).splice(5, 0, { flow: 'flow-pay', id: 'pay-again', when: { 'data-note': { status: 'kept' } }, on: { declined: 'next' } });
+  });
+  expect(walkVerdict(absent)).toEqual(['ERROR: run-absent']);
+  expect(read(absent).problems.find((problem) => problem.rule === 'run-absent')?.message).toContain('`pay-again`');
+});
+
+test('`lock` with `ok` and `duplicate` possible only for a locked voucher: run-no-exit; step-never-entered and ending-unreached', () => {
+  const m = changed((m) => {
+    for (const outcome of ['ok', 'duplicate']) (outcomes(m, 'flow-lock')[outcome] as Record<string, unknown>)['when'] = { 'data-voucher': { status: 'locked' } };
+  });
+  expect(walkVerdict(m)).toEqual(['ERROR: run-no-exit', 'WARN: ending-unreached', 'WARN: step-never-entered']);
+});
+
+test("burn's `ok` routed to `stopped`, where `stopped` requires the voucher unset, locked or released: run-ending; ending-unreached and ending-unused of `paid`", () => {
+  const m = changed((m) => {
+    st(m, 'flow-burn').on = { ok: 'stopped' };
+    (ends(m)['stopped'] as Record<string, unknown>)['require'] = { 'data-voucher': { status: ['unset', 'locked', 'released'] } };
+  });
+  expect(walkVerdict(m)).toEqual(['ERROR: run-ending', 'WARN: ending-unreached', 'WARN: ending-unused']);
+});
+
+test('`stopped` with `unchanged` the voucher: run-changed, reached after `restore`', () => {
+  expect(walkVerdict(changed((m) => ((ends(m)['stopped'] as Record<string, unknown>)['unchanged'] = 'data-voucher')))).toEqual(['ERROR: run-changed']);
+});
+
+test('`pay` with every `set` removed: step-never-entered of `burn` and `restore`, ending-unreached; scenario-incomplete', () => {
+  const m = changed((m) => {
+    for (const outcome of Object.values(outcomes(m, 'flow-pay'))) delete outcome['set'];
+  });
+  expect(walkVerdict(m)).toEqual(['INFO: scenario-incomplete', 'WARN: ending-unreached', 'WARN: step-never-entered']);
+});
+
+test('`burn` under `when` the voucher is `unset`: step-never-entered, ending-unreached; scenario-incomplete', () => {
+  expect(walkVerdict(changed((m) => (st(m, 'flow-burn').when = { 'data-voucher': { status: 'unset' } })))).toEqual(['INFO: scenario-incomplete', 'WARN: ending-unreached', 'WARN: step-never-entered']);
+});
+
+test('`verify` with its only outcome under `when` the card is expired: run-no-outcome; step-never-entered, ending-unreached', () => {
+  const m = changed((m) => {
+    m['flow-verify']['outcomes'] = { ok: { name: 'Card is active', when: { 'data-card': { status: 'expired' } } } };
+    unroute(st(m, 'flow-verify'));
+  });
+  expect(walkVerdict(m)).toEqual(['ERROR: run-no-outcome', 'WARN: ending-unreached', 'WARN: step-never-entered']);
+});
+
+test('`init` that sets the voucher locked: scenario-assumes', () => {
+  expect(walkVerdict(changed((m) => (m['scenario-pay']['init'] = { 'data-voucher': { status: 'locked' } })))).toEqual(['INFO: scenario-assumes']);
+});
+
+/** `init` that lists both tags of each of some facts of a new Data. */
+const flags = (count: number) =>
+  changed((m) => {
+    const groups = Object.fromEntries(Array.from({ length: count }, (_, index) => [`flag-${index}`, ['raised', 'lowered']]));
+    m['data-flags'] = { name: 'Flags', states: groups };
+    m['scenario-pay']['init'] = { 'data-flags': groups };
+  });
+
+test('`init` that lists both tags of each of 14 facts of a new Data: run-too-large, and nothing else of the walk; of 3 of them: scenario-assumes', () => {
+  expect(walkVerdict(flags(14))).toEqual(['ERROR: run-too-large']);
+  const large = read(flags(14));
+  expect(large.walks).toEqual({});
+  expect(large.problems.find((problem) => problem.rule === 'run-too-large')).toMatchObject({ file: 'scenarios/scenario-pay.yaml', field: 'init', message: 'The scenario has more than 10 000 configurations in its starting cases alone: each combination of the tags `init` lists is one. It is not walked.' });
+  expect(walkVerdict(flags(3))).toEqual(['INFO: scenario-assumes']);
+  expect(walked(flags(3))?.endings).toEqual({ paid: 8, stopped: 24 });
+});
+
+/** One step that ends every journey, started in as many cases as the tags of four facts give, and in `more` cases beside. */
+const cases = (tags: readonly number[], more: number, flows: readonly string[] = ['flow-one']): Model => {
+  const groups = Object.fromEntries(tags.map((count, index) => [`fact-${index}`, Array.from({ length: count }, (_, tag) => `tag-${tag}`)]));
+  const m: Model = {
+    'feature-pay': { name: 'Paying' },
+    'system-shop': { name: 'Shop' },
+    'app-gateway': { name: 'Gateway', in: 'system-shop', kind: 'service' },
+    'data-flags': { name: 'Flags', states: groups },
+    'scenario-pay': {
+      name: 'Pay',
+      feature: 'feature-pay',
+      init: [{ 'data-flags': groups }, ...Array.from({ length: more }, (_, index) => ({ 'data-flags': { 'fact-0': `tag-${index}` } }))],
+      steps: flows.map((flow, index) => (index === flows.length - 1 ? { flow, on: { ok: 'done' } } : flow)),
+      ends: { done: { name: 'Done.' } },
+    },
+  };
+  for (const flow of flows) m[flow] = { name: flow, at: 'app-gateway' };
+  return m;
+};
+
+test('a scenario of 10 000 configurations is walked, and one of 10 001 is not: the starting cases are counted among them', () => {
+  expect(walkVerdict(cases([10, 10, 10, 10], 0))).toEqual(['INFO: scenario-assumes']);
+  expect(walked(cases([10, 10, 10, 10], 0))?.endings).toEqual({ done: 10000 });
+  expect(walkVerdict(cases([10, 10, 10, 10], 1))).toEqual(['ERROR: run-too-large']);
+});
+
+test('a scenario whose starting cases are few enough, and whose steps make it too large: run-too-large, told at its steps', () => {
+  expect(walked(cases([10, 10, 10, 5], 0, ['flow-one', 'flow-two']))?.endings).toEqual({ done: 5000 });
+  const large = read(cases([10, 10, 10, 5], 0, ['flow-one', 'flow-two', 'flow-three']));
+  expect(large.walks).toEqual({});
+  expect(large.problems.filter((problem) => problem.rule.startsWith('run-')).map((problem) => `${problem.rule} ${problem.field}`)).toEqual(['run-too-large steps']);
+});
+
+test('a rule that needs a journey is not judged while a scenario is too large to walk; a rule of shape is judged all the same', () => {
+  const m = flags(14);
+  m['rule-burn'] = { kind: 'state', name: 'A voucher is burned only while locked', change: { 'data-voucher': 'status' }, to: 'burned', must: { 'data-voucher': { status: 'locked' } } };
+  m['rule-named'] = { kind: 'shape', name: 'Each app is in the shop', each: { kind: 'apps' }, must: { within: 'system-shop' } };
+  expect(read(m).rulings).toMatchObject({ 'rule-burn': { state: 'not-judged' }, 'rule-named': { state: 'holds' } });
+});
+
+test('`set` that names `unset`: state-ref; a Data that lists `unset`: data-states; and no scenario is walked while they stand', () => {
+  const unsetSet = changed((m) => ((outcomes(m, 'flow-restore')['ok'] as Record<string, unknown>)['set'] = { 'data-voucher': { status: 'unset' } }));
+  expect(walkVerdict(unsetSet)).toEqual(['ERROR: state-ref']);
+  expect(read(unsetSet).walks).toBeUndefined();
+  expect(walkVerdict(changed((m) => ((m['data-payment']['states'] as Record<string, string[]>)['status'] as string[]).push('unset')))).toEqual(['ERROR: data-states']);
+});

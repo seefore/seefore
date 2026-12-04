@@ -1,0 +1,3 @@
+name: Push service
+description: The outside service that sends messages to phones.
+external: true

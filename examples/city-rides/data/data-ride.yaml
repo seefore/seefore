@@ -1,0 +1,9 @@
+name: Ride
+description: A trip a rider asks for, from where they are to where they go.
+states:
+  status:
+    - requested
+    - matched
+    - started
+    - finished
+    - cancelled

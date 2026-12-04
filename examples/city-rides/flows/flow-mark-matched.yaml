@@ -1,0 +1,10 @@
+name: Mark the ride matched
+at: app-api
+update: connection-api-rides
+data: data-ride
+outcomes:
+  ok:
+    name: The ride is matched
+    set:
+      data-ride:
+        status: matched

@@ -1,0 +1,332 @@
+// `seefore rename` on models of the v1 format: every place an id stands is rewritten, and only its
+// characters; a change's paths and records and a review's addresses follow; a connection follows
+// its end; a refusal does nothing; and a rename leaves a model saying what it said.
+import { readdirSync } from 'node:fs';
+import { expect, test } from 'vitest';
+import { parse } from 'yaml';
+import { PREFIX, ofModel } from '../src/model/folders.ts';
+import { changeMark } from '../src/model/mark.ts';
+import { readModel } from '../src/model/read.ts';
+import type { SourceFile } from '../src/model/read.ts';
+import { readRenames, renameRecords } from '../src/model/rename.ts';
+import type { Rename, Renamed } from '../src/model/rename.ts';
+import { RECIPES, goldenModel, recipe, sources } from './golden.ts';
+
+const MARKER: SourceFile = { path: 'seefore.yaml', text: 'format: 2\nname: Shop\n' };
+const file = (path: string, text: string): SourceFile => ({ path: `${path}.yaml`, text });
+const lines = (...written: string[]): string => `${written.join('\n')}\n`;
+const pairs = (...written: string[]): Rename[] => written.map((line) => ({ old: line.split(' ')[0] as string, new: line.split(' ')[1] as string }));
+
+/** A rename that must be done: its files and account, or the test fails with the refusals. */
+function renamed(files: readonly SourceFile[], ...written: string[]): Renamed {
+  const done = renameRecords(files, pairs(...written));
+  if ('refusals' in done) throw new Error(done.refusals.join('\n'));
+  return done;
+}
+/** The refusals of a rename that must be refused. */
+function refused(files: readonly SourceFile[], ...written: string[]): string[] {
+  const done = renameRecords(files, pairs(...written));
+  if (!('refusals' in done)) throw new Error(`renamed: ${JSON.stringify(done.account)}`);
+  return done.refusals;
+}
+const textAt = (files: readonly SourceFile[], path: string): string | undefined => files.find((each) => each.path === path)?.text;
+/** Every problem of a model, in one line each, so that a failing test says what is wrong. */
+const problems = (files: readonly SourceFile[]): string[] => readModel(files).problems.map((problem) => `${problem.file}:${problem.line}: ${problem.rule}: ${problem.message}`);
+/** The files that still name an id as a whole word, anywhere in their text. */
+const naming = (files: readonly SourceFile[], id: string): string[] => files.filter((each) => new RegExp(`(?<![a-z0-9-])${id}(?![a-z0-9-])`).test(each.text)).map((each) => each.path);
+
+/** A shop in which every key of the v1 format that holds an id holds one: values, lists, the Data of state maps, a rule's selectors and picks. */
+const SHOP: SourceFile[] = [
+  MARKER,
+  file('features/feature-ordering', 'name: Ordering\n'),
+  file('systems/system-shop', 'name: Shop\n'),
+  file('systems/system-bank', 'name: Bank\nexternal: true\n'),
+  file('people/person-customer', 'name: Customer\n'),
+  file('technologies/tech-go', 'name: Go\n'),
+  file('repositories/repo-shop', 'name: shop\nurl: https://example.org/tea/shop\n'),
+  file('apps/app-api', 'name: API\nin: system-shop\nkind: service\ntechnology: [tech-go]\nrepository: repo-shop\n'),
+  file('apps/app-web', 'name: Web\nin: system-shop\nkind: browser\n'),
+  file('components/component-checkout', 'name: Checkout\nin: [app-api, app-web]\n'),
+  file('stores/store-db', 'name: Database\nin: system-shop\nkind: database\ntechnology: tech-go\n'),
+  file('resources/resource-orders', 'name: Orders\nin: store-db\nkind: table\n'),
+  file('connections/connection-customer-web', 'from: person-customer\nto: app-web\n'),
+  file('connections/connection-web-api', 'from: app-web\nto: app-api\ndata: [data-order]\n'),
+  file('connections/connection-checkout-orders', 'from: component-checkout\nto: resource-orders\naccess: read-write\ndata: data-order\n'),
+  file('connections/connection-api-bank', 'from: app-api\nto: system-bank\nvia: [app-web]\ntechnology: [tech-go]\ndata: [data-order]\n'),
+  file('data/data-order', lines('name: Order', 'states:', '  status: [saved, paid]')),
+  file(
+    'flows/flow-save',
+    lines('name: Save the order', 'at: component-checkout', 'create: connection-checkout-orders', 'data: [data-order]', 'outcomes:', '  ok:', '    name: Saved', '    set: {data-order: {status: saved}}'),
+  ),
+  file('flows/flow-pay', lines('name: Pay', 'at: app-api', 'send: connection-api-bank', 'outcomes:', '  ok:', '    name: Paid', '    when:', '      data-order: {status: saved}', '    set: {data-order: {status: paid}}')),
+  file(
+    'scenarios/scenario-order',
+    lines(
+      'name: Order and pay',
+      'feature: feature-ordering',
+      'trigger: {name: A customer orders, by: person-customer, over: connection-customer-web, data: [data-order]}',
+      'steps:',
+      '  - flow: flow-pass',
+      '  - {flow: flow-save, in: app-api}',
+      '  - flow: flow-pay',
+      '    when: {data-order: {status: saved}}',
+      '    on: {ok: paid}',
+      'ends:',
+      '  paid:',
+      '    name: Paid.',
+      '    require: {data-order: {status: paid}}',
+      '    unchanged: []',
+    ).replace('    unchanged: []\n', ''),
+  ),
+  file('flows/flow-pass', lines('name: Pass the order on', 'at: app-web', 'send: connection-web-api')),
+  file('rules/rule-only-checkout-writes', lines('kind: shape', 'name: Only the checkout writes the orders', 'each: {to: {id: resource-orders}, access: [write, read-write], data: [data-order]}', 'must: {from: {id: component-checkout, technology: none, not: {within: store-db}}}')),
+  file('rules/rule-bank-through-api', lines('kind: way', 'name: The bank is reached through the API', 'from: {kind: people}', 'to: [system-bank]', 'through: app-api')),
+  file('rules/rule-paid-once-saved', lines('kind: state', 'name: An order is paid only once saved', 'change: {data-order: status}', 'to: paid', 'at: app-api', 'must: {data-order: {status: saved}}')),
+  file('rules/rule-order-stays-in-shop', lines('kind: place', 'name: An order stays in the shop', 'data: data-order', 'outside: [system-shop]', 'never: true', 'debt: [connection-api-bank, flow-pay]')),
+  file('rules/rule-ends-paid', lines('kind: end', 'name: A journey ends with the order paid', 'after: {data-order: {status: saved}}', 'must: {data-order: {status: paid}}')),
+  file('context/context-orders-kept', lines('must: An order is never lost.', 'why: It is what the shop promises.', 'about: [resource-orders, data-order]')),
+];
+
+test('the shop reads with no problem', () => {
+  expect(problems(SHOP)).toEqual([]);
+});
+
+test('every place the v1 format holds an id is rewritten, and the shop reads as it did after', () => {
+  const before = problems(SHOP);
+  const list = [
+    'feature-ordering feature-buying',
+    'system-shop system-webshop',
+    'system-bank system-payments',
+    'person-customer person-buyer',
+    'tech-go tech-golang',
+    'repo-shop repo-webshop',
+    'app-api app-backend',
+    'app-web app-frontend',
+    'component-checkout component-till',
+    'store-db store-main',
+    'resource-orders resource-purchases',
+    'data-order data-purchase',
+    'flow-save flow-keep',
+    'flow-pay flow-charge',
+    'flow-pass flow-forward',
+    'scenario-order scenario-buy',
+    'rule-paid-once-saved rule-charged-once-kept',
+    'context-orders-kept context-purchases-kept',
+  ];
+  const done = renamed(SHOP, ...list);
+  const swap = (text: string) => list.reduce((said, line) => said.split(line.split(' ')[1] as string).join(line.split(' ')[0] as string), text);
+  // What the shop says is what it said, with the new ids in the old's place; and no old id is left anywhere.
+  expect(problems(done.files).map(swap).sort()).toEqual(before.map(swap).sort());
+  for (const old of list.map((line) => line.split(' ')[0] as string)) expect(naming(done.files, old), old).toEqual([]);
+  expect(textAt(done.files, 'rules/rule-only-checkout-writes.yaml')).toBe(
+    lines('kind: shape', 'name: Only the checkout writes the orders', 'each: {to: {id: resource-purchases}, access: [write, read-write], data: [data-purchase]}', 'must: {from: {id: component-till, technology: none, not: {within: store-main}}}'),
+  );
+  expect(textAt(done.files, 'rules/rule-charged-once-kept.yaml')).toBe(lines('kind: state', 'name: An order is paid only once saved', 'change: {data-purchase: status}', 'to: paid', 'at: app-backend', 'must: {data-purchase: {status: saved}}'));
+  expect(textAt(done.files, 'flows/flow-charge.yaml')).toContain('      data-purchase: {status: saved}\n    set: {data-purchase: {status: paid}}');
+  // A connection that names its ends in its id follows them.
+  expect(done.account.renamed).toContainEqual({ old: 'connection-api-bank', new: 'connection-backend-payments', follows: 'app-api and system-bank' });
+});
+
+test("only the id's own characters change: comments, quotes, layout and line ends stay to the letter", () => {
+  const model = [
+    MARKER,
+    file('systems/system-shop', 'name: Shop\n'),
+    file('apps/app-api', 'name: API\nin: system-shop\nkind: service\n'),
+    file('apps/app-api-gateway', 'name: Gateway\nin: system-shop\nkind: proxy\n'),
+    file('components/component-checkout', 'name: Checkout\r\nin: app-api\r\ndescription: Runs inside app-api.\r\n'),
+    file('connections/connection-api-orders', lines('# Where the API keeps an order.', 'from: "app-api"   # the one that writes', '', "to: 'store-orders'", 'via: [ app-api-gateway ,app-api ]', 'name: Saves the order, as app-api does')),
+  ];
+  const done = renamed(model, 'app-api app-backend');
+  expect(textAt(done.files, 'components/component-checkout.yaml')).toBe('name: Checkout\r\nin: app-backend\r\ndescription: Runs inside app-api.\r\n');
+  expect(textAt(done.files, 'connections/connection-backend-orders.yaml')).toBe(lines('# Where the API keeps an order.', 'from: "app-backend"   # the one that writes', '', "to: 'store-orders'", 'via: [ app-api-gateway ,app-backend ]', 'name: Saves the order, as app-api does'));
+  expect(textAt(done.files, 'apps/app-backend.yaml')).toBe('name: API\nin: system-shop\nkind: service\n');
+  expect(textAt(done.files, 'apps/app-api-gateway.yaml')).toBe('name: Gateway\nin: system-shop\nkind: proxy\n');
+});
+
+/** A change that adds a connection, updates the scenario and removes a person, and a review that read it. */
+const BY_POST = lines(
+  'name: Orders by post',
+  'prompt: The clerk types in the orders that come by post.',
+  'add:',
+  '  connections/connection-clerk-web:',
+  '    from: person-clerk',
+  '    to: app-web',
+  'update:',
+  '  apps/app-web:',
+  '    description: Takes the orders.',
+  '  scenarios/scenario-order:',
+  '    steps: [flow-pass, flow-save]',
+  'remove:',
+  '  - people/person-courier',
+);
+const CHANGED: SourceFile[] = [
+  ...SHOP,
+  file('people/person-clerk', 'name: Clerk\n'),
+  file('people/person-courier', 'name: Courier\n'),
+  file('changes/change-by-post', BY_POST),
+  file(
+    'reviews/review-by-post',
+    lines(
+      `read: "${changeMark(parse(BY_POST))}"`,
+      'points:',
+      '  clerk-sees-nothing:',
+      '    name: The clerk cannot see an order',
+      '    severity: note',
+      '    about: [connections/connection-clerk-web, scenarios/scenario-order#flow-save, need]',
+      '    finding: The connection `connection-clerk-web` is the only one of the clerk.',
+      '  pay-unsaid:',
+      '    name: The payment is left out',
+      '    severity: note',
+      '    about: [scenarios/scenario-order#flow-pay, flows/flow-pay#ok]',
+      '    finding: The change takes the payment out of the journey.',
+    ),
+  ),
+];
+
+test("a change's paths and records, and a review's addresses, are rewritten; a step's id that is its flow's follows the flow", () => {
+  const done = renamed(CHANGED, 'app-web app-frontend', 'flow-save flow-keep', 'person-clerk person-typist', 'person-courier person-rider', 'flow-pay flow-charge');
+  expect(textAt(done.files, 'changes/change-by-post.yaml')).toBe(
+    lines(
+      'name: Orders by post',
+      'prompt: The clerk types in the orders that come by post.',
+      'add:',
+      '  connections/connection-typist-frontend:',
+      '    from: person-typist',
+      '    to: app-frontend',
+      'update:',
+      '  apps/app-frontend:',
+      '    description: Takes the orders.',
+      '  scenarios/scenario-order:',
+      '    steps: [flow-pass, flow-keep]',
+      'remove:',
+      '  - people/person-rider',
+    ),
+  );
+  // `flow-save` is the id of its step, which has none of its own; `flow-pay`'s step has none either. An outcome of a flow keeps its tag.
+  const review = textAt(done.files, 'reviews/review-by-post.yaml') ?? '';
+  expect(review).toContain('    about: [connections/connection-typist-frontend, scenarios/scenario-order#flow-keep, need]');
+  expect(review).toContain('    about: [scenarios/scenario-order#flow-charge, flows/flow-charge#ok]');
+  // The prose that names an old id in backticks is told, and left as it is.
+  expect(done.account.prose).toContainEqual({ file: 'reviews/review-by-post.yaml', line: 7, text: 'finding: The connection `connection-clerk-web` is the only one of the clerk.' });
+});
+
+test("a review that read its change as it was takes the change's new mark, and is told among the files; one that was behind stays behind", () => {
+  const behind = (files: readonly SourceFile[]): string[] => problems(files).filter((each) => each.includes(': review-behind: '));
+  // The change removes `person-courier`, which the review does not name: only the review's mark moves.
+  const done = renamed(CHANGED, 'person-courier person-rider');
+  const mark = changeMark(parse(textAt(done.files, 'changes/change-by-post.yaml') ?? ''));
+  expect(mark).not.toBe(changeMark(parse(BY_POST)));
+  expect(textAt(done.files, 'reviews/review-by-post.yaml')).toBe((textAt(CHANGED, 'reviews/review-by-post.yaml') ?? '').replace(changeMark(parse(BY_POST)), mark));
+  expect(done.account.files).toContainEqual({ from: 'reviews/review-by-post.yaml', to: 'reviews/review-by-post.yaml', places: 1 });
+  expect(behind(done.files)).toEqual([]);
+  const late = CHANGED.map((each) => (each.path === 'reviews/review-by-post.yaml' ? { ...each, text: each.text.replace(changeMark(parse(BY_POST)), '0badc0de') } : each));
+  const left = renamed(late, 'person-courier person-rider');
+  expect(textAt(left.files, 'reviews/review-by-post.yaml')).toBe(textAt(late, 'reviews/review-by-post.yaml'));
+  expect(left.account.files.map((each) => each.to)).not.toContain('reviews/review-by-post.yaml');
+  expect(behind(left.files)).toHaveLength(1);
+});
+
+test("an update of a rule in an open change holds no `kind`: its keys are read by the kind of the rule's own file, or of the change that adds it", () => {
+  const update = file('changes/change-reach', lines('name: Reach the bank', 'prompt: Say how the bank is reached.', 'update:', '  rules/rule-bank-through-api:', '    from: {kind: people, not: {id: person-customer}}', '    to: system-bank', '  rules/rule-ends-paid:', '    after: {data-order: {status: saved}}'));
+  const added = file('changes/change-new', lines('name: A new rule', 'prompt: Add it.', 'add:', '  rules/rule-new:', '    kind: way', '    name: Nothing reaches the bank', '    to: system-bank', '    never: true'));
+  const later = file('changes/change-later', lines('name: Later', 'prompt: Change the new rule.', 'update:', '  rules/rule-new:', '    from: app-web'));
+  const done = renamed([...SHOP, update, added, later], 'system-bank system-payments', 'person-customer person-buyer', 'data-order data-purchase', 'app-web app-site');
+  expect(textAt(done.files, 'changes/change-reach.yaml')).toBe(
+    lines('name: Reach the bank', 'prompt: Say how the bank is reached.', 'update:', '  rules/rule-bank-through-api:', '    from: {kind: people, not: {id: person-buyer}}', '    to: system-payments', '  rules/rule-ends-paid:', '    after: {data-purchase: {status: saved}}'),
+  );
+  expect(textAt(done.files, 'changes/change-later.yaml')).toContain('    from: app-site\n');
+});
+
+test('a step with an id of its own keeps it when its flow is renamed, and so does the address of it', () => {
+  const model = CHANGED.map((each) => (each.path === 'scenarios/scenario-order.yaml' ? { ...each, text: each.text.replace('  - {flow: flow-save, in: app-api}\n', '  - {flow: flow-save, in: app-api, id: save}\n') } : each));
+  const done = renamed(model.map((each) => (each.path === 'reviews/review-by-post.yaml' ? { ...each, text: each.text.replace('scenario-order#flow-save', 'scenario-order#save') } : each)), 'flow-save flow-keep');
+  expect(textAt(done.files, 'scenarios/scenario-order.yaml')).toContain('  - {flow: flow-keep, in: app-api, id: save}\n');
+  expect(textAt(done.files, 'reviews/review-by-post.yaml')).toContain('scenarios/scenario-order#save, need]');
+});
+
+test('a rename that would give two steps of one scenario one id is refused, in a scenario and in a change; with a step id of its own it is done', () => {
+  // `flow-pay` has a step with no id of its own, so its id is its flow's: `flow-charge` would be that of the step beside it.
+  const clash = SHOP.map((each) => (each.path === 'scenarios/scenario-order.yaml' ? { ...each, text: each.text.replace('  - flow: flow-pass\n', '  - {flow: flow-pass, id: flow-charge}\n') } : each));
+  expect(problems(clash)).toEqual([]);
+  expect(refused(clash, 'flow-pay flow-charge')).toEqual(["`scenarios/scenario-order` would have two steps with the id `flow-charge`: a step with no `id` of its own takes its flow's. Give one of them an `id` of its own first, or give the flow another new id."]);
+  const change = file('changes/change-steps', lines('name: Steps', 'prompt: Name the steps.', 'update:', '  scenarios/scenario-order:', '    steps: [{flow: flow-pass, id: flow-charge}, flow-pay]'));
+  expect(refused([...SHOP, change], 'flow-pay flow-charge')).toEqual(["`scenarios/scenario-order`, as `changes/change-steps.yaml` writes it, would have two steps with the id `flow-charge`: a step with no `id` of its own takes its flow's. Give one of them an `id` of its own first, or give the flow another new id."]);
+  const own = clash.map((each) => (each.path === 'scenarios/scenario-order.yaml' ? { ...each, text: each.text.replace('  - flow: flow-pay\n', '  - flow: flow-pay\n    id: pay\n') } : each));
+  expect(problems(renamed(own, 'flow-pay flow-charge').files)).toEqual([]);
+});
+
+test('a model whose marker does not say format 2 is not renamed: what names a record there is not known', () => {
+  for (const marker of ['format: 1\nname: Shop\n', 'format: [\n']) expect(refused([{ path: 'seefore.yaml', text: marker }, ...SHOP.slice(1)], 'app-api app-backend')).toHaveLength(1);
+  expect(refused(SHOP.slice(1), 'app-api app-backend')).toEqual(['There is no `seefore.yaml`, so this is no model.']);
+});
+
+test('a new word moves the file to its folder, its text as it was', () => {
+  const done = renamed(SHOP, 'store-db app-db');
+  expect(textAt(done.files, 'apps/app-db.yaml')).toBe('name: Database\nin: system-shop\nkind: database\ntechnology: tech-go\n');
+  expect(done.files.some((each) => each.path === 'stores/store-db.yaml')).toBe(false);
+});
+
+test('a connection follows its end, unless the list renames it, its new id is taken or it is too long', () => {
+  expect(renamed(SHOP, 'app-web app-site').account.renamed).toEqual([
+    { old: 'app-web', new: 'app-site' },
+    { old: 'connection-customer-web', new: 'connection-customer-site', follows: 'app-web' },
+    { old: 'connection-web-api', new: 'connection-site-api', follows: 'app-web' },
+  ]);
+  expect(renamed(SHOP, 'app-web app-site', 'connection-web-api connection-site-checkout').account.renamed).toContainEqual({ old: 'connection-web-api', new: 'connection-site-checkout' });
+  const taken = [...SHOP, file('connections/connection-customer-site', 'from: person-customer\nto: app-api\n')];
+  expect(renamed(taken, 'app-web app-site').account.left).toEqual([{ id: 'connection-customer-web', would: 'connection-customer-site', why: '`connection-customer-site` is taken' }]);
+  const long = `app-${'x'.repeat(70)}`;
+  expect(renamed(SHOP, `app-web ${long}`).account.left.map((each) => each.id)).toEqual(['connection-customer-web', 'connection-web-api']);
+});
+
+test('each refusal says what to do, and nothing is done', () => {
+  expect(refused(SHOP, 'app-apj app-other')).toEqual(['`app-apj` names no record: no file of the model has that id, and no change adds it. The nearest id is `app-api`.']);
+  expect(refused(SHOP, 'app-api app-web')[0]).toBe('`app-web` is taken: `apps/app-web.yaml` has it. Give `app-api` another id, or rename that one too in a list.');
+  expect(refused(SHOP, 'app-api backend')[0]).toMatch(/^`backend` does not begin with the word of a folder of the model/);
+  expect(refused(SHOP, 'app-api App-Backend')).toHaveLength(1);
+  expect(refused(CHANGED, 'change-by-post change-post')).toEqual(['`change-by-post` names a change. `rename` renames records of the model; a change and its review keep their id.']);
+  expect(refused(SHOP, 'app-api app-api')).toEqual(['`app-api` is its id already, so there is nothing to rename.']);
+  const broken = [...SHOP, file('stores/store-odd', 'name: [\nin: app-api\n')];
+  expect(refused(broken, 'app-api app-backend')[0]).toMatch(/^`stores\/store-odd.yaml` names `app-api`, and YAML cannot read it as a mapping/);
+});
+
+test('a list is done as one, so `a b` with `b c` is no clash', () => {
+  const done = renamed(SHOP, 'app-api app-web', 'app-web app-site');
+  expect(textAt(done.files, 'apps/app-web.yaml')).toBe('name: API\nin: system-shop\nkind: service\ntechnology: [tech-go]\nrepository: repo-shop\n');
+  expect(textAt(done.files, 'apps/app-site.yaml')).toBe('name: Web\nin: system-shop\nkind: browser\n');
+  expect(problems(done.files)).toEqual(problems(SHOP));
+});
+
+test('a list is read a line a pair, blank lines left out', () => {
+  expect(readRenames('app-api app-backend\n\n  app-web   app-site  \n')).toEqual([
+    { old: 'app-api', new: 'app-backend', line: 1 },
+    { old: 'app-web', new: 'app-site', line: 3 },
+  ]);
+  expect(readRenames('app-api\n')).toEqual({ refusals: ['Line 1 of the list holds one word. A line holds the old id and the new, as `app-api app-orders`.'] });
+});
+
+/** Each recipe of recipes/ and the model of 02-run.md, as files. */
+const MODELS: [string, SourceFile[]][] = [
+  ...readdirSync(RECIPES)
+    .filter((name) => name.endsWith('.md') && name !== 'README.md')
+    .map((name): [string, SourceFile[]] => [name, sources(recipe(name).records)]),
+  ['02-run.md', sources(goldenModel())],
+];
+
+test.each(MODELS)('every record of %s, renamed alone, leaves the model saying what it said', (_name, files) => {
+  const before = readModel(files);
+  for (const record of before.records.filter((each) => ofModel(each.kind))) {
+    const word = PREFIX[record.kind] as string;
+    const done = renamed(files, `${record.id} ${word}-zz-${record.id.slice(word.length + 1)}`);
+    // Every id the rename moved, the record's and each connection's that followed it, reads as one mark before and after.
+    const marks = done.account.renamed.map((each, index) => [each.old, each.new, `§${index}`] as const).sort((a, b) => b[0].length - a[0].length);
+    const swap = (text: string) => marks.reduce((said, [old, now, mark]) => said.split(now).join(mark).split(old).join(mark), text);
+    const say = (files: readonly SourceFile[]) => {
+      const model = readModel(files);
+      const walks = Object.entries(model.walks ?? {}).map(([id, walk]) => `${swap(id)} ${JSON.stringify(Object.entries(walk.endings).sort())} ${walk.broken.map(swap).sort().join(',')}`);
+      const rulings = Object.entries(model.rulings ?? {}).map(([id, ruling]) => `${swap(id)} ${ruling.state} ${ruling.breaks.map(swap).sort().join(',')}`);
+      return [...model.problems.map((problem) => `${problem.severity} ${swap(problem.rule)} ${swap(problem.file)} ${swap(problem.message)}`), ...walks, ...rulings].sort();
+    };
+    expect(say(done.files), record.id).toEqual(say(files));
+  }
+}, 60_000);

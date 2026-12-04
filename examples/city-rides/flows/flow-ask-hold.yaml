@@ -1,0 +1,7 @@
+name: Ask the Billing service to hold the fare
+at: app-api
+send: connection-api-billing
+data:
+  - data-card
+  - data-route
+  - data-ride

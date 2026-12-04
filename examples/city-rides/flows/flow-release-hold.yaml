@@ -1,0 +1,13 @@
+name: Release the hold on the card
+description: Releasing a hold twice does no harm, so a release with no answer is asked again.
+at: app-billing
+send: connection-billing-payment
+data: data-card
+outcomes:
+  ok:
+    name: The hold is released
+    set:
+      data-hold:
+        status: released
+  no-answer:
+    name: No answer from the Payment service

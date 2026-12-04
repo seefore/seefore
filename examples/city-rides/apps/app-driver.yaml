@@ -1,0 +1,6 @@
+name: Driver app
+in: system-rides
+kind: mobile
+technology: tech-kotlin
+repository: repo-phone
+description: The app on a driver's phone, to take a ride, start it and finish it.

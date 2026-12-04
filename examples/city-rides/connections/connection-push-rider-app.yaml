@@ -1,0 +1,4 @@
+from: system-push
+to: app-rider
+name: Delivers messages to
+data: data-event

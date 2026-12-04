@@ -1,0 +1,7 @@
+kind: way
+name: The phone apps reach the Payment service only through the Billing service.
+description: One service alone talks to the Payment service, so that one place holds its keys.
+from:
+  kind: mobile
+to: system-payment
+through: app-billing

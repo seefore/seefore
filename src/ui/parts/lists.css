@@ -1,0 +1,127 @@
+/* The styles of lists.tsx: rows in a panel, and facts, as a record's page and the side panel set
+   them. */
+
+/* Rows inside a panel, with a heading row above them when they carry cells. The heads of the
+   columns are lighter than the head of a section, so that the two read apart where one stands
+   right above the other. */
+.row-list {
+  display: flex;
+  flex-direction: column;
+}
+.row-list-heading {
+  display: grid;
+  column-gap: var(--space-5);
+  padding: var(--space-4) var(--space-6);
+  border-bottom: var(--divider);
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-regular);
+  letter-spacing: 0.03em;
+  color: var(--text-quiet);
+}
+.row-name {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-medium);
+  line-height: 1.45;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+.row-name-strong {
+  font-weight: var(--fw-semibold);
+}
+.row-name-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A row that carries cells: the grid is set inline by the list, and the row is a link; a row with
+   nowhere to lead is none, and does not answer the pointer. */
+.row-grid-item {
+  padding-left: var(--space-6);
+}
+.row-grid-item:has(> a):hover {
+  background: var(--surface-hover);
+}
+.row-grid-item > a:hover {
+  color: var(--text-strong);
+}
+.row-grid-item + .row-grid-item > .row-grid {
+  border-top: var(--divider);
+}
+.row-grid-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.row-grid {
+  position: relative;
+  display: grid;
+  align-items: center;
+  column-gap: var(--space-5);
+  min-height: 44px;
+  padding: var(--space-4) var(--space-6) var(--space-4) 0;
+  font-size: var(--fs-body);
+  color: var(--text-strong);
+}
+/* The ring of the focus goes round a row inside it: the panel cuts off what is outside. It is
+   drawn over the row, so that it can be round where the row itself is not; at the panel's own
+   corner it is as round as the panel. */
+.row-grid:focus-visible {
+  outline: none;
+}
+.row-grid:focus-visible::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-card);
+  outline: 3px solid var(--focus-ring);
+  outline-offset: -3px;
+  pointer-events: none;
+}
+.row-list > .row-grid-item:last-child > .row-grid:focus-visible::after {
+  border-bottom-right-radius: var(--radius-panel);
+}
+.panel > .row-list:first-child > .row-grid-item:first-child > .row-grid:focus-visible::after {
+  border-top-right-radius: var(--radius-panel);
+}
+.row-cell {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-body);
+  color: var(--text-quiet);
+}
+
+/* Facts: label and value rows, the same on a record's page and in the side panel. The label at
+   12, semibold, quiet, in a column 74 wide; the value on its baseline; rows 19 high with 4 between
+   them and no line. */
+.facts {
+  display: flex;
+  flex-direction: column;
+}
+/* A row is 24 points from the next, so that a link in one is clear of a link in the next, for a
+   finger or a pointer that is not steady. */
+.facts > div {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  column-gap: var(--space-4);
+  align-items: baseline;
+  padding: var(--space-1) 0;
+}
+.facts dt {
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-semibold);
+  line-height: 20px;
+  letter-spacing: 0.03em;
+  color: var(--text-quiet);
+}
+.facts dd {
+  min-width: 0;
+  font-size: var(--fs-body);
+  line-height: 20px;
+  color: var(--text-body);
+  overflow-wrap: anywhere;
+}

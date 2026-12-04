@@ -1,0 +1,8 @@
+from: app-notifier
+to: resource-ride-events
+name: Takes ride events off
+access: read-write
+data:
+  - data-event
+  - data-ride
+  - data-hold

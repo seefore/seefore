@@ -1,0 +1,869 @@
+import type { Problem, Ruling, Walk } from './answer.ts';
+import { layOver, names, partsOf, pathOf } from './change.ts';
+import { NOUN, idFits, ofModel } from './folders.ts';
+import { canonical, changeMark } from './mark.ts';
+import { START, capital, error, info, list, nearest, quote, warning } from './problem.ts';
+import type { Position } from './problem.ts';
+import { VERBS } from './records.ts';
+import { judge } from './judge.ts';
+import type { Noted } from './judge.ts';
+import { walk } from './walk.ts';
+
+/**
+ * One file of the model as the static rules see it: its id, its folder, its file, what it holds
+ * and where each value is written. `read` is false for a file that did not read as YAML: it
+ * still holds its id. `sound` is false for a file whose form has a fault: the ids it names are
+ * not checked, so one fault does not bring another (`spec/01-base.md`).
+ */
+export type Entry = {
+  id: string;
+  folder: string;
+  file: string;
+  read: boolean;
+  sound: boolean;
+  fields: Record<string, unknown>;
+  /** Where each value is written, by its dotted path, as `steps[2].flow`; a key with no value, where its key is. */
+  at: Map<string, Position>;
+  /** Where each key of a mapping is written, by the same paths: the line that names a record in a change. */
+  keys: Map<string, Position>;
+};
+
+/** The rules whose fault is a warning, and those whose fault is said as information. */
+const WARNINGS = new Set(['connection-via-end', 'connection-dup', 'flow-unused', 'ending-unused', 'context-many', 'change-rule', 'change-no-effect', 'change-same-key', 'review-many', 'review-thread', 'review-behind', 'ending-unreached', 'step-never-entered', 'rule-looks-at-nothing', 'rule-debt-paid']);
+const INFOS = new Set(['record-unused', 'part-alone', 'scenario-assumes', 'scenario-incomplete', 'rule-not-judged']);
+
+/** The most context lines a model holds before the check warns. */
+const CONTEXT_MOST = 12;
+/** The most points of a review, and the most comments of a point, before the check warns. */
+const POINTS_MOST = 12;
+const COMMENTS_MOST = 4;
+
+const list_ = (value: unknown): unknown[] => (value === undefined ? [] : Array.isArray(value) ? value : [value]);
+const strings = (value: unknown): string[] => list_(value).filter((item): item is string => typeof item === 'string');
+const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const prefix = (id: string): string => id.split('-')[0] as string;
+/** A sentence as two lines are compared: in lowercase, with one space between its words. */
+const plain = (text: unknown): string => (typeof text === 'string' ? text.toLowerCase().replace(/\s+/g, ' ').trim() : '');
+
+/** The model as the static rules ask about it. */
+class Model {
+  readonly entries: readonly Entry[];
+  private readonly byId = new Map<string, Entry[]>();
+  readonly problems: Problem[] = [];
+
+  constructor(entries: readonly Entry[]) {
+    this.entries = entries;
+    for (const entry of entries) this.byId.set(entry.id, [...(this.byId.get(entry.id) ?? []), entry]);
+  }
+
+  /** The one entry of an id of the model; none when no file holds it, or two do. */
+  one(id: unknown): Entry | undefined {
+    const found = typeof id === 'string' ? this.byId.get(id) : undefined;
+    return found?.length === 1 && ofModel((found[0] as Entry).folder) ? found[0] : undefined;
+  }
+  /** Whether more than one file holds an id: what names it is not faulted until one goes. */
+  twice(id: unknown): boolean {
+    return typeof id === 'string' && (this.byId.get(id)?.length ?? 0) > 1;
+  }
+  /** The folder of an id of the model, by the file that holds it. */
+  kindOf(id: unknown): string | undefined {
+    return this.one(id)?.folder;
+  }
+  fields(id: unknown): Record<string, unknown> {
+    return this.one(id)?.fields ?? {};
+  }
+  /**
+   * Whether a record is there and has a fault of its own form: what another record asks of it is
+   * not held then, so that one fault does not bring another.
+   */
+  faulty(id: unknown): boolean {
+    return this.one(id)?.sound === false;
+  }
+  /** Each entry of a folder whose form is sound. */
+  sound(folder: string): Entry[] {
+    return this.entries.filter((entry) => entry.folder === folder && entry.sound);
+  }
+  /** The nearest id of the model to one that names nothing, for a message: none when none is near. */
+  nearest(id: string): string | undefined {
+    return nearest(id, [...this.byId.keys()]);
+  }
+
+  /** Reports a fault at a field of an entry. */
+  fault(rule: string, entry: Entry, path: string | undefined, message: string, fix: string, second?: Entry, onKey = false): void {
+    // At the value of the field; or, `onKey`, at the key that names it, as the path of a record in a change.
+    const at = (path !== undefined ? ((onKey ? entry.keys.get(path) : undefined) ?? entry.at.get(path)) : undefined) ?? START;
+    const make = INFOS.has(rule) ? info : WARNINGS.has(rule) ? warning : error;
+    const problem: Problem = { ...make(entry.file, at, rule, message, fix), record: entry.id, ...(path !== undefined ? { field: path.split(/[.[]/)[0] as string } : {}) };
+    if (second !== undefined) problem.second = { file: second.file, line: 1, column: 1, record: second.id };
+    this.problems.push(problem);
+  }
+
+  /** What a field names when it is no record, in words: "names nothing", with the nearest id. */
+  missing(id: string): string {
+    const near = this.nearest(id);
+    return `${quote(id)} names no record${near !== undefined ? `; the nearest id is ${quote(near)}` : ''}`;
+  }
+}
+
+/** The kinds of record of folders, in words: "a person, a system or an app". */
+function kinds(folders: readonly string[]): string {
+  const nouns = folders.map((folder) => NOUN[folder] as string);
+  return nouns.length <= 1 ? nouns.join('') : `${nouns.slice(0, -1).join(', ')} or ${nouns.at(-1) as string}`;
+}
+
+/** What a rule of each kind is called. */
+const RULE_WORDS: Record<string, string> = { shape: 'a rule of shape', way: 'a rule of ways', place: 'a rule of place', state: 'a rule of state', end: 'a rule of end' };
+
+/**
+ * Holds every rule of `spec/` that a model breaks on its records alone, without the walk of a
+ * scenario or the judging of a rule. `allRead` is whether every file read as YAML: only then is it
+ * said which records nothing names.
+ */
+export function checkModel(entries: readonly Entry[], allRead: boolean): Problem[] {
+  const model = new Model(entries);
+  unique(model);
+  for (const entry of entries) {
+    if (!entry.sound) continue;
+    switch (entry.folder) {
+      case 'apps':
+        refer(model, entry, 'in', ['systems'], 'app-in', 'Set `in` to the id of the system the app is in.');
+        refer(model, entry, 'repository', ['repositories'], 'app-repository', 'Name an existing repository, or leave the key out.');
+        technology(model, entry);
+        break;
+      case 'components':
+        refer(model, entry, 'in', ['apps'], 'component-in', 'Name in `in` one or more existing apps.');
+        technology(model, entry);
+        break;
+      case 'stores':
+        refer(model, entry, 'in', ['systems', 'apps'], 'store-in', 'Set `in` to the id of a system or an app.');
+        technology(model, entry);
+        break;
+      case 'resources':
+        refer(model, entry, 'in', ['stores'], 'resource-in', 'Set `in` to the id of a store.');
+        if (entry.fields['kind'] === 'index' && model.kindOf(entry.fields['in']) === 'stores' && !model.faulty(entry.fields['in']) && model.fields(entry.fields['in'])['kind'] !== 'search')
+          model.fault('resource-index', entry, 'kind', `${quote(entry.id)} is a search index, and its store ${quote(String(entry.fields['in']))} is no \`search\` store.`, 'Place a search index in a `search` store, or leave an index of SQL inside the `database` store.');
+        break;
+      case 'connections':
+        connection(model, entry);
+        technology(model, entry);
+        break;
+      case 'flows':
+        flow(model, entry);
+        break;
+      case 'scenarios':
+        scenario(model, entry);
+        break;
+      case 'rules':
+        rule(model, entry);
+        break;
+      case 'context':
+        context(model, entry);
+        break;
+      case 'changes':
+        change(model, entry);
+        break;
+      case 'reviews':
+        review(model, entry);
+        break;
+    }
+  }
+  twins(model);
+  unusedFlows(model);
+  contextLines(model);
+  sameKeys(model);
+  if (allRead) unused(model);
+  return model.problems;
+}
+
+/** `id-unique`: two files of one id are each told, and nothing that names the id is faulted. */
+function unique(model: Model): void {
+  const seen = new Map<string, Entry[]>();
+  for (const entry of model.entries) seen.set(entry.id, [...(seen.get(entry.id) ?? []), entry]);
+  for (const [id, holders] of seen) {
+    if (holders.length < 2) continue;
+    for (const holder of holders) {
+      const others = holders.filter((other) => other !== holder);
+      model.fault('id-unique', holder, undefined, `The id ${quote(id)} is held by ${list(holders.map((each) => each.file))}. An id names one record in the whole model.`, 'Give each record an id of its own.', others[0]);
+    }
+  }
+}
+
+/** Where a field names a record of a kind that has a mend of its own, by the field's rule and that kind: what is said, and how it is mended. */
+const TEACH: Readonly<Record<string, Readonly<Record<string, { says: string; fix: string }>>>> = {
+  'app-in': {
+    apps: { says: 'An app is in a system, not in another app.', fix: 'If it runs only inside the host, write it as a component of the host. If it runs on its own, put both apps in the system.' },
+  },
+  'store-in': {
+    stores: { says: 'A store is never in a store.', fix: 'Put both stores in the system. Name the server, or the table that holds the queue, in the description.' },
+  },
+  'connection-via': {
+    stores: { says: 'A store is not passed through.', fix: 'Write one connection to the store from each side, and take it out of `via`.' },
+    resources: { says: 'A resource is not passed through.', fix: 'Write one connection to the resource from each side, and take it out of `via`.' },
+  },
+};
+
+/**
+ * That a field names records of the folders given: each id is a record of one of them. An id
+ * that two files hold is let be, as `id-unique` says.
+ */
+function refer(model: Model, entry: Entry, key: string, folders: readonly string[], rule: string, fix: string, path = key): void {
+  const value = entry.fields[key];
+  if (value === undefined) return;
+  list_(value).forEach((id, index) => {
+    if (typeof id !== 'string' || model.twice(id)) return;
+    const at = Array.isArray(value) ? `${path}[${index}]` : path;
+    const kind = model.kindOf(id);
+    const taught = kind === undefined ? undefined : TEACH[rule]?.[kind];
+    if (kind === undefined) model.fault(rule, entry, at, `\`${path}\` names ${quote(id)}, but ${model.missing(id)}.`, fix);
+    else if (!folders.includes(kind)) model.fault(rule, entry, at, `\`${path}\` names ${quote(id)}, which is ${NOUN[kind]}: it names ${kinds(folders)}.${taught !== undefined ? ` ${taught.says}` : ''}`, taught?.fix ?? fix);
+  });
+}
+
+/** `tech-ref`: each technology a part or a connection names is a record of technologies/. */
+function technology(model: Model, entry: Entry): void {
+  refer(model, entry, 'technology', ['technologies'], 'tech-ref', 'Name existing technologies, or write `technologies/tech-<name>.yaml`.');
+}
+
+/** The apps a thing is in, as an end of a connection is said to be in an app: an app is in itself, a component in its apps. */
+function appsOf(model: Model, id: unknown): string[] {
+  const kind = model.kindOf(id);
+  if (kind === 'apps') return [id as string];
+  if (kind === 'components') return strings(model.fields(id)['in']);
+  return [];
+}
+
+/** Whether a connection's end is at a part: the part itself, an app it is in, or a component of such an app. `host` is the app a shared component runs in. */
+function endAt(model: Model, end: unknown, part: unknown, host?: string): boolean {
+  const mine = host !== undefined ? [host] : appsOf(model, part);
+  return end === part || appsOf(model, end).some((app) => mine.includes(app));
+}
+
+const ACTORS = ['people', 'systems', 'apps', 'stores', 'components'];
+const TARGETS = [...ACTORS, 'resources'];
+const HOPS = ['systems', 'apps', 'components'];
+
+function connection(model: Model, entry: Entry): void {
+  const { from, to } = entry.fields;
+  const ends = 'Set `from` to the one that acts, and `to` to what it acts on.';
+  refer(model, entry, 'from', ACTORS, 'connection-ends', ends);
+  refer(model, entry, 'to', TARGETS, 'connection-ends', ends);
+  refer(model, entry, 'via', HOPS, 'connection-via', 'Name in `via` the systems, apps or components it passes, never a store or a resource.');
+  strings(entry.fields['via']).forEach((hop, index) => {
+    if (hop === from || hop === to)
+      model.fault('connection-via-end', entry, Array.isArray(entry.fields['via']) ? `via[${index}]` : 'via', `${quote(hop)} is in \`via\` and is an end of the connection too. A connection does not pass its own end.`, 'Take the end out of `via`.');
+  });
+  const kind = model.kindOf(to);
+  if (entry.fields['access'] !== undefined && kind !== undefined && kind !== 'stores' && kind !== 'resources')
+    model.fault('connection-access', entry, 'access', `\`access\` says what a connection does to a store or a resource, and \`to\` is ${NOUN[kind]}.`, 'Take `access` out, or end the connection at a store or a resource.');
+  refer(model, entry, 'data', ['data'], 'connection-data', 'List existing Data, or leave `data` out.');
+}
+
+/** `connection-dup`: two connections alike in every field but their words are told, each at its file. */
+function twins(model: Model): void {
+  const set = (value: unknown) => [...strings(value)].sort();
+  const keyOf = (fields: Record<string, unknown>) => JSON.stringify([fields['from'], fields['to'], fields['name'], fields['access'], strings(fields['via']), set(fields['technology']), set(fields['data'])]);
+  const groups = new Map<string, Entry[]>();
+  for (const entry of model.sound('connections')) groups.set(keyOf(entry.fields), [...(groups.get(keyOf(entry.fields)) ?? []), entry]);
+  for (const same of groups.values()) {
+    if (same.length < 2) continue;
+    for (const entry of same) {
+      const other = same.find((each) => each !== entry) as Entry;
+      model.fault('connection-dup', entry, undefined, `${quote(entry.id)} is the same as ${quote(other.id)}: the same ends, route, name, access, technology and Data.`, 'Remove one, or tell them apart by route, name, access, technology or Data.', other);
+    }
+  }
+}
+
+/**
+ * `state-ref`: a state map names Data with states, their groups and their tags; an exact one names
+ * one tag of each and never `unset`. `said` is how a message names the map: its path, or the step it is of.
+ */
+function stateRef(model: Model, entry: Entry, path: string, map: unknown, exact: boolean, said = `\`${path}\``): void {
+  if (!isMap(map)) return;
+  for (const [data, groups] of Object.entries(map)) {
+    const where = `${path}.${data}`;
+    const states = model.kindOf(data) === 'data' ? model.fields(data)['states'] : undefined;
+    if (model.twice(data) || model.faulty(data)) continue;
+    if (!isMap(states)) {
+      const why = model.kindOf(data) === undefined ? model.missing(data) : model.kindOf(data) !== 'data' ? `it is ${NOUN[model.kindOf(data) as string]}` : 'that Data has no `states`';
+      model.fault('state-ref', entry, where, `${capital(said)} names ${quote(data)}, but ${why}.`, 'Name a Data with `states` by its full id, one of its groups, and tags of that group.');
+      continue;
+    }
+    if (!isMap(groups)) continue;
+    for (const [group, tags] of Object.entries(groups)) {
+      const known = states[group];
+      if (!Array.isArray(known)) {
+        model.fault('state-ref', entry, `${where}.${group}`, `${capital(said)}: ${quote(data)} has no group ${quote(group)}. Its groups are ${list(Object.keys(states))}.`, 'Use a group of that Data.');
+        continue;
+      }
+      if (exact && (Array.isArray(tags) || tags === 'unset')) {
+        model.fault('state-ref', entry, `${where}.${group}`, `${capital(said)} sets a state, so it names one tag of ${quote(group)}, never a list or \`unset\`.`, 'Name the one tag that the outcome sets.');
+        continue;
+      }
+      for (const tag of list_(tags)) {
+        if (tag === 'unset' || known.includes(tag)) continue;
+        model.fault('state-ref', entry, `${where}.${group}`, `${capital(said)}: ${quote(String(tag))} is no tag of ${quote(group)} of ${quote(data)}. Its tags are ${list(known.map(String))}.`, 'Use a tag of that group.');
+      }
+    }
+  }
+}
+
+/** Every act of a flow: one send, or store verbs that commit together, each on its own connection, with the Data that pass on it. */
+type Act = { verb: string; connection: string; fields: Record<string, unknown> | undefined; data: string[] };
+
+function actsOf(model: Model, flow: Record<string, unknown>): Act[] {
+  const acts: Act[] = [];
+  for (const verb of VERBS) {
+    for (const id of strings(flow[verb])) {
+      const fields = model.kindOf(id) === 'connections' && !model.faulty(id) ? model.fields(id) : undefined;
+      const accepts = fields?.['data'] === undefined ? undefined : strings(fields['data']);
+      const data = flow['data'] !== undefined ? strings(flow['data']).filter((each) => accepts === undefined || accepts.includes(each)) : (accepts ?? []);
+      acts.push({ verb, connection: id, fields, data });
+    }
+  }
+  return acts;
+}
+
+/** The store a connection's end is in: the store itself, or the store of a resource. */
+function storeOf(model: Model, id: unknown): unknown {
+  return model.kindOf(id) === 'resources' ? model.fields(id)['in'] : id;
+}
+
+function flow(model: Model, entry: Entry): void {
+  const f = entry.fields;
+  refer(model, entry, 'at', ['apps', 'components'], 'flow-at', 'Name in `at` the app or the component of ours that acts.');
+  const acts = actsOf(model, f);
+  const verbFix = 'Keep one `send`, or store verbs of one transaction, on connections from this part: `send` to a part in one app, the others to one store with the access they need.';
+  const stores = new Set(acts.filter((act) => act.fields !== undefined).map((act) => storeOf(model, act.fields?.['to'])));
+  if (acts.length > 1 && acts.some((act) => act.verb === 'send')) model.fault('flow-verb', entry, 'send', 'The flow holds a `send` beside another verb. A flow is one act: a call, or store verbs that commit together.', verbFix);
+  else if (acts.length > 1 && stores.size > 1) model.fault('flow-verb', entry, undefined, `The store verbs of the flow end in more than one store: ${list([...stores].map(String))}. Store verbs commit together in one store.`, verbFix);
+  else {
+    for (const act of acts) {
+      if (model.twice(act.connection) || model.faulty(act.connection)) continue;
+      const c = act.fields;
+      const why =
+        c === undefined
+          ? model.kindOf(act.connection) === undefined
+            ? model.missing(act.connection)
+            : `it is ${NOUN[model.kindOf(act.connection) as string]}`
+          : !endAt(model, c['from'], f['at'])
+            ? `it starts at ${quote(String(c['from']))}, not at ${quote(String(f['at']))} or in its app`
+            : act.verb === 'send'
+              ? !['apps', 'components', 'systems'].includes(model.kindOf(c['to']) ?? '')
+                ? `a \`send\` calls an app, a component or a system, and it ends at ${quote(String(c['to']))}`
+                : model.kindOf(c['to']) === 'components' && strings(model.fields(c['to'])['in']).length !== 1
+                  ? `it ends at ${quote(String(c['to']))}, a component in more than one app`
+                  : undefined
+              : !['stores', 'resources'].includes(model.kindOf(c['to']) ?? '')
+                ? `\`${act.verb}\` acts on a store or a resource, and it ends at ${quote(String(c['to']))}`
+                : !(act.verb === 'read' ? ['read', 'read-write'] : ['write', 'read-write']).includes(String(c['access']))
+                  ? `\`${act.verb}\` needs \`access\` ${act.verb === 'read' ? '`read` or `read-write`' : '`write` or `read-write`'}, and the connection says ${c['access'] === undefined ? 'none' : quote(String(c['access']))}`
+                  : undefined;
+      if (why !== undefined) {
+        model.fault('flow-verb', entry, act.verb, `\`${act.verb}\` names ${quote(act.connection)}, but ${why}.`, verbFix);
+        break;
+      }
+    }
+  }
+  if (f['data'] !== undefined && !acts.some((act) => model.faulty(act.connection))) {
+    if (acts.length === 0) model.fault('flow-data', entry, 'data', 'The flow names `data` and has no verb: nothing passes when it only decides.', 'Take `data` out, or give the flow its verb.');
+    else
+      strings(f['data']).forEach((data, index) => {
+        if (model.twice(data)) return;
+        const at = Array.isArray(f['data']) ? `data[${index}]` : 'data';
+        if (model.kindOf(data) !== 'data') model.fault('flow-data', entry, at, `\`data\` names ${quote(data)}, but ${model.kindOf(data) === undefined ? model.missing(data) : `it is ${NOUN[model.kindOf(data) as string]}`}.`, 'List existing Data.');
+        else if (!acts.some((act) => act.fields !== undefined && (act.fields['data'] === undefined || strings(act.fields['data']).includes(data))))
+          model.fault('flow-data', entry, at, `No connection of the flow accepts ${quote(data)}.`, 'List Data that a connection of the flow accepts, or let the connection accept it.');
+      });
+  }
+  const outcomes = isMap(f['outcomes']) ? f['outcomes'] : {};
+  const captions = new Map<string, string>();
+  for (const [id, outcome] of Object.entries(outcomes)) {
+    if (!isMap(outcome)) continue;
+    const caption = plain(outcome['name']);
+    const first = captions.get(caption);
+    if (first !== undefined) model.fault('outcome-name', entry, `outcomes.${id}.name`, `The outcomes ${quote(first)} and ${quote(id)} have one caption.`, 'Give each outcome its own caption.');
+    else captions.set(caption, id);
+    stateRef(model, entry, `outcomes.${id}.when`, outcome['when'], false);
+    stateRef(model, entry, `outcomes.${id}.set`, outcome['set'], true);
+  }
+}
+
+/** The outcomes of a flow: its own, or one `ok` when it lists none. */
+function outcomesOf(flow: Record<string, unknown>): string[] {
+  return isMap(flow['outcomes']) ? Object.keys(flow['outcomes']) : ['ok'];
+}
+
+/** A step of a scenario as a mapping, whether it is written as a flow's id or whole. */
+const stepOf = (step: unknown): Record<string, unknown> => (typeof step === 'string' ? { flow: step } : isMap(step) ? step : {});
+/** The id of a step: its own, or its flow's. */
+const stepId = (step: Record<string, unknown>): unknown => step['id'] ?? step['flow'];
+
+function scenario(model: Model, entry: Entry): void {
+  const s = entry.fields;
+  refer(model, entry, 'feature', ['features'], 'scenario-feature', 'Name the feature the journey is for; write the feature first if it is not there.');
+  const steps = Array.isArray(s['steps']) ? s['steps'].map(stepOf) : [];
+  const ends = isMap(s['ends']) ? s['ends'] : {};
+  const ids = new Map<unknown, number>();
+  steps.forEach((step, index) => {
+    const at = `steps[${index}]`;
+    const id = stepId(step);
+    if (ids.has(id)) model.fault('step-id', entry, at, `The steps ${ids.get(id) as number + 1} and ${index + 1} have one id, ${quote(String(id))}.`, 'Give the second step of one flow an `id` of its own.');
+    else ids.set(id, index);
+    if (typeof id === 'string' && Object.hasOwn(ends, id)) model.fault('step-id', entry, at, `${quote(id)} is the id of a step and of an ending.`, 'Give the step another `id`.');
+    const flowId = step['flow'];
+    // A fault at a step names the step by its id, so that one that moves to another step of the same flow is another fault.
+    const theStep = `the step ${quote(String(id))}`;
+    if (model.twice(flowId) || model.faulty(flowId)) return;
+    if (model.kindOf(flowId) !== 'flows') {
+      model.fault('scenario-steps', entry, at, `${capital(theStep)} names ${quote(String(flowId))}, but ${model.kindOf(flowId) === undefined ? model.missing(String(flowId)) : `it is ${NOUN[model.kindOf(flowId) as string]}`}.`, 'Name an existing flow.');
+      return;
+    }
+    const f = model.fields(flowId);
+    const hosts = appsOf(model, f['at']);
+    const shared = model.kindOf(f['at']) === 'components' && hosts.length > 1;
+    const host = step['in'];
+    if (shared ? !hosts.includes(String(host)) : host !== undefined)
+      model.fault(
+        'step-host',
+        entry,
+        host !== undefined ? `${at}.in` : at,
+        shared
+          ? `At ${theStep}, the flow ${quote(String(flowId))} acts at a component of ${list(hosts)}, and the step names ${host === undefined ? 'no app in `in`' : `${quote(String(host))}, which is none of them`}.`
+          : `At ${theStep}, the flow ${quote(String(flowId))} acts in one app, so the step names none in \`in\`.`,
+        'Name the app that runs the shared component in this journey, and only there.',
+      );
+    else if (typeof host === 'string' && actsOf(model, f).some((act) => act.fields !== undefined && !endAt(model, act.fields['from'], f['at'], host)))
+      model.fault('step-host', entry, `${at}.in`, `At ${theStep}, a connection of ${quote(String(flowId))} does not start in ${quote(host)}.`, 'Name the app whose connection the flow uses there.');
+    stateRef(model, entry, `${at}.when`, step['when'], false, `\`when\` of ${theStep}`);
+    const outcomes = outcomesOf(f);
+    for (const [outcome, target] of Object.entries(isMap(step['on']) ? step['on'] : {})) {
+      if (!outcomes.includes(outcome)) model.fault('route-outcome', entry, `${at}.on.${outcome}`, `At ${theStep}, ${quote(outcome)} is no outcome of ${quote(String(flowId))}. Its outcomes are ${list(outcomes)}.`, 'Use an outcome id of that flow.');
+      else if (!(target === 'next' || target === 'retry' || target === 'review' || (typeof target === 'string' && Object.hasOwn(ends, target))))
+        model.fault('route-target', entry, `${at}.on.${outcome}`, `At ${theStep}, ${quote(String(target))} is no ending of the scenario, nor \`next\`, \`retry\` or \`review\`.`, 'Name a declared ending.');
+    }
+  });
+  const routed = new Set(steps.flatMap((step) => Object.values(isMap(step['on']) ? step['on'] : {})));
+  for (const [id, ending] of Object.entries(ends)) {
+    if (id === 'review' || id === 'next' || id === 'retry') model.fault('ending-form', entry, `ends.${id}`, `An ending cannot be called ${quote(id)}: the word is a route of its own.`, 'Give the ending a name of its own.');
+    if (isMap(ending)) {
+      strings(ending['unchanged']).forEach((data) => {
+        if (model.twice(data)) return;
+        if (model.kindOf(data) !== 'data' || !isMap(model.fields(data)['states']))
+          model.fault('ending-form', entry, `ends.${id}.unchanged`, `\`unchanged\` names ${quote(data)}, which is no Data with \`states\`.`, 'Name Data with states that must be as they were at the start.');
+      });
+      stateRef(model, entry, `ends.${id}.require`, ending['require'], false);
+    }
+    if (!routed.has(id)) model.fault('ending-unused', entry, `ends.${id}`, `No route names the ending ${quote(id)}.`, 'Route an outcome to it, or remove it.');
+  }
+  for (const [index, init] of (Array.isArray(s['init']) ? s['init'] : [s['init']]).entries()) stateRef(model, entry, Array.isArray(s['init']) ? `init[${index}]` : 'init', init, false);
+  // A trigger: who or what starts it, over which connection to the first step, and with what.
+  const first = steps[0];
+  const firstAt = first !== undefined ? model.fields(first['flow'])['at'] : undefined;
+  // Where the first step names no flow, or one with a fault of its own, its part is not known: that is told of the step, and the trigger is not held against it.
+  const firstKnown = first !== undefined && model.kindOf(first['flow']) === 'flows' && !model.twice(first['flow']) && !model.faulty(first['flow']);
+  const triggers = s['trigger'] === undefined ? [] : Array.isArray(s['trigger']) ? s['trigger'] : [s['trigger']];
+  triggers.forEach((trigger, index) => {
+    if (!isMap(trigger)) return;
+    const at = Array.isArray(s['trigger']) ? `trigger[${index}]` : 'trigger';
+    const { by, over, data } = trigger;
+    if (model.faulty(over) || model.faulty(by)) return;
+    const c = over !== undefined && model.kindOf(over) === 'connections' ? model.fields(over) : undefined;
+    const fix = 'Keep the sentence; name only what is known: who starts it, over a connection to the part of the first step, with the Data it accepts.';
+    if (by !== undefined && !model.twice(by) && !['people', 'apps', 'systems'].includes(model.kindOf(by) ?? '')) model.fault('trigger-form', entry, `${at}.by`, `\`by\` names ${quote(String(by))}, which is no person, app or system.`, fix);
+    else if (over !== undefined && !model.twice(over)) {
+      const starts = c !== undefined && (by === undefined ? ['people', 'apps', 'systems'].includes(model.kindOf(c['from']) ?? '') : c['from'] === by);
+      const reaches = c !== undefined && endAt(model, c['to'], firstAt, typeof first?.['in'] === 'string' ? first['in'] : undefined);
+      if (c === undefined) model.fault('trigger-form', entry, `${at}.over`, `\`over\` names ${quote(String(over))}, which is no connection.`, fix);
+      else if (!starts) model.fault('trigger-form', entry, `${at}.over`, `${quote(String(over))} does not start at ${by === undefined ? 'a person, an app or a system' : quote(String(by))}.`, fix);
+      else if (!reaches && firstKnown) model.fault('trigger-form', entry, `${at}.over`, `${quote(String(over))} ends away from the part of the first step.`, fix);
+    }
+    strings(data).forEach((each) => {
+      if (model.twice(each)) return;
+      if (model.kindOf(each) !== 'data') model.fault('trigger-form', entry, `${at}.data`, `\`data\` names ${quote(each)}, which is no Data.`, fix);
+      else if (c !== undefined && c['data'] !== undefined && !strings(c['data']).includes(each)) model.fault('trigger-form', entry, `${at}.data`, `${quote(String(over))} does not accept ${quote(each)}.`, fix);
+    });
+  });
+}
+
+/** `flow-unused`: a flow that no scenario names is never walked. */
+function unusedFlows(model: Model): void {
+  const named = new Set(model.entries.filter((entry) => entry.folder === 'scenarios').flatMap((entry) => (Array.isArray(entry.fields['steps']) ? entry.fields['steps'].map((step) => stepOf(step)['flow']) : [])));
+  for (const entry of model.sound('flows'))
+    if (!named.has(entry.id)) model.fault('flow-unused', entry, undefined, `No scenario names ${quote(entry.id)}, so it is never walked.`, 'Name it in a scenario, or remove it: no rule with `must` judges it.');
+}
+
+/** What a selector of a rule of shape may name, and a pick of a rule of ways: the things, and for a selector's `id` the connections too. */
+const THINGS = ['people', 'systems', 'apps', 'components', 'stores', 'resources'];
+const DEBT_KINDS: Record<string, string[]> = { shape: [...THINGS, 'connections'], way: ['connections'], place: ['flows', 'connections'], state: ['flows'], end: ['scenarios'] };
+/** The kind of place a record is to a rule of place: a connection is passed, a store or a resource keeps, the rest reach. */
+const placeKind = (folder: string | undefined): string => (folder === 'connections' ? 'pass' : folder === 'stores' || folder === 'resources' ? 'store' : 'reach');
+/** Whether an id begins with the word of a place: an app, a system, a component, a store, a resource or a connection. */
+const isPlace = (id: string): boolean => /^(app|system|component|store|resource|connection)-/.test(id);
+
+/**
+ * `rule-shape`, `rule-ref` and `state-ref` of a rule, against the model and between its keys: one
+ * demand, the ids it names, and its state maps, as `spec/types/rule*.md` say. The form of each key
+ * is held by the shape of its kind, `RULE_SHAPES` of `records.ts`, before this; the judging of the
+ * rule is not done here.
+ */
+function rule(model: Model, entry: Entry): void {
+  const r = entry.fields;
+  const kind = String(r['kind']);
+  const shape = (why: string) => model.fault('rule-shape', entry, undefined, `${why}`, 'Name it, set its kind, keep only its keys and one demand.');
+  const called = RULE_WORDS[kind] as string;
+  const refs: string[] = [];
+  const named: [string, string][] = [];
+  const selectorRefs = (s: unknown): void => {
+    if (!isMap(s)) return;
+    for (const [key, value] of Object.entries(s)) {
+      if (key === 'id' || key === 'within') for (const id of strings(value)) (refs.push(id), named.push([key, id]));
+      else if (key === 'data' || key === 'technology') refs.push(...strings(value).filter((each) => each !== 'any' && each !== 'none'));
+      else if (isMap(value)) selectorRefs(value);
+    }
+  };
+  const pickRefs = (p: unknown): void => {
+    if (typeof p === 'string' || Array.isArray(p)) for (const id of strings(p)) (refs.push(id), named.push(['id', id]));
+    else selectorRefs(p);
+  };
+  if (kind === 'shape') {
+    if ((r['never'] !== undefined) === (r['each'] !== undefined || r['must'] !== undefined) || (r['each'] === undefined) !== (r['must'] === undefined))
+      return shape('A rule of shape holds `never`, or `each` with `must`: one form.');
+    for (const s of [r['never'], r['each'], r['must']]) selectorRefs(s);
+  } else if (kind === 'way') {
+    if ((r['never'] === undefined) === (r['through'] === undefined)) return shape('A rule of ways holds one demand: `through`, or `never: true`.');
+    if (r['from'] === undefined && r['to'] === undefined) return shape('A rule of ways names one end at least: `from` or `to`.');
+    for (const p of [r['from'], r['to'], r['through']]) pickRefs(p);
+  } else if (kind === 'place' || kind === 'state') {
+    if ((r['never'] === undefined) === (r['must'] === undefined)) return shape('The rule holds one demand: `must`, or `never: true`.');
+  }
+  if (kind === 'place') {
+    const places = strings(r['at'] !== undefined ? r['at'] : r['outside']);
+    if ((r['at'] === undefined) === (r['outside'] === undefined)) return shape('A rule of place names its place in `at` or in `outside`, one of them.');
+    refs.push(...places, ...strings(r['data']));
+    if (!places.every(isPlace)) return shape('A place is an app, a system, a component, a store, a resource or a connection.');
+    if (new Set(places.map((place) => placeKind(model.kindOf(place) ?? (prefix(place) === 'connection' ? 'connections' : prefix(place) === 'store' || prefix(place) === 'resource' ? 'stores' : 'apps')))).size > 1)
+      return shape('The places of a rule are of one kind: parts, stores, or connections.');
+    if (strings(r['data']).some((data) => !data.startsWith('data-'))) return shape('`data` names Data.');
+  }
+  if (kind === 'state') {
+    const change = r['change'];
+    const data = isMap(change) && Object.keys(change).length === 1 ? (Object.keys(change)[0] as string) : undefined;
+    if (data === undefined) return shape('`change` names one fact: `{<data id>: <group>}`.');
+    if (r['at'] !== undefined && r['outside'] !== undefined) return shape('A rule of state holds `at` or `outside`, not both.');
+    if (![...strings(r['at']), ...strings(r['outside'])].every(isPlace)) return shape('A place is an app, a system, a component, a store, a resource or a connection.');
+    if (model.kindOf(data) === undefined && !model.twice(data)) return model.fault('rule-ref', entry, 'change', `\`change\` names ${quote(data)}, but ${model.missing(data)}.`, 'Mend the id, or remove it.');
+    if (model.twice(data) || model.faulty(data)) return;
+    const states = model.fields(data)['states'];
+    const tags = isMap(states) ? states[String((change as Record<string, unknown>)[data])] : undefined;
+    if (!Array.isArray(tags) || strings(r['to']).some((tag) => !tags.includes(tag))) return shape('`change` names a group that its Data has, and `to` tags of that group.');
+    refs.push(...strings(r['at']), ...strings(r['outside']));
+  }
+  refs.push(...strings(r['debt']));
+  const dead = refs.find((id) => model.kindOf(id) === undefined && !model.twice(id));
+  if (dead !== undefined) return model.fault('rule-ref', entry, undefined, `The rule names ${quote(dead)}, but ${model.missing(dead)}.`, 'Mend the id, or remove it.');
+  const debtKinds = DEBT_KINDS[kind] as string[];
+  const wrongDebt = strings(r['debt']).find((id) => !model.twice(id) && !debtKinds.includes(model.kindOf(id) ?? ''));
+  if (wrongDebt !== undefined) return shape(`\`debt\` names ${quote(wrongDebt)}, which cannot break ${called}: \`debt\` names ${kinds(debtKinds)}.`);
+  // A selector names what its rule looks at: a rule of shape a thing or a connection, and only a thing holds; a rule of ways things alone.
+  const wrongName = named.find(([key, id]) => !model.twice(id) && !(kind === 'shape' && key === 'id' ? [...THINGS, 'connections'] : THINGS).includes(model.kindOf(id) ?? ''));
+  if (wrongName !== undefined) return shape(`${quote(wrongName[1])} is ${NOUN[model.kindOf(wrongName[1]) as string]}: ${called} looks at no such record.`);
+  if (kind === 'place' || kind === 'state' || kind === 'end') {
+    list_(r['must']).forEach((demand, index) => stateRef(model, entry, Array.isArray(r['must']) ? `must[${index}]` : 'must', demand, false));
+    stateRef(model, entry, 'after', r['after'], false);
+  }
+}
+
+const ABOUT = ['people', 'systems', 'apps', 'components', 'stores', 'resources', 'connections', 'technologies', 'data'];
+
+function context(model: Model, entry: Entry): void {
+  const { must, prefer } = entry.fields;
+  if ((must === undefined) === (prefer === undefined))
+    model.fault('context-line', entry, must !== undefined ? 'prefer' : undefined, must !== undefined ? 'The line has both `must` and `prefer`.' : 'The line has neither `must` nor `prefer`.', 'Keep the one that fits: it binds, or it decides.');
+  refer(model, entry, 'about', ABOUT, 'context-about', 'Name parts, connections, technologies or Data; never a flow, a scenario, a rule or another line.');
+}
+
+/** `context-twice` and `context-many`: one sentence once, and a dozen lines at most. */
+function contextLines(model: Model): void {
+  const lines = model.entries.filter((entry) => entry.folder === 'context');
+  const said = new Map<string, Entry>();
+  for (const entry of lines.filter((each) => each.sound)) {
+    const sentence = plain(entry.fields['must'] ?? entry.fields['prefer']);
+    const first = said.get(sentence);
+    if (first !== undefined) model.fault('context-twice', entry, entry.fields['must'] !== undefined ? 'must' : 'prefer', `The line says what ${quote(first.id)} says.`, 'Keep one.', first);
+    else if (sentence !== '') said.set(sentence, entry);
+  }
+  const last = [...lines].sort((a, b) => (a.id < b.id ? -1 : 1)).at(-1);
+  if (lines.length > CONTEXT_MOST && last !== undefined)
+    model.fault('context-many', last, undefined, `The model holds ${lines.length} context lines. Keep to ${CONTEXT_MOST}: a dozen sentences are read, a handbook is not.`, 'Turn a line into a rule where a rule can judge it; merge or drop the rest.');
+}
+
+function change(model: Model, entry: Entry): void {
+  const c = entry.fields;
+  const open = c['status'] === undefined;
+  if (c['status'] === 'rejected' && c['why'] === undefined) model.fault('change-status', entry, 'status', "`status: rejected` needs `why`: the person's reason for the no, in one line.", 'Write `why` with the reason the person gave.');
+  if (c['why'] !== undefined && c['status'] !== 'rejected') model.fault('change-status', entry, 'why', "`why` goes with `status: rejected` alone: it holds the person's reason for a no.", 'Take `why` out, or write `status: rejected`.');
+  const named: [string, string, string][] = [
+    ...Object.keys(isMap(c['add']) ? c['add'] : {}).map((path): [string, string, string] => ['add', path, `add.${path}`]),
+    ...Object.keys(isMap(c['update']) ? c['update'] : {}).map((path): [string, string, string] => ['update', path, `update.${path}`]),
+    ...strings(c['remove']).map((path, index): [string, string, string] => ['remove', path, `remove[${index}]`]),
+  ];
+  const seen = new Set<string>();
+  for (const [verb, path, at] of named) {
+    const record = pathOf(path);
+    if (record === undefined) {
+      model.fault('change-path', entry, at, `${quote(path)} is not the path of a record: a folder of the model, other than \`changes\` and \`reviews\`, and an id that fits it.`, 'Name the record by its folder and its id, as `apps/app-ledger`.', undefined, true);
+      continue;
+    }
+    if (seen.has(record.id)) model.fault('change-twice', entry, at, `${quote(record.id)} is named twice in this change. A record is in a change once.`, 'Keep it in one place. A record replaced by another takes another id.', undefined, true);
+    seen.add(record.id);
+    if (!open) continue;
+    if (verb !== 'add' && record.folder === 'rules') model.fault('change-rule', entry, at, `The change ${verb === 'update' ? 'updates' : 'removes'} the rule ${quote(record.id)}.`, 'None, where the promise is meant to change; the person who decides sees it.', undefined, true);
+    const there = model.one(record.id);
+    if (verb === 'add' && (there !== undefined || model.twice(record.id))) model.fault('change-add-exists', entry, at, `\`add\` holds ${quote(path)}, but ${quote(record.id)} is there already.`, 'Put the keys that change under `update`, or take another id.', undefined, true);
+    if (verb !== 'add' && there === undefined && !model.twice(record.id)) model.fault('change-no-record', entry, at, `\`${verb}\` names ${quote(path)}, but ${model.missing(record.id)}.`, 'Mend the path, or put the record under `add`.', undefined, true);
+    if (verb === 'update' && there !== undefined && there.sound && isMap(c['update'])) {
+      const keys = (c['update'] as Record<string, unknown>)[path];
+      for (const [key, value] of Object.entries(isMap(keys) ? keys : {})) {
+        const now = there.fields[key];
+        if (value === null ? now === undefined : canonical(value) === canonical(now))
+          model.fault('change-no-effect', entry, `${at}.${key}`, value === null ? `\`update\` takes ${quote(key)} out of ${quote(path)}, but the record has no ${quote(key)}.` : `${quote(key)} of ${quote(path)} under \`update\` is what the record says already.`, 'Take the line out.');
+      }
+    }
+  }
+}
+
+/** `change-same-key`: two open changes that update one key of one record to two values are each told. */
+function sameKeys(model: Model): void {
+  const open = model.sound('changes').filter((entry) => entry.fields['status'] === undefined);
+  for (const entry of open) {
+    const mine = isMap(entry.fields['update']) ? entry.fields['update'] : {};
+    for (const [path, keys] of Object.entries(mine)) {
+      for (const [key, value] of Object.entries(isMap(keys) ? keys : {})) {
+        const others = open.filter((other) => {
+          if (other === entry) return false;
+          const theirs = isMap(other.fields['update']) ? (other.fields['update'] as Record<string, unknown>)[path] : undefined;
+          return isMap(theirs) && Object.hasOwn(theirs, key) && canonical(theirs[key]) !== canonical(value);
+        });
+        if (others.length > 0)
+          model.fault('change-same-key', entry, `update.${path}.${key}`, `${quote(key)} of ${quote(path)} is also written, otherwise, by ${list(others.map((other) => other.id))}. An update replaces a key whole, so the one applied second undoes the first.`, 'Apply one of them, then write this key anew in the other.', others[0]);
+      }
+    }
+  }
+}
+
+/** How many comments a point needs for its status: one by who set it, two where two have spoken. */
+const COMMENTS_NEEDED: Record<string, number> = { fixed: 1, declined: 1, closed: 1, reopened: 2, settled: 2 };
+
+/** Who adds what, for a point in a status with too few comments: by its status, then by how many comments it has. */
+const NEXT_LINE: Record<string, readonly string[]> = {
+  fixed: ['The corrector adds one line that says what was changed.'],
+  declined: ['The corrector adds one line that says why nothing was changed.'],
+  closed: ['The reviewer adds one line that says how the correction settles the point.'],
+  reopened: [
+    'The corrector adds one line that says what was changed, or why nothing was; then the reviewer adds one that says what the correction leaves open, or what it breaks.',
+    "The reviewer adds one line, after the corrector's, that says what the correction leaves open, or what it breaks.",
+  ],
+  settled: [
+    "The line that declined or reopened the point comes first; then the skill `change` adds the person's word as one line.",
+    "The skill `change` adds the person's word as one line, after the line that declined or reopened the point.",
+  ],
+};
+
+function review(model: Model, entry: Entry): void {
+  // A review whose id does not fit its folder names no change by it: its id is told, and the change it would read is not looked for.
+  if (!idFits('reviews', entry.id)) return;
+  const changeId = `change-${entry.id.slice('review-'.length)}`;
+  const theChange = model.entries.find((each) => each.folder === 'changes' && each.id === changeId);
+  if (theChange === undefined) {
+    model.fault('review-no-change', entry, undefined, `This file reviews the change ${quote(changeId)}, and there is no \`changes/${changeId}.yaml\`.`, 'Name the file as its change is named, or take it out.');
+    return;
+  }
+  const points = isMap(entry.fields['points']) ? entry.fields['points'] : {};
+  for (const [id, point] of Object.entries(points)) {
+    if (!isMap(point)) continue;
+    const at = `points.${id}`;
+    if (point['severity'] === 'block' && point['recommendation'] === undefined)
+      model.fault('review-status', entry, at, `The point ${quote(id)} is a block and has no \`recommendation\`.`, 'The reviewer adds `recommendation`: what must be true of the change for the point to close, or a question for the person.');
+    const status = typeof point['status'] === 'string' ? point['status'] : 'open';
+    const needed = COMMENTS_NEEDED[status] ?? 0;
+    const comments = list_(point['comments']).length;
+    if (comments < needed) model.fault('review-status', entry, `${at}.status`, `The point ${quote(id)} is \`${status}\` and has ${comments === 0 ? 'no comment' : `${comments} comment`}, of the ${needed} it needs.`, NEXT_LINE[status]?.[comments] ?? 'Add the line the status needs, by who set it.');
+  }
+  // The review of a decided change is history: only its form and its statuses are held.
+  if (!theChange.read || theChange.fields['status'] !== undefined) return;
+  const ids = Object.keys(points);
+  if (ids.length > POINTS_MOST) model.fault('review-many', entry, `points.${ids[POINTS_MOST] as string}`, `The review holds ${ids.length} points. Keep to ${POINTS_MOST}.`, 'Keep the points that must be answered, and join two that say one fault.');
+  for (const [id, point] of Object.entries(points)) {
+    if (!isMap(point) || point['status'] === 'settled') continue;
+    if (list_(point['comments']).length > COMMENTS_MOST)
+      model.fault('review-thread', entry, `points.${id}.comments`, `The point ${quote(id)} has ${list_(point['comments']).length} comments. After ${COMMENTS_MOST}, a point goes to the person.`, 'Ask the person to settle it, and write their word as its last comment.');
+  }
+  about(model, entry, points, theChange);
+  if (theChange.sound) {
+    const mark = changeMark(theChange.fields);
+    if (entry.fields['read'] !== mark)
+      model.fault(
+        'review-behind',
+        entry,
+        'read',
+        `\`read\` is ${quote(String(entry.fields['read']))}, and the change is ${quote(mark)} now: it moved after this reading.`,
+        `Only a reading writes \`read\`: where points are \`fixed\`, the second reading reads them and writes ${quote(mark)} there; a correction leaves it as it is.`,
+      );
+  }
+}
+
+/** `review-about`: each address of a point names something, in the model today or in the model with the change. */
+function about(model: Model, entry: Entry, points: Record<string, unknown>, theChange: Entry): void {
+  const today = new Map(model.entries.filter((each) => each.read && ofModel(each.folder)).map((each) => [each.id, each.fields]));
+  const after = theChange.read ? layOver(today, theChange.fields) : today;
+  for (const [id, point] of Object.entries(points)) {
+    if (!isMap(point)) continue;
+    list_(point['about']).forEach((address, index) => {
+      if (typeof address !== 'string' || names(today, address) || names(after, address)) return;
+      const [path = '', part] = address.split('#');
+      const record = pathOf(path);
+      const fields = record === undefined ? undefined : (after.get(record.id) ?? today.get(record.id));
+      let hint = '';
+      if (record !== undefined && fields === undefined) {
+        const close = model.nearest(record.id);
+        hint = ` No record has the id ${quote(record.id)}${close !== undefined ? `; the nearest is ${quote(close)}` : ''}.`;
+      } else if (record !== undefined && fields !== undefined && part !== undefined) {
+        const parts = partsOf(fields);
+        const has = record.folder === 'flows' ? `its outcomes are ${list(parts.outcomes)}` : record.folder === 'scenarios' ? `its endings are ${list(parts.ends)}, its steps ${list(parts.steps)}` : 'only a flow and a scenario have parts to name after `#`';
+        hint = ` ${capital(quote(path))} has no ${quote(part)}: ${has}.`;
+      }
+      model.fault(
+        'review-about',
+        entry,
+        `points.${id}.about[${index}]`,
+        `The point ${quote(id)} is about ${quote(address)}, which names nothing, neither today nor with the change.${hint}`,
+        'Name a record, an outcome of a flow, an ending or a step of a scenario, or `need`.',
+      );
+    });
+  }
+}
+
+/**
+ * `record-unused` and `part-alone`, said as information: a technology or a Data that no other
+ * record names; an app, a store or a component that no connection names, nor a component of
+ * that app or a resource of that store.
+ */
+function unused(model: Model): void {
+  const named = new Map<string, Set<string>>();
+  const walk = (value: unknown, by: string): void => {
+    if (typeof value === 'string') named.set(value, (named.get(value) ?? new Set()).add(by));
+    else if (Array.isArray(value)) for (const item of value) walk(item, by);
+    else if (isMap(value))
+      for (const [key, inner] of Object.entries(value)) {
+        named.set(key, (named.get(key) ?? new Set()).add(by));
+        walk(inner, by);
+      }
+  };
+  for (const entry of model.entries) if (ofModel(entry.folder)) walk(entry.fields, entry.id);
+  for (const entry of model.entries.filter((each) => each.folder === 'technologies' || each.folder === 'data')) {
+    if ([...(named.get(entry.id) ?? [])].some((by) => by !== entry.id)) continue;
+    model.fault('record-unused', entry, undefined, `No other record names ${quote(entry.id)}.`, 'Name it where it is used, or remove it.');
+  }
+  const reached = new Set<string>();
+  for (const entry of model.entries.filter((each) => each.folder === 'connections')) for (const id of [entry.fields['from'], entry.fields['to'], ...strings(entry.fields['via'])]) if (typeof id === 'string') reached.add(id);
+  const within = (entry: Entry, folder: string): boolean => model.entries.some((inner) => inner.folder === folder && strings(inner.fields['in']).includes(entry.id) && reached.has(inner.id));
+  for (const entry of model.entries.filter((each) => ['apps', 'stores', 'components'].includes(each.folder))) {
+    if (reached.has(entry.id) || (entry.folder === 'apps' && within(entry, 'components')) || (entry.folder === 'stores' && within(entry, 'resources'))) continue;
+    model.fault('part-alone', entry, undefined, `No connection names ${quote(entry.id)}${entry.folder === 'apps' ? ', nor a component of it' : entry.folder === 'stores' ? ', nor a resource of it' : ''}.`, 'Draw the connection it has, or remove it.');
+  }
+}
+
+
+/** The folders whose errors leave the scenarios walked and the rules judged: a rule, a context line, a change and a review are no part of the walk. */
+const APART = new Set(['rules', 'context', 'changes', 'reviews']);
+
+/** What `make` gives, or nothing where it throws: a walk of a model read by force may find a step it cannot take. */
+function attempt<T>(make: () => T): T | undefined {
+  try {
+    return make();
+  } catch {
+    return undefined;
+  }
+}
+
+/** The rules of the walk whose fault cuts a walk short, so that a rule that needs a journey is not judged where it found no break. */
+const CUTS = new Set(['run-absent', 'run-no-outcome', 'run-no-exit', 'run-too-large']);
+
+/**
+ * Walks every scenario of a model, as `spec/02-run.md` says, and judges every rule of the team,
+ * as `spec/types/rule*.md` say, while no record of the model has an error: a fault of a rule, a
+ * context line, a change or a review stops neither. A rule whose file has an error is not
+ * judged, and was told so. Gives the problems found, what each walk came to, and each rule's state.
+ * `force`: walk and judge with nothing withheld, though a record has an error or a walk is cut,
+ * for what today's model would say all along, to be held against what a change makes. `withheld`
+ * says whether anything was held back, so that a reading by force would say more.
+ */
+export function walkAndJudge(entries: readonly Entry[], problems: readonly Problem[], force = false): { problems: Problem[]; walks?: Record<string, Walk>; rulings: Record<string, Ruling>; withheld: boolean } {
+  const blocked = !force && problems.some((problem) => problem.severity === 'error' && !APART.has(problem.file.split('/')[0] as string));
+  const model = new Model(entries);
+  const records = new Map(entries.filter((entry) => entry.sound && ofModel(entry.folder)).map((entry) => [entry.id, entry.fields]));
+  // A rule is judged when its own file has no error: a fault of its form, its id or its text leaves it unjudged, and was told.
+  const faulty = new Set(problems.filter((problem) => problem.severity === 'error').map((problem) => problem.file));
+  const rules = entries.filter((entry) => entry.folder === 'rules' && entry.sound && !faulty.has(entry.file) && model.one(entry.id) !== undefined).map((entry) => entry.id);
+  const walks: Record<string, Walk> = {};
+  const noted: Record<string, Noted>[] = [];
+  let cut = false;
+  if (!blocked) {
+    for (const entry of entries.filter((each) => each.folder === 'scenarios' && each.sound)) {
+      const walked = force ? attempt(() => walk(records, entry.id, rules)) : walk(records, entry.id, rules);
+      if (walked === undefined) continue;
+      for (const finding of walked.findings) {
+        model.fault(finding.rule, entry, finding.path, finding.message, finding.fix);
+        if (CUTS.has(finding.rule)) cut = true;
+      }
+      // A scenario too large to walk has no walk: it is told so, and no rule noted a thing in it.
+      if (walked.tooLarge) continue;
+      walks[entry.id] = { endings: walked.endings, review: walked.review, broken: walked.broken, journeys: walked.journeys };
+      noted.push(walked.noted);
+    }
+  }
+  // Every rule has a state, in the order of the files: one whose own file has an error is not judged, and its error says why.
+  const rulings: Record<string, Ruling> = {};
+  for (const entry of entries) if (entry.folder === 'rules') rulings[entry.id] = { state: 'not-judged', breaks: [], debt: [] };
+  for (const [id, ruling] of Object.entries(judge(records, rules, noted, blocked, cut && !force))) {
+    const entry = model.one(id) as Entry;
+    const said = `the rule ${quote(id)}, “${String(entry.fields['name'])}”`;
+    rulings[id] = { state: ruling.state, ...(ruling.looked !== undefined ? { looked: ruling.looked } : {}), breaks: ruling.breaks, debt: ruling.owed };
+    if (ruling.state === 'not-judged') {
+      const why = ruling.why === 'cut' ? 'a scenario has an error that cuts its walk short, and the rule found no break' : 'a record of the model has an error';
+      model.fault('rule-not-judged', entry, undefined, `${capital(said)} is not judged: ${why}.`, 'Mend the model first.');
+      continue;
+    }
+    for (const who of ruling.breaks) {
+      const [scenario, ending] = who.split(' at ');
+      if (who.includes(' -> ')) continue;
+      if (ending !== undefined) model.fault(`rules/${id}`, model.one(scenario as string) ?? entry, `ends.${ending}`, `A journey of ${quote(scenario)} that ends at ${quote(ending)} breaks ${said}.`, `Mend the journey, or list ${quote(scenario)} in \`debt\` for now.`, entry);
+      else {
+        // A record that breaks `must` says which of its lines it does not match.
+        const misses = ruling.misses?.[who] ?? [];
+        const which = misses.length > 0 ? ` It does not match ${list(misses)} of \`must\`.` : '';
+        model.fault(`rules/${id}`, model.one(who) ?? entry, undefined, `${quote(who)} breaks ${said}.${which}`, `Mend the model, or list ${quote(who)} in \`debt\` for now.`, entry);
+      }
+    }
+    // A way's break is told at the rule, once for each start: its nearest end, the connections of the shortest way there, and how many more ends ways from it reach.
+    const ways = ruling.ways ?? {};
+    const starts = new Map<string, string[]>();
+    for (const who of ruling.breaks.filter((each) => each.includes(' -> '))) starts.set(who.split(' -> ')[0] as string, [...(starts.get(who.split(' -> ')[0] as string) ?? []), who]);
+    for (const [from, broken] of starts) {
+      const [first = ''] = [...broken].sort((a, b) => (ways[a]?.length ?? 0) - (ways[b]?.length ?? 0) || (a < b ? -1 : 1));
+      const more = broken.length - 1;
+      const rest = more === 0 ? '' : ` Ways from ${quote(from)} break it at ${more} more ${more === 1 ? 'end' : 'ends'}.`;
+      model.fault(
+        `rules/${id}`,
+        entry,
+        entry.fields['through'] !== undefined ? 'through' : 'never',
+        `A way from ${quote(from)} to ${quote(first.split(' -> ')[1] as string)} breaks ${said}. It goes by ${list(ways[first] ?? [])}.${rest}`,
+        'Change a connection of the way, or the rule. To let the way stand for now, add one of its connections to `debt` of the rule.',
+      );
+    }
+    if (ruling.state === 'nothing') model.fault('rule-looks-at-nothing', entry, undefined, `${capital(said)} looks at nothing: as written it cannot break.`, 'Mend what it chooses, or drop the rule.');
+    for (const paid of ruling.paid) model.fault('rule-debt-paid', entry, 'debt', `${quote(paid)} is in \`debt\` of ${said}, and breaks it no more.`, 'Take it out of `debt`.');
+  }
+  // What the force would have run that was held back: every walk and rule while a record has an error, the rules a cut walk keeps back.
+  return { problems: model.problems, ...(blocked ? {} : { walks }), rulings, withheld: blocked || (cut && !force) };
+}

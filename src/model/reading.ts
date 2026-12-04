@@ -1,0 +1,733 @@
+import type { Asked, DataFacts, Entered, Facts, Item, Journey, Lead, Look, ModelRecord, Path, PathEnd, StartCase } from './answer.ts';
+import type { Catalogue } from './catalogue.ts';
+import type { Course, Step } from './course.ts';
+import { STORE_VERBS, VERBS } from './folders.ts';
+import { factsOf, follow, looksOf, menuOrder } from './follow.ts';
+import { isMap, pairs, strings } from './judge.ts';
+import { recordOf } from './view.ts';
+import type { Things, View } from './view.ts';
+
+/**
+ * What the page of a scenario says where the reader stands on a path, and what its side panel
+ * shows of a thing, a line, a Data or the facts, on that page and on the diagram of the model:
+ * each sentence, list and row worked out from the records, the course and the path, so that the
+ * page only draws them. And the path's address: what the page writes, and the older links it reads.
+ */
+
+/** A piece of what the page says: plain text, or the name of a record, which the page may make a button that opens its panel. */
+export type Word = string | { id: string; name: string };
+export type Words = Word[];
+
+const named = (catalogue: Catalogue, id: string): Word => ({ id, name: catalogue.nameOf(id) });
+/** Lists of words, one after another with `between` between each two. */
+const joined = (lists: readonly Words[], between: string): Words => lists.flatMap((list, index) => (index === 0 ? list : [between, ...list]));
+/** Words as plain text. */
+export const textOf = (words: Words): string => words.map((word) => (typeof word === 'string' ? word : word.name)).join('');
+
+/** The groups of a Data's states. */
+const groupsOf = (catalogue: Catalogue, data: string): string[] => {
+  const states = catalogue.record(data)?.fields.states;
+  return isMap(states) ? Object.keys(states) : [];
+};
+
+/** A fact in words: the Data's name, and its group only where the Data has more than one: "Payment", "Card kind". */
+export function factWords(catalogue: Catalogue, fact: string): string {
+  const [data = '', group = ''] = fact.split('.');
+  return groupsOf(catalogue, data).length > 1 ? `${catalogue.nameOf(data)} ${group}` : catalogue.nameOf(data);
+}
+const factWord = (catalogue: Catalogue, fact: string): Word => ({ id: fact.split('.')[0] ?? fact, name: factWords(catalogue, fact) });
+
+/** A tag as it reads: `unset` is "not set". */
+const tagWords = (tag: string): string => (tag === 'unset' ? 'not set' : tag);
+
+/** What a condition needs and what holds now, for each fact of it that does not hold: "Order link to be created; it is existing". */
+export function needWords(catalogue: Catalogue, asks: readonly Asked[]): string {
+  return asks
+    .filter((each) => !each.holds)
+    .map((each) => `${factWords(catalogue, each.fact)} to be ${each.wants.map(tagWords).join(' or ')}; it is ${tagWords(each.is)}`)
+    .join('; ');
+}
+
+/** The sentence of an ending, as the scenario names it; `review`, the ending nobody wrote, is "Review". */
+export function endingWords(c: Course, ending: string): string {
+  if (ending === 'review') return 'Review';
+  const declared = c.ends[ending];
+  return isMap(declared) && typeof declared['name'] === 'string' ? declared['name'] : ending;
+}
+
+/** The name of an outcome of a step's flow; a flow that lists none has `ok`, under its own name. */
+export function outcomeWords(c: Course, index: number, outcome: string): string {
+  const found = c.steps[index]?.outcomes.find(([id]) => id === outcome)?.[1];
+  return typeof found?.['name'] === 'string' && found['name'] !== '' ? found['name'] : outcome;
+}
+
+const PAST = ', past the last step';
+
+/** What led a journey to its ending, in words: "Verify the card: Card is expired", or that it ran past the last step. */
+export function whyWords(c: Course, catalogue: Catalogue, why: string): string {
+  const past = why.endsWith(PAST);
+  const head = past ? why.slice(0, -PAST.length) : why;
+  const skipped = /^after skipping (.+)$/.exec(head);
+  if (skipped !== null) {
+    const step = c.steps.find((each) => each.id === skipped[1]);
+    return `Past the last step, after skipping ${step !== undefined ? catalogue.nameOf(step.flow) : skipped[1]}`;
+  }
+  const dot = head.lastIndexOf('.');
+  const index = c.steps.findIndex((each) => each.id === head.slice(0, dot));
+  const words = index >= 0 ? resultWords(c, catalogue, index, head.slice(dot + 1)) : head;
+  return past ? `${words}${PAST}` : words;
+}
+
+/** A step's flow and the result it gave: "Pay: Declined"; the flow alone where the result is captioned by its name, as the one result of a flow that lists none. */
+function resultWords(c: Course, catalogue: Catalogue, index: number, outcome: string): string {
+  const flow = catalogue.nameOf((c.steps[index] as Step).flow);
+  const result = outcomeWords(c, index, outcome);
+  return result === flow ? flow : `${flow}: ${result}`;
+}
+
+/** The steps of a path it entered, in order. */
+export const enteredOf = (path: Path | undefined): Entered[] => (path?.stops ?? []).filter((stop): stop is Entered => 'choices' in stop);
+
+/** What led a path to its end, as one sentence: "After step 13, Retrieve the order: The response selects the new order." */
+export function afterWords(c: Course, catalogue: Catalogue, path: Path): string {
+  const end = path.end;
+  if (end === undefined) return '';
+  const last = enteredOf(path).at(-1);
+  if (!end.why.endsWith(PAST) && last?.taken !== undefined) return `After step ${last.step + 1}, ${resultWords(c, catalogue, last.step, last.taken.outcome)}.`;
+  return `${whyWords(c, catalogue, end.why)}.`;
+}
+
+/** What an ending asks, as two lists: each fact of its `require` with the tags it asks, and each Data of its `unchanged`; each with whether it holds. */
+export function endLists(catalogue: Catalogue, end: PathEnd): { require: EndRow[]; unchanged: EndRow[] } {
+  return {
+    require: end.require.map((each) => ({ name: factWord(catalogue, each.fact), value: each.wants.map(tagWords).join(' or '), holds: each.holds })),
+    unchanged: end.unchanged.map((each) => ({ name: named(catalogue, each.data), value: 'as at the start', holds: each.holds })),
+  };
+}
+export type EndRow = { name: Word; value: string; holds: boolean };
+
+/**
+ * Step 0 in sentences: who starts it and over what, what it brings and to where, and what it
+ * assumes; what does not apply is left out. "Shopper starts it over Submit cart completion. It
+ * brings Cart ID to Medusa HTTP server. It assumes Local payment is absent."
+ */
+export function startWords(catalogue: Catalogue, start: StartCase): Words {
+  const words: Words = [];
+  const trigger = start.trigger;
+  if (trigger?.by !== undefined && trigger.over !== undefined) words.push(named(catalogue, trigger.by), ' starts it over ', named(catalogue, trigger.over), '.');
+  else if (trigger?.by !== undefined) words.push(named(catalogue, trigger.by), ' starts it.');
+  else if (trigger?.over !== undefined) words.push('It comes over ', named(catalogue, trigger.over), '.');
+  const gap = () => (words.length > 0 ? ' ' : '');
+  // What it brings, by the part it brings it to.
+  const to = new Map<string, string[]>();
+  for (const [data, at] of Object.entries(start.where)) for (const part of at) to.set(part, [...(to.get(part) ?? []), data]);
+  if (to.size > 0) words.push(`${gap()}It brings `, ...joined([...to].map(([part, data]) => [...joined(data.map((each) => [named(catalogue, each)]), ' and '), ' to ', named(catalogue, part)]), '; '), '.');
+  const assumed = Object.entries(start.assumed);
+  if (assumed.length > 0) words.push(`${gap()}It assumes `, ...joined(assumed.map(([fact, tag]) => [factWord(catalogue, fact), ` is ${tagWords(tag)}`]), ' and '), '.');
+  return words;
+}
+
+/**
+ * The caption of each starting case's button: "Start" for one; for several, what tells each from
+ * the others: its trigger's name where the triggers differ, and the facts it assumes that the
+ * others do not.
+ */
+export function caseWords(c: Course, catalogue: Catalogue): string[] {
+  const starts = c.starts;
+  if (starts.length <= 1) return starts.map(() => 'Start');
+  const triggers = new Set(starts.map((start) => start.trigger?.index)).size > 1;
+  const differs = (fact: string, tag: string) => starts.some((other) => other.assumed[fact] !== tag);
+  return starts.map((start, index) => {
+    const facts = Object.entries(start.assumed)
+      .filter(([fact, tag]) => differs(fact, tag))
+      .map(([fact, tag]) => `${factWords(catalogue, fact)} is ${tagWords(tag)}`);
+    const parts = [...(triggers && start.trigger !== undefined ? [start.trigger.name] : []), ...(facts.length > 0 ? [facts.join(' and ')] : [])];
+    return parts.length > 0 ? parts.join('; ') : `Start ${index + 1}`;
+  });
+}
+
+/** The verb of each act, as a sentence says it. */
+const VERB_WORDS: Record<string, string> = { send: 'sends to', create: 'creates in', read: 'reads from', update: 'updates in', delete: 'deletes from' };
+
+/** The part a step acts at: its `in`, else its flow's `at`. */
+export const partOf = (step: Step): string => step.in ?? String(step.fields['at']);
+
+/** The far end of an act: its connection's `to`. */
+const toOf = (act: Step['acts'][number]): string => (typeof act.fields['to'] === 'string' ? act.fields['to'] : act.connection);
+
+/** What a step's flow does, verb by verb, by the far end of each connection: "reads from order_cart and updates in cart"; only the acts `only` keeps, where given. */
+export function doingWords(c: Course, catalogue: Catalogue, index: number, only?: (act: Step['acts'][number]) => boolean): Words {
+  const acts = (c.steps[index]?.acts ?? []).filter((act) => only === undefined || only(act));
+  return joined(
+    VERBS.filter((verb) => acts.some((act) => act.verb === verb)).map((verb) => [
+      `${VERB_WORDS[verb] as string} `,
+      ...joined(
+        [...new Set(acts.filter((act) => act.verb === verb).map(toOf))].map((to) => [named(catalogue, to)]),
+        ' and ',
+      ),
+    ]),
+    ' and ',
+  );
+}
+
+/** Where a step acts and what it does, as one sentence: "Medusa HTTP server reads from order_cart.", or "… decides." where its flow acts on nothing. */
+export function stepWords(c: Course, catalogue: Catalogue, index: number): Words {
+  const step = c.steps[index];
+  if (step === undefined) return [];
+  const does = doingWords(c, catalogue, index);
+  return [named(catalogue, partOf(step)), ...(does.length > 0 ? [' ', ...does] : [' decides']), '.'];
+}
+
+/** Where an outcome leads, under its caption: the next step by its name alone, "Ends: " and the ending, or that the step is tried again. */
+export function leadWords(c: Course, catalogue: Catalogue, lead: Lead | undefined): string {
+  if (lead === undefined) return '';
+  if ('ending' in lead) return `Ends: ${endingWords(c, lead.ending)}`;
+  if (lead.again === true) return 'Tries this step again';
+  return catalogue.nameOf((c.steps[lead.step] as Step).flow);
+}
+
+/** A button of the bar: a starting case at step 0, or an outcome at a step; with where it leads, or why it cannot be taken, and whether the path took it. */
+export type Button = { id: string; caption: string; offered: boolean; lead: string; why: string; taken: boolean };
+
+/** The outcomes of an entered step, in file order. */
+export function resultButtons(c: Course, catalogue: Catalogue, stop: Entered): Button[] {
+  return stop.choices.map((choice) => ({
+    id: choice.id,
+    caption: choice.name !== '' ? choice.name : choice.id,
+    offered: choice.offered,
+    lead: choice.offered ? leadWords(c, catalogue, choice.leads) : '',
+    why: choice.offered ? '' : `Needs ${needWords(catalogue, choice.asks)}.`,
+    taken: stop.taken?.outcome === choice.id,
+  }));
+}
+
+/** The starting cases at step 0, each with the step it leads to, or its ending where every step is passed. */
+export function startButtons(c: Course, catalogue: Catalogue, chosen: number | undefined): Button[] {
+  const captions = caseWords(c, catalogue);
+  return c.starts.map((_, index) => {
+    const path = follow(c, index, []);
+    const first = enteredOf(path)[0];
+    const lead = first !== undefined ? catalogue.nameOf((c.steps[first.step] as Step).flow) : path.end !== undefined ? `Ends: ${endingWords(c, path.end.ending)}` : '';
+    return { id: String(index), caption: captions[index] as string, offered: path.cannot === undefined, lead, why: '', taken: chosen === index };
+  });
+}
+
+/** A journey as the menu "Jump to" lists it: its place in the walk's list, its ending, how it gets there, and whether it breaks a rule. */
+export type JourneyEntry = { index: number; ending: string; how: string; breaks: boolean };
+
+/**
+ * The journeys the check found, in the order of a menu: each by its ending and how it gets there.
+ * Where two read the same, the result where they part is said: ", after Payment is declined"; or,
+ * where they part at the start, its starting case.
+ */
+export function journeyEntries(c: Course, catalogue: Catalogue, journeys: readonly Journey[]): JourneyEntry[] {
+  const said = journeys.map((journey) => ({ ending: endingWords(c, journey.ending), how: whyWords(c, catalogue, journey.why) }));
+  const results = (journey: Journey) => journey.moves.flatMap((move) => (move.outcome !== undefined ? [{ step: move.step, outcome: move.outcome }] : []));
+  const cases = caseWords(c, catalogue);
+  return menuOrder(journeys).map((index) => {
+    const journey = journeys[index] as Journey;
+    const { ending, how } = said[index] as { ending: string; how: string };
+    const same = journeys.findIndex((_, other) => other !== index && said[other]?.ending === ending && said[other]?.how === how);
+    let parts = '';
+    if (same >= 0) {
+      const other = journeys[same] as Journey;
+      const mine = results(journey);
+      const theirs = results(other);
+      const at = mine.findIndex((each, n) => each.step !== theirs[n]?.step || each.outcome !== theirs[n]?.outcome);
+      if (journey.case !== other.case) parts = `, from ${cases[journey.case] ?? ''}`;
+      else if (at >= 0) parts = `, after ${outcomeWords(c, (mine[at] as { step: number }).step, (mine[at] as { outcome: string }).outcome)}`;
+    }
+    return { index, ending, how: `${how}${parts}`, breaks: journey.broken.length > 0 || journey.moves.some((move) => move.broken.length > 0) };
+  });
+}
+
+/**
+ * Where a reader is on a scenario, as the address keeps it: the starting case, by its place among
+ * the course's from 0, none before one is taken; the outcomes taken in order; and where the reader
+ * stands, `at`: 0 at step 0, k at the k-th step entered, one past the last at the end. None stands
+ * at the last place: the step to choose at, or the end.
+ */
+export type Place = { start?: number; taken: string[]; at?: number };
+
+/** The place a journey of the walk takes the reader to: its path taken, standing where `at` of the older address says, which counts each move from 1, the step skipped among them; at its end where none is given. */
+export function journeyPlace(journey: Journey, at?: number): Place {
+  const taken = journey.moves.flatMap((move) => (move.outcome !== undefined ? [move.outcome] : []));
+  if (at === undefined || !Number.isFinite(at) || at > journey.moves.length) return { start: journey.case, taken };
+  if (at <= 0) return { start: journey.case, taken, at: 0 };
+  const before = journey.moves.slice(0, at).filter((move) => move.outcome !== undefined).length;
+  // A move that skips its step stands at the next step entered.
+  const k = journey.moves[at - 1]?.outcome !== undefined ? before : before + 1;
+  return k > taken.length ? { start: journey.case, taken } : { start: journey.case, taken, at: k };
+}
+
+/**
+ * The place an address names, and whether it is in an older form, which the page writes anew. The
+ * address is `case=<n>&took=<outcome>.<outcome>&at=<k>`, the case counted from 1. The older forms:
+ * `journey=<n>&at=<k>`, a journey of the walk at its k-th move; `step=<n>`, from a flow's page, the
+ * first journey that enters that step, at it.
+ */
+export function placeFrom(get: (name: string) => string | null, journeys: readonly Journey[]): { place: Place; old: boolean } {
+  const journey = get('journey');
+  if (journey !== null) {
+    const found = journeys[Math.min(Math.max(Number(journey) - 1, 0), journeys.length - 1)];
+    const at = get('at');
+    return { place: found === undefined ? { taken: [] } : journeyPlace(found, at === null ? undefined : Number(at)), old: true };
+  }
+  const step = get('step');
+  if (step !== null) {
+    for (const each of journeys) {
+      const move = each.moves.findIndex((one) => one.step === Number(step) - 1 && one.outcome !== undefined);
+      if (move >= 0) return { place: journeyPlace(each, move + 1), old: true };
+    }
+    return { place: { taken: [] }, old: true };
+  }
+  const start = Number(get('case')) - 1;
+  if (!(Number.isInteger(start) && start >= 0)) return { place: { taken: [] }, old: false };
+  const taken = (get('took') ?? '').split('.').filter((each) => each !== '');
+  const at = get('at');
+  return { place: { start, taken, ...(at !== null && Number.isInteger(Number(at)) && at !== '' ? { at: Number(at) } : {}) }, old: false };
+}
+
+/** The address of a place, without its `?`; empty before a starting case is taken. */
+export function searchOf(place: Place): string {
+  if (place.start === undefined) return '';
+  return [`case=${place.start + 1}`, ...(place.taken.length > 0 ? [`took=${place.taken.join('.')}`] : []), ...(place.at !== undefined ? [`at=${place.at}`] : [])].join('&');
+}
+
+/** The address of a scenario's page at a journey of the walk, standing at its move `at` as counted from 1, or at its end. */
+export const journeyAddress = (scenario: string, journey: Journey, at?: number): string => {
+  const search = searchOf(journeyPlace(journey, at));
+  return `/scenarios/${scenario}${search === '' ? '' : `?${search}`}`;
+};
+
+/**
+ * Follows a place, and keeps it within the path: outcomes the path cannot take are dropped, from
+ * the first, and where the reader stands is held on the path, none for its last place. A case the
+ * scenario does not have is none.
+ */
+export function settle(c: Course, place: Place): { place: Place; path?: Path } {
+  if (place.start === undefined) return { place: { taken: [] } };
+  let path = follow(c, place.start, place.taken);
+  if (path.cannot?.why === 'no-case') return { place: { taken: [] } };
+  const taken = path.cannot?.index !== undefined ? place.taken.slice(0, path.cannot.index) : place.taken;
+  if (taken.length < place.taken.length) path = follow(c, place.start, taken);
+  const last = enteredOf(path).length + (path.end !== undefined ? 1 : 0);
+  const at = place.at === undefined || place.at >= last ? undefined : Math.max(0, place.at);
+  return { place: { start: place.start, taken, ...(at !== undefined ? { at } : {}) }, path };
+}
+
+/** Where the reader stands: at step 0, at the k-th step entered, or at the end. */
+export type Stand = { kind: 'zero' } | { kind: 'stop'; k: number; stop: Entered } | { kind: 'end'; end: PathEnd };
+
+/** Where a place stands on its path. */
+export function standOf(path: Path | undefined, place: Place): Stand {
+  if (path?.start === undefined) return { kind: 'zero' };
+  const entered = enteredOf(path);
+  const last = entered.length + (path.end !== undefined ? 1 : 0);
+  const at = place.at === undefined ? last : Math.max(0, Math.min(place.at, last));
+  if (at === 0) return { kind: 'zero' };
+  if (path.end !== undefined && at === entered.length + 1) return { kind: 'end', end: path.end };
+  return { kind: 'stop', k: at, stop: entered[at - 1] as Entered };
+}
+
+/** The place of a stand counted as `at` is: 0, k, or one past the last step entered. */
+export const placeIndex = (path: Path | undefined, stand: Stand): number => (stand.kind === 'zero' ? 0 : stand.kind === 'stop' ? stand.k : enteredOf(path).length + 1);
+
+/** What holds at one place of a path: the facts, and what the path did to each item so far. */
+export type Moment = { facts: Facts; looks: Look[] };
+
+/** The facts and the looks at the place `p` of a path, counted as `at` is; at 0 those of the starting case. */
+function momentAt(c: Course, path: Path | undefined, start: StartCase | undefined, p: number): Moment {
+  const entered = enteredOf(path);
+  const begin = start?.facts ?? {};
+  if (path === undefined || p <= 0) return { facts: begin, looks: looksOf(c, { stops: [] }) };
+  if (p > entered.length) return { facts: entered.at(-1)?.taken?.facts ?? begin, looks: looksOf(c, path) };
+  const stop = entered[p - 1] as Entered;
+  const { taken: _taken, ...fresh } = stop;
+  const cut = path.stops.indexOf(stop);
+  return { facts: stop.facts, looks: looksOf(c, { stops: [...path.stops.slice(0, cut), fresh] }) };
+}
+
+/**
+ * What holds where the reader stands, and one place before, so that what the last result changed
+ * can be marked: the facts it gave another tag, and the items whose look it changed. At step 0
+ * nothing is before; the facts are those of the starting case shown.
+ */
+export function momentsOf(c: Course, path: Path | undefined, stand: Stand, start: StartCase | undefined): { now: Moment; changed: Set<string>; moved: Set<string> } {
+  const p = placeIndex(path, stand);
+  const now = momentAt(c, path, start, p);
+  const before = p >= 1 ? momentAt(c, path, start, p - 1) : undefined;
+  const changed = new Set(before === undefined ? [] : Object.keys(now.facts).filter((fact) => now.facts[fact] !== before.facts[fact] && now.facts[fact] !== 'unset'));
+  const moved = new Set<string>();
+  now.looks.forEach((look, index) => {
+    const was = before?.looks[index]?.look ?? look.look;
+    const data = [...changed].some((fact) => fact.split('.')[0] === look.data);
+    if (was !== look.look || (look.look !== 'untouched' && data)) moved.add(itemKey(look));
+  });
+  return { now, changed, moved };
+}
+
+/** Where an item is kept: its resource, else its store. */
+export const shelfOf = (item: Item): string => item.resource ?? item.store;
+/** An item by its shelf and its Data, as a row of a store's box names it. */
+export const itemKey = (item: Item): string => `${shelfOf(item)}|${item.data}`;
+
+/** What a path did to an item, in words: as Facts says it after the place it is kept, and as a row of a store's box says it to a reader of the screen. */
+const LOOK_WORDS: Record<Look['look'], string> = { untouched: 'not touched yet', stored: 'stored', read: 'only read', 'taken-out': 'taken out' };
+
+/** A row of a store's box: its item, the Data's name, its look, the look in words, and whether the current step acts on it and the last result changed it. */
+export type ItemRow = Item & { key: string; name: string; look: Look['look']; did: string; lit: boolean; changed: boolean };
+
+/** The rows of the stores' boxes where the reader stands: each item, in order, with its look; those the step at `step` acts on lit. */
+export function itemRows(c: Course, catalogue: Catalogue, looks: readonly Look[], moved: ReadonlySet<string>, step: number | undefined): ItemRow[] {
+  const acted = new Set((step === undefined ? [] : (c.steps[step]?.stored ?? [])).flatMap((act) => act.data.map((data) => `${toOf(act)}|${data}`)));
+  return looks.map(({ look, step: _step, ...item }) => ({ ...item, key: itemKey(item), name: catalogue.nameOf(item.data), look, did: LOOK_WORDS[look], lit: acted.has(itemKey(item)), changed: moved.has(itemKey(item)) }));
+}
+
+/** What a path did to an item, as its panel says it. */
+export function pathWords(look: Look): string {
+  if (look.look === 'untouched' || look.step === undefined) return 'Not touched on this path yet';
+  return `${look.look === 'stored' ? 'Stored' : look.look === 'read' ? 'Only read' : 'Taken out'} at step ${look.step + 1}`;
+}
+
+/** One line of a Data in Facts or its panel: a group, where the Data has several, and its tag; none where it is not set; and whether the last result set it. */
+export type FactLine = { group?: string; value?: string; changed: boolean };
+/** A place where an item of a Data is kept in the scenario, as Facts has it: the name of its store, the name of its resource where it is in one, and what this path did to it there, in words: "stored", "only read". */
+export type FactPlace = { store: string; resource?: string; did: string };
+/** An entry of Facts: a Data, a line for each group the scenario uses, and each place an item of it is kept, in the order of the scenario's stores; none where no store of the scenario keeps it. */
+export type FactEntry = { data: string; name: string; lines: FactLine[]; kept: FactPlace[] };
+
+/** The lines of a Data's groups with their tags now. */
+function linesOf(catalogue: Catalogue, data: string, groups: readonly string[], facts: Facts, changed: ReadonlySet<string>): FactLine[] {
+  const many = groupsOf(catalogue, data).length > 1;
+  return groups.map((group) => {
+    const tag = facts[`${data}.${group}`];
+    const set = tag !== undefined && tag !== 'unset';
+    return { ...(many ? { group } : {}), ...(set ? { value: tag } : {}), changed: set && changed.has(`${data}.${group}`) };
+  });
+}
+
+/** Each place an item of a Data is kept, and what the path did to it there, in the order of `stores`, then of the items; none where no store keeps it here. */
+function placesOf(catalogue: Catalogue, data: string, looks: readonly Look[], stores: readonly string[]): FactPlace[] {
+  return looks
+    .filter((look) => look.data === data)
+    .sort((a, b) => stores.indexOf(a.store) - stores.indexOf(b.store))
+    .map((look) => ({ store: catalogue.nameOf(look.store), ...(look.resource !== undefined ? { resource: catalogue.nameOf(look.resource) } : {}), did: LOOK_WORDS[look.look] }));
+}
+
+/**
+ * Facts: each Data whose facts the scenario uses, with its tags where the reader stands and each
+ * place it is kept, in the order Facts sets them under its heads: by the first store that keeps
+ * each, in the order of the scenario's stores, which is that of the first step that touches each;
+ * those no store keeps last; and among those of one store, in the order the scenario uses them.
+ */
+export function factEntries(catalogue: Catalogue, facts: readonly DataFacts[], now: Moment, changed: ReadonlySet<string>): FactEntry[] {
+  const stores = [...new Set(now.looks.map((look) => look.store))];
+  // The rank of a Data is that of the first store that keeps it; one kept nowhere comes after them all.
+  const rank = (data: string) => Math.min(stores.length, ...now.looks.filter((look) => look.data === data).map((look) => stores.indexOf(look.store)));
+  return [...facts]
+    .sort((a, b) => rank(a.data) - rank(b.data))
+    .map(({ data, groups }) => ({ data, name: catalogue.nameOf(data), lines: linesOf(catalogue, data, groups, now.facts, changed), kept: placesOf(catalogue, data, now.looks, stores) }));
+}
+
+/** A step as the sidebar lists it: where the path is at it, the result taken where its flow has more than one, why it was skipped, and whether its move breaks a rule. */
+export type StepRow = { step: number; name: string; state: 'current' | 'reached' | 'skipped' | 'off'; k?: number; result?: string; why?: string; breaks: boolean };
+
+/** Where a path is at a step: the reader stands there, the path entered it, passed it, or has not come to it. */
+function stateOf(path: Path | undefined, stand: Stand, step: number): StepRow['state'] {
+  if (stand.kind === 'stop' && stand.stop.step === step) return 'current';
+  const stops = path?.stops ?? [];
+  if (stops.some((stop) => stop.step === step && 'choices' in stop)) return 'reached';
+  if (stops.some((stop) => stop.step === step && 'skipped' in stop)) return 'skipped';
+  return 'off';
+}
+
+/** The steps of the sidebar. */
+export function stepRows(c: Course, catalogue: Catalogue, path: Path | undefined, stand: Stand): StepRow[] {
+  const entered = enteredOf(path);
+  return c.steps.map((step, index) => {
+    const mine = entered.filter((stop) => stop.step === index);
+    const result = mine.filter((stop) => stop.taken !== undefined).at(-1)?.taken?.outcome;
+    const skipped = (path?.stops ?? []).filter((stop) => stop.step === index && 'skipped' in stop).at(-1);
+    const state = stateOf(path, stand, index);
+    const first = mine[0];
+    return {
+      step: index,
+      name: catalogue.nameOf(step.flow),
+      state,
+      ...(first !== undefined ? { k: entered.indexOf(first) + 1 } : {}),
+      ...(result !== undefined && step.outcomes.length > 1 ? { result: outcomeWords(c, index, result) } : {}),
+      ...(state === 'skipped' && skipped !== undefined && 'skipped' in skipped ? { why: `Skipped: needs ${needWords(catalogue, skipped.skipped)}.` } : {}),
+      breaks: mine.some((stop) => (stop.taken?.broken ?? stop.broken).length > 0),
+    };
+  });
+}
+
+/** The rules the move where the reader stands breaks: those broken on entry, and where the reader went back to a step taken, those of the result taken. */
+export const brokenAt = (stand: Stand): string[] => (stand.kind === 'stop' ? (stand.stop.taken?.broken ?? stand.stop.broken) : stand.kind === 'end' ? stand.end.broken : []);
+
+// The side panel.
+
+/** A step of the scenario in a panel: its number, its flow's name, what it does there, and where the path is at it. Step 0 is the trigger. */
+export type PanelStep = { step: number; name: string; does: Words; state: StepRow['state'] };
+/** A connection in a panel: its name, and its far end as seen from what the panel is of. */
+export type PanelLink = { name: Word; far: Words };
+
+/** What the side panel shows of one thing: its head, its facts as label and value, and its sections. `open` is the record whose page it leads to. */
+export type Panel = {
+  icon: string;
+  name: string;
+  kind?: string;
+  description?: string;
+  /** A Data opened from Facts, which leads back there. */
+  back?: true;
+  facts: { label: string; value: Words }[];
+  /** The tags of a Data where the reader stands. */
+  state?: FactLine[];
+  steps?: { title: string; rows: PanelStep[] };
+  connections?: PanelLink[];
+  entries?: FactEntry[];
+  open?: string;
+};
+
+/** Where the reader is on a scenario, as a panel needs it. */
+export type Reading = { course: Course; path: Path | undefined; stand: Stand; now: Moment; changed: ReadonlySet<string>; start: StartCase | undefined };
+
+/** What a panel reads: the catalogue, the drawing, where each thing stands, the words of a thing's kind; and on the page of a scenario, where the reader is. */
+export type Scene = { catalogue: Catalogue; view: View; things: Things; kindWords: (record: ModelRecord) => string; reading?: Reading };
+
+/** Whether a thing is another, or stands in it, in any place. */
+function within(scene: Scene, id: unknown, holder: string): boolean {
+  if (typeof id !== 'string') return false;
+  return id === holder || (scene.things.places.get(id) ?? []).some((place) => place.chain.includes(holder));
+}
+
+/** The connections a scenario uses: those its triggers come over and those its flows act on. */
+function usedBy(c: Course): string[] {
+  const triggers = c.starts.flatMap((start) => (start.trigger?.over !== undefined ? [start.trigger.over] : []));
+  return [...new Set([...triggers, ...c.steps.flatMap((step) => step.acts.map((act) => act.connection))])];
+}
+
+/** The far end of a connection in words: a resource with its store, "order_cart in Commerce database". */
+function farWords(scene: Scene, id: unknown): Words {
+  if (typeof id !== 'string') return [];
+  const record = scene.catalogue.record(id);
+  if (record?.kind === 'resources' && typeof record.fields.in === 'string') return [named(scene.catalogue, id), ' in ', named(scene.catalogue, record.fields.in)];
+  return [named(scene.catalogue, id)];
+}
+
+/** The steps of the scenario that `acts` picks, each with what it does there in words. */
+function panelSteps(scene: Scene, involves: (step: Step, index: number) => boolean, does: (index: number) => Words): PanelStep[] {
+  const reading = scene.reading;
+  if (reading === undefined) return [];
+  return reading.course.steps.flatMap((step, index) => (involves(step, index) ? [{ step: index + 1, name: scene.catalogue.nameOf(step.flow), does: does(index), state: stateOf(reading.path, reading.stand, index) }] : []));
+}
+
+/**
+ * A box or a frame: its name and kind, its description, what it is in as a chain, the apps a
+ * component in several runs in, its technology; on the page of a scenario the steps that act there
+ * (that reach an outside system, that write or read a store), and the connections the scenario uses
+ * at it, each with its far end; on the diagram of the model, all its connections.
+ */
+export function thingPanel(scene: Scene, id: string): Panel {
+  const { catalogue, view, things } = scene;
+  const record = catalogue.record(id);
+  const fields = record?.fields ?? {};
+  const facts: Panel['facts'] = [];
+  // What it is in: in the place drawn, from the top.
+  const drawn = new Set(view.boxes.map((box) => box.id));
+  const places = things.places.get(id) ?? [];
+  const place = places.find((each) => drawn.has(each.box)) ?? places[0];
+  if (place !== undefined && place.chain.length > 0)
+    facts.push({
+      label: 'In',
+      value: joined(
+        [...place.chain].reverse().map((each) => [named(catalogue, each)]),
+        ' › ',
+      ),
+    });
+  // A component in several apps: those it is drawn in here, and the others.
+  const apps = strings(fields.in).filter((each) => catalogue.record(each)?.kind === 'apps');
+  if (record?.kind === 'components' && apps.length > 1) {
+    const here = apps.filter((app) => places.some((each) => each.chain[0] === app && drawn.has(each.box)));
+    const others = apps.filter((app) => !here.includes(app));
+    const list = (ids: string[]) => joined(ids.map((each) => [named(catalogue, each)]), ' and ');
+    facts.push({ label: 'Runs in', value: here.length === 0 ? list(apps) : [...list(here), ' here', ...(others.length > 0 ? ['; also in ', ...list(others)] : [])] });
+  }
+  if (fields.technology !== undefined) facts.push({ label: 'Technology', value: joined(strings(fields.technology).map((each) => [named(catalogue, each)]), ', ') });
+
+  const at = (thing: unknown) => within(scene, thing, id);
+  const touches = (act: Step['acts'][number]) => at(act.fields['from']) || at(act.fields['to']) || strings(act.fields['via']).some(at);
+  const reading = scene.reading;
+  const rows = panelSteps(
+    scene,
+    (step) => at(partOf(step)) || step.acts.some(touches),
+    (index) => {
+      const step = reading?.course.steps[index] as Step;
+      const own = step.acts.some(touches) ? doingWords(reading?.course as Course, catalogue, index, touches) : doingWords(reading?.course as Course, catalogue, index);
+      return own.length > 0 ? own : ['at ', named(catalogue, partOf(step))];
+    },
+  );
+  const title = record?.kind === 'stores' ? 'Steps that write or read it' : record?.kind === 'systems' && fields.external === true ? 'Steps that reach it' : 'Steps that act here';
+
+  // The connections at it: those that cross its edge, or pass through it.
+  const source = reading !== undefined ? usedBy(reading.course).flatMap((each) => catalogue.record(each) ?? []) : catalogue.of('connections');
+  const connections = source.flatMap((connection): PanelLink[] => {
+    const { from, to, via } = connection.fields;
+    const out = at(from);
+    const into = at(to);
+    if (out === into && !(!out && strings(via).some(at))) return [];
+    const far: Words = out && !into ? ['to ', ...farWords(scene, to)] : into && !out ? ['from ', ...farWords(scene, from)] : ['through here, from ', ...farWords(scene, from), ' to ', ...farWords(scene, to)];
+    return [{ name: named(catalogue, connection.id), far }];
+  });
+  return {
+    icon: record?.kind ?? 'components',
+    name: catalogue.nameOf(id),
+    ...(record !== undefined ? { kind: scene.kindWords(record) } : {}),
+    ...(typeof fields.description === 'string' ? { description: fields.description } : {}),
+    facts,
+    ...(rows.length > 0 ? { steps: { title, rows } } : {}),
+    ...(connections.length > 0 ? { connections } : {}),
+    ...(record !== undefined ? { open: id } : {}),
+  };
+}
+
+const ACCESS: Record<string, string> = { read: 'Reads', write: 'Writes', 'read-write': 'Reads and writes' };
+
+/** A line: its connections, each with its name, its two ends, its access and the Data it carries; and the steps that act on it. */
+export function linePanel(scene: Scene, id: string): Panel {
+  const { catalogue, view } = scene;
+  const arrow = view.arrows.find((each) => each.id === id);
+  const ids = arrow === undefined ? [] : [...arrow.connections, ...(arrow.back ?? [])];
+  const one = ids.length === 1 ? catalogue.record(ids[0] as string) : undefined;
+  const boxName = (box: string) => view.boxes.find((each) => each.id === box)?.name ?? box;
+  const facts: Panel['facts'] = [];
+  for (const each of ids) {
+    const fields = catalogue.record(each)?.fields ?? {};
+    if (one === undefined) facts.push({ label: 'Connection', value: [named(catalogue, each)] });
+    facts.push({ label: 'From', value: farWords(scene, fields.from) }, { label: 'To', value: farWords(scene, fields.to) });
+    if (fields.via !== undefined) facts.push({ label: 'Via', value: joined(strings(fields.via).map((via) => [named(catalogue, via)]), ', ') });
+    if (typeof fields.access === 'string') facts.push({ label: 'Access', value: [ACCESS[fields.access] ?? fields.access] });
+    if (fields.data !== undefined) facts.push({ label: 'Data', value: joined(strings(fields.data).map((data) => [named(catalogue, data)]), ', ') });
+  }
+  const on = (act: Step['acts'][number]) => ids.includes(act.connection);
+  const rows = panelSteps(
+    scene,
+    (step) => step.acts.some(on),
+    (index) => doingWords(scene.reading?.course as Course, catalogue, index, on),
+  );
+  const first = ids[0];
+  return {
+    icon: 'connections',
+    name: one !== undefined ? catalogue.nameOf(one.id) : arrow !== undefined ? `${boxName(arrow.from)} → ${boxName(arrow.to)}` : id,
+    kind: one !== undefined ? 'Connection' : `${ids.length} connections`,
+    ...(one !== undefined && typeof one.fields.description === 'string' ? { description: one.fields.description } : {}),
+    facts,
+    ...(rows.length > 0 ? { steps: { title: 'Steps on it', rows } } : {}),
+    ...(first !== undefined ? { open: first } : {}),
+  };
+}
+
+/** What a step does with a Data's facts, in words: "tests absent; sets created". */
+function factStepWords(c: Course, catalogue: Catalogue, index: number, data: string): string {
+  const step = c.steps[index] as Step;
+  const many = groupsOf(catalogue, data).length > 1;
+  const tests = new Map<string, string[]>();
+  const sets = new Map<string, string[]>();
+  const put = (bag: Map<string, string[]>, map: unknown) => {
+    for (const [fact, tags] of pairs(map)) {
+      const [owner, group = ''] = fact.split('.');
+      if (owner !== data) continue;
+      bag.set(group, [...new Set([...(bag.get(group) ?? []), ...tags])]);
+    }
+  };
+  put(tests, step.when);
+  for (const [, outcome] of step.outcomes) {
+    put(tests, outcome['when']);
+    put(sets, outcome['set']);
+  }
+  const words = (verb: string, bag: Map<string, string[]>) => [...bag].map(([group, tags]) => `${verb} ${many ? `${group} ` : ''}${tags.map(tagWords).join(' or ')}`);
+  return [...words('tests', tests), ...words('sets', sets)].join('; ');
+}
+
+/**
+ * A Data: its name, its description; where this scenario keeps it, one line for each table, and
+ * what this path did to it there; its tags where the reader stands; and the steps that act on it
+ * in that table, for a row of a store's box, or else the steps that set or test its facts, and
+ * step 0 where `init` assumes them.
+ */
+export function dataPanel(scene: Scene, data: string, shelf?: string, back?: boolean): Panel {
+  const { catalogue } = scene;
+  const record = catalogue.record(data);
+  const reading = scene.reading;
+  const facts: Panel['facts'] = [];
+  const looks = (reading?.now.looks ?? []).filter((look) => look.data === data && (shelf === undefined || shelfOf(look) === shelf));
+  for (const look of looks) {
+    facts.push({ label: 'In', value: [named(catalogue, look.store), ...(look.resource !== undefined ? [' › ', named(catalogue, look.resource)] : [])] });
+    facts.push({ label: 'This path', value: [pathWords(look)] });
+  }
+  if (reading !== undefined && looks.length === 0) facts.push({ label: 'In', value: ['No store in this scenario'] });
+  // Its groups as Facts has them, those the scenario uses first.
+  const used = reading === undefined ? [] : (factsOf(reading.course).find((each) => each.data === data)?.groups ?? []);
+  const groups = [...new Set([...used, ...groupsOf(catalogue, data)])];
+  const state = reading !== undefined && groups.length > 0 ? linesOf(catalogue, data, groups, reading.now.facts, reading.changed) : undefined;
+  let steps: Panel['steps'];
+  if (reading !== undefined) {
+    const c = reading.course;
+    if (shelf !== undefined) {
+      const here = (act: Step['acts'][number]) => (STORE_VERBS as readonly string[]).includes(act.verb) && toOf(act) === shelf && act.data.includes(data);
+      const rows = panelSteps(
+        scene,
+        (step) => step.acts.some(here),
+        (index) => doingWords(c, catalogue, index, here),
+      );
+      if (rows.length > 0) steps = { title: 'Steps that act on it here', rows };
+    } else {
+      const rows = panelSteps(
+        scene,
+        (_step, index) => factStepWords(c, catalogue, index, data) !== '',
+        (index) => [factStepWords(c, catalogue, index, data)],
+      );
+      // Step 0 assumes what `init` sets.
+      const init = c.scenario['init'];
+      const assumed = (Array.isArray(init) ? init : [init]).flatMap((each) => pairs(each)).filter(([fact]) => fact.split('.')[0] === data);
+      if (assumed.length > 0) {
+        const many = groups.length > 1;
+        const trigger = reading.start?.trigger?.name;
+        rows.unshift({
+          step: 0,
+          name: trigger !== undefined && trigger !== '' ? trigger : catalogue.nameOf(c.id),
+          does: [`assumes ${assumed.map(([fact, tags]) => `${many ? `${fact.split('.')[1]} ` : ''}${tags.map(tagWords).join(' or ')}`).join('; ')}`],
+          state: reading.stand.kind === 'zero' ? 'current' : 'reached',
+        });
+      }
+      if (rows.length > 0) steps = { title: 'Steps that set or test it', rows };
+    }
+  }
+  return {
+    icon: 'data',
+    name: catalogue.nameOf(data),
+    kind: 'Data',
+    ...(typeof record?.fields.description === 'string' ? { description: record.fields.description } : {}),
+    ...(back === true ? { back: true as const } : {}),
+    facts,
+    ...(state !== undefined ? { state } : {}),
+    ...(steps !== undefined ? { steps } : {}),
+    ...(record !== undefined ? { open: data } : {}),
+  };
+}
+
+/** Facts: each Data whose facts the scenario uses, with its tags where the reader stands, and each place it is kept, as factEntries orders them. */
+export function factsPanel(entries: FactEntry[]): Panel {
+  return { icon: 'facts', name: 'Facts', facts: [], entries };
+}
+
+/** Whether a name in a panel or the bar can open a panel of its own on this drawing: a thing drawn, a connection drawn, a resource whose store is drawn, or, on the page of a scenario, a Data. */
+export function opens(scene: Pick<Scene, 'catalogue' | 'view'> & { data: boolean }, id: string): string | undefined {
+  const record = scene.catalogue.record(id);
+  if (record === undefined) return undefined;
+  if (record.kind === 'connections') return scene.view.arrows.find((arrow) => arrow.connections.includes(id) || arrow.back?.includes(id) === true)?.id;
+  if (record.kind === 'resources') return typeof record.fields.in === 'string' && scene.view.boxes.some((box) => recordOf(box) === record.fields.in) ? record.fields.in : undefined;
+  if (record.kind === 'data') return scene.data ? `data:${id}` : undefined;
+  return scene.view.boxes.some((box) => recordOf(box) === id) ? id : undefined;
+}

@@ -1,0 +1,6 @@
+name: Billing service
+in: system-rides
+kind: service
+technology: tech-go
+repository: repo-services
+description: Holds the fare on the rider's card, then charges it or releases it.

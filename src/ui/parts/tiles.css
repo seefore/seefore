@@ -1,0 +1,89 @@
+/* The styles of tiles.tsx: the colours of the kinds of thing and the tones of a state, the tile,
+   and the word that marks a thing. */
+
+/* The colours of the kinds of thing, as the diagram draws them (they are in the theme), and the
+   tint of a tile in each. A connection and a technology keep the neutral tint. */
+.kind-people {
+  --tone: var(--kind-people);
+}
+.kind-systems {
+  --tone: var(--kind-systems);
+}
+.kind-apps {
+  --tone: var(--kind-apps);
+}
+.kind-stores {
+  --tone: var(--kind-stores);
+}
+.kind-components {
+  --tone: var(--kind-components);
+}
+.tile[class*='kind-'] {
+  --tone-tint: color-mix(in srgb, var(--tone) 16%, transparent);
+}
+/* The tones of a state, as the rules have them: broken, not judged, holds; caution, the yellow of a point of a review that is fixed; and info, the blue of what the person settled. */
+.tone-danger {
+  --tone: var(--danger);
+  --tone-tint: var(--danger-tint);
+}
+.tone-warning {
+  --tone: var(--warning);
+  --tone-tint: var(--warning-tint);
+}
+.tone-caution {
+  --tone: var(--caution);
+  --tone-tint: var(--caution-tint);
+}
+.tone-success {
+  --tone: var(--success);
+  --tone-tint: var(--success-tint);
+}
+.tone-info {
+  --tone: var(--info);
+  --tone-tint: var(--info-tint);
+}
+
+/* Tiles: the small tinted square that leads a row. */
+.tile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-control);
+  background: var(--tone-tint, var(--neutral-tint));
+  color: var(--tone, var(--neutral-ink));
+}
+.tile svg {
+  width: 15px;
+  height: 15px;
+}
+.tile-sm {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-control);
+}
+.tile-sm svg {
+  width: 14px;
+  height: 14px;
+}
+
+/* A mark: a word beside a name, such as a type, a state, a tag or "External", at the size of the
+   words around it and on their line, in the quiet ink. A state in a tone whose colour means
+   something keeps that colour: danger, warning, caution and success. Info, the blue of what is
+   open or told, is quiet, as a kind is. */
+.mark {
+  flex-shrink: 0;
+  font-weight: var(--fw-medium);
+  color: var(--text-quiet);
+  white-space: nowrap;
+}
+.mark:is(.tone-danger, .tone-warning, .tone-caution, .tone-success) {
+  color: var(--tone);
+}
+/* Marks side by side: a dot between each two, in the quiet ink, as the page writes "App ·
+   service". */
+.marks-dot {
+  color: var(--text-quiet);
+}

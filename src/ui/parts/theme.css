@@ -1,0 +1,235 @@
+/* The theme: the one file where a value of the look is written. Every page and every part takes
+   its colours, sizes of type, spaces, corners and shadows from these names, and writes none raw.
+
+   A name is of one of two kinds. A rung of a scale says its place in the scale and promises no
+   measure: a step of space, a corner, a size of type. A role says what a value is for: the fill
+   of a panel, the ink of quiet words, the corner of a button. A part may keep a value of its own
+   for its shape, such as the columns of a row; that is no value of the theme.
+
+   seefore is dark only, and every surface is plain: nothing is see-through or blurred. */
+
+/* Type, space, corners, movement and the measures of the frame. */
+:root {
+  /* The two fonts the page ships come first, so that it looks the same on every system; the
+     system's own stand behind them. The faces are in fonts.css. */
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+
+  /* Six sizes of type, each with its line height. Caption: labels and small words. Body: names,
+     rows, buttons and sentences. Section: the head of a section or of a panel. Heading: the title
+     of the bar and the wordmark. Title: between the two around it. Page title: the head of a
+     page. */
+  --fs-caption: 12px;
+  --lh-caption: 16px;
+  --fs-body: 14px;
+  --lh-body: 20px;
+  --fs-section: 16px;
+  --lh-section: 22px;
+  --fs-heading: 20px;
+  --lh-heading: 26px;
+  --fs-title: 22px;
+  --lh-title: 28px;
+  --fs-page-title: 34px;
+  --lh-page-title: 40px;
+  /* Code, kbd, samp and pre at the size of the text around them; an id or a key in a sentence
+     a little smaller. */
+  --fs-code: 1em;
+  --fs-code-mark: 0.92em;
+
+  /* Weights of type, by their usual names. */
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --fw-bold: 700;
+  /* How far an underline stands below its words: that of a link to a page, and of a name that
+     opens its panel. */
+  --underline-offset: 3px;
+
+  /* Twelve steps of space. */
+  --space-1: 2px;
+  --space-2: 4px;
+  --space-3: 6px;
+  --space-4: 8px;
+  --space-5: 12px;
+  --space-6: 16px;
+  --space-7: 20px;
+  --space-8: 24px;
+  --space-9: 32px;
+  --space-10: 40px;
+  --space-11: 48px;
+  --space-12: 64px;
+  /* The gaps the layout names: between controls, between things that belong together, between
+     sections; and how far a row of a list is set in for each level under the top. */
+  --gap-controls: var(--space-4);
+  --gap-related: var(--space-5);
+  --gap-sections: var(--space-7);
+  --indent-level: var(--space-8);
+
+  /* Five corners: small, for a word marked in a line; control, for a row, a tab, a tile, a field;
+     card, for a card, a note, a list that opens; panel, for a panel, the sidebar, the field of a
+     diagram; and round. */
+  --radius-small: 4px;
+  --radius-control: 8px;
+  --radius-card: 12px;
+  --radius-panel: 20px;
+  --radius-round: 999px;
+  /* A button, the pill that holds buttons or crumbs in the top row, a tab of a pill and an
+     entry of the sidebar are round, as a pill. A mark, a dot and the number of a step take
+     --radius-round itself. */
+  --radius-button: var(--radius-round);
+
+  --ease: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --duration-fast: 120ms;
+
+  /* The widths of a line of the diagram, in the measure of its drawing: a line, a picked one, and
+     the halo under a line. */
+  --graph-line-width: 1.6;
+  --graph-line-width-picked: 2.4;
+  --graph-halo-width: 6;
+  /* The strokes of an icon are this wide, in the measure of its own drawing: lucide's are drawn on
+     24. Only icons have it; the lines of a diagram have widths of their own. */
+  --icon-stroke-width: 1.8;
+
+  /* The sidebar floats inside the window; the toolbar row sits on the same inset. */
+  --sidebar-width: 264px;
+  --sidebar-inset: 10px;
+  /* The row is 36px on a 10px inset: its pill tops the sidebar's top line. */
+  --toolbar-height: 46px;
+  --control-height: 30px;
+  /* The inset shared by the toolbar and every page: their edges align. */
+  --content-gutter: 20px;
+  --reading-width: 772px;
+  /* Every canvas fills the window below the toolbar and the page's top padding of 32px, and
+     ends on the sidebar's inset, level with its foot. */
+  --canvas-height: calc(100dvh - var(--toolbar-height) - 32px - var(--sidebar-inset));
+
+}
+
+/* The colours, the lines and the shadows. */
+:root {
+  color-scheme: dark;
+
+  /* Six fills, solid, each a step lighter than the one before: the page; the canvas a diagram is
+     drawn on; a panel; what is raised over other things, and a control at rest; a thing under the
+     pointer; a thing that is selected, or where you are in a list. */
+  --surface-page: #0f0f11;
+  --surface-page-rgb: 15, 15, 17;
+  --surface-canvas: #141416;
+  --surface-panel: #1a1a1c;
+  --surface-raised: #26262b;
+  --surface-hover: #303035;
+  --surface-selected: #3b3b40;
+  /* What lies on a canvas and lets it show through: the band of a zone, the caption in its middle,
+     the ground of a frame. */
+  --surface-soft: rgba(255, 255, 255, 0.04);
+  --surface-caption: rgba(var(--surface-page-rgb), 0.7);
+  --graph-boundary: rgba(255, 255, 255, 0.025);
+
+  /* Lines: the edge of a panel, of what is raised, a hairline, a strong edge, the edge of a canvas and of
+     its caption. Rows inside a panel are separated by a half-pixel rule. A faint line is a mark
+     that no one reads: the dashed outline of a frame of the diagram, the slash between crumbs. */
+  --border-panel: rgba(255, 255, 255, 0.07);
+  --border-raised: rgba(255, 255, 255, 0.09);
+  --border-hairline: rgba(255, 255, 255, 0.1);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --border-canvas: rgba(255, 255, 255, 0.08);
+  --divider: 0.5px solid rgba(255, 255, 255, 0.1);
+  --line-faint: #73737d;
+  --graph-edge: #818b98;
+  /* A line that is not lit, and its heads: darker than a line, and still to be seen on a canvas. */
+  --graph-edge-unlit: #45464d;
+
+  /* Three inks, solid, so that a word keeps its contrast on any fill: strong for heads and names,
+     body for reading and for controls, quiet for labels and second lines. Their counts of contrast
+     are written under the colours, below. */
+  --text-strong: #ededf0;
+  --text-body: #c8c8cf;
+  --text-quiet: #9a9aa3;
+  /* The ink of a control that cannot be used: a step weaker than quiet, the value of a faint
+     line, at full strength, so that it is still read. */
+  --text-disabled: var(--line-faint);
+
+  /* Where you are: white, with no hue, and what stands on it. It marks the current step's
+     number, the lit line, the lit row, and the border of what is picked. What the last result
+     changed has a brighter neutral fill and border, no hue either. */
+  --current: #fff;
+  --on-current: #111114;
+  --changed-tint: rgba(255, 255, 255, 0.16);
+  --changed-border: rgba(255, 255, 255, 0.34);
+
+  --accent: #0a84ff;
+  /* The macOS dark system hues, lightened where the system value does not clear
+     4.5:1 as text on a panel. The system value is named first; these colors
+     carry status only, never classification. */
+  --info: #64b0ff; /* systemBlue link #2997ff */
+  --success: #65d580; /* systemGreen #32d74b */
+  --warning: #ffb340; /* systemOrange #ff9f0a */
+  --warning-solid: #ff9f0a;
+  --caution: #ffd60a; /* systemYellow: a review note, a step below warning */
+  --danger: #ff8982; /* systemRed #ff453a, lightened to read on a selected fill */
+  --danger-solid: #ff453a;
+  /* Tints: the fill behind a coloured icon tile or option mark; and the ink of one that has no
+     colour. */
+  --info-tint: rgba(10, 132, 255, 0.16);
+  --success-tint: rgba(48, 209, 88, 0.15);
+  --warning-tint: rgba(255, 159, 10, 0.15);
+  --caution-tint: rgba(255, 214, 10, 0.14);
+  --danger-tint: rgba(255, 69, 58, 0.16);
+  --neutral-tint: rgba(255, 255, 255, 0.08);
+  --neutral-ink: var(--text-quiet);
+
+  /* The colours of the kinds of thing, as the diagram draws them, for a box's outline and the
+     tile of its kind. */
+  --kind-people: #7aa2f7;
+  --kind-systems: #9ece6a;
+  --kind-apps: #e0af68;
+  --kind-stores: #bb9af7;
+  --kind-components: #7dcfff;
+
+  /* The counts of contrast, as WCAG counts them: each ink on the six fills in their order, the
+     page, the canvas, a panel, what is raised, a thing under the pointer and a thing selected.
+     The floors: 4.5 to one for words, 3 for a mark, a line and the ring of the focus.
+     test/contrast.test.ts holds every count here to the values above and to its floor.
+       --text-strong        16.4  15.7  14.9  12.9  11.2   9.5
+       --text-body          11.5  11.1  10.4   9.0   7.9   6.7
+       --text-quiet          6.9   6.6   6.2   5.4   4.7   4.0   not on the selected fill
+       --text-disabled       4.1   3.9   3.7   3.2   2.8   2.4   at rest only
+       --info                8.4   8.1   7.6   6.6   5.7   4.9
+       --success            10.4  10.0   9.4   8.2   7.1   6.0
+       --warning            10.7  10.3   9.7   8.4   7.4   6.2
+       --caution            13.6  13.0  12.3  10.7   9.3   7.9
+       --danger              8.3   8.0   7.6   6.6   5.7   4.9
+       --kind-people         7.6   7.3   6.9   6.0   5.2   4.4
+       --kind-systems       10.5  10.1   9.5   8.2   7.2   6.1
+       --kind-apps           9.6   9.2   8.7   7.5   6.6   5.6
+       --kind-stores         8.3   8.0   7.5   6.5   5.7   4.8
+       --kind-components    11.2  10.7  10.1   8.8   7.7   6.5
+       --graph-edge          5.5   5.3   5.0   4.4   3.8   3.2
+       --graph-edge-unlit    2.0   2.0   1.9   1.6   1.4   1.2   under the floor, by decision
+       --focus-ring          8.4   8.1   7.6   6.6   5.7   4.9
+     The quiet ink is under 4.5 on the selected fill: a second line takes the body ink there. The
+     ink of what cannot be used, is not lit or is not reached is under 4.5 by decision, and stands
+     at rest only: under the pointer such a thing takes the quiet ink. A line that is not lit is
+     under 3 by decision: it is what the reader is not looking at. */
+
+  /* Shadows. Nothing that lies in the page has one. What stands over other things has this one:
+     the list of a menu, the side panel, the column of zoom, the label at the mouse, and the
+     sidebar where it is opened over the page. */
+  --shadow-float: 0 16px 48px rgba(0, 0, 0, 0.5);
+
+  /* Selected text: a veil of the strong ink, with no hue. */
+  --selection: color-mix(in srgb, var(--text-strong) 24%, transparent);
+  /* The ring round what the keys have reached: solid, so that it shows on every fill. */
+  --focus-ring: #64b0ff;
+  /* What dims the page under the sidebar where it is opened over it, in a narrow window. */
+  --scrim: rgba(var(--surface-page-rgb), 0.6);
+  /* The fade the toolbar row sits on. */
+  --bg-fade: linear-gradient(
+    to bottom,
+    rgba(var(--surface-page-rgb), 0.85) 0%,
+    rgba(var(--surface-page-rgb), 0.5) 55%,
+    rgba(var(--surface-page-rgb), 0) 100%
+  );
+  /* What a mask shows in full: the steps fade out at their top and foot, where they scroll. */
+  --mask-shown: #000;
+}

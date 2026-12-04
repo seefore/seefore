@@ -1,0 +1,145 @@
+// The helpers of the tests that hold the golden rows of spec/: a model written as records, read by
+// the real reader, and its verdict said as a row of the spec says it.
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { parse, stringify } from 'yaml';
+import type { ModelRead, Problem } from '../src/model/answer.ts';
+import { folderOfId } from '../src/model/folders.ts';
+import { readModel } from '../src/model/read.ts';
+import type { SourceFile } from '../src/model/read.ts';
+
+/** The records of a model: by id, as `app-api`, or by the path of its file, as `apps/api.yaml`; each a mapping, or the text of its file. */
+export type Files = Record<string, string | Record<string, unknown>>;
+
+export const MARKER = 'format: 2\nname: Shop\n';
+
+/** The files of a model: the marker, unless another is given or `null`, and each record at its path. */
+export function sources(files: Files, marker: string | null = MARKER): SourceFile[] {
+  const out = Object.entries(files).map(([key, value]) => ({
+    path: key.includes('/') ? key : `${folderOfId(key) ?? 'unknown'}/${key}.yaml`,
+    // An object given twice is written twice, not as an alias, which the strict reader refuses.
+    text: typeof value === 'string' ? value : stringify(value, { aliasDuplicateObjects: false }),
+  }));
+  return marker === null ? out : [{ path: 'seefore.yaml', text: marker }, ...out];
+}
+
+export function read(files: Files, marker: string | null = MARKER): ModelRead {
+  return readModel(sources(files, marker));
+}
+
+const WORD: Record<Problem['severity'], string> = { error: 'ERROR', warning: 'WARN', info: 'INFO' };
+
+/** The rules of the walk of a scenario, `spec/02-run.md`: a row of a record's own rules does not speak of them. */
+export const WALK_RULES: ReadonlySet<string> = new Set(['run-absent', 'run-no-outcome', 'run-ending', 'run-changed', 'run-no-exit', 'run-too-large', 'scenario-assumes', 'scenario-incomplete', 'ending-unreached', 'step-never-entered']);
+
+/** Whether a problem is what the judging of a rule of the team says: its break, `rules/<id>`, or its state. */
+export const judged = (rule: string): boolean => rule.startsWith('rules/') || ['rule-looks-at-nothing', 'rule-debt-paid', 'rule-not-judged'].includes(rule);
+
+/** Whether a problem is of a record's own rules: neither the walk's nor the judging's. */
+const own = (rule: string): boolean => !WALK_RULES.has(rule) && !judged(rule);
+
+/**
+ * The verdict of a model as a golden row of a record's own rules says it: each rule that is
+ * broken, once, with its severity, as `ERROR: app-in`; `PASS` when nothing is. Information is
+ * said only when `infos`. What the walk of a scenario finds is left out: `walkVerdict` says it.
+ */
+export function verdict(files: Files, infos = false, marker: string | null = MARKER): string[] {
+  const said = [...new Set(read(files, marker).problems.filter((problem) => (infos || problem.severity !== 'info') && own(problem.rule)).map((problem) => `${WORD[problem.severity]}: ${problem.rule}`))].sort();
+  return said.length === 0 ? ['PASS'] : said;
+}
+
+/** The verdict of a model as a golden row of `02-run.md` says it: every rule broken, the walk's among them, its information too; `PASS` when nothing is. */
+export function walkVerdict(files: Files): string[] {
+  const said = [...new Set(read(files).problems.filter((problem) => problem.rule !== 'record-unused' && problem.rule !== 'part-alone' && !judged(problem.rule)).map((problem) => `${WORD[problem.severity]}: ${problem.rule}`))].sort();
+  return said.length === 0 ? ['PASS'] : said;
+}
+
+/** The problems of a model, each as `rule file`, for a row that says where a fault is told. */
+export function told(files: Files, marker: string | null = MARKER): string[] {
+  return read(files, marker)
+    .problems.filter((problem) => problem.severity !== 'info' && own(problem.rule))
+    .map((problem) => `${problem.rule} ${problem.file}`);
+}
+
+/**
+ * The model of the Golden Cases of `spec/02-run.md`: a shopper pays at a gateway with a card and a
+ * voucher; the engine locks the voucher in its table, pays at an outside payment service, and
+ * burns the voucher or puts it back.
+ */
+export function goldenModel(): Record<string, Record<string, unknown>> {
+  return {
+    'feature-pay': { name: 'Paying' },
+    'system-shop': { name: 'Shop' },
+    'system-payment': { name: 'Payment service', external: true },
+    'person-shopper': { name: 'Shopper' },
+    'app-gateway': { name: 'Gateway', in: 'system-shop', kind: 'service' },
+    'app-engine': { name: 'Engine', in: 'system-shop', kind: 'service' },
+    'store-db': { name: 'Database', in: 'system-shop', kind: 'database' },
+    'resource-vouchers': { name: 'Vouchers', in: 'store-db', kind: 'table' },
+    'connection-shopper-gateway': { from: 'person-shopper', to: 'app-gateway', data: ['data-card', 'data-voucher'] },
+    'connection-gateway-engine': { from: 'app-gateway', to: 'app-engine', data: ['data-card', 'data-voucher'] },
+    'connection-engine-vouchers': { from: 'app-engine', to: 'resource-vouchers', access: 'read-write', data: 'data-voucher' },
+    'connection-engine-payment': { from: 'app-engine', to: 'system-payment', data: 'data-card' },
+    'data-card': { name: 'Card', states: { status: ['active', 'expired'] } },
+    'data-voucher': { name: 'Voucher', states: { status: ['locked', 'burned', 'released'] } },
+    'data-payment': { name: 'Payment', states: { status: ['approved', 'declined'] } },
+    'flow-verify': { name: 'Verify the card', at: 'app-gateway', outcomes: { ok: { name: 'Card is active', set: { 'data-card': { status: 'active' } } }, expired: { name: 'Card is expired', set: { 'data-card': { status: 'expired' } } } } },
+    'flow-pass': { name: 'Pass both to the engine', at: 'app-gateway', send: 'connection-gateway-engine' },
+    'flow-lock': { name: 'Lock the voucher', at: 'app-engine', update: 'connection-engine-vouchers', outcomes: { ok: { name: 'Locked', set: { 'data-voucher': { status: 'locked' } } }, duplicate: { name: 'Already locked' }, timeout: { name: 'No answer' } } },
+    'flow-pay': { name: 'Pay', at: 'app-engine', send: 'connection-engine-payment', outcomes: { ok: { name: 'Approved', set: { 'data-payment': { status: 'approved' } } }, declined: { name: 'Declined', set: { 'data-payment': { status: 'declined' } } } } },
+    'flow-burn': { name: 'Burn the voucher', at: 'app-engine', update: 'connection-engine-vouchers', outcomes: { ok: { name: 'Burned', set: { 'data-voucher': { status: 'burned' } } } } },
+    'flow-restore': { name: 'Put the voucher back', at: 'app-engine', update: 'connection-engine-vouchers', outcomes: { ok: { name: 'Released', set: { 'data-voucher': { status: 'released' } } } } },
+    'scenario-pay': {
+      name: 'Pay with a card and a voucher',
+      feature: 'feature-pay',
+      trigger: { name: 'A shopper pays', by: 'person-shopper', over: 'connection-shopper-gateway', data: ['data-card', 'data-voucher'] },
+      steps: [
+        { flow: 'flow-verify', on: { expired: 'stopped' } },
+        'flow-pass',
+        { flow: 'flow-lock', on: { duplicate: 'stopped', timeout: 'retry' } },
+        { flow: 'flow-pay', on: { declined: 'next' } },
+        { flow: 'flow-burn', when: { 'data-payment': { status: 'approved' } }, on: { ok: 'paid' } },
+        { flow: 'flow-restore', when: { 'data-payment': { status: 'declined' } }, on: { ok: 'stopped' } },
+      ],
+      ends: { paid: { name: 'Paid.', require: { 'data-voucher': { status: 'burned' } } }, stopped: { name: 'Stopped.' } },
+    },
+  };
+}
+
+/** The verdict of a model, leaving out the rules a row does not speak of. */
+export function verdictBut(files: Files, but: readonly string[]): string[] {
+  const said = verdict(files).filter((each) => !but.includes(each));
+  return said.length === 0 ? ['PASS'] : said;
+}
+
+export type Model = ReturnType<typeof goldenModel>;
+export type Step = { flow: string; id?: string; in?: string; when?: unknown; on?: Record<string, string> };
+export const steps = (m: Model) => m['scenario-pay']['steps'] as (string | Step)[];
+/** The step of a flow, as a mapping. */
+export const st = (m: Model, flow: string) => steps(m).find((step): step is Step => typeof step === 'object' && step.flow === flow) as Step;
+/** The golden model, changed as a row says. */
+export const changed = (change: (m: Model) => void): Model => {
+  const m = goldenModel();
+  change(m);
+  return m;
+};
+/** Takes a route out of a step; a step left with no route has no `on`, since an empty mapping is a fault. */
+export const unroute = (step: Step, outcome?: string) => {
+  if (outcome !== undefined) delete step.on?.[outcome];
+  if (outcome === undefined || Object.keys(step.on ?? {}).length === 0) delete step.on;
+};
+
+export const RECIPES = fileURLToPath(new URL('../recipes/', import.meta.url));
+export type Expected = { static: string[] } & Record<string, unknown>;
+
+/** The records of a recipe of `recipes`, each of its YAML blocks by id, and what its `expect` block says. */
+export function recipe(name: string): { records: Record<string, Record<string, unknown>>; expected: Expected } {
+  const records: Record<string, Record<string, unknown>> = {};
+  let expected: Expected = { static: [] };
+  for (const [, block] of readFileSync(RECIPES + name, 'utf8').matchAll(/```yaml\n([\s\S]*?)```/g)) {
+    const doc = parse(block as string, { uniqueKeys: true }) as Record<string, unknown>;
+    if ('expect' in doc) expected = doc['expect'] as Expected;
+    else Object.assign(records, doc);
+  }
+  return { records, expected };
+}

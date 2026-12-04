@@ -1,0 +1,191 @@
+/* The styles of bar.tsx: the bar over the diagram of a scenario, with where the reader stands,
+   its lines, the results to take and, at an ending, what it requires and keeps unchanged. */
+
+/* The bar of where the reader stands: the title, a plain sentence, then the results. Its width
+   says whether the results stand two in a row or one under another. */
+.journey-bar {
+  container-type: inline-size;
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  max-height: 60%;
+  padding: var(--space-5) var(--space-7) var(--space-6);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--radius-panel);
+  background: var(--surface-panel);
+  border: 1px solid var(--border-panel);
+}
+.journey-bar-title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-5);
+  min-width: 0;
+  font-size: var(--fs-heading);
+  line-height: var(--lh-heading);
+  font-weight: var(--fw-bold);
+  letter-spacing: -0.02em;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+/* At the end, the small word "Ends" before the ending's sentence; and where the steps are out of
+   sight, the step one stands at among them, as "Step 3 of 6", before the title. */
+.journey-bar-count {
+  flex-shrink: 0;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-semibold);
+  letter-spacing: 0;
+  color: var(--text-quiet);
+}
+.bar-text {
+  max-width: 68ch;
+  margin-top: var(--space-4);
+  font-size: var(--fs-body);
+  line-height: 20px;
+  color: var(--text-body);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.bar-quiet {
+  max-width: 68ch;
+  margin-top: var(--space-3);
+  font-size: var(--fs-caption);
+  line-height: 17px;
+  color: var(--text-quiet);
+  text-wrap: pretty;
+}
+/* The check's problems and the rules broken, under the sentence: each a label, as wide as the
+   label of a fact so that the mark and the word of a problem's kind fit in it, and what follows in
+   the ink of a text, 68 characters wide at the most. */
+.journey-lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+.journey-line {
+  display: flex;
+  gap: var(--space-4);
+  font-size: var(--fs-body);
+  line-height: 19px;
+  color: var(--text-quiet);
+  overflow-wrap: anywhere;
+}
+.journey-label {
+  flex: 0 0 74px;
+  padding-top: var(--space-1);
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-semibold);
+  letter-spacing: 0.03em;
+  color: var(--text-quiet);
+}
+.journey-value {
+  min-width: 0;
+  max-width: 68ch;
+  color: var(--text-body);
+}
+
+/* The results of the step: one button each, in file order, two in a row, of equal weight. Under
+   each, quietly, where it leads; one that cannot happen here is disabled, with why. Each has the
+   fill, the edge and the states of the edged look of a button, from buttons.css, on its own shape:
+   the corner of a card, its two lines. One that cannot happen has no fill and a dashed edge.
+   Where the bar is too narrow for two in a row, they stand one under another. */
+.results {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin-top: var(--space-5);
+}
+@container (width < 440px) {
+  .results {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.result {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-4) var(--space-5) var(--space-4);
+  border-width: 1px;
+  border-radius: var(--radius-card);
+  text-align: left;
+}
+.result:disabled {
+  background: transparent;
+  border-style: dashed;
+  border-color: var(--border-strong);
+}
+.result-caption {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  width: 100%;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-body);
+  color: var(--text-strong);
+}
+.result-caption > span {
+  flex: 1;
+  min-width: 0;
+}
+.result-caption svg {
+  width: 14px;
+  height: 14px;
+  margin-top: var(--space-1);
+  color: var(--text-quiet);
+}
+.result:disabled .result-caption {
+  color: var(--text-quiet);
+}
+.result-lead {
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--text-quiet);
+}
+/* A result that is taken has the selected fill, where the quiet ink would be under 4.5 to one. */
+.result[aria-pressed='true'] .result-lead {
+  color: var(--text-body);
+}
+.result-why {
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--text-quiet);
+}
+
+/* At the end: what it requires and what it keeps unchanged, each a small caption over an aligned list. */
+.end-lists {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  column-gap: var(--space-10);
+  margin-top: var(--space-5);
+}
+.bar-caption {
+  margin-bottom: var(--space-2);
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-semibold);
+  line-height: var(--lh-caption);
+  letter-spacing: 0.03em;
+  color: var(--text-quiet);
+}
+.end-row {
+  display: grid;
+  grid-template-columns: minmax(0, 180px) minmax(0, 1fr) auto;
+  column-gap: var(--space-5);
+  font-size: var(--fs-body);
+  line-height: 19px;
+}
+.end-name {
+  color: var(--text-body);
+  overflow-wrap: anywhere;
+}
+.end-value,
+.end-verdict {
+  color: var(--text-quiet);
+}
+.end-verdict.is-broken {
+  color: var(--danger);
+  font-weight: var(--fw-semibold);
+}

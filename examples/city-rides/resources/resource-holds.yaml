@@ -1,0 +1,4 @@
+name: Card holds
+in: store-db
+kind: table
+description: One row a hold on a card, and how it ended.

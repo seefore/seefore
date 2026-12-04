@@ -1,0 +1,108 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "from": {
+      "type": "string",
+      "maxLength": 80,
+      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+      "description": "The id of the one that acts: a person, a system, an app, a store or a component."
+    },
+    "to": {
+      "type": "string",
+      "maxLength": 80,
+      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+      "description": "The id of the one acted on: a person, a system, an app, a store, a component or a resource."
+    },
+    "via": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+          "description": "The ids of the systems, apps or components it passes, nearest to `from` first."
+        },
+        {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 80,
+            "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+            "description": "The ids of the systems, apps or components it passes, nearest to `from` first."
+          }
+        }
+      ],
+      "description": "The ids of the systems, apps or components it passes, nearest to `from` first."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "The label of its arrow, verb first."
+    },
+    "access": {
+      "type": "string",
+      "enum": [
+        "read",
+        "write",
+        "read-write"
+      ],
+      "description": "What it does to a store or a resource: read, write or read-write."
+    },
+    "technology": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+          "description": "The ids of the records of technologies/ it is built with, or the protocol it carries."
+        },
+        {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 80,
+            "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+            "description": "The ids of the records of technologies/ it is built with, or the protocol it carries."
+          }
+        }
+      ],
+      "description": "The ids of the records of technologies/ it is built with, or the protocol it carries."
+    },
+    "data": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+          "description": "The ids of the Data it accepts, either way; left out, any."
+        },
+        {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 80,
+            "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+            "description": "The ids of the Data it accepts, either way; left out, any."
+          }
+        }
+      ],
+      "description": "The ids of the Data it accepts, either way; left out, any."
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000,
+      "description": "What it is, in 1 to 2,000 characters. Its first sentence says what the thing is."
+    }
+  },
+  "required": [
+    "from",
+    "to"
+  ],
+  "additionalProperties": false,
+  "description": "One thing acting on another along one route (C4 Relationship)."
+}

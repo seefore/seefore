@@ -1,0 +1,1074 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "shape",
+          "description": "The kind of rule: shape, way, place, state, end. Its other keys are those of its kind."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The rule as one sentence."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "What it is, in 1 to 2,000 characters. Its first sentence says what the thing is."
+        },
+        "never": {
+          "description": "Nothing it chooses may be in the model.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema4"
+            }
+          ]
+        },
+        "each": {
+          "description": "Each record it chooses must match `must`; with `must`, in place of `never`.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema4"
+            }
+          ]
+        },
+        "must": {
+          "description": "What each record `each` chooses must match.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/__schema4"
+            }
+          ]
+        },
+        "debt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 80,
+              "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+              "description": "The ids of the records that break the rule and stand for now: of the kind its kind names."
+            },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 80,
+                "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+                "description": "The ids of the records that break the rule and stand for now: of the kind its kind names."
+              }
+            }
+          ],
+          "description": "The ids of the records that break the rule and stand for now: of the kind its kind names."
+        }
+      },
+      "required": [
+        "kind",
+        "name"
+      ],
+      "additionalProperties": false,
+      "description": "Nothing a selector chooses is in the model, or each record one chooses matches a second."
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "way",
+          "description": "The kind of rule: shape, way, place, state, end. Its other keys are those of its kind."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The rule as one sentence."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "What it is, in 1 to 2,000 characters. Its first sentence says what the thing is."
+        },
+        "from": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "$ref": "#/definitions/__schema5"
+            }
+          ],
+          "description": "Where a way starts; left out, any thing. One end at least is named."
+        },
+        "to": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "$ref": "#/definitions/__schema5"
+            }
+          ],
+          "description": "Where a way ends; left out, any thing."
+        },
+        "through": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "$ref": "#/definitions/__schema5"
+            }
+          ],
+          "description": "The demand: each such way passes one of these."
+        },
+        "never": {
+          "type": "boolean",
+          "const": true,
+          "description": "Or the demand `true`: there is no such way."
+        },
+        "debt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 80,
+              "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+              "description": "The ids of the records that break the rule and stand for now: of the kind its kind names."
+            },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 80,
+                "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+                "description": "The ids of the records that break the rule and stand for now: of the kind its kind names."
+              }
+            }
+          ],
+          "description": "The ids of the records that break the rule and stand for now: of the kind its kind names."
+        }
+      },
+      "required": [
+        "kind",
+        "name"
+      ],
+      "additionalProperties": false,
+      "description": "No way leads from what `from` picks to what `to` picks, or each such way passes `through`."
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "place",
+          "description": "The kind of rule: shape, way, place, state, end. Its other keys are those of its kind."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The rule as one sentence."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "What it is, in 1 to 2,000 characters. Its first sentence says what the thing is."
+        },
+        "data": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ],
+          "description": "The ids of the Data it is about; left out, anything that arrives."
+        },
+        "at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ],
+          "description": "The places, of one kind: apps, systems, components, stores, resources or connections."
+        },
+        "outside": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ],
+          "description": "Or: every place of that kind that is none of these, nor inside one."
+        },
+        "by": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "send",
+                "create",
+                "read",
+                "update",
+                "delete"
+              ]
+            },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "send",
+                  "create",
+                  "read",
+                  "update",
+                  "delete"
+                ]
+              }
+            }
+          ],
+          "description": "Only these verbs: send, create, read, update, delete."
+        },
+        "must": {
+          "anyOf": [
+            {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  ]
+                }
+              },
+              "description": "A state map: Data id to group to a tag, a list of tags (any of them), or `unset`."
+            },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "minItems": 1,
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    ]
+                  }
+                },
+                "description": "A state map: Data id to group to a tag, a list of tags (any of them), or `unset`."
+              }
+            }
+          ],
+          "description": "The demand: a state map that must hold on arrival, or a list of them, any of which."
+        },
+        "never": {
+          "type": "boolean",
+          "const": true,
+          "description": "Or the demand `true`: the thing may not be there at all."
+        },
+        "debt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 80,
+              "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+              "description": "The ids of the records that break the rule and stand for now: of the kind its kind names."
+            },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 80,
+                "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+                "description": "The ids of the records that break the rule and stand for now: of the kind its kind names."
+              }
+            }
+          ],
+          "description": "The ids of the records that break the rule and stand for now: of the kind its kind names."
+        }
+      },
+      "required": [
+        "kind",
+        "name"
+      ],
+      "additionalProperties": false,
+      "description": "A thing arrives at a place, or outside it, only in a state that `must` allows, or never."
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "state",
+          "description": "The kind of rule: shape, way, place, state, end. Its other keys are those of its kind."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The rule as one sentence."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "What it is, in 1 to 2,000 characters. Its first sentence says what the thing is."
+        },
+        "change": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The fact, as `{<data id>: <group>}`."
+        },
+        "to": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 40,
+              "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+            },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 40,
+                "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+              }
+            }
+          ],
+          "description": "Only changes to these tags of the group."
+        },
+        "at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ],
+          "description": "Only changes that happen here: apps, systems, components, stores, resources or connections. In a store a fact changes only by a write that ends `ok`."
+        },
+        "outside": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ],
+          "description": "Or: only changes that happen nowhere here."
+        },
+        "after": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "minItems": 1,
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ]
+            }
+          },
+          "description": "Only once this state map has held."
+        },
+        "must": {
+          "anyOf": [
+            {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  ]
+                }
+              },
+              "description": "A state map: Data id to group to a tag, a list of tags (any of them), or `unset`."
+            },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "minItems": 1,
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    ]
+                  }
+                },
+                "description": "A state map: Data id to group to a tag, a list of tags (any of them), or `unset`."
+              }
+            }
+          ],
+          "description": "The demand: a state map that must hold just before the change, or a list of them."
+        },
+        "never": {
+          "type": "boolean",
+          "const": true,
+          "description": "Or the demand `true`: such a change may not happen."
+        },
+        "debt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 80,
+              "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+              "description": "The ids of the records that break the rule and stand for now: of the kind its kind names."
+            },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 80,
+                "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+                "description": "The ids of the records that break the rule and stand for now: of the kind its kind names."
+              }
+            }
+          ],
+          "description": "The ids of the records that break the rule and stand for now: of the kind its kind names."
+        }
+      },
+      "required": [
+        "kind",
+        "name",
+        "change"
+      ],
+      "additionalProperties": false,
+      "description": "A fact changes only while `must` holds, or never: to these tags, at that place, after that."
+    },
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "end",
+          "description": "The kind of rule: shape, way, place, state, end. Its other keys are those of its kind."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The rule as one sentence."
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000,
+          "description": "What it is, in 1 to 2,000 characters. Its first sentence says what the thing is."
+        },
+        "after": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "minItems": 1,
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ]
+            }
+          },
+          "description": "Only journeys in which this state map has held."
+        },
+        "must": {
+          "anyOf": [
+            {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  ]
+                }
+              },
+              "description": "A state map: Data id to group to a tag, a list of tags (any of them), or `unset`."
+            },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "minItems": 1,
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    ]
+                  }
+                },
+                "description": "A state map: Data id to group to a tag, a list of tags (any of them), or `unset`."
+              }
+            }
+          ],
+          "description": "The demand: a state map that must hold at the ending, or a list of them."
+        },
+        "debt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 80,
+              "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+              "description": "The ids of the records that break the rule and stand for now: of the kind its kind names."
+            },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 80,
+                "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+                "description": "The ids of the records that break the rule and stand for now: of the kind its kind names."
+              }
+            }
+          ],
+          "description": "The ids of the records that break the rule and stand for now: of the kind its kind names."
+        }
+      },
+      "required": [
+        "kind",
+        "name",
+        "must"
+      ],
+      "additionalProperties": false,
+      "description": "No journey ends at an ending its scenario declares unless `must` holds there."
+    }
+  ],
+  "description": "One sentence a team holds the model to, with what the check needs to judge it.",
+  "definitions": {
+    "__schema0": {
+      "description": "What the selector given here does not choose.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/__schema4"
+        }
+      ]
+    },
+    "__schema1": {
+      "description": "A connection whose `from` it chooses.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/__schema4"
+        }
+      ]
+    },
+    "__schema2": {
+      "description": "A connection whose `to` it chooses.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/__schema4"
+        }
+      ]
+    },
+    "__schema3": {
+      "anyOf": [
+        {
+          "type": "string",
+          "enum": [
+            "any",
+            "none"
+          ]
+        },
+        {
+          "$ref": "#/definitions/__schema4"
+        }
+      ],
+      "description": "A connection with such a hop; or `any`, `none`."
+    },
+    "__schema4": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ],
+          "description": "This record, or one of these."
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "people",
+                "systems",
+                "apps",
+                "components",
+                "stores",
+                "resources",
+                "connections",
+                "service",
+                "worker",
+                "proxy",
+                "browser",
+                "mobile",
+                "desktop",
+                "cli",
+                "function",
+                "job",
+                "database",
+                "kv",
+                "broker",
+                "files",
+                "search",
+                "table",
+                "topic",
+                "stream",
+                "queue",
+                "keyspace",
+                "lock",
+                "blob",
+                "index"
+              ]
+            },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "people",
+                  "systems",
+                  "apps",
+                  "components",
+                  "stores",
+                  "resources",
+                  "connections",
+                  "service",
+                  "worker",
+                  "proxy",
+                  "browser",
+                  "mobile",
+                  "desktop",
+                  "cli",
+                  "function",
+                  "job",
+                  "database",
+                  "kv",
+                  "broker",
+                  "files",
+                  "search",
+                  "table",
+                  "topic",
+                  "stream",
+                  "queue",
+                  "keyspace",
+                  "lock",
+                  "blob",
+                  "index"
+                ]
+              }
+            }
+          ],
+          "description": "A folder, as `apps` or `people`, or a record's own kind, as `service` or `table`."
+        },
+        "within": {
+          "type": "string",
+          "description": "This thing, and everything in it at any depth."
+        },
+        "not": {
+          "$ref": "#/definitions/__schema0"
+        },
+        "external": {
+          "type": "boolean",
+          "description": "`true`: an outside system, or a thing in one; `false`: a thing of ours."
+        },
+        "technology": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ],
+          "description": "A thing or a connection with one of these technologies; or `any`, `none`."
+        },
+        "access": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "read",
+                "write",
+                "read-write",
+                "any",
+                "none"
+              ]
+            },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "read",
+                  "write",
+                  "read-write",
+                  "any",
+                  "none"
+                ]
+              }
+            }
+          ],
+          "description": "A connection with this access; or `any`, `none`."
+        },
+        "from": {
+          "$ref": "#/definitions/__schema1"
+        },
+        "to": {
+          "$ref": "#/definitions/__schema2"
+        },
+        "via": {
+          "$ref": "#/definitions/__schema3"
+        },
+        "data": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ],
+          "description": "A connection that can carry this Data: it lists it, or lists none; or `any`, `none`."
+        },
+        "connection": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "any",
+                "none"
+              ]
+            },
+            {
+              "$ref": "#/definitions/__schema4"
+            }
+          ],
+          "description": "A thing at the open end of a connection it chooses; or `any`, `none`: a thing with a connection at it, or with none."
+        }
+      },
+      "additionalProperties": false,
+      "description": "A selector: every key given must hold; a list means any of its items."
+    },
+    "__schema5": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          ],
+          "description": "This thing, or one of these."
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "people",
+                "systems",
+                "apps",
+                "components",
+                "stores",
+                "resources",
+                "connections",
+                "service",
+                "worker",
+                "proxy",
+                "browser",
+                "mobile",
+                "desktop",
+                "cli",
+                "function",
+                "job",
+                "database",
+                "kv",
+                "broker",
+                "files",
+                "search",
+                "table",
+                "topic",
+                "stream",
+                "queue",
+                "keyspace",
+                "lock",
+                "blob",
+                "index"
+              ]
+            },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "people",
+                  "systems",
+                  "apps",
+                  "components",
+                  "stores",
+                  "resources",
+                  "connections",
+                  "service",
+                  "worker",
+                  "proxy",
+                  "browser",
+                  "mobile",
+                  "desktop",
+                  "cli",
+                  "function",
+                  "job",
+                  "database",
+                  "kv",
+                  "broker",
+                  "files",
+                  "search",
+                  "table",
+                  "topic",
+                  "stream",
+                  "queue",
+                  "keyspace",
+                  "lock",
+                  "blob",
+                  "index"
+                ]
+              }
+            }
+          ],
+          "description": "A folder, as `apps` or `people`, or a thing's own kind, as `service` or `table`."
+        },
+        "within": {
+          "type": "string",
+          "description": "This thing, and everything in it at any depth."
+        },
+        "not": {
+          "$ref": "#/definitions/__schema6"
+        },
+        "external": {
+          "type": "boolean",
+          "description": "`true`: an outside system, or a thing in one; `false`: a thing of ours."
+        }
+      },
+      "additionalProperties": false,
+      "description": "A pick: an id, a list of ids, or a selector of `id`, `kind`, `within`, `not` and `external` alone."
+    },
+    "__schema6": {
+      "description": "What the pick given here does not choose, and all that is in it.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/__schema5"
+        }
+      ]
+    }
+  }
+}

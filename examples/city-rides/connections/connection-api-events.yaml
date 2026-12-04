@@ -1,0 +1,8 @@
+from: app-api
+to: resource-ride-events
+name: Puts ride events on
+access: write
+data:
+  - data-event
+  - data-ride
+  - data-hold

@@ -1,0 +1,5 @@
+must: A hold on a card is charged or released within seven days.
+why: Banks drop a hold after seven days, and the fare can then no longer be taken from it.
+about:
+  - app-billing
+  - data-hold

@@ -1,0 +1,81 @@
+/* The styles of titles.tsx: the large title a list opens with, the title row of one record, and
+   the way back in the top bar. */
+
+.large-title {
+  margin: 0 0 var(--space-7);
+  padding: 0 var(--space-2);
+  font-size: var(--fs-page-title);
+  line-height: var(--lh-page-title);
+  font-weight: var(--fw-bold);
+  letter-spacing: -0.03em;
+  color: var(--text-strong);
+}
+
+/* The way back, in the top bar: a pill as tall as the choice of depth. */
+.breadcrumb {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  height: 38px;
+  padding: 0 var(--space-5);
+  border-radius: var(--radius-button);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-raised);
+  font-size: var(--fs-body);
+  font-weight: var(--fw-medium);
+  white-space: nowrap;
+}
+.breadcrumb a {
+  flex-shrink: 0;
+  color: var(--text-quiet);
+}
+.breadcrumb a:hover {
+  color: var(--text-strong);
+}
+.breadcrumb-gap {
+  color: var(--line-faint);
+}
+.breadcrumb-here {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: var(--fw-semibold);
+  color: var(--text-strong);
+}
+
+/* A record's title: the tile of its kind, small, centred on the first line of the name; the name
+   at the size of a title, in a column of its own where it wraps; and its marks at the size of the
+   body, on the baseline of the name's last line, after its last word. The last word and the marks
+   keep together: where they do not fit, they go to the next line as one. */
+.record-title {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-5);
+  margin: 0 0 var(--space-7);
+  padding: 0 var(--space-2);
+}
+.record-tile {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: var(--lh-title);
+}
+.record-heading {
+  min-width: 0;
+  font-size: var(--fs-title);
+  line-height: var(--lh-title);
+}
+.record-name {
+  display: inline;
+  font-weight: var(--fw-bold);
+  letter-spacing: -0.02em;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+.record-marks {
+  margin-left: var(--space-5);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  white-space: nowrap;
+}

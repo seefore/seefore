@@ -1,0 +1,406 @@
+/* The styles of records.tsx: a list of sentences, the states of a Data, a state map in words, the
+   outcomes of a flow with what a change does to each, a rule as written, the records a change
+   writes with their values, and the points of the review of a change, in rows that open. */
+
+/* A list of sentences, plain. */
+.plain-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: 68ch;
+  font-size: var(--fs-body);
+  line-height: 1.5;
+  color: var(--text-body);
+}
+
+/* The states of a Data: a panel for each group, a row for each tag with the flows that set it,
+   the tag in a column of its own and a line between each two rows. */
+.states {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: var(--space-5);
+}
+.states-name {
+  padding: var(--space-5) var(--space-6) 0;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-semibold);
+  color: var(--text-strong);
+}
+.state-tags {
+  display: flex;
+  flex-direction: column;
+}
+.state-tags > div {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr);
+  gap: var(--space-5);
+  align-items: baseline;
+  margin-left: var(--space-7);
+  padding: var(--space-5) var(--space-7) var(--space-5) 0;
+}
+.state-tags > div + div {
+  border-top: var(--divider);
+}
+.state-tags dt {
+  font-size: var(--fs-body);
+  color: var(--text-quiet);
+}
+.state-tags dd {
+  font-size: var(--fs-body);
+  line-height: 1.5;
+  color: var(--text-body);
+  overflow-wrap: anywhere;
+}
+
+/* A state map in words: each Data, its group and its tags. */
+.state-words {
+  overflow-wrap: anywhere;
+}
+
+/* The outcomes of a flow: its name and, quiet after it, its id; then when it can happen and what it sets. */
+.outcomes {
+  display: flex;
+  flex-direction: column;
+}
+.outcome {
+  padding: var(--space-5) var(--space-6);
+}
+.outcome + .outcome {
+  border-top: 1px solid var(--border-hairline);
+}
+.outcome-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-4);
+  font-size: var(--fs-body);
+  font-weight: var(--fw-medium);
+  color: var(--text-strong);
+}
+.outcome-id {
+  font-size: var(--fs-caption);
+  color: var(--text-quiet);
+}
+/* What a change does to an outcome, at the right end of its head; the name of one it takes out
+   is struck through, in the quiet ink. */
+.outcome-mark {
+  margin-left: auto;
+  font-weight: var(--fw-regular);
+}
+.outcome-struck {
+  color: var(--text-quiet);
+  text-decoration: line-through;
+}
+.outcome-line {
+  margin-top: var(--space-2);
+  font-size: var(--fs-body);
+  line-height: 1.5;
+  color: var(--text-body);
+}
+.outcome-label,
+.point-label {
+  display: inline-block;
+  min-width: 52px;
+  margin-right: var(--space-4);
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-semibold);
+  letter-spacing: 0.03em;
+  color: var(--text-quiet);
+}
+
+/* A rule as its file writes it. */
+.rule-text {
+  font-size: var(--fs-body);
+  line-height: 1.6;
+  color: var(--text-body);
+  white-space: pre-wrap;
+}
+
+/* The records a change writes. Over them, a quiet line where there is one; the quiet button that
+   opens or closes them all is on the line of the section's head. Then a row each in one panel, a
+   hairline between two: a chevron where the row opens, the mark and its word, then the name and
+   the path. The chevron and the column of the mark are as wide as the chevron and the widest word,
+   so that the names stand in line; the gutter is where the plus of an entry put in hangs. */
+.written {
+  --written-chevron: 16px;
+  --written-mark: 84px;
+  --written-gutter: 2ch;
+}
+.written-note {
+  padding: 0 var(--space-7) var(--space-4);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  color: var(--text-quiet);
+}
+.button.written-all {
+  color: var(--text-quiet);
+}
+.written-row + .written-row {
+  border-top: var(--divider);
+}
+.written-head {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--space-4);
+  align-items: baseline;
+  min-height: 44px;
+  padding: var(--space-4) var(--space-6);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+}
+.written-opens > .written-head:hover {
+  background: var(--surface-hover);
+}
+.written-toggle {
+  display: grid;
+  grid-template-columns: var(--written-chevron) var(--written-mark);
+  column-gap: var(--space-4);
+  align-items: baseline;
+  text-align: left;
+}
+/* The whole row answers a click: the button stretches over it, under the link of the name, and
+   the ring of the focus goes round the row. */
+button.written-toggle::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+button.written-toggle:focus-visible {
+  outline: none;
+}
+button.written-toggle:focus-visible::after {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: -3px;
+}
+/* At the top of the panel, and at its foot while the last row is closed, the ring is as round as
+   the panel's corners. */
+.written-row:first-child button.written-toggle::after {
+  border-top-left-radius: var(--radius-panel);
+  border-top-right-radius: var(--radius-panel);
+}
+.written-row:last-child:not(.written-open) button.written-toggle::after {
+  border-bottom-left-radius: var(--radius-panel);
+  border-bottom-right-radius: var(--radius-panel);
+}
+.written-chevron {
+  align-self: center;
+  width: 16px;
+  height: 16px;
+  color: var(--text-quiet);
+  transition: transform var(--duration-fast) var(--ease);
+}
+.written-toggle:not(button) .written-chevron {
+  visibility: hidden;
+}
+.written-open .written-chevron {
+  transform: rotate(90deg);
+}
+.written-sign {
+  margin-right: var(--space-3);
+  font-family: var(--font-mono);
+}
+.written-what {
+  overflow-wrap: anywhere;
+}
+.written-name {
+  font-weight: var(--fw-medium);
+  color: var(--text-strong);
+}
+.written-name a {
+  position: relative;
+  z-index: 1;
+}
+.written-name.written-struck {
+  color: var(--text-quiet);
+  text-decoration: line-through;
+}
+
+/* What a row shows, opened: under its name, in line with it. */
+.written-body {
+  padding: 0 var(--space-6) var(--space-6) calc(var(--space-6) + var(--written-chevron) + var(--written-mark) + 2 * var(--space-4));
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  color: var(--text-body);
+}
+
+/* A key that is updated: its name, then the value before, struck through in the quiet ink, and
+   under it the value now. A list or a map: its entries, each as its file writes it in the mono
+   type, quiet where it is as before, struck where it is gone, a plus hanging in the gutter before
+   one put in, and the line that says how many are as before. Only the words of a line are struck,
+   not its indent. */
+.written-keys {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+.written-key {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: 68ch;
+}
+.written-key-name {
+  margin-bottom: var(--space-1);
+}
+.written-was,
+.written-now {
+  display: block;
+  text-decoration: none;
+}
+.written-was {
+  color: var(--text-quiet);
+}
+.written-now {
+  color: var(--text-body);
+}
+.written-strike {
+  text-decoration: line-through;
+}
+.written-text {
+  white-space: pre-line;
+  text-wrap: pretty;
+}
+.written-yaml,
+.written-entry,
+.written-lines {
+  font-size: var(--fs-code-mark);
+  line-height: var(--lh-body);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.written-yaml,
+.written-entry {
+  display: block;
+}
+.written-line {
+  display: block;
+}
+.written-context,
+.written-as-before {
+  color: var(--text-quiet);
+}
+.written-entries {
+  display: grid;
+  grid-template-columns: var(--written-gutter) minmax(0, 1fr);
+  row-gap: var(--space-2);
+  margin-left: calc(-1 * var(--written-gutter));
+}
+.written-entries > * {
+  grid-column: 2;
+}
+.written-entries > .written-plus {
+  grid-column: 1;
+  font-size: var(--fs-code-mark);
+  line-height: var(--lh-body);
+  color: var(--text-quiet);
+}
+.written-unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A record added or removed: its lines as its file writes them, in the mono type, quiet where it
+   is removed, and the button that shows the lines that are cut. */
+.written-file {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+}
+.written-gone {
+  color: var(--text-quiet);
+}
+
+/* The points of a review, as the records a change writes, with the same quiet button at the head
+   that opens or closes them all: over the rows, what stands there, as problems; then a row each in
+   one panel, a hairline between two. The whole head of a row is the
+   button that opens it: a chevron where it has anything to say, the point's name, and its marks at
+   the right. The ring of the focus goes round the row inside it, as round as the panel at its
+   corners. Opened, what the point says stands under its name, in line with it: where to look, the
+   finding, what closes it, and its thread. */
+.points {
+  --point-chevron: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-related);
+}
+.point-row + .point-row {
+  border-top: var(--divider);
+}
+.point-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-4) var(--space-6);
+  text-align: left;
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+}
+button.point-toggle:hover {
+  background: var(--surface-hover);
+}
+button.point-toggle:focus-visible {
+  outline-offset: -3px;
+}
+.point-row:first-child > .point-toggle {
+  border-top-left-radius: var(--radius-panel);
+  border-top-right-radius: var(--radius-panel);
+}
+.point-row:last-child:not(.point-open) > .point-toggle {
+  border-bottom-left-radius: var(--radius-panel);
+  border-bottom-right-radius: var(--radius-panel);
+}
+.point-chevron {
+  flex-shrink: 0;
+  width: var(--point-chevron);
+  height: var(--point-chevron);
+  color: var(--text-quiet);
+  transition: transform var(--duration-fast) var(--ease);
+}
+.point-toggle:not(button) .point-chevron {
+  visibility: hidden;
+}
+.point-open .point-chevron {
+  transform: rotate(90deg);
+}
+.point-name {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-semibold);
+  color: var(--text-strong);
+}
+.point-body {
+  padding: 0 var(--space-6) var(--space-6) calc(var(--space-6) + var(--point-chevron) + var(--space-4));
+}
+.point p + p,
+.point p + ol {
+  margin-top: var(--space-4);
+}
+.point-about {
+  font-size: var(--fs-body);
+  color: var(--text-quiet);
+}
+.point-line {
+  max-width: 68ch;
+  font-size: var(--fs-body);
+  line-height: 1.5;
+  color: var(--text-body);
+}
+.point-thread {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: 68ch;
+  padding-left: var(--space-5);
+  border-left: 1px solid var(--border-strong);
+  font-size: var(--fs-body);
+  line-height: 1.5;
+  color: var(--text-quiet);
+}

@@ -1,0 +1,4 @@
+name: Say the rider is picked up
+at: app-driver
+send: connection-driver-app-api
+data: data-ride

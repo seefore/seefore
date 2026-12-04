@@ -1,0 +1,13 @@
+name: Mark the ride finished
+at: app-api
+update: connection-api-rides
+data: data-ride
+outcomes:
+  ok:
+    name: The ride is finished
+    when:
+      data-ride:
+        status: started
+    set:
+      data-ride:
+        status: finished

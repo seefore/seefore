@@ -1,0 +1,73 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "What people call it: one line of 1 to 100 characters."
+    },
+    "in": {
+      "type": "string",
+      "maxLength": 80,
+      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+      "description": "The id of the system it is in."
+    },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "service",
+        "worker",
+        "proxy",
+        "browser",
+        "mobile",
+        "desktop",
+        "cli",
+        "function",
+        "job"
+      ],
+      "description": "How it runs: service, worker, proxy, browser, mobile, desktop, cli, function, job."
+    },
+    "technology": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+          "description": "The ids of the records of technologies/ it is built with, or the protocol it carries."
+        },
+        {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 80,
+            "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+            "description": "The ids of the records of technologies/ it is built with, or the protocol it carries."
+          }
+        }
+      ],
+      "description": "The ids of the records of technologies/ it is built with, or the protocol it carries."
+    },
+    "repository": {
+      "type": "string",
+      "maxLength": 80,
+      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+      "description": "The id of the record of repositories/ that holds its code."
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 2000,
+      "description": "What it is, in 1 to 2,000 characters. Its first sentence says what the thing is."
+    }
+  },
+  "required": [
+    "name",
+    "in",
+    "kind"
+  ],
+  "additionalProperties": false,
+  "description": "A unit that runs, deployed or scaled apart from the rest (C4 Container)."
+}
