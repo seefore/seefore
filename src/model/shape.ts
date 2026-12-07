@@ -245,10 +245,17 @@ const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seven
 /** What an item of a list is called, by the key that holds the list: an id, unless the key holds something else. */
 const itemOf = (path: Path): string => {
   const key = path[path.length - 1];
-  return (typeof key === 'string' ? ITEMS[key] : undefined) ?? 'id';
+  return (typeof key === 'string' ? (ITEMS[key] ?? (STATE_MAPS.has(key) ? 'state map' : undefined)) : undefined) ?? 'id';
 };
 
 const ITEMS: Record<string, string> = { steps: 'step', comments: 'line', given: 'line', assumed: 'line', about: 'address', trigger: 'trigger', init: 'case' };
+
+/**
+ * The lists of state maps, any of which may hold: the `require` of an ending and the `must` of a
+ * rule. An item of one is a state map, and is named in its list, "the second state map in
+ * `ends.stopped.require`", so that the ending it is of stays said.
+ */
+const STATE_MAPS: ReadonlySet<string> = new Set(['require', 'must']);
 
 /** An item of a list in words: "the third step", or "step 12" past the tenth. */
 function nth(index: number, item: string): string {
@@ -258,7 +265,7 @@ function nth(index: number, item: string): string {
 
 /**
  * How a path is shown in a message: `name`, or "the second id in `technology`" for an item of a
- * list. Past the tenth an item is named by its number, as in "id 11 in `technology`". Inside an
+ * list, a state map in a list of them. Past the tenth an item is named by its number, as in "id 11 in `technology`". Inside an
  * item of such a list, the value is named as people say it: "`flow` of the third step", "the
  * second line of `comments` of the first point". It starts in lowercase; `capital` makes it start a sentence.
  */
@@ -272,7 +279,7 @@ export function label(path: Path): string {
   const last = path[path.length - 1];
   if (typeof last !== 'number') return quote(dotted(path));
   const list = quote(dotted(path.slice(0, -1)));
-  return `${nth(last, 'id')} in ${list}`;
+  return `${nth(last, itemOf(path.slice(0, -1)))} in ${list}`;
 }
 
 /** A path as a program writes it, and as the rules name a field: `trigger.by`, `via[2]`, `steps[2].flow`. */

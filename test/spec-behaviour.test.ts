@@ -404,6 +404,10 @@ test('scenario: an ending whose `require` is a list of state maps, any of which 
   scenarioEach(['ERROR: state-ref'], frozen);
   expect(read(frozen).problems.find((problem) => problem.rule === 'state-ref')?.message).toBe('`ends.stopped.require[1]`: `data-card` has no group `kind`. Its groups are `status`.');
   scenarioEach(['ERROR: list-unique'], ending([active, active]));
+  // An item of the list is a state map, and is called one, in the ending it is of.
+  const said = (require: unknown) => read(ending(require)).problems.filter((problem) => problem.severity === 'error').map((problem) => `${problem.rule}: ${problem.message}`);
+  expect(said([active, active])).toEqual(['list-unique: The second state map in `ends.stopped.require` is the same as an item before it. Keep one.']);
+  expect(said([active, 'data-card'])).toEqual(['state-ref: The second state map in `ends.stopped.require` must be a mapping, but this is text.']);
 });
 
 // ---- 03-enter.md: a step that enters a scenario, and `hidden`

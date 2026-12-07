@@ -534,8 +534,12 @@ test('the path to `stopped` says each fact the list asks, with the map it stands
     { fact: 'data-voucher.status', wants: ['released'], is: 'unset', holds: false, way: 1 },
     { fact: 'data-payment.status', wants: ['declined'], is: 'unset', holds: false, way: 1 },
   ]);
-  // One state map says no `way`.
-  expect(follow(courseIn(read(goldenModel()), 'scenario-pay'), 0, ['ok', 'ok', 'ok', 'ok', 'ok']).end?.require).toEqual([{ fact: 'data-voucher.status', wants: ['burned'], is: 'burned', holds: true }]);
+  // One state map says no `way`, and neither does a list of one: it is that map, and the page says "Requires", not "Requires any of".
+  const burned = [{ fact: 'data-voucher.status', wants: ['burned'], is: 'burned', holds: true }];
+  expect(follow(courseIn(read(goldenModel()), 'scenario-pay'), 0, ['ok', 'ok', 'ok', 'ok', 'ok']).end?.require).toEqual(burned);
+  const one = changed((m) => ((ends(m)['paid'] as Record<string, unknown>)['require'] = [{ 'data-voucher': { status: 'burned' } }]));
+  expect(walkVerdict(one)).toEqual(['PASS']);
+  expect(follow(courseIn(read(one), 'scenario-pay'), 0, ['ok', 'ok', 'ok', 'ok', 'ok']).end?.require).toEqual(burned);
 });
 
 test('`stopped` with `unchanged` the voucher: run-changed, reached after `restore`', () => {

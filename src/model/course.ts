@@ -576,16 +576,16 @@ export function requireHolds(asks: readonly Asked[]): boolean {
 }
 
 /**
- * What an ending asks of a journey that reaches it: each fact of its `require`, of a list each
- * with the map it stands in, and for each Data of its `unchanged` whether every fact of it is as
- * it was at the start. `ends` are the endings it is among: of a scenario entered, whose start is
- * where the journey entered it.
+ * What an ending asks of a journey that reaches it: each fact of its `require`, of a list of two
+ * maps or more each with the map it stands in, and for each Data of its `unchanged` whether every
+ * fact of it is as it was at the start. A list of one map is that map. `ends` are the endings it
+ * is among: of a scenario entered, whose start is where the journey entered it.
  */
 export function endTests(c: Course, ending: string, state: State, start: State, ends: Record<string, unknown> = c.ends): { require: Asked[]; unchanged: { data: string; holds: boolean }[] } {
   const declared = isMap(ends[ending]) ? ends[ending] : {};
-  const required = declared['require'];
+  const maps = list(declared['require']);
   return {
-    require: Array.isArray(required) ? required.flatMap((map, way) => asked(state, map).map((each) => ({ ...each, way }))) : asked(state, required),
+    require: maps.length > 1 ? maps.flatMap((map, way) => asked(state, map).map((each) => ({ ...each, way }))) : asked(state, maps[0]),
     unchanged: strings(declared['unchanged']).map((data) => ({ data, holds: !c.names.some((name) => name.split('.')[0] === data && state[name] !== start[name]) })),
   };
 }

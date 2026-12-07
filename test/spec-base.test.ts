@@ -101,6 +101,9 @@ test('`to: [burned, burned]` or `by: [read, read]` in a rule; a `trigger`, an `i
   const both = { 'data-voucher': { status: 'locked' }, 'data-card': { status: 'active' } };
   const turned = { 'data-card': { status: 'active' }, 'data-voucher': { status: 'locked' } };
   expect(rule({ kind: 'state', change: { 'data-voucher': 'status' }, to: 'burned', must: [both, turned] })).toEqual(['ERROR: list-unique']);
+  // It is called what it is, a state map, as in the `require` of an ending.
+  const twice = read({ ...goldenModel(), 'rule-a': { name: 'A rule', kind: 'state', change: { 'data-voucher': 'status' }, to: 'burned', must: [both, turned] } }).problems.find((problem) => problem.rule === 'list-unique');
+  expect(twice?.message).toBe('The second state map in `must` is the same as an item before it. Keep one.');
   const trigger = scenario((s) => (s['trigger'] = [s['trigger'], s['trigger']]));
   expect(verdict(trigger)).toEqual(['ERROR: list-unique']);
   // So too the `require` of an ending, a list of state maps.
