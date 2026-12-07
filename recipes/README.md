@@ -45,6 +45,7 @@ Some recipes hold a second scenario that makes the mistake the recipe guards aga
 | [a-code-sent-back.md](a-code-sent-back.md) | A journey that waits for a person to act, who may never come back |
 | [a-change-on-their-side.md](a-change-on-their-side.md) | An outside system that changes a thing on its side and calls back, and the shop that asks it when the call back is lost |
 | [the-client-is-an-app.md](the-client-is-an-app.md) | A page or a phone app that calls the server and uploads straight into a store |
+| [a-part-the-model-lacks.md](a-part-the-model-lacks.md) | A journey that passes a part the model does not hold, stopped there and told as unfinished |
 
 ## Said to be impossible, and how it is said
 
@@ -62,6 +63,7 @@ Much of what looks like a lack of the format is a way of writing that was not fo
 | Each status of a payment provider | One result for each status | [a-change-on-their-side.md](a-change-on-their-side.md) |
 | The far part did the work, and its answer was lost | A result of its own, which sets what the far part did and not what the caller knows | [work-done-and-the-answer-lost.md](work-done-and-the-answer-lost.md) |
 | A store and its cache, written in one request | Two flows, and an ending for the half that nobody handles | [a-store-and-its-cache.md](a-store-and-its-cache.md) |
+| A journey that passes a part the model does not hold | That is a lack of the model, not of the format. The journey stops before that part at `review`, and its description names the part, until the part is added. | [a-part-the-model-lacks.md](a-part-the-model-lacks.md) |
 
 ## What seefore leaves out
 

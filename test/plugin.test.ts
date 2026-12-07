@@ -176,6 +176,20 @@ test('the flows skill says both ways to take a job off a queue, as the recipe sh
   expect(await readFile(root('recipes/a-crash-after-taking-a-job.md'), 'utf8')).toContain('takes the job with a `read`, does the work, and only then takes it off with a `delete`');
 });
 
+test('the flows skill stops a journey before a part the model lacks, at `review` and with the part named in the scenario, as a recipe does; it writes no part unasked, and goes on once the part is there', async () => {
+  const flows = (await readFile(root('plugin/skills/flows/SKILL.md'), 'utf8')).replace(/\s+/g, ' ');
+  expect(flows).toContain("a part the model lacks: write **no flow on it** and none after it. Route the result that leads to it to `review`, and name the part in the scenario's `description`. Your last message asks.");
+  // What it asks, and what it does with the answer: the parts are the person's to agree to.
+  expect(flows).toContain('**what the model lacks**, numbered');
+  expect(flows).toContain('"Shall I add them?"');
+  expect(flows).toContain('write its connections, the flows that waited for it and the steps after them, in place of the route to `review`');
+  expect(flows).toContain('Write no part they did not agree to.');
+  // The recipe that shows it: a result routed to `review`, and a description that names the part.
+  const shown = await readFile(root('recipes/a-part-the-model-lacks.md'), 'utf8');
+  expect(shown).toContain('on: {ok: review, refused: no-address}');
+  expect(shown).toMatch(/\n {2}description: Stops once the address is given\. The model lacks the bucket/);
+});
+
 /** The number of the skills in words, as the plugin and the marketplace say it. */
 const COUNT = ['None', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
 
