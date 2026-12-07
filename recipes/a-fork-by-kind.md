@@ -10,6 +10,7 @@ A journey goes one of two ways and then goes on as one: a corporate card is paid
 - **Both kinds in one journey** are not a third tag, `both`, which every step of either kind would have to list. Each kind has a group of facts of its own on the one Data, and each step runs under `when` its own group.
 - In such a group `unset` says there is none of that kind, and a tag such as `wanted` says there are some, not seen to yet.
 - The starting cases list the mixes: one kind, the other, both.
+- The step where the kinds meet again only decides, and gives one result for one state: where both kinds were refused, one result says so, not two.
 
 ```yaml
 feature-card-payment:
@@ -178,8 +179,8 @@ flow-close-order:
       name: The goods were refused
       when: {data-cart: {physical: refused}}
     licences-refused:
-      name: The licences were refused
-      when: {data-cart: {digital: refused}}
+      name: Only the licences were refused
+      when: {data-cart: {physical: [unset, reserved], digital: refused}}
 ```
 
 ```yaml
@@ -280,7 +281,7 @@ expect:
     review: []
     issues: [rules/rule-pay-once]
   scenario-check-out-a-cart:
-    ends: {seen-to: 3, part-refused: 6}
+    ends: {seen-to: 3, part-refused: 5}
     review: []
     issues: [scenario-assumes]
   rule-pay-once: "broken: flow-pay-with-corporate-card"
@@ -290,7 +291,7 @@ expect:
 - **The first scenario is complete,** and both ways end at the same step. No journey reaches `recorded` without the write: the fact would be `unset`.
 - **The second rule keeps it so.** A flow with no verb that set `record: saved` would break it.
 - **The second raises nothing by itself.** The rule catches it: a personal card is sent to the corporate service after its payment was already asked for.
-- **The cart is walked for each mix.** A cart of one kind skips the step of the other, and a cart of both takes both. `seen-to` is reached once for each mix, and no step lists a kind that is not its own.
+- **The cart is walked for each mix.** A cart of one kind skips the step of the other, and a cart of both takes both. `seen-to` is reached once for each mix, and the step of one kind does not list the other.
 - **`scenario-assumes` is reported** for the cart, since what is in it comes from `init`.
 
 ## What it cannot show

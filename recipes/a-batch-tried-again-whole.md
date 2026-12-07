@@ -7,7 +7,7 @@ A task posts one message to each endpoint of an application. One endpoint fails,
 - Two steps post, one to each place, and the failure of each goes to `next`. So "ours took it and another failed", and its mirror, come by themselves.
 - A rule of place says that the followed endpoint gets the message only while its delivery is `pending`. A rule of state would not see a second post: setting `delivered` again is no change.
 - Trying again is a step of its own for each place, under `when` its fact is still `pending`: only what still waits is posted to again.
-- A last step with no verb names the ending, since either step of trying again may be skipped.
+- A last step with no verb names the ending, since either step of trying again may be skipped. A step that only decides gives one result for one state: where both still wait, one result says so, not two.
 
 ```yaml
 feature-webhook-delivery:
@@ -80,8 +80,8 @@ flow-see-what-waits:
       name: The followed endpoint still waits
       when: {data-message: {followed: pending}}
     others-wait:
-      name: Another endpoint still waits
-      when: {data-message: {others: pending}}
+      name: Only another endpoint still waits
+      when: {data-message: {followed: delivered, others: pending}}
 ```
 
 ```yaml
@@ -155,11 +155,11 @@ rule-an-endpoint-takes-a-message-once:
 expect:
   static: []
   scenario-deliver-a-message:
-    ends: {delivered: 1, gave-up: 4}
+    ends: {delivered: 1, gave-up: 3}
     review: []
     issues: [scenario-assumes]
   scenario-try-the-whole-task-again:
-    ends: {delivered: 2, gave-up: 4}
+    ends: {delivered: 2, gave-up: 3}
     review: []
     issues: [scenario-assumes, rules/rule-an-endpoint-takes-a-message-once]
   rule-an-endpoint-takes-a-message-once: "broken: flow-post-to-followed"
