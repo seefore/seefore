@@ -164,6 +164,12 @@ test('the flows skill and the reader failure ask what may already have happened 
   await readFile(root('recipes/work-that-nobody-waits-for.md'), 'utf8');
 });
 
+test('the flows skill asks of a loop over items or a fan-out which of the four ways fits, after a recipe that holds them', async () => {
+  const flows = (await readFile(root('plugin/skills/flows/SKILL.md'), 'utf8')).replace(/\s+/g, ' ');
+  expect(flows).toContain('a loop over items or a fan-out (ask which of the four ways in `many-of-one-kind` fits)');
+  expect(await readFile(root('recipes/many-of-one-kind.md'), 'utf8')).toContain('written in one of four ways, by what the rule is about');
+});
+
 /** The number of the skills in words, as the plugin and the marketplace say it. */
 const COUNT = ['None', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
 

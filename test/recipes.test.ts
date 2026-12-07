@@ -20,6 +20,32 @@ test('the list of the recipes holds each recipe once, leads only to recipes that
   expect(rows.sort()).toEqual(recipes);
   for (const [, to] of list.matchAll(/\]\(([^)]+)\)/g)) expect(recipes, to).toContain(to);
   expect(list).toContain('**seefore never walks interleavings.**');
+  expect(list).toContain('**A journey holds one of each Data.**');
+});
+
+test('every recipe that a recipe names is there', () => {
+  for (const name of recipes) {
+    for (const [, to] of readFileSync(RECIPES + name, 'utf8').matchAll(/`([a-z0-9-]+\.md)`/g)) expect(recipes, `${name} names ${to}`).toContain(to);
+  }
+});
+
+test('the recipe many-of-one-kind holds the four ways to write several things of one kind, each with its recipe', () => {
+  const text = readFileSync(`${RECIPES}many-of-one-kind.md`, 'utf8');
+  for (const about of ['All of them together', 'Each one of them', 'Two that differ', 'One against another']) expect(text).toContain(`| ${about} |`);
+  for (const to of ['a-batch-tried-again-whole.md', 'two-roles-of-one-kind.md', 'one-against-another.md']) expect(text).toContain(`\`${to}\``);
+});
+
+test('in the recipe a-batch-tried-again-whole a rule of state does not see the second post, and one place for all the endpoints breaks the rule of place where nothing is wrong', () => {
+  const { records } = recipe('a-batch-tried-again-whole.md');
+  const PLACE = 'rule-an-endpoint-takes-a-message-once';
+  // Setting `delivered` again is no change, so a rule of state on that change holds where the whole task is tried again.
+  const once = { kind: 'state', name: 'An endpoint takes a message only while its delivery is pending', change: { 'data-message': 'followed' }, to: 'delivered', must: { 'data-message': { followed: 'pending' } } };
+  const byState = read({ ...records, 'rule-once-by-state': once });
+  expect(byState.walks?.['scenario-try-the-whole-task-again']?.broken).toEqual([PLACE]);
+  expect(byState.rulings?.['rule-once-by-state']?.state).toBe('holds');
+  // With the other endpoints at the place of the followed one, a post to them looks like a second post to it.
+  const onePlace = read({ ...records, 'connection-worker-others': { ...records['connection-worker-others'], to: 'system-endpoint' } });
+  expect(onePlace.walks?.['scenario-deliver-a-message']?.broken).toEqual([PLACE]);
 });
 
 test('the rule of state that the recipe start-three-then-wait names holds in a row with a stop, and breaks where the three are started together', () => {
