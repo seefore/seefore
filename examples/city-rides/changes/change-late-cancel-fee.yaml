@@ -80,7 +80,7 @@ update:
       - data-hold
       - data-fee
   scenarios/scenario-cancel-a-ride:
-    description: A rider takes back a ride that a driver has taken. The driver is free again, and the driver is told. A rider who cancels more than two minutes after the take pays a fee from the hold, and the rest is freed; otherwise the hold is released. If the driver has just picked the rider up, it is too late.
+    description: A rider takes back a ride that a driver has taken. The driver is free again, and the driver is told. A rider who cancels more than two minutes after the take pays a fee from the hold, and the rest is freed; otherwise the hold is released, or its release is left to a later try. If the driver has just picked the rider up, it is too late.
     steps:
       - flow-ask-cancel
       - flow: flow-cancel-ride
@@ -100,12 +100,18 @@ update:
         on:
           declined: next
           no-answer: retry
+          exhausted: next
       - flow: flow-release-hold
         when:
           data-hold:
             status: held
         on:
           no-answer: retry
+          exhausted: next
+      - flow: flow-release-later
+        when:
+          data-hold:
+            status: held
       - flow-update-hold
       - flow-queue-event
       - flow-take-event
@@ -113,10 +119,13 @@ update:
         id: tell-driver
         when:
           data-hold:
-            status: released
+            status:
+              - released
+              - release-due
         on:
           ok: cancelled
           no-answer: retry
+          exhausted: untold
       - flow: flow-push-message
         id: tell-driver-of-fee
         when:
@@ -125,19 +134,23 @@ update:
         on:
           ok: cancelled-with-fee
           no-answer: retry
+          exhausted: untold
     ends:
       cancelled:
-        name: The ride is cancelled with no fee. The driver is free, the hold is released, and the driver is told.
+        name: The ride is cancelled with no fee. The driver is free, the hold is released or left to a later try, and the driver is told.
         require:
           data-ride:
             status: cancelled
           data-driver:
             status: free
           data-hold:
-            status: released
+            status:
+              - released
+              - release-due
           data-fee:
             status:
               - waived
+              - due
               - refused
           data-event:
             status: sent
@@ -160,9 +173,18 @@ update:
           - data-ride
           - data-hold
           - data-driver
+      untold:
+        name: The ride is cancelled and the driver is free, but the message to the driver cannot be delivered.
+        require:
+          data-ride:
+            status: cancelled
+          data-driver:
+            status: free
+          data-event:
+            status: queued
   apps/app-billing:
     description: Holds the fare on the rider's card, then charges it or releases it. When a rider cancels late, it takes the fee from the hold and frees the rest.
   data/data-hold:
-    description: The fare kept back on the rider's card until the ride ends. It is charged for the fare, or for the fee of a late cancel, and refused when the Payment service says no to the card, to hold it or to charge it.
+    description: The fare kept back on the rider's card until the ride ends. It is charged for the fare, or for the fee of a late cancel, and refused when the Payment service says no to the card, to hold it or to charge it. A release or a charge that gets no answer at any try is due to a later try. It has expired once the bank has dropped it, seven days after it was made.
 remove:
   - context/context-free-cancel

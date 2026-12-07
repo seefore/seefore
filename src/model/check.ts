@@ -1,5 +1,6 @@
 import type { Problem, Ruling, Walk } from './answer.ts';
 import { layOver, names, partsOf, pathOf } from './change.ts';
+import { EXHAUSTED } from './course.ts';
 import { NOUN, idFits, ofModel } from './folders.ts';
 import { canonical, changeMark } from './mark.ts';
 import { START, capital, error, info, list, nearest, quote, warning } from './problem.ts';
@@ -378,6 +379,7 @@ function flow(model: Model, entry: Entry): void {
   const outcomes = isMap(f['outcomes']) ? f['outcomes'] : {};
   const captions = new Map<string, string>();
   for (const [id, outcome] of Object.entries(outcomes)) {
+    if (id === EXHAUSTED) model.fault('flow-outcomes', entry, `outcomes.${id}`, 'A result cannot be called `exhausted`: the word is the way out of a step whose tries are used up.', 'Give the result a name of its own.');
     if (!isMap(outcome)) continue;
     const caption = plain(outcome['name']);
     const first = captions.get(caption);
@@ -436,8 +438,13 @@ function scenario(model: Model, entry: Entry): void {
       model.fault('step-host', entry, `${at}.in`, `At ${theStep}, a connection of ${quote(String(flowId))} does not start in ${quote(host)}.`, 'Name the app whose connection the flow uses there.');
     stateRef(model, entry, `${at}.when`, step['when'], false, `\`when\` of ${theStep}`);
     const outcomes = outcomesOf(f);
-    for (const [outcome, target] of Object.entries(isMap(step['on']) ? step['on'] : {})) {
-      if (!outcomes.includes(outcome)) model.fault('route-outcome', entry, `${at}.on.${outcome}`, `At ${theStep}, ${quote(outcome)} is no outcome of ${quote(String(flowId))}. Its outcomes are ${list(outcomes)}.`, 'Use an outcome id of that flow.');
+    const on = isMap(step['on']) ? step['on'] : {};
+    // `exhausted` is the way out of a step whose result is tried again, once the tries are used up.
+    const retries = Object.entries(on).some(([outcome, target]) => outcome !== EXHAUSTED && target === 'retry');
+    for (const [outcome, target] of Object.entries(on)) {
+      if (outcome === EXHAUSTED && !retries) model.fault('route-outcome', entry, `${at}.on.${outcome}`, `At ${theStep}, \`exhausted\` can never be taken: no result of the step is routed to \`retry\`.`, 'Take `exhausted` out, or route the result that is tried again to `retry`.');
+      else if (outcome === EXHAUSTED && target === 'retry') model.fault('route-target', entry, `${at}.on.${outcome}`, `At ${theStep}, \`exhausted\` is routed to \`retry\`: once the tries are used up, the step is not tried again.`, 'Route it to an ending, `next` or `review`.');
+      else if (outcome !== EXHAUSTED && !outcomes.includes(outcome)) model.fault('route-outcome', entry, `${at}.on.${outcome}`, `At ${theStep}, ${quote(outcome)} is no outcome of ${quote(String(flowId))}. Its outcomes are ${list(outcomes)}.`, 'Use an outcome id of that flow.');
       else if (!(target === 'next' || target === 'retry' || target === 'review' || (typeof target === 'string' && Object.hasOwn(ends, target))))
         model.fault('route-target', entry, `${at}.on.${outcome}`, `At ${theStep}, ${quote(String(target))} is no ending of the scenario, nor \`next\`, \`retry\` or \`review\`.`, 'Name a declared ending.');
     }
@@ -445,6 +452,7 @@ function scenario(model: Model, entry: Entry): void {
   const routed = new Set(steps.flatMap((step) => Object.values(isMap(step['on']) ? step['on'] : {})));
   for (const [id, ending] of Object.entries(ends)) {
     if (id === 'review' || id === 'next' || id === 'retry') model.fault('ending-form', entry, `ends.${id}`, `An ending cannot be called ${quote(id)}: the word is a route of its own.`, 'Give the ending a name of its own.');
+    if (id === EXHAUSTED) model.fault('ending-form', entry, `ends.${id}`, 'An ending cannot be called `exhausted`: the word is the way out of a step whose tries are used up.', 'Give the ending a name of its own.');
     if (isMap(ending)) {
       strings(ending['unchanged']).forEach((data) => {
         if (model.twice(data)) return;

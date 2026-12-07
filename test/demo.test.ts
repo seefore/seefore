@@ -40,7 +40,7 @@ test('the sample model of the demo is the example as it is on disk, with four fi
 
 test('the sample model of the demo reads with a broken rule, a flow no scenario names, a store no connection names and the starts the example assumes, and nothing else; both changes are laid, and the fuller one mends the rule', () => {
   expect(SAMPLE.name).toBe('City rides');
-  expect(SAMPLE.records).toHaveLength(97);
+  expect(SAMPLE.records).toHaveLength(99);
   expect(SAMPLE.problems.map((problem) => `${problem.severity} ${problem.rule} ${problem.file}`)).toEqual([
     'warning flow-unused flows/flow-refund-no-show.yaml',
     'info scenario-assumes scenarios/scenario-cancel-a-ride.yaml',
@@ -55,7 +55,7 @@ test('the sample model of the demo reads with a broken rule, a flow no scenario 
     'rule-no-hold-left': 'broken',
     'rule-payment-through-billing': 'holds',
   });
-  expect(SAMPLE.walks?.['scenario-cancel-a-ride']?.endings).toEqual({ cancelled: 1, 'too-late': 1, 'hold-left': 1 });
+  expect(SAMPLE.walks?.['scenario-cancel-a-ride']?.endings).toEqual({ cancelled: 1, 'too-late': 1, untold: 1, 'hold-left': 1 });
   // Both open changes are laid over the model, and neither brings anything new.
   expect(SAMPLE.laid?.map((laid) => laid.change)).toEqual(['change-cache-sessions', 'change-late-cancel-fee']);
   expect(SAMPLE.problems.filter((problem) => problem.file.startsWith('changes/'))).toEqual([]);
@@ -63,7 +63,7 @@ test('the sample model of the demo reads with a broken rule, a flow no scenario 
   const fee = applyChange(SAMPLE_FILES, 'change-late-cancel-fee');
   expect('after' in fee && fee.after.problems.filter((problem) => problem.severity === 'error')).toEqual([]);
   expect('after' in fee && fee.after.rulings?.['rule-no-hold-left']?.state).toBe('holds');
-  expect('after' in fee && fee.after.walks?.['scenario-cancel-a-ride']?.endings).toEqual({ cancelled: 2, 'cancelled-with-fee': 1, 'too-late': 1 });
+  expect('after' in fee && fee.after.walks?.['scenario-cancel-a-ride']?.endings).toEqual({ cancelled: 6, 'cancelled-with-fee': 1, 'too-late': 1, untold: 7 });
 });
 
 test('the build of the page holds nothing of the demo, and the build of the demo is apart from it', () => {
@@ -330,19 +330,19 @@ test.skipIf(CHROME === undefined)(
           // This scenario has one starting case, which the right arrow takes again at step 0; where there are several, the reader picks one.
           await page.open(`${address}#/scenarios/scenario-ask-for-a-ride`);
           await page.until(`document.querySelector('.result:not(:disabled)') !== null`);
-          expect(await page.value<string>(BAR)).toMatch(/^Step 0 of 20/);
+          expect(await page.value<string>(BAR)).toMatch(/^Step 0 of 21/);
           await page.value(`document.querySelector('.result:not(:disabled)').click()`);
-          await page.until(`(${BAR}).startsWith('Step 1 of 20')`);
+          await page.until(`(${BAR}).startsWith('Step 1 of 21')`);
           await press('ArrowLeft');
-          await page.until(`(${BAR}).startsWith('Step 0 of 20')`);
+          await page.until(`(${BAR}).startsWith('Step 0 of 21')`);
           await press('ArrowRight');
-          await page.until(`(${BAR}).startsWith('Step 1 of 20')`);
+          await page.until(`(${BAR}).startsWith('Step 1 of 21')`);
           // The steps open from the same button, the focus on the step the reader stands at; a step picked goes there and closes them.
           await page.value(`document.querySelector('.drawer-button').click()`);
           await page.until(IN_SIDEBAR);
           expect(await page.value<string | null>(`document.activeElement.getAttribute('aria-current')`)).toBe('step');
           await page.value(`document.querySelector('.journey-steps .journey-step').click()`);
-          await page.until(`(${BAR}).startsWith('Step 0 of 20') && document.querySelector('.sidebar-scrim') === null`);
+          await page.until(`(${BAR}).startsWith('Step 0 of 21') && document.querySelector('.sidebar-scrim') === null`);
           expect(await page.value<string>(FOCUSED)).toBe('button Open the steps');
           // At an ending its word says where the reader stands: here the card is refused.
           await page.open(`${address}#/scenarios/scenario-ask-for-a-ride?case=1&took=ok.ok.ok.refused`);

@@ -39,16 +39,16 @@ Architecture diagrams usually rot in wikis, and prose RFCs miss edge cases. **se
 
 ## See what the check catches
 
-In the ride-hailing example (`examples/city-rides`), a team rule states: **no journey may end with the rider's card still held unless a ride is active.**
+In the ride-hailing example (`examples/city-rides`), a team rule states: **no journey may end with the rider's card still held, unless a ride is active or a later try will charge or release it.**
 
-If cancelling a ride stops when the payment service fails to answer — instead of retrying — `seefore check` walks every branch and flags the exact failing path:
+If cancelling a ride stops once the payment service has failed to answer every try — instead of leaving the release to a later try — `seefore check` walks every branch and flags the exact failing path:
 
 <p align="center">
-  <img alt="The scenario Cancel a ride followed step by step: each step is lit on the diagram, the payment service does not answer, and the journey ends with the hold still on the card, which breaks a rule." src="docs/cancel-a-ride.webp" width="880">
+  <img alt="The scenario Cancel a ride followed step by step: each step is lit on the diagram, the payment service answers none of the tries to release the hold, and the journey ends with the hold still on the card, which breaks a rule." src="docs/cancel-a-ride.webp" width="880">
 </p>
 
 ```text
-scenarios/scenario-cancel-a-ride.yaml:55:5: error: A journey of `scenario-cancel-a-ride` that ends at `hold-left` breaks the rule `rule-no-hold-left`, “No journey ends with the card still held, unless the ride is matched or started.”.
+scenarios/scenario-cancel-a-ride.yaml:63:5: error: A journey of `scenario-cancel-a-ride` that ends at `hold-left` breaks the rule `rule-no-hold-left`, “No journey ends with the card still held, unless the ride is matched or started, or a later try is to charge or release it.”.
   Mend: Mend the journey, or list `scenario-cancel-a-ride` in `debt` for now.
 ```
 
@@ -59,28 +59,34 @@ The team rule (`rules/rule-no-hold-left.yaml`):
 
 ```yaml
 kind: end
-name: No journey ends with the card still held, unless the ride is matched or started.
-description: A hold that nobody charges or releases keeps the rider's money back for days.
+name: No journey ends with the card still held, unless the ride is matched or started, or a later try is to charge or release it.
+description: A hold that nobody charges or releases keeps the rider's money back for days. A hold left to a later try is charged or released then, and one that has expired keeps nothing back.
 must:
   - data-hold:
       status:
         - unset
         - charged
         - released
+        - release-due
+        - charge-due
         - refused
+        - expired
   - data-ride:
       status:
         - matched
         - started
 ```
 
-The one-line change in `scenarios/scenario-cancel-a-ride.yaml` that stops on `no-answer` instead of retrying:
+The one-line change in `scenarios/scenario-cancel-a-ride.yaml` that stops once the tries are used up, instead of going on to leave the release to a later try:
 
 ```yaml
   - flow: flow-release-hold
     on:
-      no-answer: hold-left
+      no-answer: retry
+      exhausted: hold-left
 ```
+
+The check also warns that the step after it, `flow-release-later`, is now entered by no journey.
 
 </details>
 

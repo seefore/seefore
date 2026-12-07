@@ -1,5 +1,5 @@
 name: Cancel a ride
-description: A rider takes back a ride that a driver has taken. The driver is free again, the hold is released, and the driver is told. If the driver has just picked the rider up, it is too late.
+description: A rider takes back a ride that a driver has taken. The driver is free again, the hold is released, and the driver is told. A release that gets no answer at any try is left to a later try. If the driver has just picked the rider up, it is too late.
 feature: feature-cancel-a-ride
 trigger:
   name: A rider cancels the ride
@@ -31,6 +31,11 @@ steps:
   - flow: flow-release-hold
     on:
       no-answer: retry
+      exhausted: next
+  - flow: flow-release-later
+    when:
+      data-hold:
+        status: held
   - flow-update-hold
   - flow-queue-event
   - flow-take-event
@@ -39,16 +44,19 @@ steps:
     on:
       ok: cancelled
       no-answer: retry
+      exhausted: untold
 ends:
   cancelled:
-    name: The ride is cancelled, the driver is free, the hold is released, and the driver is told.
+    name: The ride is cancelled, the driver is free, the hold is released or left to a later try, and the driver is told.
     require:
       data-ride:
         status: cancelled
       data-driver:
         status: free
       data-hold:
-        status: released
+        status:
+          - released
+          - release-due
       data-event:
         status: sent
   too-late:
@@ -57,3 +65,12 @@ ends:
       - data-ride
       - data-hold
       - data-driver
+  untold:
+    name: The ride is cancelled and the driver is free, but the message to the driver cannot be delivered.
+    require:
+      data-ride:
+        status: cancelled
+      data-driver:
+        status: free
+      data-event:
+        status: queued

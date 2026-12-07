@@ -132,9 +132,9 @@ export type StartCase = {
 /** Where an outcome leads: the next step entered, those skipped passed over, or the same step again by a retry; or an ending, `review` among them, with the result that led there as a journey's `why` says it. */
 export type Lead = { step: number; again?: true } | { ending: string; why: string };
 
-/** One outcome of an entered step's flow, as the reader meets it there. */
+/** One outcome of an entered step's flow, or `exhausted` where a retry entered it again, as the reader meets it there. */
 export type Choice = {
-  /** The outcome's id, and its caption: a flow with no outcomes has one, `ok`, captioned by its own name. */
+  /** The outcome's id, and its caption: a flow with no outcomes has one, `ok`, captioned by its own name; `exhausted` is "The tries are used up". */
   id: string;
   name: string;
   /** Whether its `when` holds, so that it can happen here. */
@@ -171,7 +171,7 @@ export type Entered = {
   where: Places;
   /** The rules of the team broken as it is entered, by id: a rule of place where the step brings a thing in. */
   broken: string[];
-  /** Its flow's outcomes, in file order. None offered: no outcome can happen here (`run-no-outcome`), and the path is stuck. */
+  /** Its flow's outcomes, in file order, and `exhausted` after them where a retry entered it again. None offered: no outcome can happen here (`run-no-outcome`), and the path is stuck. */
   choices: Choice[];
   /** The outcome taken here, and what holds after it. None where the reader stands here, to choose. */
   taken?: Taken;

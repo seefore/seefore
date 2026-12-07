@@ -1,5 +1,5 @@
 name: Ask for a ride
-description: The fare is held on the card, the ride is saved, and the ride is offered to free drivers near until one takes it. Every way out with no driver releases the hold.
+description: The fare is held on the card, the ride is saved, and the ride is offered to free drivers near until one takes it. Every way out with no driver releases the hold, or leaves the release to a later try.
 feature: feature-take-a-ride
 trigger:
   name: A rider asks for a ride
@@ -10,11 +10,13 @@ steps:
   - flow: flow-price-ride
     on:
       no-answer: retry
+      exhausted: unanswered
   - flow-ask-hold
   - flow: flow-hold-card
     on:
       refused: refused
       no-answer: retry
+      exhausted: unanswered
   - flow-save-hold
   - flow-save-ride
   - flow-ask-driver
@@ -28,7 +30,7 @@ steps:
     on:
       turned-down: retry
       no-answer: retry
-      none-left: next
+      exhausted: next
   - flow: flow-mark-busy
     when:
       data-driver:
@@ -51,6 +53,13 @@ steps:
         status: requested
     on:
       no-answer: retry
+      exhausted: next
+  - flow: flow-release-later
+    when:
+      data-ride:
+        status: requested
+      data-hold:
+        status: held
   - flow: flow-update-hold
     when:
       data-ride:
@@ -69,6 +78,7 @@ steps:
     on:
       ok: matched
       no-answer: retry
+      exhausted: untold
   - flow: flow-push-message
     id: tell-rider-no-driver
     when:
@@ -77,6 +87,7 @@ steps:
     on:
       ok: no-driver
       no-answer: retry
+      exhausted: untold
 ends:
   matched:
     name: A driver has taken the ride, the fare is held, and the rider is told.
@@ -90,12 +101,14 @@ ends:
       data-event:
         status: sent
   no-driver:
-    name: No driver took the ride. It is cancelled, the hold is released, and the rider is told.
+    name: No driver took the ride. It is cancelled, the hold is released or left to a later try, and the rider is told.
     require:
       data-ride:
         status: cancelled
       data-hold:
-        status: released
+        status:
+          - released
+          - release-due
       data-event:
         status: sent
   refused:
@@ -104,3 +117,11 @@ ends:
       data-hold:
         status: refused
     unchanged: data-ride
+  unanswered:
+    name: A service the ride needs does not answer, so no ride is saved.
+    unchanged: data-ride
+  untold:
+    name: The message to the rider cannot be delivered, so the rider is not told how the ask ended.
+    require:
+      data-event:
+        status: queued

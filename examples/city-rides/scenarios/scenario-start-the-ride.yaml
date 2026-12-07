@@ -23,6 +23,7 @@ steps:
     on:
       ok: started
       no-answer: retry
+      exhausted: untold
 ends:
   started:
     name: The ride has started, and the rider is told.
@@ -34,3 +35,10 @@ ends:
   cancelled:
     name: The rider had cancelled, so nothing changes.
     unchanged: data-ride
+  untold:
+    name: The ride has started, but the message to the rider cannot be delivered.
+    require:
+      data-ride:
+        status: started
+      data-event:
+        status: queued

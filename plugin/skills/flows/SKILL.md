@@ -43,8 +43,10 @@ to write, and stop.
 3. **Every result the code shows is an outcome**, named by its caption: the answer of the call,
    a refusal, an error, no answer, a thing that is there already or not found. `ok` lets the
    journey go on; every other result is routed in the step's `on`: to an ending, to `next`
-   where the journey goes on all the same, or to `retry`. A result left unrouted ends at
-   `review`, and the check says so: route it, or say in your last message why nobody knows.
+   where the journey goes on all the same, or to `retry`. A step with a `retry` also says
+   where the journey goes once the tries are used up, as `exhausted`: an ending, or `next`.
+   A result left unrouted ends at `review`, and the check says so: route it, or say in your
+   last message why nobody knows.
 4. **A fact is what the journey confirms**: a Data's `states`, one group a fact (`status`
    where it is the only one), each tag a value the code gives it. A result `set`s the facts it
    confirms, and nothing else does; a later step or result that turns on one says `when`.

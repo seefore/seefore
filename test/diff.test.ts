@@ -190,7 +190,7 @@ test('the answer as it would be with an open change: the records it adds and upd
   // In the order of their files, as the check reads them.
   expect(after.records.map((record) => record.file)).toEqual(after.records.map((record) => record.file).sort());
   // What the check says there: the scenario it rewrites walked anew, the rule broken today holding, its new rule holding, no error, and nothing laid.
-  expect(after.walks?.['scenario-cancel-a-ride']?.endings).toEqual({ cancelled: 2, 'cancelled-with-fee': 1, 'too-late': 1 });
+  expect(after.walks?.['scenario-cancel-a-ride']?.endings).toEqual({ cancelled: 6, 'cancelled-with-fee': 1, 'too-late': 1, untold: 7 });
   expect(after.rulings?.['rule-no-hold-left']?.state).toBe('holds');
   expect(after.rulings?.['rule-fee-only-when-late']?.state).toBe('holds');
   expect(after.problems.filter((problem) => problem.severity === 'error')).toEqual([]);

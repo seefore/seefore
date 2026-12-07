@@ -1,8 +1,11 @@
 name: Card hold
-description: The fare kept back on the rider's card until the ride ends. It is refused when the Payment service says no to the card, to hold it or to charge it.
+description: The fare kept back on the rider's card until the ride ends. It is refused when the Payment service says no to the card, to hold it or to charge it. A release or a charge that gets no answer at any try is due to a later try. It has expired once the bank has dropped it, seven days after it was made.
 states:
   status:
     - held
     - charged
     - released
     - refused
+    - release-due
+    - charge-due
+    - expired

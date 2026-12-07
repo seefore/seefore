@@ -1,7 +1,8 @@
 // `npm run readme:pictures`: takes the two pictures of the readme anew from the page as it is
 // built now, in Chrome with no window, and writes them into docs/. The still is the diagram of
 // the example. The clip is one journey of "Cancel a ride" on the example with one line changed,
-// result by result, to the ending that breaks a rule. Run `npm run build` first. The WebP files
+// result by result, to the ending that breaks a rule: the release gets no answer, is entered
+// again, and its tries are used up. Run `npm run build` first. The WebP files
 // are made by `cwebp` and `img2webp` of the WebP tools; where those are not installed, the PNGs
 // are left in a folder that it names.
 import { spawnSync } from 'node:child_process';
@@ -73,7 +74,8 @@ try {
       async (page) => {
         await page.open(`${address}/scenarios/scenario-cancel-a-ride`);
         await page.until(`document.querySelector('.journey-bar') !== null && ${drawn}`, 20_000);
-        const read = () => page.value<{ title: string; results: string[] }>(`({ title: document.querySelector('.journey-bar-title')?.textContent ?? '', results: [...document.querySelectorAll('.result')].map((each) => each.textContent ?? '') })`);
+        // Where the journey stands: the title of the bar and the address, since a step entered again keeps its title.
+        const read = () => page.value<{ title: string; place: string; results: string[] }>(`({ title: document.querySelector('.journey-bar-title')?.textContent ?? '', place: (document.querySelector('.journey-bar-title')?.textContent ?? '') + location.search, results: [...document.querySelectorAll('.result')].map((each) => each.textContent ?? '') })`);
         const shot = async () => {
           await rest(page, { x: 1095, y: 645 });
           const frame = join(work, `frame-${String(frames.length + 1).padStart(2, '0')}.png`);
@@ -84,11 +86,12 @@ try {
         for (let move = 0; move < 20; move++) {
           const now = await read();
           if (now.results.length === 0) break;
-          // It starts from a ride that is matched; at the release the Payment service does not answer; else the first result.
+          // It starts from a ride that is matched; at the release the Payment service does not answer, and entered again its tries are used up; else the first result.
+          const used = now.results.findIndex((text) => /The tries are used up/.test(text));
           const silent = now.results.findIndex((text) => /No answer/.test(text) && /Release/.test(now.title));
           const start = now.results.findIndex((text) => /Ride is matched/.test(text));
-          await page.value(`document.querySelectorAll('.result')[${silent >= 0 ? silent : start >= 0 ? start : 0}].click()`);
-          await page.until(`(document.querySelector('.journey-bar-title')?.textContent ?? '') !== ${JSON.stringify(now.title)}`, 10_000);
+          await page.value(`document.querySelectorAll('.result')[${used >= 0 ? used : silent >= 0 ? silent : start >= 0 ? start : 0}].click()`);
+          await page.until(`((document.querySelector('.journey-bar-title')?.textContent ?? '') + location.search) !== ${JSON.stringify(now.place)}`, 10_000);
           await shot();
         }
         const end = await read();
@@ -100,8 +103,8 @@ try {
 
   // ---- the two WebP files
   const ran = (tool: string, args: string[]) => spawnSync(tool, args, { stdio: 'ignore' }).status === 0;
-  // Each frame stays a little over a second; the step where the answer is taken a little longer, and the ending long enough to read.
-  const timed = frames.flatMap((frame, index) => ['-d', index === frames.length - 1 ? '4200' : index === frames.length - 2 ? '1700' : index === 0 ? '1300' : '1100', frame]);
+  // Each frame stays a little over a second; the release, where no answer comes and where the tries are used up, a little longer; and the ending long enough to read.
+  const timed = frames.flatMap((frame, index) => ['-d', index === frames.length - 1 ? '4200' : index >= frames.length - 3 ? '1700' : index === 0 ? '1300' : '1100', frame]);
   const made = ran('cwebp', ['-quiet', '-q', '84', join(work, 'architecture.png'), '-o', join(DOCS, 'architecture.webp')]) && ran('img2webp', ['-loop', '0', '-lossy', '-q', '78', '-m', '4', ...timed, '-o', join(DOCS, 'cancel-a-ride.webp')]);
   if (made) console.log(`docs/architecture.webp and docs/cancel-a-ride.webp are written, the clip from ${frames.length} frames.`);
   else console.error(`cwebp and img2webp are needed to write the WebP files, and one of them did not run. The PNGs are in ${work}.`);

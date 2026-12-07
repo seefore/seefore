@@ -66,7 +66,7 @@ const journeyOf = (walked: Walked, ending: string, taking?: string): Journey => 
 /** Ask for a ride's journeys by what they show: a driver takes the ride; no free driver is near, so the hold is released. */
 const MATCHED = journeyOf(ASK, 'matched');
 const NONE_NEAR = journeyOf(ASK, 'no-driver', 'none');
-/** Cancel a ride's journeys: all goes well; the ride has already started; the Payment service does not answer, and the card is left held. */
+/** Cancel a ride's journeys: all goes well; the ride has already started; the Payment service answers none of the tries to release the hold, and the card is left held. */
 const CANCELLED = journeyOf(CANCEL, 'cancelled');
 const TOO_LATE = journeyOf(CANCEL, 'too-late');
 const HOLD_LEFT = journeyOf(CANCEL, 'hold-left');
@@ -88,7 +88,7 @@ const ZERO = at(ASK, { taken: [] });
 const CANCEL_ZERO = at(CANCEL, { taken: [] });
 /** At holding the fare on the card, on the journey where a driver takes the ride: one of three results taken, and the steps that release the hold ahead and skipped. */
 const HOLDING = at(ASK, journeyPlace(MATCHED, 4));
-/** At offering the ride, on that journey: that no driver near is left to ask cannot happen yet. */
+/** At offering the ride, on that journey: the first driver asked takes it. */
 const OFFERING = at(ASK, journeyPlace(MATCHED, 9));
 /** At finding a free driver, on the journey where none is near: marking the driver busy is ahead and skipped. */
 const FINDING = at(ASK, journeyPlace(NONE_NEAR, 8));
@@ -100,7 +100,7 @@ const MATCHED_END = at(ASK, journeyPlace(MATCHED));
 const CANCELLING = at(CANCEL, journeyPlace(CANCELLED, 2));
 /** At the end where the ride has already started, which leaves three Data unchanged. */
 const TOO_LATE_END = at(CANCEL, journeyPlace(TOO_LATE));
-/** At the end where the Payment service does not answer, and the card is left held: it breaks a rule. */
+/** At the end where the Payment service answers none of the tries to release the hold, and the card is left held: it breaks a rule. */
 const HOLD_LEFT_END = at(CANCEL, journeyPlace(HOLD_LEFT));
 
 /** Words as the page of a scenario says them here: a name that opens a panel on its drawing is a button. */
@@ -114,8 +114,8 @@ export function choicesAt({ walked, stand, place }: At): Choice[] {
 
 /** The results at holding the fare: the one taken, and two to take. */
 export const RESULTS: readonly Choice[] = choicesAt(HOLDING);
-/** The results at offering the ride: the one taken, two to take, and one that cannot happen here. */
-export const WITH_OFF: readonly Choice[] = choicesAt(OFFERING);
+/** The results at marking the ride cancelled, on the journey where all goes well: the one taken, and one that cannot happen here, since the ride has not started. */
+export const WITH_OFF: readonly Choice[] = choicesAt(CANCELLING);
 /** The starting case at step 0 of Ask for a ride. */
 export const STARTS: readonly Choice[] = choicesAt(ZERO);
 /** The journeys of Jump to, on Cancel a ride, one of which breaks a rule; and the one the reader is on. */
@@ -279,7 +279,7 @@ export function BarPage() {
           <AtStep place={HOLDING} choices={RESULTS} folded />
         </Example>
         <Example name="at a step, a result that cannot happen here" wide>
-          <AtStep place={OFFERING} choices={WITH_OFF} />
+          <AtStep place={CANCELLING} choices={WITH_OFF} />
         </Example>
         <Example name="at an end, with what it requires" wide>
           <AtEnd place={MATCHED_END} />
@@ -330,7 +330,7 @@ export function BarPage() {
         <Example name="the one taken, which is on, before two to take" wide>
           <Results choices={RESULTS} onTake={nothing} />
         </Example>
-        <Example name="one that cannot happen here, after the one taken and two to take" wide>
+        <Example name="one that cannot happen here, after the one taken" wide>
           <Results choices={WITH_OFF} onTake={nothing} />
         </Example>
       </Group>

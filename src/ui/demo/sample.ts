@@ -76,13 +76,14 @@ points:
 
 /** Files of the example, each replaced whole. */
 const REPLACED: Record<string, string> = {
-  // Cancel a ride: when the Payment service does not answer the release, the cancel stops there,
-  // where the example asks again. That journey ends with the ride cancelled and the card still
-  // held, and breaks the rule rule-no-hold-left. The open change rewrites these steps, and asks
-  // again, so the model as it would be holds the rule.
+  // Cancel a ride: once the tries to release the hold have had no answer, the cancel stops there,
+  // where the example leaves the release to a later try. That journey ends with the ride
+  // cancelled and the card still held, and breaks the rule rule-no-hold-left. The open change
+  // rewrites these steps, and leaves the release to a later try, so the model as it would be
+  // holds the rule.
   'scenarios/scenario-cancel-a-ride.yaml': `
 name: Cancel a ride
-description: A rider takes back a ride that a driver has taken. The driver is free again, the hold is released, and the driver is told. If the driver has just picked the rider up, it is too late. If the Payment service does not answer, the cancel stops there.
+description: A rider takes back a ride that a driver has taken. The driver is free again, the hold is released, and the driver is told. If the driver has just picked the rider up, it is too late. If no try to release the hold gets an answer, the cancel stops there.
 feature: feature-cancel-a-ride
 trigger:
   name: A rider cancels the ride
@@ -113,7 +114,8 @@ steps:
   - flow-find-hold
   - flow: flow-release-hold
     on:
-      no-answer: hold-left
+      no-answer: retry
+      exhausted: hold-left
   - flow-update-hold
   - flow-queue-event
   - flow-take-event
@@ -122,6 +124,7 @@ steps:
     on:
       ok: cancelled
       no-answer: retry
+      exhausted: untold
 ends:
   cancelled:
     name: The ride is cancelled, the driver is free, the hold is released, and the driver is told.
@@ -140,13 +143,22 @@ ends:
       - data-ride
       - data-hold
       - data-driver
+  untold:
+    name: The ride is cancelled and the driver is free, but the message to the driver cannot be delivered.
+    require:
+      data-ride:
+        status: cancelled
+      data-driver:
+        status: free
+      data-event:
+        status: queued
   hold-left:
     name: The ride is cancelled, but the hold stays on the card.
 `,
   // The review of the fuller change: the example's ten points, six of them answered, so that one
   // stands in each status, with the comments each needs. Two blocks and two notes are still open.
   'reviews/review-late-cancel-fee.yaml': `
-read: "78f535af"
+read: "3ab2a3e9"
 points:
   fee-never-reaches-driver:
     name: "Nothing takes the fee to the driver, though the need asks for it."

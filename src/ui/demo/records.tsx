@@ -285,7 +285,7 @@ export function ChangePartsPage() {
             title="Records"
             rows={rowsOf({
               update: {
-                'scenarios/scenario-cancel-a-ride': { steps: STEPS.filter((step) => step !== 'flow-ask-release').map((step) => (isMap(step) && step.flow === 'flow-release-hold' ? { ...step, on: { 'no-answer': 'retry' } } : step)) },
+                'scenarios/scenario-cancel-a-ride': { steps: STEPS.filter((step) => step !== 'flow-ask-release').map((step) => (isMap(step) && step.flow === 'flow-release-hold' ? { ...step, on: { 'no-answer': 'retry', exhausted: 'next' } } : step)) },
                 'flows/flow-hold-card': { outcomes: { ...HOLD_OUTCOMES, 'no-answer': { name: 'No answer from the Payment service in time' }, expired: { name: 'The card has expired' } } },
               },
             })}

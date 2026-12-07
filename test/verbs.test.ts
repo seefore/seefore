@@ -212,7 +212,7 @@ test('guide recipes lists the recipes, a line each with what it shows, and guide
   expect(recipes.code).toBe(0);
   expect(recipes.out[0]).toMatch(/^seefore guide <recipe>: /);
   expect(recipes.out).toContainEqual(expect.stringMatching(/^ {2}a-lost-reply +Trying again, and finding out what the first try did$/));
-  expect(recipes.out.filter((line) => line.startsWith('  '))).toHaveLength(17);
+  expect(recipes.out.filter((line) => line.startsWith('  '))).toHaveLength(19);
   const one = await runIn(process.cwd(), 'guide', 'a-lost-reply');
   expect([one.code, one.out[0]]).toEqual([0, '# A lost reply']);
   expect(one.out).toContain('expect:');

@@ -38,11 +38,15 @@ test('what the readme says the check says is what it says, when that one line of
   const files = withFault(await readTexts(EXAMPLE));
   // The line the readme shows is the line that is changed.
   const changed = files.find((file) => file.path === 'scenarios/scenario-cancel-a-ride.yaml')?.text ?? '';
-  expect(changed).toContain(blocks.find((block) => block.text.includes('no-answer: hold-left'))?.text ?? 'no such block');
-  const errors = readModel(files).problems.filter((problem) => problem.severity === 'error');
+  expect(changed).toContain(blocks.find((block) => block.text.includes('exhausted: hold-left'))?.text ?? 'no such block');
+  const { problems } = readModel(files);
+  const errors = problems.filter((problem) => problem.severity === 'error');
   expect(errors.length).toBe(1);
   const [said] = errors;
   expect(blocks.find((block) => block.kind === 'text' && block.text.includes('error:'))?.text).toBe(`${said?.file}:${said?.line}:${said?.column}: error: ${said?.message}\n  Mend: ${said?.fix}\n`);
+  // The one warning, which the readme names: the step that leaves the release to a later try is entered by no journey now.
+  expect(problems.filter((problem) => problem.severity === 'warning').map((problem) => `${problem.rule} ${problem.message}`)).toEqual(['step-never-entered The step `flow-release-later` is skipped in every journey that reaches it, or none reaches it.']);
+  expect(README).toContain('The check also warns that the step after it, `flow-release-later`, is now entered by no journey.');
   // And the example as it is has no such fault: the readme's first command says so.
   expect(readModel(await readTexts(EXAMPLE)).problems.filter((problem) => problem.severity !== 'info')).toEqual([]);
 });

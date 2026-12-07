@@ -26,12 +26,12 @@ const entered = (stop: Skipped | Entered | undefined): Entered => {
   if (stop === undefined || !('choices' in stop)) throw new Error('not an entered step');
   return stop;
 };
-/** A path's moves, as a journey has them: a step skipped, or entered with the outcome taken; and what holds after it. A step's `again` is said, as by the walk, only where it has a `when`. */
+/** A path's moves, as a journey has them: a step skipped, or entered with the outcome taken; and what holds after it. A step's `again` is said, as by the walk, wherever a retry entered it. */
 const movesOf = (c: Course, path: Path): Move[] =>
   path.stops.map((stop) =>
     'skipped' in stop
       ? { step: stop.step, facts: stop.facts, where: stop.where, broken: [] }
-      : { step: stop.step, ...(stop.taken !== undefined ? { outcome: stop.taken.outcome } : {}), ...(stop.again && c.steps[stop.step]?.when !== undefined ? { again: true as const } : {}), facts: stop.taken?.facts ?? stop.facts, where: stop.taken?.where ?? stop.where, broken: stop.taken?.broken ?? stop.broken },
+      : { step: stop.step, ...(stop.taken !== undefined ? { outcome: stop.taken.outcome } : {}), ...(stop.again ? { again: true as const } : {}), facts: stop.taken?.facts ?? stop.facts, where: stop.taken?.where ?? stop.where, broken: stop.taken?.broken ?? stop.broken },
   );
 
 /** The models to hold the guarantee on: each recipe, and the golden model with rules and faults that reach every part of a move. */
@@ -71,6 +71,12 @@ function models(): [string, Files][] {
       (st(m, 'flow-pay').on as Record<string, string>)['declined'] = 'retry';
       (st(m, 'flow-burn').on as Record<string, string>)['ok'] = 'stopped';
       (m['scenario-pay']['ends'] as Record<string, Record<string, unknown>>)['stopped'] = { name: 'Stopped.', require: { 'data-voucher': { status: ['unset', 'locked', 'released'] } }, unchanged: 'data-voucher' };
+    })],
+    // Once the tries are used up the journey goes on; at `pay` the result tried again sets a fact, so the step entered again is not the one entered first.
+    ['tries that end by going on, after a result that sets a fact', changed((m) => {
+      (st(m, 'flow-lock').on as Record<string, string>)['exhausted'] = 'next';
+      st(m, 'flow-pay').on = { declined: 'retry', exhausted: 'next' };
+      m['rule-burn'] = { kind: 'state', name: 'A voucher is burned only while locked', change: { 'data-voucher': 'status' }, to: 'burned', must: { 'data-voucher': { status: 'locked' } } };
     })],
     // A walk cut by `run-absent` keeps back a rule that found no break, and the walk still tracks the facts it names; a rule with a fault of its form is walked with none.
     ['a cut walk, a rule kept back, and a rule with a fault', changed((m) => {
@@ -172,6 +178,36 @@ test('an entered step says what holds on entry, its outcomes in file order, and 
   expect(entered(follow(course(changed((m) => unroute(st(m, 'flow-burn'), 'ok'))), 0, ['ok', 'ok', 'ok', 'ok']).stops.at(-1)).choices[0]?.leads).toEqual({ ending: 'review', why: 'after skipping flow-restore, past the last step' });
 });
 
+test('a step a retry entered again offers `exhausted` after its outcomes, as "The tries are used up", and leads where `on` routes it, or to `review`; it changes no fact; a step entered afresh does not offer it', () => {
+  const c = course(goldenModel());
+  const at = (model: Course, taken: string[]) => entered(follow(model, 0, taken).stops.at(-1));
+  expect(at(c, ['ok', 'ok']).choices.map((choice) => choice.id)).toEqual(['ok', 'duplicate', 'timeout']);
+  expect(at(c, ['ok', 'ok', 'timeout']).choices.map((choice) => choice.id)).toEqual(['ok', 'duplicate', 'timeout', 'exhausted']);
+  expect(at(c, ['ok', 'ok', 'timeout']).choices[3]).toEqual({ id: 'exhausted', name: 'The tries are used up', offered: true, asks: [], leads: { ending: 'stopped', why: 'flow-lock.exhausted' } });
+  // Tried again once more, it is offered still: nothing counts the tries.
+  expect(at(c, ['ok', 'ok', 'timeout', 'timeout']).choices.map((choice) => choice.id)).toEqual(['ok', 'duplicate', 'timeout', 'exhausted']);
+  const path = follow(c, 0, ['ok', 'ok', 'timeout', 'exhausted']);
+  const last = entered(path.stops.at(-1));
+  expect(last.taken).toEqual({ outcome: 'exhausted', facts: last.facts, where: last.where, broken: [] });
+  expect(path.end).toEqual({ ending: 'stopped', why: 'flow-lock.exhausted', require: [], unchanged: [], broken: [] });
+  // Before a retry it is no choice of the step.
+  expect(follow(c, 0, ['ok', 'ok', 'exhausted'])).toMatchObject({ cannot: { why: 'unknown', index: 2 } });
+  // With no `exhausted` in `on` it ends at `review`; routed to `next`, it goes on to `pay`.
+  expect(at(course(changed((m) => unroute(st(m, 'flow-lock'), 'exhausted'))), ['ok', 'ok', 'timeout']).choices[3]?.leads).toEqual({ ending: 'review', why: 'flow-lock.exhausted' });
+  expect(at(course(changed((m) => ((st(m, 'flow-lock').on as Record<string, string>)['exhausted'] = 'next'))), ['ok', 'ok', 'timeout']).choices[3]?.leads).toEqual({ step: 3 });
+});
+
+test('a step a retry entered again where no outcome of its flow can happen is stuck: `exhausted` is not offered either', () => {
+  const c = course(
+    changed((m) => {
+      const outcomes = m['flow-lock']['outcomes'] as Record<string, Record<string, unknown>>;
+      for (const outcome of Object.values(outcomes)) outcome['when'] = { 'data-voucher': { status: 'unset' } };
+      (outcomes['timeout'] as Record<string, unknown>)['set'] = { 'data-voucher': { status: 'released' } };
+    }),
+  );
+  expect(entered(follow(c, 0, ['ok', 'ok', 'timeout']).stops.at(-1)).choices.map((choice) => `${choice.id} ${choice.offered}`)).toEqual(['ok false', 'duplicate false', 'timeout false']);
+});
+
 test('an outcome whose `when` does not hold is not offered, with each fact it asks; one with none offered leaves the path stuck', () => {
   const c = course(changed((m) => ((m['flow-verify']['outcomes'] as Record<string, Record<string, unknown>>)['expired'] = { name: 'Card is expired', when: { 'data-card': { status: 'expired' } }, set: { 'data-card': { status: 'expired' } } })));
   expect(entered(follow(c, 0, []).stops[0]).choices[1]).toEqual({ id: 'expired', name: 'Card is expired', offered: false, asks: [{ fact: 'data-card.status', wants: ['expired'], is: 'unset', holds: false }] });
@@ -267,5 +303,5 @@ test('the facts of a scenario: each Data whose facts its `init`, a step or an ou
 test('the order of the journeys for a menu: those whose every outcome goes on first, the longest at the top; then the others, the shortest first; ties in the walk’s order', () => {
   const journey = (...taken: (string | undefined)[]): Journey => ({ case: 0, start: { facts: {}, where: {} }, moves: taken.map((outcome, step) => ({ step, ...(outcome !== undefined ? { outcome } : {}), facts: {}, where: {}, broken: [] })), ending: 'review', why: '', broken: [] });
   expect(menuOrder([journey('ok', 'ok', 'expired'), journey('ok', 'ok'), journey('ok', 'ok-corporate', 'ok'), journey('expired'), journey('ok', undefined, 'ok', 'ok'), journey(undefined), journey('ok-corporate', 'declined')])).toEqual([2, 4, 1, 5, 3, 6, 0]);
-  expect(menuOrder(read(goldenModel()).walks?.['scenario-pay']?.journeys ?? [])).toEqual([0, 1, 2, 3]);
+  expect(menuOrder(read(goldenModel()).walks?.['scenario-pay']?.journeys ?? [])).toEqual([0, 1, 2, 3, 4]);
 });

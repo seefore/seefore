@@ -184,8 +184,8 @@ test('flow: `data` with no verb, or a Data the connection does not accept: flow-
   flowsEach(['ERROR: flow-data'], { 'flow-x': { name: 'X', at: 'app-gateway', data: 'data-card' } }, { 'flow-x': { name: 'X', at: 'app-engine', update: 'connection-engine-vouchers', data: 'data-card' } });
 });
 
-test('flow: `outcomes: {}`, or an outcome `Not OK`: flow-outcomes; two outcomes captioned alike: outcome-name', () => {
-  flowsEach(['ERROR: flow-outcomes'], { 'flow-x': { name: 'X', at: 'app-gateway', outcomes: {} } }, { 'flow-x': { name: 'X', at: 'app-gateway', outcomes: { 'Not OK': { name: 'Not OK' } } } });
+test('flow: `outcomes: {}`, or an outcome `Not OK` or `exhausted`: flow-outcomes; two outcomes captioned alike: outcome-name', () => {
+  flowsEach(['ERROR: flow-outcomes'], { 'flow-x': { name: 'X', at: 'app-gateway', outcomes: {} } }, { 'flow-x': { name: 'X', at: 'app-gateway', outcomes: { 'Not OK': { name: 'Not OK' } } } }, { 'flow-x': { name: 'X', at: 'app-gateway', outcomes: { ok: { name: 'Done' }, exhausted: { name: 'Given up' } } } });
   flowsEach(['ERROR: outcome-name'], { 'flow-x': { name: 'X', at: 'app-gateway', outcomes: { ok: { name: 'Payment failed' }, failed: { name: 'payment  failed' } } } });
 });
 
@@ -202,8 +202,9 @@ const scenarioEach = (expected: string[], ...models: Files[]) => {
   for (const model of models) expect(verdictBut(model, ['WARN: ending-unused']), JSON.stringify(model)).toEqual(expected);
 };
 
-test('scenario: a step under a condition with its routes, and an ending: PASS', () => {
-  scenarioEach(['PASS'], SCENARIO({ steps: ['flow-verify', { flow: 'flow-lock', when: { 'data-card': { status: 'active' } }, on: { duplicate: 'stopped', timeout: 'retry' } }], ends: { stopped: { name: 'Stopped.' } } }));
+test('scenario: a step under a condition with its routes, and an ending; with `exhausted` to an ending, `next` or `review` beside: PASS', () => {
+  const lock = (on: Record<string, string> = {}) => SCENARIO({ steps: ['flow-verify', { flow: 'flow-lock', when: { 'data-card': { status: 'active' } }, on: { duplicate: 'stopped', timeout: 'retry', ...on } }], ends: { stopped: { name: 'Stopped.' } } });
+  scenarioEach(['PASS'], lock(), lock({ exhausted: 'stopped' }), lock({ exhausted: 'next' }), lock({ exhausted: 'review' }));
 });
 
 test('scenario: one flow twice, each step with its own id: PASS; with no id on the second, or the id of an ending: step-id', () => {
@@ -276,11 +277,19 @@ test('scenario: a route of an outcome the flow has not: route-outcome; a route t
   scenarioEach(['ERROR: route-target'], SCENARIO({ steps: [{ flow: 'flow-verify', on: { expired: 'stoped' } }], ends }), SCENARIO({ steps: [{ flow: 'flow-verify', on: { expired: 'flow-lock' } }], ends }));
 });
 
-test('scenario: an ending called `review`, one with no name, `unchanged` of no Data, or of a Data with no states: ending-form', () => {
+test('scenario: `exhausted` on a step with no `retry`: route-outcome, it can never be taken; `exhausted: retry`: route-target', () => {
+  const ends = { stopped: { name: 'Stopped.' } };
+  scenarioEach(['ERROR: route-outcome'], SCENARIO({ steps: ['flow-verify', { flow: 'flow-lock', on: { duplicate: 'stopped', exhausted: 'stopped' } }], ends }), SCENARIO({ steps: ['flow-verify', { flow: 'flow-lock', on: { timeout: 'next', exhausted: 'retry' } }], ends }));
+  scenarioEach(['ERROR: route-target'], SCENARIO({ steps: ['flow-verify', { flow: 'flow-lock', on: { duplicate: 'stopped', timeout: 'retry', exhausted: 'retry' } }], ends }));
+  expect(told(SCENARIO({ steps: ['flow-verify', { flow: 'flow-lock', on: { duplicate: 'stopped', exhausted: 'stopped' } }], ends }))).toEqual(['route-outcome scenarios/scenario-x.yaml']);
+});
+
+test('scenario: an ending called `review` or `exhausted`, one with no name, `unchanged` of no Data, or of a Data with no states: ending-form', () => {
   const receipt = { 'data-receipt': { name: 'Receipt' } };
   scenarioEach(
     ['ERROR: ending-form'],
     SCENARIO({ steps: [{ flow: 'flow-verify', on: { expired: 'review' } }], ends: { review: { name: 'Later' } } }),
+    SCENARIO({ steps: [{ flow: 'flow-verify', on: { expired: 'exhausted' } }], ends: { exhausted: { name: 'Given up.' } } }),
     SCENARIO({ steps: [{ flow: 'flow-verify', on: { expired: 'paid' } }], ends: { paid: {} } }),
     SCENARIO({ steps: [{ flow: 'flow-verify', on: { expired: 'paid' } }], ends: { paid: { name: 'Paid.', unchanged: 'data-no-such' } } }),
     SCENARIO({ steps: [{ flow: 'flow-verify', on: { expired: 'paid' } }], ends: { paid: { name: 'Paid.', unchanged: 'data-receipt' } } }, receipt),

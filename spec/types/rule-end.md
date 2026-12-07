@@ -29,13 +29,13 @@ Given the model of the Golden Cases of `02-run.md`.
 
 | Input | Expected |
 | :--- | :--- |
-| `must: {data-voucher: {status: [unset, burned, released]}}` | `holds` (looked at 4) |
+| `must: {data-voucher: {status: [unset, burned, released]}}` | `holds` (looked at 5) |
 | The same, with `declined` routed to `stopped`, past `restore` | `broken`: `scenario-pay` at `stopped` |
 | The same, with `debt: scenario-pay`; then with `debt: flow-pay` | `holds`, 1 in debt; `not-judged`, `ERROR: rule-shape` |
 | `debt: scenario-pay`, where nothing breaks | `holds`, `WARN: rule-debt-paid` |
 | `after: {data-payment: {status: approved}}`, `must: {data-voucher: {status: burned}}` | `holds` (looked at 1) |
 | The same, with `burn` removed and `ok` of `pay` routed to `paid` | `broken`: `scenario-pay` at `paid`; the scenario also raises `run-ending`, since `paid` requires the voucher `burned` |
 | `after` a state no journey reaches | `nothing`, `WARN: rule-looks-at-nothing` |
-| The first rule, where one journey ends at `review` | `holds` (looked at 3): that journey is not judged |
+| The first rule, where one journey ends at `review` | `holds` (looked at 4): that journey is not judged |
 | `never: true` | `not-judged`, `ERROR: rule-shape` |
 | A model with no scenario | `nothing`, `WARN: rule-looks-at-nothing` |

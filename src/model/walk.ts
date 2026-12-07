@@ -1,5 +1,5 @@
 import type { Journey, Move } from './answer.ts';
-import { MOST_CONFIGURATIONS, applied, arrived, courseOf, endTests, factsAt, holds, noteChange, noteEnd, noteEntry, noteStored, optionsOf, owes, passed, placesAt, recall, routed, tested } from './course.ts';
+import { EXHAUSTED, MOST_CONFIGURATIONS, applied, arrived, courseOf, endTests, factsAt, holds, noteChange, noteEnd, noteEntry, noteStored, optionsOf, owes, passed, placesAt, recall, routed, tested } from './course.ts';
 import type { Memory, Note, Onward, State, Step, Where } from './course.ts';
 import type { Noted, Records } from './judge.ts';
 
@@ -7,8 +7,8 @@ import type { Noted, Records } from './judge.ts';
  * The walk of a scenario, as `spec/02-run.md` says it. A configuration is one step with the tag
  * of every fact the scenario or a rule it meets names, where each Data is, the connections each
  * part has sent on with an `ok`, the starting case, whether the step is entered again by a
- * retry, and for a rule with `after` whether that has held. Each configuration is walked once,
- * so the walk ends; a scenario of more configurations than `MOST_CONFIGURATIONS` is not walked. What it finds is said as findings, each at a step or an ending of the
+ * retry, so that `exhausted` is offered there, and for a rule with `after` whether that has
+ * held. Each configuration is walked once, so the walk ends; a scenario of more configurations than `MOST_CONFIGURATIONS` is not walked. What it finds is said as findings, each at a step or an ending of the
  * scenario; what each journey came to as its endings; and what it noted of each rule of place,
  * of state and of end, for `judge.ts` to judge. What each move does is `course.ts`'s, which
  * `follow.ts` takes along one path too.
@@ -21,7 +21,7 @@ export type Finding = { rule: string; path: string; message: string; fix: string
 export type Walked = {
   /** For each ending, the review among them, how many journeys reach it: each its own way there, with its own facts at the end. */
   endings: Record<string, number>;
-  /** Why each journey that ends at `review` ends there: an outcome of a step, or a step past which the steps ran out. */
+  /** Why each journey that ends at `review` ends there: an outcome of a step, `exhausted` among them, or a step past which the steps ran out. */
   review: string[];
   findings: Finding[];
   /** How many configurations the walk visited. */
@@ -126,6 +126,23 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
   /** Where the walk notes a break: a move of a configuration, as `key#outcome`, its entry, as `key#`, or an ending, as `end#…`. */
   let noting = '';
   const breaksAt = new Map<string, Set<string>>();
+  /**
+   * Each move made, and each entry, by what makes it: the step, the facts, the starting case, where
+   * each Data is once the flow's Data came, the memory, and the outcome; with where the walk first
+   * noted it. A step a retry entered again with the facts it had makes the moves it made before:
+   * there they are not noted a second time, and share the breaks of the first. Every other move is
+   * noted, as the walk would without retries.
+   */
+  const made = new Map<string, string>();
+  /** Whether a move is noted: always, but on a step a retry entered `again` where the same move was made before; then it breaks what it broke there. */
+  const first = (making: string, again: boolean): boolean => {
+    const before = made.get(making);
+    if (before === undefined) made.set(making, noting);
+    if (!again || before === undefined) return true;
+    const broke = breaksAt.get(before);
+    if (broke !== undefined) breaksAt.set(noting, broke);
+    return false;
+  };
   /** The first way the walk found to each ending with each result and facts, by those three. */
   const witnesses = new Map<string, { ending: string; why: string; key: string; edge: Edge; state: State; where: Where; broken: Set<string> }>();
   const entered = new Set<number>();
@@ -139,31 +156,31 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
 
   const visit = (step: number, state: State, from: number, where: Where, before: Memory | undefined, again = false) => {
     if (over) return;
-    // A step with no `when` is the same whether it is entered or entered again.
-    const anew = again && steps[step]?.when !== undefined;
+    // A step a retry entered again is not the step entered afresh: its `when` is not tested, and `exhausted` is offered there.
     const mem = remember(state, before);
-    const key = `${anew ? 'again' : ''}${step}|${names.map((name) => state[name]).join(',')}|${from}|${whereKey(where)}|${c.memory.map(([id]) => (mem[id] ? 1 : 0)).join('')}`;
+    const key = `${again ? 'again' : ''}${step}|${names.map((name) => state[name]).join(',')}|${from}|${whereKey(where)}|${c.memory.map(([id]) => (mem[id] ? 1 : 0)).join('')}`;
     if (!seen.has(key)) {
       if (seen.size >= MOST_CONFIGURATIONS) {
         over = true;
         return;
       }
       seen.set(key, { step, edges: [], dead: false, state, where, from, out: [], ...(here !== undefined && moving !== undefined ? { parent: { key: here, edge: moving } } : {}) });
-      queue.push({ step, state, from, where, key, again: anew, memory: mem });
+      queue.push({ step, state, from, where, key, again, memory: mem });
     }
     if (here !== undefined) {
       seen.get(here)?.edges.push(key);
       if (moving !== undefined) seen.get(here)?.out.push({ ...moving, to: key, state, where });
     }
   };
-  const end = (ending: string, state: State, from: number, why: string, mem: Memory, where: Where) => {
+  /** Ends a journey; `exit` false where the way there is one the walk made up, which `run-no-exit` does not take for an exit, and `anew` false after a move made before. */
+  const end = (ending: string, state: State, from: number, why: string, mem: Memory, where: Where, exit = true, anew = true) => {
     const way = `${why}|${names.map((name) => state[name]).join(',')}`;
     // What has held by the end of the journey, at `review` too, where no rule of end binds it.
     const now = remember(state, mem);
     // A journey that met the `after` of a rule of end and one that did not are two witnesses, so that neither lends the other a break.
     const witness = `${ending}|${way}|${c.afterEnds.map(([id]) => (now[id] === true ? 1 : 0)).join('')}`;
     if (here !== undefined) {
-      seen.get(here)?.edges.push('end');
+      seen.get(here)?.edges.push(exit ? 'end' : 'made up');
       if (moving !== undefined) {
         seen.get(here)?.out.push({ ...moving, end: witness, state, where });
         if (!witnesses.has(witness)) witnesses.set(witness, { ending, why, key: here, edge: moving, state, where, broken: new Set() });
@@ -175,14 +192,14 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
       return;
     }
     noting = `end#${witness}`;
-    noteEnd(c, ending, state, now, note);
+    if (anew) noteEnd(c, ending, state, now, note);
     const asks = endTests(c, ending, state, starts[from]?.facts ?? {});
     if (!asks.require.every((each) => each.holds)) find('run-ending', `ends.${ending}`, `A journey reaches the ending ${quote(ending)} after ${quote(why)}, and its \`require\` does not hold there.`, 'Route that outcome elsewhere, or add the missing step.');
     for (const { data, holds: same } of asks.unchanged)
       if (!same) find('run-changed', `ends.${ending}`, `A journey reaches the ending ${quote(ending)} after ${quote(why)} with ${quote(data)} changed from the start.`, 'Route that outcome to another ending, or undo the change first.');
   };
   /** Goes on where a move leads: into a configuration, or to an ending. */
-  const toward = (onward: Onward, state: State, from: number, where: Where, mem: Memory) => ('ending' in onward ? end(onward.ending, state, from, onward.why, mem, where) : visit(onward.step, state, from, where, mem, onward.again));
+  const toward = (onward: Onward, state: State, from: number, where: Where, mem: Memory, exit = true, anew = true) => ('ending' in onward ? end(onward.ending, state, from, onward.why, mem, where, exit, anew) : visit(onward.step, state, from, where, mem, onward.again));
 
   starts.forEach((start, index) => {
     here = undefined;
@@ -212,9 +229,12 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
     entered.add(index);
     const arrival = arrived(c, index, test.where);
     for (const data of arrival.absent) absent(data, arrival.where);
+    // What makes the moves here: all of the configuration but whether a retry entered it, which only offers `exhausted` beside them; and where each Data is once the flow's Data came, as the step entered first left it for the retry.
+    const making = `${index}|${names.map((name) => state[name]).join(',')}|${from}|${whereKey(arrival.where)}|${c.memory.map(([id]) => (mem[id] ? 1 : 0)).join('')}#`;
     noting = `${key}#`;
-    noteEntry(c, index, state, note);
-    const offered = optionsOf(c, index, state).filter((each) => each.offered);
+    if (first(making, again)) noteEntry(c, index, state, note);
+    // No outcome of the flow can happen: the step is stuck, and `exhausted` is not offered.
+    const offered = optionsOf(c, index, state, again).filter((each) => each.offered);
     if (offered.length === 0) {
       find('run-no-outcome', path, `At the step ${quote(step.id)} no outcome of ${quote(step.flow)} can happen: the \`when\` of each fails.`, 'Add the outcome for that case, or put a `when` on the step.');
       (seen.get(key) as { dead: boolean }).dead = true;
@@ -223,17 +243,19 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
     for (const { id: outcome, outcome: chosen } of offered) {
       noting = `${key}#${outcome}`;
       moving = { step: index, outcome, ...(again ? { again: true as const } : {}) };
-      noteChange(c, index, outcome, chosen, state, mem, note);
+      const anew = first(`${making}${outcome}`, again);
+      if (anew) noteChange(c, index, outcome, chosen, state, mem, note);
       const after = applied(c, index, outcome, chosen, state, arrival.where);
-      noteStored(c, index, outcome, state, after.state, note);
-      toward(routed(c, index, outcome), after.state, from, after.where, mem);
+      if (anew) noteStored(c, index, outcome, state, after.state, note);
+      // Where `on` names no `exhausted`, the walk makes up its way to `review`: no exit of the step for `run-no-exit`.
+      toward(routed(c, index, outcome), after.state, from, after.where, mem, !(outcome === EXHAUSTED && !Object.hasOwn(step.on, EXHAUSTED)), anew);
     }
   }
   here = undefined;
   noting = '';
   if (over) return tooLarge('steps', seen.size);
 
-  // A configuration from which no ending can be reached.
+  // A configuration from which no ending can be reached, but by a way out the walk made up.
   const canEnd = new Set<string>();
   for (let grew = true; grew; ) {
     grew = false;
@@ -246,7 +268,7 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
   for (const [key, node] of seen) {
     if (canEnd.has(key) || node.dead) continue;
     const step = steps[node.step] as Step;
-    find('run-no-exit', `steps[${node.step}]`, `From the step ${quote(step.id)} a journey can reach no ending: what is possible there comes back to it.`, 'Give the step a result that is possible there and goes on or ends. A retry beside such a result is fine.');
+    find('run-no-exit', `steps[${node.step}]`, `From the step ${quote(step.id)} a journey can reach no ending: what is possible there comes back to it.`, 'Route the step\'s `exhausted` to an ending or `next`, or give it a result that is possible there and goes on or ends.');
   }
   steps.forEach((step, index) => {
     if (!entered.has(index)) find('step-never-entered', `steps[${index}]`, `The step ${quote(step.id)} is skipped in every journey that reaches it, or none reaches it.`, 'Mend its `when`, or the steps before it.');
@@ -255,7 +277,11 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
   const reasons = [...new Set(review)];
   for (const reason of reasons) {
     const at = steps.findIndex((step) => reason.startsWith(`${step.id}.`) || reason.startsWith(`after skipping ${step.id},`));
-    find('scenario-incomplete', at >= 0 ? `steps[${at}]` : 'steps', `A journey ends at \`review\`: ${reason}.`, 'Decide what happens there: an ending, or `next`.');
+    const step = steps[at];
+    // The tries at a step are used up, and its `on` names no `exhausted`.
+    if (step !== undefined && reason === `${step.id}.${EXHAUSTED}` && !Object.hasOwn(step.on, EXHAUSTED))
+      find('scenario-incomplete', `steps[${at}]`, `A journey ends at \`review\`: the tries at the step ${quote(step.id)} are used up, and nothing says what follows.`, 'Give the step an `exhausted`: an ending, or `next`.');
+    else find('scenario-incomplete', at >= 0 ? `steps[${at}]` : 'steps', `A journey ends at \`review\`: ${reason}.`, 'Decide what happens there: an ending, or `next`.');
   }
   if (c.scenario['init'] !== undefined) find('scenario-assumes', 'init', 'The journey starts with facts that `init` sets: they are assumed, not confirmed by a flow.', 'None, where the journey starts in the middle of a thing\'s life.');
   return {

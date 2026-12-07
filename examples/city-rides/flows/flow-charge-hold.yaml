@@ -14,5 +14,10 @@ outcomes:
     set:
       data-hold:
         status: refused
+  expired:
+    name: The hold had expired before the charge
+    set:
+      data-hold:
+        status: expired
   no-answer:
     name: No answer from the Payment service

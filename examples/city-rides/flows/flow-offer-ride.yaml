@@ -1,5 +1,5 @@
 name: Offer the ride to a driver
-description: A driver who turns the ride down, or does not answer in time, is passed over, and the ride is offered to the next free driver near.
+description: A driver who turns the ride down, or does not answer in time, is passed over, and the ride is offered to the next free driver near, until none is left to ask.
 at: component-offers
 send: connection-offers-driver-app
 data:
@@ -21,10 +21,3 @@ outcomes:
     set:
       data-driver:
         answer: silent
-  none-left:
-    name: No driver near is left to ask
-    when:
-      data-driver:
-        answer:
-          - turned-down
-          - silent

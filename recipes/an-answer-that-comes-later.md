@@ -6,6 +6,7 @@ A call is answered at once with "not yet". The work is finished afterwards, and 
 - What the caller has learned is a fact of its own, and only the caller's calls set it: the first call sets it `pending`, the second sets it `complete`.
 - What the other part has done is a second fact. The second call has a result only once that fact says the work is done.
 - The step that uses the result runs under `when` the caller's fact is `complete`. Without the second call it is never entered.
+- The build may take longer than the caller waits: a result of its own, after which the second call finds it still running. That call is tried again, and `exhausted` says where the journey goes once the caller stops asking.
 - A rule of state says that only the caller changes what the caller has learned.
 
 ```yaml
@@ -62,6 +63,8 @@ flow-finish-build:
     ok:
       name: The configuration is built
       set: {data-config: {build: done}}
+    slow:
+      name: The build takes longer than the client waits
 
 flow-fetch-config:
   name: Ask again and take the configuration
@@ -89,9 +92,10 @@ scenario-ask-and-ask-again:
     - flow: flow-ask-for-config
       on: {failed: refused}
     - flow-start-build
-    - flow-finish-build
+    - flow: flow-finish-build
+      on: {slow: next}
     - flow: flow-fetch-config
-      on: {not-ready: retry}
+      on: {not-ready: retry, exhausted: not-built}
     - flow: flow-apply-config
       when: {data-config: {answer: complete}}
       on: {ok: applied}
@@ -99,6 +103,9 @@ scenario-ask-and-ask-again:
     applied:
       name: The client runs with the finished configuration.
       require: {data-config: {build: done, answer: complete}}
+    not-built:
+      name: The client stopped asking before the build was done, and has no configuration.
+      require: {data-config: {build: started, answer: pending}}
     refused:
       name: The server did not answer, and the client has no configuration.
       unchanged: data-config
@@ -111,7 +118,8 @@ scenario-skip-the-second-call:
     - flow: flow-ask-for-config
       on: {failed: refused}
     - flow-start-build
-    - flow-finish-build
+    - flow: flow-finish-build
+      on: {slow: next}
     - flow: flow-apply-config
       when: {data-config: {answer: complete}}
       on: {ok: applied}
@@ -139,7 +147,7 @@ rule-only-the-client-changes-what-it-learned:
 expect:
   static: []
   scenario-ask-and-ask-again:
-    ends: {applied: 1, refused: 1}
+    ends: {applied: 1, not-built: 1, refused: 1}
     review: []
     issues: []
   scenario-skip-the-second-call:
@@ -149,12 +157,12 @@ expect:
   rule-only-the-client-changes-what-it-learned: holds
 ```
 
-- **The first scenario is complete.** The client applies the configuration only after its second call has set `answer: complete`.
-- **The second never applies it.** The build is done, but the client's fact is still `pending`, so the step is skipped in every journey and no journey reaches `applied`.
+- **The first scenario is complete.** The client applies the configuration only after its second call has set `answer: complete`. Where the build is slow, the second call finds it still running at every try, and the journey ends at `not-built` once the tries are used up.
+- **The second never applies it.** Done or not, the build leaves the client's fact `pending`, so the step is skipped in every journey and no journey reaches `applied`.
 - **The rule holds.** A step at the server that set `answer` would break it.
 
 ## What it cannot show
 
 - **That the client cannot see the build.** A fact has one value for every part that has the Data. A step at the client that tested `build` directly would pass, and no rule says who may test a fact. The recipe holds only while the client tests its own fact.
-- **How long the build takes.** There is no time. The second call comes after the build because the steps are in that order.
-- **How often the client asks.** `not-ready` is marked `retry`, and nothing counts the tries.
+- **How long the build takes.** There is no time. The second call comes after the build because the steps are in that order, and a try finds what the try before it found: the walk cannot show a build that ends between two tries.
+- **How often the client asks, and how long it waits between.** `not-ready` is marked `retry`, and `exhausted` says only that the tries end.

@@ -19,8 +19,17 @@ test('the golden model: one journey for each way to each ending, the declared en
     'paid <- flow-burn.ok: verify.ok > pass.ok > lock.ok > pay.ok > burn.ok',
     'stopped <- flow-verify.expired: verify.expired',
     'stopped <- flow-lock.duplicate: verify.ok > pass.ok > lock.duplicate',
+    'stopped <- flow-lock.exhausted: verify.ok > pass.ok > lock.timeout > lock.exhausted',
     'stopped <- flow-restore.ok: verify.ok > pass.ok > lock.ok > pay.declined > burn - > restore.ok',
   ]);
+});
+
+test('the tries used up are a move of their own, after the retry, marked as a step entered again; it sets nothing, and a `timeout` before `ok` is the journey that locks at once', () => {
+  const exhausted = journeys(goldenModel()).find((journey) => journey.why === 'flow-lock.exhausted');
+  expect(exhausted?.moves.slice(2).map((move) => `${move.outcome}${move.again ? ' again' : ''}`)).toEqual(['timeout', 'exhausted again']);
+  expect(exhausted?.moves[3]?.facts).toEqual(exhausted?.moves[2]?.facts);
+  expect(exhausted?.moves[3]?.where).toEqual(exhausted?.moves[2]?.where);
+  expect(journeys(goldenModel()).filter((journey) => journey.ending === 'paid')).toHaveLength(1);
 });
 
 test('a move says the facts after it and where each Data is: the card active after `verify`, both at the engine after `pass`, the voucher locked and in its table after `lock`', () => {

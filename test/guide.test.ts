@@ -56,7 +56,7 @@ test('a folder: what a record is, the word of its ids, each key needed or not wi
   expect(apps).toContain('\nKeys:\n  name (needed)\n    What people call it: one line of 1 to 100 characters.\n  in (needed)\n    The id of the system it is in.\n  kind (needed)\n');
   expect(apps).toContain(`\nExample, apps/app-order-api.yaml:\n${EXAMPLES['apps']?.text.split('\n').map((line) => `  ${line}`).join('\n')}`);
   // A nested shape shows its keys under the key that holds it.
-  expect(text('flows')).toMatch(/\n {2}outcomes \(may be left out\)\n {4}Each result by its tag; left out, one result `ok`\.\n {4}One result of a flow[^\n]*\n {6}name \(needed\)\n/);
+  expect(text('flows')).toMatch(/\n {2}outcomes \(may be left out\)\n {4}Each result by its tag; left out, one result `ok`\. None may be called `exhausted`: that word is\n {4}a step's way out once its tries are used up\.\n {4}One result of a flow[^\n]*\n {6}name \(needed\)\n/);
   expect(text('scenarios')).toContain('\n      id (may be left out)\n        Its own id, needed where one flow is in two steps; left out, the id of its flow.\n');
   // A review is named as its change, with its own word.
   expect(text('changes')).toContain('Its id begins with `change-` and says what it is, as `change-api-on-node`');

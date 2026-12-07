@@ -3,7 +3,7 @@
 A call gets no answer. Trying again is safe for some calls and not for others.
 
 **The way to write it**
-- **The same call again, with the same meaning:** route the result to `retry`. A read is the usual case. Nothing counts the tries.
+- **The same call again, with the same meaning:** route the result to `retry`, and say in `exhausted` where the journey goes once the tries are used up. A read is the usual case. How many tries there are is not written.
 - **A write whose reply was lost:** do not write again. Go on to a `read` that finds out what the first try did, and decide from its outcomes.
 
 ```yaml
@@ -96,7 +96,7 @@ scenario-lock-a-voucher:
   feature: feature-voucher-payment
   steps:
     - flow: flow-look-up-voucher
-      on: {missing: stopped, timeout: retry}
+      on: {missing: stopped, timeout: retry, exhausted: stopped}
     - flow: flow-lock-voucher
       on: {taken: stopped, timeout: next}
     - flow: flow-whose-lock
@@ -119,15 +119,15 @@ scenario-lock-a-voucher:
 expect:
   static: []
   scenario-lock-a-voucher:
-    ends: {locked: 1, stopped: 4}
+    ends: {locked: 1, stopped: 5}
     review: []
     issues: []
 ```
 
-- **The look-up is retried.** Its `timeout` ends no journey.
+- **The look-up is retried.** Its `timeout` ends no journey by itself. Once the tries are used up, `exhausted` ends the sale without the voucher, at `stopped`.
 - **The lock is not.** After its `timeout` the lock is still `unset`, so the step "find out whose lock it is" applies, and the journey ends by what that read finds.
 
 ## What it cannot show
 
-- **How many tries are made.** `retry` is a mark, not a count.
+- **How many tries are made, or how long apart.** `retry` and `exhausted` say that the tries end, not when.
 - **That a second write would be safe.** If a write may be repeated, say why in its description; the walk cannot tell.
