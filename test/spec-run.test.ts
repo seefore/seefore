@@ -300,9 +300,10 @@ const onlyRetried = (change: (m: Model) => void = () => {}) =>
     change(m);
   });
 
-test('`lock` with `ok` and `duplicate` possible only for a locked voucher, and no route for `exhausted`: run-no-exit, the way out the walk makes up is none, and the mend routes `exhausted`; step-never-entered and ending-unreached; scenario-incomplete', () => {
+test('`lock` with `ok` and `duplicate` possible only for a locked voucher, and no route for `exhausted`, or `exhausted → review`: run-no-exit, used-up tries at `review` decide nothing, and the mend routes `exhausted`; step-never-entered and ending-unreached; scenario-incomplete', () => {
   const m = onlyRetried((m) => unroute(st(m, 'flow-lock'), 'exhausted'));
   expect(walkVerdict(m)).toEqual(['ERROR: run-no-exit', 'INFO: scenario-incomplete', 'WARN: ending-unreached', 'WARN: step-never-entered']);
+  expect(walkVerdict(onlyRetried((m) => ((st(m, 'flow-lock').on as Record<string, string>)['exhausted'] = 'review')))).toEqual(['ERROR: run-no-exit', 'INFO: scenario-incomplete', 'WARN: ending-unreached', 'WARN: step-never-entered']);
   expect(read(m).problems.filter((problem) => problem.rule === 'run-no-exit')).toContainEqual(
     expect.objectContaining({ message: 'From the step `flow-lock` a journey can reach no ending: what is possible there comes back to it.', fix: "Route the step's `exhausted` to an ending or `next`, or give it a result that is possible there and goes on or ends." }),
   );

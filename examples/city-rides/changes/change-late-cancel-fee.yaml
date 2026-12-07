@@ -62,6 +62,16 @@ add:
             status: refused
       no-answer:
         name: No answer from the Payment service
+  flows/flow-fee-later:
+    name: Leave the fee to a later try
+    description: The Payment service did not answer any try to take the fee. The hold is kept, and a later try takes the fee from it and frees the rest, within the seven days the bank keeps it.
+    at: app-billing
+    outcomes:
+      ok:
+        name: The fee is left to a later try
+        set:
+          data-hold:
+            status: charge-due
   rules/rule-fee-only-when-late:
     kind: state
     name: A fee is charged only when the rider cancelled late.
@@ -101,11 +111,16 @@ update:
           declined: next
           no-answer: retry
           exhausted: next
+      - flow: flow-fee-later
+        when:
+          data-fee:
+            status: due
       - flow: flow-release-hold
         when:
           data-hold:
             status: held
         on:
+          expired: next
           no-answer: retry
           exhausted: next
       - flow: flow-release-later
@@ -121,6 +136,7 @@ update:
           data-hold:
             status:
               - released
+              - expired
               - release-due
         on:
           ok: cancelled
@@ -135,9 +151,18 @@ update:
           ok: cancelled-with-fee
           no-answer: retry
           exhausted: untold
+      - flow: flow-push-message
+        id: tell-driver-fee-later
+        when:
+          data-hold:
+            status: charge-due
+        on:
+          ok: fee-later
+          no-answer: retry
+          exhausted: untold
     ends:
       cancelled:
-        name: The ride is cancelled with no fee. The driver is free, the hold is released or left to a later try, and the driver is told.
+        name: The ride is cancelled with no fee. The driver is free, the hold is released, has expired or is left to a later try, and the driver is told.
         require:
           data-ride:
             status: cancelled
@@ -146,11 +171,11 @@ update:
           data-hold:
             status:
               - released
+              - expired
               - release-due
           data-fee:
             status:
               - waived
-              - due
               - refused
           data-event:
             status: sent
@@ -165,6 +190,19 @@ update:
             status: charged
           data-fee:
             status: charged
+          data-event:
+            status: sent
+      fee-later:
+        name: The ride is cancelled late, and no try to take the fee got an answer, so a later try takes it and frees the rest of the hold. The driver is free, and the driver is told.
+        require:
+          data-ride:
+            status: cancelled
+          data-driver:
+            status: free
+          data-hold:
+            status: charge-due
+          data-fee:
+            status: due
           data-event:
             status: sent
       too-late:

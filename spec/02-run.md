@@ -31,7 +31,7 @@ The walk, for each starting case. A journey takes these steps in order.
 | `run-no-outcome` | error | **IF** at a reachable step no outcome's `when` holds, **REJECT**. | Add the outcome for that case, or put a `when` on the step. |
 | `run-ending` | error | **IF** the `require` of a reachable ending does not hold, **REJECT**. | Route that outcome elsewhere, or add the missing step. |
 | `run-changed` | error | **IF** at a reachable ending a Data in its `unchanged` differs from the starting case, **REJECT**. | Route that outcome to another ending, or undo the change first. |
-| `run-no-exit` | error | **IF** a reachable configuration can reach no ending but by an `exhausted` that `on` does not route, **REJECT**. | Route the step's `exhausted` to an ending or `next`, or give it a result that is possible there and goes on or ends. |
+| `run-no-exit` | error | **IF** a reachable configuration can reach no ending but by an `exhausted` that `on` routes to no ending and not to `next`, **REJECT**. | Route the step's `exhausted` to an ending or `next`, or give it a result that is possible there and goes on or ends. |
 | `run-too-large` | error | **IF** a scenario has more than 10 000 reachable configurations, its starting cases among them, **REJECT**: it is not walked, and no other rule of this table is told of it. | Let `init` list fewer tags for a fact, or split the scenario in two. |
 | `scenario-assumes` | info | **IF** `init` sets a fact, **REPORT** it as assumed, not confirmed by a flow. | None, where the journey starts in the middle of a thing's life. |
 | `scenario-incomplete` | info | **IF** a journey ends at `review`, **REPORT** each such outcome, the last step, or a step whose tries are used up while `on` names no `exhausted`. | Decide what happens there: an ending, or `next`; for used-up tries, as the step's `exhausted`. |
@@ -70,7 +70,7 @@ Given steps `verify` (at the gateway: `ok` sets the card `active`, `expired`), `
 | `pay` under `when` the payment is `unset`, with `declined` routed to `retry` | `WARN: step-never-entered` (`restore`): the retry enters `pay` again, though its `when` no longer holds; `INFO: scenario-incomplete` |
 | The same with `exhausted → next` | `PASS` (the payment stays `declined`, and `restore` is entered) |
 | A second `pay` step with `id: pay-again`, under a `when` that never holds; then under a `when` on a Data that is not at the engine | `WARN: step-never-entered`; `ERROR: run-absent`, each naming `pay-again` |
-| `lock` with `ok` and `duplicate` possible only for a `locked` voucher, and no route for `exhausted` | `ERROR: run-no-exit` (only the retried result can happen, and the way out the walk makes up is none: the mend routes `exhausted`); `WARN: step-never-entered`, `ending-unreached`; `INFO: scenario-incomplete` |
+| `lock` with `ok` and `duplicate` possible only for a `locked` voucher, and no route for `exhausted`; or `exhausted → review` | `ERROR: run-no-exit` (only the retried result can happen, and used-up tries that end at `review` decide nothing: the mend routes `exhausted`); `WARN: step-never-entered`, `ending-unreached`; `INFO: scenario-incomplete` |
 | The same with `exhausted → stopped` | `WARN: step-never-entered`, `ending-unreached` (the tries end at `stopped`) |
 | burn's `ok` routed to `stopped`, where `stopped` has `require` the voucher is `unset`, `locked` or `released` | `ERROR: run-ending`; `WARN: ending-unreached`, `ending-unused` (`paid`) |
 | `stopped` with `unchanged` the voucher | `ERROR: run-changed` (reached after `restore`) |

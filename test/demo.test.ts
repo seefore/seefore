@@ -55,7 +55,7 @@ test('the sample model of the demo reads with a broken rule, a flow no scenario 
     'rule-no-hold-left': 'broken',
     'rule-payment-through-billing': 'holds',
   });
-  expect(SAMPLE.walks?.['scenario-cancel-a-ride']?.endings).toEqual({ cancelled: 1, 'too-late': 1, untold: 1, 'hold-left': 1 });
+  expect(SAMPLE.walks?.['scenario-cancel-a-ride']?.endings).toEqual({ cancelled: 2, 'too-late': 1, untold: 2, 'hold-left': 1 });
   // Both open changes are laid over the model, and neither brings anything new.
   expect(SAMPLE.laid?.map((laid) => laid.change)).toEqual(['change-cache-sessions', 'change-late-cancel-fee']);
   expect(SAMPLE.problems.filter((problem) => problem.file.startsWith('changes/'))).toEqual([]);
@@ -63,7 +63,7 @@ test('the sample model of the demo reads with a broken rule, a flow no scenario 
   const fee = applyChange(SAMPLE_FILES, 'change-late-cancel-fee');
   expect('after' in fee && fee.after.problems.filter((problem) => problem.severity === 'error')).toEqual([]);
   expect('after' in fee && fee.after.rulings?.['rule-no-hold-left']?.state).toBe('holds');
-  expect('after' in fee && fee.after.walks?.['scenario-cancel-a-ride']?.endings).toEqual({ cancelled: 6, 'cancelled-with-fee': 1, 'too-late': 1, untold: 7 });
+  expect('after' in fee && fee.after.walks?.['scenario-cancel-a-ride']?.endings).toEqual({ cancelled: 6, 'cancelled-with-fee': 1, 'fee-later': 1, 'too-late': 1, untold: 8 });
 });
 
 test('the build of the page holds nothing of the demo, and the build of the demo is apart from it', () => {

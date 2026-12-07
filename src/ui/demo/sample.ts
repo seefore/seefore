@@ -114,6 +114,7 @@ steps:
   - flow-find-hold
   - flow: flow-release-hold
     on:
+      expired: next
       no-answer: retry
       exhausted: hold-left
   - flow-update-hold
@@ -127,14 +128,16 @@ steps:
       exhausted: untold
 ends:
   cancelled:
-    name: The ride is cancelled, the driver is free, the hold is released, and the driver is told.
+    name: The ride is cancelled, the driver is free, the hold is released or has expired, and the driver is told.
     require:
       data-ride:
         status: cancelled
       data-driver:
         status: free
       data-hold:
-        status: released
+        status:
+          - released
+          - expired
       data-event:
         status: sent
   too-late:
@@ -158,7 +161,7 @@ ends:
   // The review of the fuller change: the example's ten points, six of them answered, so that one
   // stands in each status, with the comments each needs. Two blocks and two notes are still open.
   'reviews/review-late-cancel-fee.yaml': `
-read: "3ab2a3e9"
+read: "43dce992"
 points:
   fee-never-reaches-driver:
     name: "Nothing takes the fee to the driver, though the need asks for it."
@@ -176,7 +179,7 @@ points:
       - "scenarios/scenario-cancel-a-ride#cancelled-with-fee"
       - "scenarios/scenario-cancel-a-ride#tell-driver-of-fee"
       - "need"
-    finding: "The cancel goes from \`flow-ask-cancel\` straight on to the charge. No step tells the rider that a fee applies before they confirm, and the only messages after it, \`tell-driver\` and \`tell-driver-of-fee\`, go to the driver. A fare charged in \`scenario-finish-and-pay\` sends the rider a receipt. The change also takes out the line of context that promised a free cancel, and nothing says where the rider agrees to a fee from the hold."
+    finding: "The cancel goes from \`flow-ask-cancel\` straight on to the charge. No step tells the rider that a fee applies before they confirm, and the only messages after it, \`tell-driver\`, \`tell-driver-of-fee\` and \`tell-driver-fee-later\`, go to the driver. A fare charged in \`scenario-finish-and-pay\` sends the rider a receipt. The change also takes out the line of context that promised a free cancel, and nothing says where the rider agrees to a fee from the hold."
     recommendation: "Ask the person: must the rider be told of the fee, and be able to keep the ride, before a late cancel goes through? Do they agree to it before a driver takes the ride? Do they get a receipt for it, as for a fare?"
     status: reopened
     comments:
@@ -189,7 +192,7 @@ points:
       - "data/data-fee"
       - "flows/flow-update-hold"
       - "resources/resource-holds"
-    finding: "\`data-fee\` travels over \`connection-api-billing\` alone, between two services. No connection to a store carries it: \`flow-update-hold\` saves \`data-hold\` alone to \`resource-holds\`. After a late cancel the one trace is a hold that is \`charged\`, as after a fare. A rider who disputes the charge, and whoever pays the driver, find nothing that says it was a fee, or for which ride."
+    finding: "\`data-fee\` travels over \`connection-api-billing\` alone, between two services. No connection to a store carries it: \`flow-update-hold\` saves \`data-hold\` alone to \`resource-holds\`. After a late cancel the one trace is a hold that is \`charged\`, or \`charge-due\` for a later try, as after a fare. A rider who disputes the charge, and whoever pays the driver, find nothing that says it was a fee, or for which ride."
     recommendation: "The fee's outcome for each ride, charged or refused, is kept in a named store by a named part, and a hold charged for a fee can be told from one charged for a fare."
   declined-fee-is-lost:
     name: "When the card declines the fee, the driver loses it and is told the same as for a free cancel."
@@ -198,7 +201,7 @@ points:
       - "flows/flow-charge-fee#declined"
       - "scenarios/scenario-cancel-a-ride#cancelled"
       - "need"
-    finding: "\`assumed\` says that a fee the card declines is lost, and the cancel goes on free. \`flow-charge-fee#declined\` sets the fee \`refused\`, the whole hold is released, and the journey ends at \`cancelled\`, \\"cancelled with no fee\\", which takes a fee \`waived\` or \`refused\` alike. \`given\` says the whole fee goes to the driver. The driver gets nothing, and cannot tell this from a cancel within two minutes."
+    finding: "\`assumed\` says that a fee the card declines is lost, and the cancel goes on free. \`flow-charge-fee#declined\` sets the fee \`refused\`, the journey goes on to release the whole hold, and it ends at \`cancelled\`, \\"cancelled with no fee\\", which takes a fee \`waived\` or \`refused\` alike. \`given\` says the whole fee goes to the driver. The driver gets nothing, and cannot tell this from a cancel within two minutes."
     recommendation: "Ask the person: when the card declines the fee, does the driver still get it, and who carries the loss? And is the driver told that a fee was due and not paid?"
     status: settled
     comments:

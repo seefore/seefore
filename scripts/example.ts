@@ -10,7 +10,7 @@ export const EXAMPLE = fileURLToPath(new URL('../examples/city-rides', import.me
 /** The one file the fault changes, and the line it changes in it. */
 const FAULT = {
   path: 'scenarios/scenario-cancel-a-ride.yaml',
-  step: ['  - flow: flow-release-hold\n    on:\n      no-answer: retry\n      exhausted: next\n', '  - flow: flow-release-hold\n    on:\n      no-answer: retry\n      exhausted: hold-left\n'],
+  step: ['  - flow: flow-release-hold\n    on:\n      expired: next\n      no-answer: retry\n      exhausted: next\n', '  - flow: flow-release-hold\n    on:\n      expired: next\n      no-answer: retry\n      exhausted: hold-left\n'],
   ending: ['  too-late:\n', '  hold-left:\n    name: The ride is cancelled, but the hold stays on the card.\n  too-late:\n'],
 } as const;
 

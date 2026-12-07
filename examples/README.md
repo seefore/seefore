@@ -13,9 +13,9 @@ What to look at on the page:
   service with two components, a billing service, and a notifier that reads a queue; a database, a
   cache and the queue; and three outside services, for payment, maps and push messages.
 - **Features:** four scenarios to follow result by result. "Ask for a ride" can end with no driver
-  in three ways, and each of them releases the hold on the card, or leaves the release to a later
-  try. The others start a ride, cancel one, and finish one and pay. Each step that is tried again
-  says where the journey goes once the tries are used up.
+  in three ways, and each of them releases the hold on the card, finds it expired, or leaves the
+  release to a later try. The others start a ride, cancel one, and finish one and pay. Each step
+  that is tried again says where the journey goes once the tries are used up.
 - **Rules:** four rules of the team, of four kinds, which hold. One says that no journey may end
   with the card still held and no ride, unless a later try is to charge or release it; another
   that the card never reaches the driver's app.

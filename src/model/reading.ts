@@ -432,8 +432,7 @@ export function factEntries(catalogue: Catalogue, facts: readonly DataFacts[], n
     .map(({ data, groups }) => ({ data, name: catalogue.nameOf(data), lines: linesOf(catalogue, data, groups, now.facts, changed), kept: placesOf(catalogue, data, now.looks, stores) }));
 }
 
-/** A step as the sidebar lists it: where the path is at it, the result taken where its flow has more than one, why it was skipped, and whether its move breaks a rule. */
-/** A step of the sidebar: its `result` is the last one taken there, where its flow has more than one, or where the tries are used up. */
+/** A step as the sidebar lists it: where the path is at it, the last result taken there where its flow has more than one or its tries are used up, why it was skipped, and whether its move breaks a rule. */
 export type StepRow = { step: number; name: string; state: 'current' | 'reached' | 'skipped' | 'off'; k?: number; result?: string; why?: string; breaks: boolean };
 
 /** Where a path is at a step: the reader stands there, the path entered it, passed it, or has not come to it. */

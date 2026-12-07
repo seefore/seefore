@@ -168,4 +168,5 @@ expect:
 ## What it cannot show
 
 - **How many tries are made, and how long the step waits between them.** `exhausted` says that the tries end, not when. Say the number in the flow's description.
+- **Tries across later runs.** `exhausted` covers the tries of one step in one journey, not a schedule of tries across later runs.
 - **Whether the last try got through.** A try with no answer may have reached the warehouse. `a-lost-reply.md` shows how to find out.

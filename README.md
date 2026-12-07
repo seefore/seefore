@@ -48,7 +48,7 @@ If cancelling a ride stops once the payment service has failed to answer every t
 </p>
 
 ```text
-scenarios/scenario-cancel-a-ride.yaml:63:5: error: A journey of `scenario-cancel-a-ride` that ends at `hold-left` breaks the rule `rule-no-hold-left`, “No journey ends with the card still held, unless the ride is matched or started, or a later try is to charge or release it.”.
+scenarios/scenario-cancel-a-ride.yaml:65:5: error: A journey of `scenario-cancel-a-ride` that ends at `hold-left` breaks the rule `rule-no-hold-left`, “No journey ends with the card still held, unless the ride is matched or started, or a later try is to charge or release it.”.
   Mend: Mend the journey, or list `scenario-cancel-a-ride` in `debt` for now.
 ```
 
@@ -82,6 +82,7 @@ The one-line change in `scenarios/scenario-cancel-a-ride.yaml` that stops once t
 ```yaml
   - flow: flow-release-hold
     on:
+      expired: next
       no-answer: retry
       exhausted: hold-left
 ```

@@ -600,6 +600,27 @@ test('state: two paths that set the fact alike and bring their Data to one place
   expect(read(m).rulings?.['rule-w']).toEqual({ state: 'holds', looked: 2, breaks: [], debt: [] });
 });
 
+test('state: a move made at a step both entered afresh and entered again by a retry, with the same facts, is looked at once, whichever entry the walk takes first', () => {
+  // `zero` holds the fact on `wait` and tries again; once its tries are used up, `one` is entered afresh with it held. On `free`, `one` stalls, holds it, and is entered again with it held.
+  // The order of `zero`'s outcomes decides which of those two entries of `one` the walk comes to first.
+  const model = (waitFirst: boolean): Files => {
+    const go = { name: 'Go on', set: { 'data-f': { status: 'free' } } };
+    const wait = { name: 'Wait', set: { 'data-f': { status: 'held' } } };
+    return {
+      'system-s': { name: 'S' },
+      'feature-f': { name: 'F' },
+      'app-a': { name: 'A', in: 'system-s', kind: 'service' },
+      'data-f': { name: 'F', states: { status: ['held', 'free', 'gone'] } },
+      'flow-zero': { name: 'Zero', at: 'app-a', outcomes: waitFirst ? { wait, ok: go } : { ok: go, wait } },
+      'flow-one': { name: 'One', at: 'app-a', outcomes: { ok: { name: 'Done', set: { 'data-f': { status: 'gone' } } }, stall: { name: 'Stall', set: { 'data-f': { status: 'held' } } } } },
+      'rule-w': { kind: 'state', name: 'F is gone only from held or free', change: { 'data-f': 'status' }, to: 'gone', must: { 'data-f': { status: ['held', 'free'] } } },
+      'scenario-x': { name: 'X', feature: 'feature-f', steps: [{ flow: 'flow-zero', on: { wait: 'retry', exhausted: 'next' } }, { flow: 'flow-one', on: { ok: 'done', stall: 'retry', exhausted: 'done' } }], ends: { done: { name: 'Done.' } } },
+    };
+  };
+  // Once from `free`, once from `held`.
+  for (const waitFirst of [false, true]) expect(read(model(waitFirst)).rulings?.['rule-w'], `wait first: ${waitFirst}`).toEqual({ state: 'holds', looked: 2, breaks: [], debt: [] });
+});
+
 // ---- rule-end.md
 
 const NO_LOCK = R('end', { must: { 'data-voucher': { status: ['unset', 'burned', 'released'] } } });

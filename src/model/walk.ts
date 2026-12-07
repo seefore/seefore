@@ -128,18 +128,25 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
   const breaksAt = new Map<string, Set<string>>();
   /**
    * Each move made, and each entry, by what makes it: the step, the facts, the starting case, where
-   * each Data is once the flow's Data came, the memory, and the outcome; with where the walk first
-   * noted it. A step a retry entered again with the facts it had makes the moves it made before:
-   * there they are not noted a second time, and share the breaks of the first. Every other move is
-   * noted, as the walk would without retries.
+   * each Data is once the flow's Data came, the memory, and the outcome; with how many entries
+   * afresh made it, whether a step a retry entered again made it, and where the walk first noted
+   * it. A step a retry entered again with the facts it had makes the moves it made before: the move
+   * is noted once for all such entries, and as often as entries afresh make it, so that the count
+   * is one whichever comes first; a move noted fewer times shares the breaks of the first.
    */
-  const made = new Map<string, string>();
-  /** Whether a move is noted: always, but on a step a retry entered `again` where the same move was made before; then it breaks what it broke there. */
+  const made = new Map<string, { afresh: number; again: boolean; at: string }>();
+  /** Whether a move is noted: a step a retry entered `again` notes it only where no entry made it before; an entry afresh, always, but the first after one entered again noted it. */
   const first = (making: string, again: boolean): boolean => {
-    const before = made.get(making);
-    if (before === undefined) made.set(making, noting);
-    if (!again || before === undefined) return true;
-    const broke = breaksAt.get(before);
+    const was = made.get(making);
+    if (was === undefined) {
+      made.set(making, { afresh: again ? 0 : 1, again, at: noting });
+      return true;
+    }
+    const noted = !again && !(was.again && was.afresh === 0);
+    if (!again) was.afresh++;
+    else was.again = true;
+    if (noted) return true;
+    const broke = breaksAt.get(was.at);
     if (broke !== undefined) breaksAt.set(noting, broke);
     return false;
   };
@@ -172,7 +179,7 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
       if (moving !== undefined) seen.get(here)?.out.push({ ...moving, to: key, state, where });
     }
   };
-  /** Ends a journey; `exit` false where the way there is one the walk made up, which `run-no-exit` does not take for an exit, and `anew` false after a move made before. */
+  /** Ends a journey; `exit` false where the way there decides nothing, which `run-no-exit` does not take for an exit, and `anew` false after a move made before. */
   const end = (ending: string, state: State, from: number, why: string, mem: Memory, where: Where, exit = true, anew = true) => {
     const way = `${why}|${names.map((name) => state[name]).join(',')}`;
     // What has held by the end of the journey, at `review` too, where no rule of end binds it.
@@ -180,7 +187,7 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
     // A journey that met the `after` of a rule of end and one that did not are two witnesses, so that neither lends the other a break.
     const witness = `${ending}|${way}|${c.afterEnds.map(([id]) => (now[id] === true ? 1 : 0)).join('')}`;
     if (here !== undefined) {
-      seen.get(here)?.edges.push(exit ? 'end' : 'made up');
+      seen.get(here)?.edges.push(exit ? 'end' : 'undecided');
       if (moving !== undefined) {
         seen.get(here)?.out.push({ ...moving, end: witness, state, where });
         if (!witnesses.has(witness)) witnesses.set(witness, { ending, why, key: here, edge: moving, state, where, broken: new Set() });
@@ -247,15 +254,17 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
       if (anew) noteChange(c, index, outcome, chosen, state, mem, note);
       const after = applied(c, index, outcome, chosen, state, arrival.where);
       if (anew) noteStored(c, index, outcome, state, after.state, note);
-      // Where `on` names no `exhausted`, the walk makes up its way to `review`: no exit of the step for `run-no-exit`.
-      toward(routed(c, index, outcome), after.state, from, after.where, mem, !(outcome === EXHAUSTED && !Object.hasOwn(step.on, EXHAUSTED)), anew);
+      // Used-up tries are an exit of the step for `run-no-exit` only where `on` sends them to an ending or `next`: with no route, or to `review`, nothing is decided.
+      const way = Object.hasOwn(step.on, EXHAUSTED) ? step.on[EXHAUSTED] : undefined;
+      const exit = outcome !== EXHAUSTED || way === 'next' || (typeof way === 'string' && Object.hasOwn(ends, way));
+      toward(routed(c, index, outcome), after.state, from, after.where, mem, exit, anew);
     }
   }
   here = undefined;
   noting = '';
   if (over) return tooLarge('steps', seen.size);
 
-  // A configuration from which no ending can be reached, but by a way out the walk made up.
+  // A configuration from which no ending can be reached, but by used-up tries that `on` decides nothing of.
   const canEnd = new Set<string>();
   for (let grew = true; grew; ) {
     grew = false;
