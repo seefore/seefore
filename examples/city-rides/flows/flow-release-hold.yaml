@@ -9,5 +9,10 @@ outcomes:
     set:
       data-hold:
         status: released
+  expired:
+    name: The hold had expired before the release
+    set:
+      data-hold:
+        status: expired
   no-answer:
     name: No answer from the Payment service

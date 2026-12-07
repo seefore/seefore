@@ -180,9 +180,9 @@ test('the answer as it would be with an open change: the records it adds and upd
   if (after === undefined) throw new Error('The sample lays its fuller change.');
   const ids = (records: readonly ModelRecord[]) => records.map((record) => record.id);
   // The records it adds are there, and the line of context it removes is not; the changes and the reviews stay.
-  expect(ids(after.records)).toEqual(expect.arrayContaining(['data-fee', 'flow-check-late', 'flow-tell-billing-cancel', 'flow-charge-fee', 'rule-fee-only-when-late', 'change-late-cancel-fee', 'review-late-cancel-fee']));
+  expect(ids(after.records)).toEqual(expect.arrayContaining(['data-fee', 'flow-check-late', 'flow-tell-billing-cancel', 'flow-charge-fee', 'flow-fee-later', 'rule-fee-only-when-late', 'change-late-cancel-fee', 'review-late-cancel-fee']));
   expect(ids(after.records)).not.toContain('context-free-cancel');
-  expect(after.records).toHaveLength(SAMPLE.records.length + 5 - 1);
+  expect(after.records).toHaveLength(SAMPLE.records.length + 6 - 1);
   // A record it updates is as the check read it there; one it does not write is today's, the same.
   const laid = SAMPLE.laid?.find((each) => each.change === 'change-late-cancel-fee');
   expect(after.records.find((record) => record.id === 'scenario-cancel-a-ride')).toBe(laid?.records.find((record) => record.id === 'scenario-cancel-a-ride'));
@@ -190,7 +190,7 @@ test('the answer as it would be with an open change: the records it adds and upd
   // In the order of their files, as the check reads them.
   expect(after.records.map((record) => record.file)).toEqual(after.records.map((record) => record.file).sort());
   // What the check says there: the scenario it rewrites walked anew, the rule broken today holding, its new rule holding, no error, and nothing laid.
-  expect(after.walks?.['scenario-cancel-a-ride']?.endings).toEqual({ cancelled: 2, 'cancelled-with-fee': 1, 'too-late': 1 });
+  expect(after.walks?.['scenario-cancel-a-ride']?.endings).toEqual({ cancelled: 6, 'cancelled-with-fee': 1, 'fee-later': 1, 'too-late': 1, untold: 8 });
   expect(after.rulings?.['rule-no-hold-left']?.state).toBe('holds');
   expect(after.rulings?.['rule-fee-only-when-late']?.state).toBe('holds');
   expect(after.problems.filter((problem) => problem.severity === 'error')).toEqual([]);

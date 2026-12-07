@@ -25,7 +25,7 @@ const list = (value: unknown): unknown[] => (value === undefined ? [] : Array.is
 test('the check finds no error and no warning in the example; what it tells for information is that three scenarios start in the middle of a ride', async () => {
   const answer = await rides();
   expect(answer.name).toBe('City rides');
-  expect(answer.records.length).toBe(93);
+  expect(answer.records.length).toBe(95);
   expect(faults(answer)).toEqual([]);
   expect(answer.problems.map((problem) => `${problem.file}: ${problem.rule}`)).toEqual([
     'scenarios/scenario-cancel-a-ride.yaml: scenario-assumes',
@@ -34,15 +34,16 @@ test('the check finds no error and no warning in the example; what it tells for 
   ]);
 });
 
-test('each of its four scenarios is walked to two endings or more, and its four rules hold', async () => {
+test('each of its four scenarios is walked to three endings or more, none at `review`: every step tried again says where its tries lead once they are used up; and its four rules hold', async () => {
   const answer = await rides();
   const endings = Object.fromEntries(Object.entries(answer.walks ?? {}).map(([scenario, walk]) => [scenario, Object.keys(walk.endings).sort()]));
   expect(endings).toEqual({
-    'scenario-ask-for-a-ride': ['matched', 'no-driver', 'refused'],
-    'scenario-cancel-a-ride': ['cancelled', 'too-late'],
-    'scenario-finish-and-pay': ['paid', 'unpaid'],
-    'scenario-start-the-ride': ['cancelled', 'started'],
+    'scenario-ask-for-a-ride': ['matched', 'no-driver', 'refused', 'unanswered', 'untold'],
+    'scenario-cancel-a-ride': ['cancelled', 'too-late', 'untold'],
+    'scenario-finish-and-pay': ['paid', 'unpaid', 'untold'],
+    'scenario-start-the-ride': ['cancelled', 'started', 'untold'],
   });
+  expect(Object.values(answer.walks ?? {}).flatMap((walk) => walk.review)).toEqual([]);
   expect(Object.values(answer.walks ?? {}).flatMap((walk) => walk.broken)).toEqual([]);
   expect(Object.values(answer.rulings ?? {}).map((ruling) => ruling.state)).toEqual(['holds', 'holds', 'holds', 'holds']);
 });
@@ -80,5 +81,5 @@ test('its open change is laid and has a review of ten points, seven of which blo
   if (after === undefined) return;
   expect(faults(after)).toEqual([]);
   expect(Object.values(after.rulings ?? {}).map((ruling) => ruling.state)).toEqual(['holds', 'holds', 'holds', 'holds', 'holds']);
-  expect(Object.keys(after.walks?.['scenario-cancel-a-ride']?.endings ?? {}).sort()).toEqual(['cancelled', 'cancelled-with-fee', 'too-late']);
+  expect(Object.keys(after.walks?.['scenario-cancel-a-ride']?.endings ?? {}).sort()).toEqual(['cancelled', 'cancelled-with-fee', 'fee-later', 'too-late', 'untold']);
 });

@@ -1,5 +1,5 @@
 name: Finish the ride and pay
-description: The driver ends the ride, the fare is charged from the hold, the driver is free again, and the rider gets a receipt. A card that is declined leaves the fare unpaid, and the rider is told.
+description: The driver ends the ride, the fare is charged from the hold, the driver is free again, and the rider gets a receipt. A card that is declined, a hold that has expired, or a charge left to a later try leaves the fare unpaid for now, and the rider is told.
 feature: feature-take-a-ride
 trigger:
   name: A driver ends the ride
@@ -21,7 +21,13 @@ steps:
   - flow: flow-charge-hold
     on:
       declined: next
+      expired: next
       no-answer: retry
+      exhausted: next
+  - flow: flow-charge-later
+    when:
+      data-hold:
+        status: held
   - flow-update-hold
   - flow-ask-free-driver
   - flow-free-driver
@@ -35,14 +41,19 @@ steps:
     on:
       ok: paid
       no-answer: retry
+      exhausted: untold
   - flow: flow-push-message
-    id: tell-card-declined
+    id: tell-unpaid
     when:
       data-hold:
-        status: refused
+        status:
+          - refused
+          - expired
+          - charge-due
     on:
       ok: unpaid
       no-answer: retry
+      exhausted: untold
 ends:
   paid:
     name: The ride is finished and paid, the driver is free, and the rider has a receipt.
@@ -56,13 +67,25 @@ ends:
       data-event:
         status: sent
   unpaid:
-    name: The ride is finished and the card is declined. The driver is free, and the rider is told.
+    name: The ride is finished and the driver is free. The card is declined, the hold had expired or the charge is left to a later try, so the fare is not taken now, and the rider is told.
     require:
       data-ride:
         status: finished
       data-hold:
-        status: refused
+        status:
+          - refused
+          - expired
+          - charge-due
       data-driver:
         status: free
       data-event:
         status: sent
+  untold:
+    name: The ride is finished and the driver is free, but the message to the rider cannot be delivered.
+    require:
+      data-ride:
+        status: finished
+      data-driver:
+        status: free
+      data-event:
+        status: queued

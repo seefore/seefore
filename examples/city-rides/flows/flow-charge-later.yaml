@@ -1,0 +1,9 @@
+name: Leave the charge of the fare to a later try
+description: The Payment service did not answer any try to charge the fare. A later try charges it, within the seven days the bank keeps the hold; saving how the hold ended tells that try where to look.
+at: app-billing
+outcomes:
+  ok:
+    name: The charge is left to a later try
+    set:
+      data-hold:
+        status: charge-due

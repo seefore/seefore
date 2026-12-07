@@ -69,7 +69,7 @@ const VERBS: readonly Verb[] = [
     what: 'Checks the model and lists each problem with its mend',
     options: [
       WORKDIR,
-      ['--json', 'One line of JSON: the problems, how many of each severity, what each walk came to, and the state of each rule'],
+      ['--json', 'One line of JSON: the problems, how many of each severity, how many journeys end at review, what each walk came to, and the state of each rule'],
       ['--fail-on=<severity>', 'With warning, it ends with 1 on a warning too, not only on an error; error is the default'],
     ],
   },
@@ -589,6 +589,11 @@ function rulesLine(model: ModelRead): string | undefined {
   return `${states.length} ${states.length === 1 ? 'rule' : 'rules'}: ${said.join(', ')}.`;
 }
 
+/** How many journeys of the walks end at `review`, where nothing is decided yet; none where no scenario was walked. */
+function atReview(model: ModelRead): number {
+  return Object.values(model.walks ?? {}).reduce((sum, walk) => sum + (walk.endings['review'] ?? 0), 0);
+}
+
 /** How many problems of each severity a model has. */
 function counts(model: ModelRead): { errors: number; warnings: number; infos: number } {
   const of = (severity: Problem['severity']) => model.problems.filter((problem) => problem.severity === severity).length;
@@ -603,7 +608,7 @@ function check(model: ModelAnswer, json: boolean, failOn: Options['failOn'], io:
     const { folder, name, records, problems, walks, rulings } = model;
     // The journeys are for the page to follow: the check says what each walk came to without them.
     const ended = walks === undefined ? undefined : Object.fromEntries(Object.entries(walks).map(([id, { journeys: _journeys, ...walk }]) => [id, walk]));
-    io.out(JSON.stringify({ folder, name, records: records.length, errors, warnings, infos, problems, ...(ended !== undefined ? { walks: ended } : {}), ...(rulings !== undefined ? { rulings } : {}) }));
+    io.out(JSON.stringify({ folder, name, records: records.length, errors, warnings, infos, problems, ...(ended !== undefined ? { review: atReview(model), walks: ended } : {}), ...(rulings !== undefined ? { rulings } : {}) }));
     return failed;
   }
   for (const problem of model.problems) for (const line of problemLines(problem)) io.out(line);
@@ -617,7 +622,10 @@ function check(model: ModelAnswer, json: boolean, failOn: Options['failOn'], io:
   const scenarios = model.records.filter((record) => record.kind === 'scenarios').length;
   // One that is too large to walk has no walk, and its error says why.
   const walked = Object.keys(model.walks ?? {}).length;
-  if (model.walks !== undefined && scenarios > 0) io.out(walked === scenarios ? `${scenarios} ${scenarios === 1 ? 'scenario' : 'scenarios'} walked.` : `${walked} of ${scenarios} scenarios walked.`);
+  // A clean check that says nothing of the journeys that end at `review` reads as a model with nothing left to decide.
+  const review = atReview(model);
+  const undecided = review === 0 ? '' : ` ${review} ${review === 1 ? 'journey ends' : 'journeys end'} at \`review\`: nothing is decided there yet.`;
+  if (model.walks !== undefined && scenarios > 0) io.out(`${walked === scenarios ? `${scenarios} ${scenarios === 1 ? 'scenario' : 'scenarios'} walked.` : `${walked} of ${scenarios} scenarios walked.`}${undecided}`);
   else if (model.walks === undefined && scenarios > 0) io.out('No scenario is walked while a record has an error.');
   const rules = rulesLine(model);
   if (rules !== undefined) io.out(rules);

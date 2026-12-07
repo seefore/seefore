@@ -10,9 +10,15 @@ const trigger = (m: Model) => m['scenario-pay']['trigger'] as Record<string, unk
 const ends = (m: Model) => m['scenario-pay']['ends'] as Record<string, Record<string, unknown>>;
 const walked = (m: Model) => read(m).walks?.['scenario-pay'];
 
-test('every route given: PASS, complete', () => {
+test('every route given, `exhausted → stopped` among them: PASS, complete', () => {
   expect(walkVerdict(goldenModel())).toEqual(['PASS']);
-  expect(walked(goldenModel())).toMatchObject({ endings: { paid: 1, stopped: 3 }, review: [], broken: [] });
+  expect(walked(goldenModel())).toMatchObject({ review: [], broken: [] });
+});
+
+test('its journeys: one to `paid`, a `timeout` before `ok` setting nothing; four to `stopped`, one by `timeout`, then `exhausted`', () => {
+  expect(walked(goldenModel())?.endings).toEqual({ paid: 1, stopped: 4 });
+  const ways = (walked(goldenModel())?.journeys ?? []).filter((journey) => journey.ending === 'stopped').map((journey) => journey.why);
+  expect(ways).toEqual(['flow-verify.expired', 'flow-lock.duplicate', 'flow-lock.exhausted', 'flow-restore.ok']);
 });
 
 test('no route for `duplicate`: scenario-incomplete, `lock.duplicate` ends at review', () => {
@@ -31,6 +37,37 @@ test('no route for `declined`: scenario-incomplete; step-never-entered of `resto
   const m = changed((m) => unroute(st(m, 'flow-pay'), 'declined'));
   expect(walkVerdict(m)).toEqual(['INFO: scenario-incomplete', 'WARN: step-never-entered']);
   expect(walked(m)?.review).toEqual(['flow-pay.declined']);
+});
+
+test('no route for `exhausted`: scenario-incomplete, the tries at `lock` are used up, and nothing says what follows', () => {
+  const m = changed((m) => unroute(st(m, 'flow-lock'), 'exhausted'));
+  expect(walkVerdict(m)).toEqual(['INFO: scenario-incomplete']);
+  expect(walked(m)?.review).toEqual(['flow-lock.exhausted']);
+  expect(read(m).problems.find((problem) => problem.rule === 'scenario-incomplete')).toMatchObject({
+    message: 'A journey ends at `review`: the tries at the step `flow-lock` are used up, and nothing says what follows.',
+    fix: 'Give the step an `exhausted`: an ending, or `next`.',
+  });
+});
+
+/** `pass` with a result `lost`, tried again, and its tries routed as given. */
+const lost = (exhausted: string) =>
+  changed((m) => {
+    m['flow-pass']['outcomes'] = { ok: { name: 'Passed' }, lost: { name: 'No answer' } };
+    steps(m)[1] = { flow: 'flow-pass', on: { lost: 'retry', exhausted } };
+  });
+
+test('`pass` with a result `lost` routed to `retry`, and `exhausted → next`: run-absent, `exhausted` passes nothing; then `exhausted → stopped`: PASS', () => {
+  expect(walkVerdict(lost('next'))).toEqual(['ERROR: run-absent']);
+  expect(walkVerdict(lost('stopped'))).toEqual(['PASS']);
+});
+
+test('each outcome of `lock` only for an unset voucher, and `timeout` sets it released: run-no-outcome, entered again `lock` is stuck and `exhausted` is not offered', () => {
+  const m = changed((m) => {
+    for (const outcome of Object.values(outcomes(m, 'flow-lock'))) outcome['when'] = { 'data-voucher': { status: 'unset' } };
+    (outcomes(m, 'flow-lock')['timeout'] as Record<string, unknown>)['set'] = { 'data-voucher': { status: 'released' } };
+  });
+  expect(walkVerdict(m)).toEqual(['ERROR: run-no-outcome']);
+  expect(walked(m)?.journeys.some((journey) => journey.why === 'flow-lock.exhausted')).toBe(false);
 });
 
 test('`pass` removed: run-absent, the card and the voucher never reach the engine', () => {
@@ -222,12 +259,24 @@ test('the same, with the failed result of that flow going on: run-absent, one re
   expect(walkVerdict(both('resource-cards', (m) => (st(m, 'flow-keep').on = { failed: 'next' })))).toEqual(['ERROR: run-absent', 'WARN: flow-unused']);
 });
 
-test('`pay` under `when` the payment is `unset`, with `declined` routed to `retry`: step-never-entered of `restore`', () => {
-  const m = changed((m) => {
+/** `pay` under `when` the payment is `unset`, with `declined` tried again. */
+const payAgain = (on: Record<string, string>) =>
+  changed((m) => {
     st(m, 'flow-pay').when = { 'data-payment': { status: 'unset' } };
-    st(m, 'flow-pay').on = { declined: 'retry' };
+    st(m, 'flow-pay').on = on;
   });
-  expect(walkVerdict(m)).toEqual(['WARN: step-never-entered']);
+
+test('`pay` under `when` the payment is `unset`, with `declined` routed to `retry`: step-never-entered of `restore`; scenario-incomplete, its tries are used up', () => {
+  expect(walkVerdict(payAgain({ declined: 'retry' }))).toEqual(['INFO: scenario-incomplete', 'WARN: step-never-entered']);
+  expect(walked(payAgain({ declined: 'retry' }))?.review).toEqual(['flow-pay.exhausted']);
+});
+
+test('the same with `exhausted → next`: PASS, the payment stays declined, and `restore` is entered', () => {
+  const m = payAgain({ declined: 'retry', exhausted: 'next' });
+  expect(walkVerdict(m)).toEqual(['PASS']);
+  const restored = walked(m)?.journeys.find((journey) => journey.why === 'flow-restore.ok');
+  expect(restored?.moves.map((move) => move.outcome)).toEqual(['ok', 'ok', 'ok', 'declined', 'exhausted', undefined, 'ok']);
+  expect(restored?.moves[4]?.facts['data-payment.status']).toBe('declined');
 });
 
 test('a second `pay` with `id: pay-again` under a `when` that never holds: step-never-entered; under a `when` on a Data that is not at the engine: run-absent; each naming `pay-again`', () => {
@@ -244,11 +293,24 @@ test('a second `pay` with `id: pay-again` under a `when` that never holds: step-
   expect(read(absent).problems.find((problem) => problem.rule === 'run-absent')?.message).toContain('`pay-again`');
 });
 
-test('`lock` with `ok` and `duplicate` possible only for a locked voucher: run-no-exit; step-never-entered and ending-unreached', () => {
-  const m = changed((m) => {
+/** `lock` with `ok` and `duplicate` possible only for a locked voucher: only the retried result can happen. */
+const onlyRetried = (change: (m: Model) => void = () => {}) =>
+  changed((m) => {
     for (const outcome of ['ok', 'duplicate']) (outcomes(m, 'flow-lock')[outcome] as Record<string, unknown>)['when'] = { 'data-voucher': { status: 'locked' } };
+    change(m);
   });
-  expect(walkVerdict(m)).toEqual(['ERROR: run-no-exit', 'WARN: ending-unreached', 'WARN: step-never-entered']);
+
+test('`lock` with `ok` and `duplicate` possible only for a locked voucher, and no route for `exhausted`, or `exhausted → review`: run-no-exit, used-up tries at `review` decide nothing, and the mend routes `exhausted`; step-never-entered and ending-unreached; scenario-incomplete', () => {
+  const m = onlyRetried((m) => unroute(st(m, 'flow-lock'), 'exhausted'));
+  expect(walkVerdict(m)).toEqual(['ERROR: run-no-exit', 'INFO: scenario-incomplete', 'WARN: ending-unreached', 'WARN: step-never-entered']);
+  expect(walkVerdict(onlyRetried((m) => ((st(m, 'flow-lock').on as Record<string, string>)['exhausted'] = 'review')))).toEqual(['ERROR: run-no-exit', 'INFO: scenario-incomplete', 'WARN: ending-unreached', 'WARN: step-never-entered']);
+  expect(read(m).problems.filter((problem) => problem.rule === 'run-no-exit')).toContainEqual(
+    expect.objectContaining({ message: 'From the step `flow-lock` a journey can reach no ending: what is possible there comes back to it.', fix: "Route the step's `exhausted` to an ending or `next`, or give it a result that is possible there and goes on or ends." }),
+  );
+});
+
+test('the same with `exhausted → stopped`: step-never-entered and ending-unreached, the tries end at `stopped`', () => {
+  expect(walkVerdict(onlyRetried())).toEqual(['WARN: ending-unreached', 'WARN: step-never-entered']);
 });
 
 test("burn's `ok` routed to `stopped`, where `stopped` requires the voucher unset, locked or released: run-ending; ending-unreached and ending-unused of `paid`", () => {
@@ -300,7 +362,7 @@ test('`init` that lists both tags of each of 14 facts of a new Data: run-too-lar
   expect(large.walks).toEqual({});
   expect(large.problems.find((problem) => problem.rule === 'run-too-large')).toMatchObject({ file: 'scenarios/scenario-pay.yaml', field: 'init', message: 'The scenario has more than 10 000 configurations in its starting cases alone: each combination of the tags `init` lists is one. It is not walked.' });
   expect(walkVerdict(flags(3))).toEqual(['INFO: scenario-assumes']);
-  expect(walked(flags(3))?.endings).toEqual({ paid: 8, stopped: 24 });
+  expect(walked(flags(3))?.endings).toEqual({ paid: 8, stopped: 32 });
 });
 
 /** One step that ends every journey, started in as many cases as the tags of four facts give, and in `more` cases beside. */

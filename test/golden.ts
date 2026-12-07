@@ -96,7 +96,7 @@ export function goldenModel(): Record<string, Record<string, unknown>> {
       steps: [
         { flow: 'flow-verify', on: { expired: 'stopped' } },
         'flow-pass',
-        { flow: 'flow-lock', on: { duplicate: 'stopped', timeout: 'retry' } },
+        { flow: 'flow-lock', on: { duplicate: 'stopped', timeout: 'retry', exhausted: 'stopped' } },
         { flow: 'flow-pay', on: { declined: 'next' } },
         { flow: 'flow-burn', when: { 'data-payment': { status: 'approved' } }, on: { ok: 'paid' } },
         { flow: 'flow-restore', when: { 'data-payment': { status: 'declined' } }, on: { ok: 'stopped' } },

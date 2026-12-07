@@ -258,7 +258,7 @@
                 "additionalProperties": {
                   "type": "string"
                 },
-                "description": "Outcome to an ending, `next`, `retry` or `review`."
+                "description": "Outcome to an ending, `next`, `retry` or `review`; and beside a `retry`, `exhausted`, where the step goes once the tries are used up: an ending, `next` or `review`."
               }
             },
             "required": [

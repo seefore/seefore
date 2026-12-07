@@ -197,7 +197,7 @@
         "additionalProperties": false,
         "description": "One result of a flow: its caption, when it is offered, and what it sets."
       },
-      "description": "Each result by its tag; left out, one result `ok`."
+      "description": "Each result by its tag; left out, one result `ok`. None may be called `exhausted`: that word is a step's way out once its tries are used up."
     }
   },
   "required": [

@@ -289,7 +289,7 @@ export const FlowSchema = z
     delete: verb('The ids of the connections to a store it deletes on.'),
     data: refs('flow-data', 'The ids of the Data that pass.').optional(),
     outcomes: nonEmpty(z.record(tag('flow-outcomes'), Outcome), 'flow-outcomes')
-      .meta({ rule: 'flow-outcomes', description: 'Each result by its tag; left out, one result `ok`.' })
+      .meta({ rule: 'flow-outcomes', description: 'Each result by its tag; left out, one result `ok`. None may be called `exhausted`: that word is a step\'s way out once its tries are used up.' })
       .optional(),
   })
   .meta({ description: 'One act of an app or a component, with every result it can have.' });
@@ -310,7 +310,7 @@ const Step = z
     in: ref('step-host', 'The id of the app that runs a flow at a component of several apps.').optional(),
     when: stateMap(false).optional(),
     on: nonEmpty(z.record(tag('route-outcome'), z.string().meta({ rule: 'route-target' })), 'list-unique')
-      .meta({ rule: 'route-target', description: 'Outcome to an ending, `next`, `retry` or `review`.' })
+      .meta({ rule: 'route-target', description: 'Outcome to an ending, `next`, `retry` or `review`; and beside a `retry`, `exhausted`, where the step goes once the tries are used up: an ending, `next` or `review`.' })
       .optional(),
   })
   .meta({ description: 'One step of a scenario: its flow, and the condition and routes of it here.' });

@@ -1,5 +1,6 @@
 import type { Asked, DataFacts, Entered, Facts, Item, Journey, Lead, Look, ModelRecord, Path, PathEnd, StartCase } from './answer.ts';
 import type { Catalogue } from './catalogue.ts';
+import { EXHAUSTED, EXHAUSTED_NAME } from './course.ts';
 import type { Course, Step } from './course.ts';
 import { STORE_VERBS, VERBS } from './folders.ts';
 import { factsOf, follow, looksOf, menuOrder } from './follow.ts';
@@ -55,8 +56,9 @@ export function endingWords(c: Course, ending: string): string {
   return isMap(declared) && typeof declared['name'] === 'string' ? declared['name'] : ending;
 }
 
-/** The name of an outcome of a step's flow; a flow that lists none has `ok`, under its own name. */
+/** The name of an outcome of a step's flow; a flow that lists none has `ok`, under its own name; `exhausted` is "The tries are used up". */
 export function outcomeWords(c: Course, index: number, outcome: string): string {
+  if (outcome === EXHAUSTED) return EXHAUSTED_NAME;
   const found = c.steps[index]?.outcomes.find(([id]) => id === outcome)?.[1];
   return typeof found?.['name'] === 'string' && found['name'] !== '' ? found['name'] : outcome;
 }
@@ -430,7 +432,7 @@ export function factEntries(catalogue: Catalogue, facts: readonly DataFacts[], n
     .map(({ data, groups }) => ({ data, name: catalogue.nameOf(data), lines: linesOf(catalogue, data, groups, now.facts, changed), kept: placesOf(catalogue, data, now.looks, stores) }));
 }
 
-/** A step as the sidebar lists it: where the path is at it, the result taken where its flow has more than one, why it was skipped, and whether its move breaks a rule. */
+/** A step as the sidebar lists it: where the path is at it, the last result taken there where its flow has more than one or its tries are used up, why it was skipped, and whether its move breaks a rule. */
 export type StepRow = { step: number; name: string; state: 'current' | 'reached' | 'skipped' | 'off'; k?: number; result?: string; why?: string; breaks: boolean };
 
 /** Where a path is at a step: the reader stands there, the path entered it, passed it, or has not come to it. */
@@ -456,7 +458,8 @@ export function stepRows(c: Course, catalogue: Catalogue, path: Path | undefined
       name: catalogue.nameOf(step.flow),
       state,
       ...(first !== undefined ? { k: entered.indexOf(first) + 1 } : {}),
-      ...(result !== undefined && step.outcomes.length > 1 ? { result: outcomeWords(c, index, result) } : {}),
+      // A flow of one result is named by it, unless its tries were used up.
+      ...(result !== undefined && (step.outcomes.length > 1 || result === EXHAUSTED) ? { result: outcomeWords(c, index, result) } : {}),
       ...(state === 'skipped' && skipped !== undefined && 'skipped' in skipped ? { why: `Skipped: needs ${needWords(catalogue, skipped.skipped)}.` } : {}),
       breaks: mine.some((stop) => (stop.taken?.broken ?? stop.broken).length > 0),
     };

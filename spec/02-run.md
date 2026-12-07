@@ -1,7 +1,7 @@
 # 02 — Running a Scenario
 > Status: `trial` | Out of scope: time, crash recovery, concurrent runs, every order of independent steps, a part's own copy of a fact
 
-How a scenario of `types/scenario.md` is walked, what the walk reports, and where the rules of `types/rule.md` are judged in it. A **configuration** is one step with the current tag of every fact the scenario or a rule it meets names (`unset` for a fact nothing has set yet), the parts and the stores each Data has reached, the connections each part has sent on with an `ok`, the starting case the journey began from, whether the step is entered again by a retry, and for a rule with `after` whether that has held. Steps only go forward, except that a result routed to `retry` enters its step again. Each configuration is walked once, so the walk ends; whether every journey can end is `run-no-exit`. A scenario of more than 10 000 configurations is not walked: `run-too-large`.
+How a scenario of `types/scenario.md` is walked, what the walk reports, and where the rules of `types/rule.md` are judged in it. A **configuration** is one step with the current tag of every fact the scenario or a rule it meets names (`unset` for a fact nothing has set yet), the parts and the stores each Data has reached, the connections each part has sent on with an `ok`, the starting case the journey began from, whether the step is entered again by a retry, and for a rule with `after` whether that has held. Steps only go forward, except that a result routed to `retry` enters its step again; there `exhausted` is one more choice, the tries used up. Nothing counts them. Each configuration is walked once, so the walk ends; whether every journey can end is `run-no-exit`. A scenario of more than 10 000 configurations is not walked: `run-too-large`.
 
 ## Shape
 The walk, for each starting case. A journey takes these steps in order.
@@ -11,9 +11,9 @@ The walk, for each starting case. A journey takes these steps in order.
 | `start` | Every fact is `unset`, and `init` sets the facts it names. Each case of an `init` list, each combination of tag lists within a case, and each trigger of a trigger list is one starting case. What a trigger brings is at the part of the first step: its `data`, or with none, all that its `over` lists. | Nothing. |
 | `step` | The part of the step's flow tests the step's `when`. A step whose `when` does not hold is skipped, and the journey goes on at the next step. | A Data the `when` names that is somewhere must be at that part, or come back to it as under `arrive`. The test places nothing and fetches nothing: a Data that is nowhere yet stays nowhere, and one that is only in a store is not at the part. |
 | `arrive` | The flow uses each Data that passes on its verb, and each it names in a `when` or `set` of an outcome. A Data that is nowhere yet begins at the part when a flow uses it. A Data comes back to the part over a connection that this part sent on with an `ok`, that accepts the Data, and whose far part has it. | Each Data used must be at the flow's part; one that passes on a create, read, update or delete may be in that store instead. Then each rule of place, where the step brings a thing in. |
-| `choose` | Every outcome whose own `when` holds is offered, in file order. | Nothing. |
-| `apply` | The `set` of the chosen outcome is applied at once. After an `ok`, a send has brought what passed to the far part. What passed on a create, read, update or delete is at the flow's part. A create or an update has put it in the store, and a delete has taken it out; a read leaves the store as it was. | Each rule of state, against the changes of the chosen outcome, before its `set` is applied. Then each rule of place, where the thing is stored or read. |
-| `route` | With a route in `on`: the journey ends at that ending, goes on for `next`, or enters the same step again for `retry`, at `arrive`: its `when` is not tested a second time. With none: an `ok` outcome goes on, any other ends at `review`. | Nothing. |
+| `choose` | Every outcome whose own `when` holds is offered, in file order. At a step a retry entered again, `exhausted` is offered after them, while one of them is. | Nothing. |
+| `apply` | The `set` of the chosen outcome is applied at once; `exhausted` sets nothing and passes nothing. After an `ok`, a send has brought what passed to the far part. What passed on a create, read, update or delete is at the flow's part. A create or an update has put it in the store, and a delete has taken it out; a read leaves the store as it was. | Each rule of state, against the changes of the chosen outcome, before its `set` is applied. Then each rule of place, where the thing is stored or read. |
+| `route` | With a route in `on`: the journey ends at that ending, goes on for `next`, or enters the same step again for `retry`, at `arrive`: its `when` is not tested a second time. With none: an `ok` outcome goes on, any other ends at `review`, `exhausted` among them. | Nothing. |
 | `past` | Past the last step the journey ends at `review`. | Nothing. |
 | `end` | The journey ends. | The ending's `require`, and its `unchanged` against the starting case. At a declared ending, each rule of end. |
 
@@ -31,10 +31,10 @@ The walk, for each starting case. A journey takes these steps in order.
 | `run-no-outcome` | error | **IF** at a reachable step no outcome's `when` holds, **REJECT**. | Add the outcome for that case, or put a `when` on the step. |
 | `run-ending` | error | **IF** the `require` of a reachable ending does not hold, **REJECT**. | Route that outcome elsewhere, or add the missing step. |
 | `run-changed` | error | **IF** at a reachable ending a Data in its `unchanged` differs from the starting case, **REJECT**. | Route that outcome to another ending, or undo the change first. |
-| `run-no-exit` | error | **IF** a reachable configuration can reach no ending, **REJECT**. | Give the step a result that is possible there and goes on or ends. A retry beside such a result is fine. |
+| `run-no-exit` | error | **IF** a reachable configuration can reach no ending but by an `exhausted` that `on` routes to no ending and not to `next`, **REJECT**. | Route the step's `exhausted` to an ending or `next`, or give it a result that is possible there and goes on or ends. |
 | `run-too-large` | error | **IF** a scenario has more than 10 000 reachable configurations, its starting cases among them, **REJECT**: it is not walked, and no other rule of this table is told of it. | Let `init` list fewer tags for a fact, or split the scenario in two. |
 | `scenario-assumes` | info | **IF** `init` sets a fact, **REPORT** it as assumed, not confirmed by a flow. | None, where the journey starts in the middle of a thing's life. |
-| `scenario-incomplete` | info | **IF** a journey ends at `review`, **REPORT** each such outcome, or the last step. | Decide what happens there: an ending, or `next`. |
+| `scenario-incomplete` | info | **IF** a journey ends at `review`, **REPORT** each such outcome, the last step, or a step whose tries are used up while `on` names no `exhausted`. | Decide what happens there: an ending, or `next`; for used-up tries, as the step's `exhausted`. |
 | `ending-unreached` | warn | **IF** no journey reaches a declared ending, **WARN**. | Mend the conditions before it, or remove it. |
 | `step-never-entered` | warn | **IF** a step is skipped in every journey that reaches it, or none reaches it, **WARN**. | Mend its `when`, or the steps before it. |
 
@@ -43,10 +43,14 @@ Given steps `verify` (at the gateway: `ok` sets the card `active`, `expired`), `
 
 | Input | Expected |
 | :--- | :--- |
-| `on`: `expired → stopped`, `duplicate → stopped`, `timeout → retry`, `declined → next`, burn `ok → paid`, restore `ok → stopped` | `PASS` (complete) |
+| `on`: `expired → stopped`, `duplicate → stopped`, `timeout → retry`, `exhausted → stopped`, `declined → next`, burn `ok → paid`, restore `ok → stopped` | `PASS` (complete) |
+| Its journeys | `paid` 1: a `timeout` before `ok` sets nothing, so it is the journey that locks at once; `stopped` 4, one by `timeout`, then `exhausted` |
 | The same without the route for `duplicate` | `INFO: scenario-incomplete` (`lock.duplicate` ends at `review`) |
 | The same without the route for burn's `ok` | `INFO: scenario-incomplete` (past the last step); `WARN: ending-unreached`, `ending-unused` (`paid`) |
 | The same without the route for `declined` | `INFO: scenario-incomplete`; `WARN: step-never-entered` (`restore`) |
+| The same without the route for `exhausted` | `INFO: scenario-incomplete` (the tries at `lock` are used up, and nothing says what follows) |
+| `pass` with a result `lost` routed to `retry`, and `exhausted → next`; then `exhausted → stopped` | `ERROR: run-absent` (`exhausted` passes nothing); `PASS` |
+| Each outcome of `lock` only for an `unset` voucher, and `timeout` sets it `released` | `ERROR: run-no-outcome` (entered again, `lock` is stuck: `exhausted` is not offered) |
 | `pass` removed | `ERROR: run-absent` (the card and the voucher never reach the engine) |
 | A last step at the gateway that tests the payment in an outcome's `when`, where the connection to the engine accepts the payment; then where it does not | `PASS` (it comes back); `ERROR: run-absent` |
 | The same test moved to the step's `when` | the same: `PASS`; `ERROR: run-absent` |
@@ -63,9 +67,11 @@ Given steps `verify` (at the gateway: `ok` sets the card `active`, `expired`), `
 | The same without that step; with its failed result routed to `next`; with a `read` in place of the `create`; or with a `delete` of the voucher from that store before `lock` | `ERROR: run-absent` (a read puts nothing in the store) |
 | One flow at the gateway `create`s the voucher in its table and the card in another table of that database; the engine reads the card from that table, then from the voucher table | `PASS`; `ERROR: run-absent` (each Data is in the table it was written to) |
 | The same, with the failed result of that flow routed to `next` | `ERROR: run-absent` for the card and for the voucher (one result undoes both writes) |
-| `pay` under `when` the payment is `unset`, with `declined` routed to `retry` | `WARN: step-never-entered` (`restore`): the retry enters `pay` again, though its `when` no longer holds |
+| `pay` under `when` the payment is `unset`, with `declined` routed to `retry` | `WARN: step-never-entered` (`restore`): the retry enters `pay` again, though its `when` no longer holds; `INFO: scenario-incomplete` |
+| The same with `exhausted → next` | `PASS` (the payment stays `declined`, and `restore` is entered) |
 | A second `pay` step with `id: pay-again`, under a `when` that never holds; then under a `when` on a Data that is not at the engine | `WARN: step-never-entered`; `ERROR: run-absent`, each naming `pay-again` |
-| `lock` with `ok` and `duplicate` possible only for a `locked` voucher | `ERROR: run-no-exit` (only the retried result can happen); `WARN: step-never-entered`, `ending-unreached` |
+| `lock` with `ok` and `duplicate` possible only for a `locked` voucher, and no route for `exhausted`; or `exhausted → review` | `ERROR: run-no-exit` (only the retried result can happen, and used-up tries that end at `review` decide nothing: the mend routes `exhausted`); `WARN: step-never-entered`, `ending-unreached`; `INFO: scenario-incomplete` |
+| The same with `exhausted → stopped` | `WARN: step-never-entered`, `ending-unreached` (the tries end at `stopped`) |
 | burn's `ok` routed to `stopped`, where `stopped` has `require` the voucher is `unset`, `locked` or `released` | `ERROR: run-ending`; `WARN: ending-unreached`, `ending-unused` (`paid`) |
 | `stopped` with `unchanged` the voucher | `ERROR: run-changed` (reached after `restore`) |
 | `pay` with every `set` removed | `WARN: step-never-entered` (`burn`, `restore`: the payment stays `unset`), `ending-unreached`; `INFO: scenario-incomplete` |

@@ -85,6 +85,14 @@ export type Memory = Record<string, boolean>;
  */
 export type Note = (id: string, rule: Readonly<Record<string, unknown>>, who: string, breaks: boolean, key?: string) => boolean;
 
+/**
+ * The way out of a step that a retry entered again, as its `on` names it: the tries are used up.
+ * A reserved word: no result of a flow, and no ending, is called so. Nothing counts the tries.
+ */
+export const EXHAUSTED = 'exhausted';
+/** The caption of `exhausted`, where the page offers it beside the outcomes of the step's flow. */
+export const EXHAUSTED_NAME = 'The tries are used up';
+
 /** Where a journey goes after a move: to a step, entered again where a retry routes it; or to an ending, `review` among them, with the result that led there. */
 export type Onward = { step: number; again: boolean } | { ending: string; why: string };
 
@@ -287,15 +295,20 @@ export function arrived(c: Course, index: number, where: Where): { where: Where;
   return { where: w, absent };
 }
 
-/** One outcome of a step's flow, in file order: its id, its fields, each fact its `when` asks, and whether it is offered. */
+/** One outcome of a step's flow, in file order, or `exhausted` after them: its id, its fields, each fact its `when` asks, and whether it is offered. */
 export type Option = { id: string; outcome: Record<string, unknown>; asks: Asked[]; offered: boolean };
 
-/** Every outcome of the step's flow, each offered while its own `when` holds. */
-export function optionsOf(c: Course, index: number, state: State): Option[] {
-  return (c.steps[index] as Step).outcomes.map(([id, outcome]) => {
+/**
+ * Every outcome of the step's flow, each offered while its own `when` holds. Where a retry entered
+ * the step `again` and one of them is offered, `exhausted` is offered after them: it has no `when`
+ * and no `set`. Where none is, the step is stuck, and `exhausted` is not offered either.
+ */
+export function optionsOf(c: Course, index: number, state: State, again = false): Option[] {
+  const own = (c.steps[index] as Step).outcomes.map(([id, outcome]) => {
     const asks = asked(state, outcome['when']);
     return { id, outcome, asks, offered: asks.every((each) => each.holds) };
   });
+  return again && own.some((each) => each.offered) ? [...own, { id: EXHAUSTED, outcome: { name: EXHAUSTED_NAME }, asks: [], offered: true }] : own;
 }
 
 /**
@@ -331,7 +344,8 @@ export const passed = (c: Course, index: number): Onward => goTo(c, index + 1, `
 
 /**
  * Where an outcome routes: with a route in `on`, to that ending, on for `next`, or into the same
- * step again for `retry`; with none, an `ok` goes on, and any other ends at `review`.
+ * step again for `retry`; with none, an `ok` goes on, and any other ends at `review`, `exhausted`
+ * among them.
  */
 export function routed(c: Course, index: number, outcome: string): Onward {
   const step = c.steps[index] as Step;

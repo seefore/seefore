@@ -577,20 +577,64 @@ test('state: the card changes to `expired` at the engine only while active: noth
   expect(ruled(withRule(R('state', { change: { 'data-card': 'status' }, to: 'expired', at: 'app-engine', must: { 'data-card': { status: 'active' } } })))).toEqual(NOTHING);
 });
 
+test('state: two paths that set the fact alike and bring their Data to one place only as the last step is entered, in a scenario with no retry: looked at 2, once on each path', () => {
+  // `one` uses the Data `d`, so it is at the app on that path; `onebis` does not, and the last step brings it there. The walk with no retry notes each path.
+  const m: Files = {
+    'system-s': { name: 'S' },
+    'feature-f': { name: 'F' },
+    'app-a': { name: 'A', in: 'system-s', kind: 'service' },
+    'data-d': { name: 'D', states: { status: ['seen', 'gone'] } },
+    'data-f': { name: 'F', states: { status: ['first', 'second', 'mid', 'last'] } },
+    'flow-zero': { name: 'Zero', at: 'app-a', outcomes: { ok: { name: 'First', set: { 'data-f': { status: 'first' } } }, alt: { name: 'Second', set: { 'data-f': { status: 'second' } } } } },
+    'flow-one': { name: 'One', at: 'app-a', outcomes: { ok: { name: 'Mid', when: { 'data-d': { status: 'unset' } }, set: { 'data-f': { status: 'mid' } } } } },
+    'flow-onebis': { name: 'One bis', at: 'app-a', outcomes: { ok: { name: 'Mid', set: { 'data-f': { status: 'mid' } } } } },
+    'flow-two': { name: 'Two', at: 'app-a', outcomes: { ok: { name: 'Last', when: { 'data-d': { status: 'unset' } }, set: { 'data-f': { status: 'last' } } } } },
+    'rule-w': { kind: 'state', name: 'F goes last only from mid', change: { 'data-f': 'status' }, to: 'last', must: { 'data-f': { status: 'mid' } } },
+    'scenario-x': {
+      name: 'X',
+      feature: 'feature-f',
+      steps: [{ flow: 'flow-zero', on: { alt: 'next' } }, { flow: 'flow-one', when: { 'data-f': { status: 'first' } } }, { flow: 'flow-onebis', when: { 'data-f': { status: 'second' } } }, { flow: 'flow-two', on: { ok: 'done' } }],
+      ends: { done: { name: 'Done.' } },
+    },
+  };
+  expect(read(m).rulings?.['rule-w']).toEqual({ state: 'holds', looked: 2, breaks: [], debt: [] });
+});
+
+test('state: a move made at a step both entered afresh and entered again by a retry, with the same facts, is looked at once, whichever entry the walk takes first', () => {
+  // `zero` holds the fact on `wait` and tries again; once its tries are used up, `one` is entered afresh with it held. On `free`, `one` stalls, holds it, and is entered again with it held.
+  // The order of `zero`'s outcomes decides which of those two entries of `one` the walk comes to first.
+  const model = (waitFirst: boolean): Files => {
+    const go = { name: 'Go on', set: { 'data-f': { status: 'free' } } };
+    const wait = { name: 'Wait', set: { 'data-f': { status: 'held' } } };
+    return {
+      'system-s': { name: 'S' },
+      'feature-f': { name: 'F' },
+      'app-a': { name: 'A', in: 'system-s', kind: 'service' },
+      'data-f': { name: 'F', states: { status: ['held', 'free', 'gone'] } },
+      'flow-zero': { name: 'Zero', at: 'app-a', outcomes: waitFirst ? { wait, ok: go } : { ok: go, wait } },
+      'flow-one': { name: 'One', at: 'app-a', outcomes: { ok: { name: 'Done', set: { 'data-f': { status: 'gone' } } }, stall: { name: 'Stall', set: { 'data-f': { status: 'held' } } } } },
+      'rule-w': { kind: 'state', name: 'F is gone only from held or free', change: { 'data-f': 'status' }, to: 'gone', must: { 'data-f': { status: ['held', 'free'] } } },
+      'scenario-x': { name: 'X', feature: 'feature-f', steps: [{ flow: 'flow-zero', on: { wait: 'retry', exhausted: 'next' } }, { flow: 'flow-one', on: { ok: 'done', stall: 'retry', exhausted: 'done' } }], ends: { done: { name: 'Done.' } } },
+    };
+  };
+  // Once from `free`, once from `held`.
+  for (const waitFirst of [false, true]) expect(read(model(waitFirst)).rulings?.['rule-w'], `wait first: ${waitFirst}`).toEqual({ state: 'holds', looked: 2, breaks: [], debt: [] });
+});
+
 // ---- rule-end.md
 
 const NO_LOCK = R('end', { must: { 'data-voucher': { status: ['unset', 'burned', 'released'] } } });
 const PAID = R('end', { after: { 'data-payment': { status: 'approved' } }, must: { 'data-voucher': { status: 'burned' } } });
 
-test('end: no journey ends with the voucher locked: holds (looked at 4); with `declined` routed to `stopped`, past `restore`: broken, `scenario-pay` at `stopped`', () => {
-  expect(ruled(withRule(NO_LOCK))).toEqual(holds(4));
+test('end: no journey ends with the voucher locked: holds (looked at 5); with `declined` routed to `stopped`, past `restore`: broken, `scenario-pay` at `stopped`', () => {
+  expect(ruled(withRule(NO_LOCK))).toEqual(holds(5));
   const m = withRule(NO_LOCK, (m) => ((st(m, 'flow-pay').on as Record<string, string>)['declined'] = 'stopped'));
-  expect(ruled(m)).toEqual(broken(4, ['scenario-pay at stopped']));
+  expect(ruled(m)).toEqual(broken(5, ['scenario-pay at stopped']));
   expect(read(m).problems.find((problem) => problem.rule === 'rules/rule-a')).toMatchObject({ file: 'scenarios/scenario-pay.yaml', field: 'ends', second: { record: 'rule-a' } });
 });
 
 test('end: `debt: scenario-pay`, where nothing breaks: holds, rule-debt-paid', () => {
-  expect(ruled(withRule({ ...NO_LOCK, debt: 'scenario-pay' }))).toEqual(holds(4, [], ['WARN: rule-debt-paid']));
+  expect(ruled(withRule({ ...NO_LOCK, debt: 'scenario-pay' }))).toEqual(holds(5, [], ['WARN: rule-debt-paid']));
 });
 
 test('end: `after` the payment is approved, the voucher `must` be burned: holds (looked at 1); with `burn` removed and `ok` of `pay` routed to `paid`: broken, `scenario-pay` at `paid`, and the scenario raises run-ending', () => {
@@ -607,12 +651,12 @@ test('end: `after` a state no journey reaches: nothing, rule-looks-at-nothing', 
   expect(ruled(withRule(R('end', { after: { 'data-card': { status: 'expired' }, 'data-payment': { status: 'approved' } }, must: { 'data-voucher': { status: 'burned' } } })))).toEqual(NOTHING);
 });
 
-test('end: the first rule, where one journey ends at `review`: holds (looked at 3), that journey is not judged', () => {
+test('end: the first rule, where one journey ends at `review`: holds (looked at 4), that journey is not judged', () => {
   const m = withRule(NO_LOCK, (m) => {
     unroute(st(m, 'flow-pay'), 'declined');
     steps(m).pop();
   });
-  expect(ruled(m)).toEqual(holds(3));
+  expect(ruled(m)).toEqual(holds(4));
 });
 
 test('end: a model with no scenario: nothing, rule-looks-at-nothing', () => {

@@ -202,7 +202,7 @@ export function ButtonsPage() {
         <Example name="at a step: the one taken, which is on, before two to take" wide>
           <Results choices={RESULTS} onTake={nothing} />
         </Example>
-        <Example name="one that cannot happen here, after the one taken and two to take" wide>
+        <Example name="one that cannot happen here, after the one taken" wide>
           <Results choices={WITH_OFF} onTake={nothing} />
         </Example>
       </Group>

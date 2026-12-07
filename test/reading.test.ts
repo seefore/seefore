@@ -115,6 +115,9 @@ test('each outcome is a button in file order: its caption, and where it leads, t
   const { catalogue, c } = golden();
   const at = (taken: string[]) => resultButtons(c, catalogue, enteredOf(follow(c, 0, taken)).at(-1) as NonNullable<ReturnType<typeof enteredOf>[0]>);
   expect(at(['ok', 'ok']).map((each) => `${each.caption} -> ${each.lead}`)).toEqual(['Locked -> Pay', 'Already locked -> Ends: Stopped.', 'No answer -> Tries this step again']);
+  // Tried again, the step offers its way out last, and a journey that takes it says so in words.
+  expect(at(['ok', 'ok', 'timeout']).map((each) => `${each.caption} -> ${each.lead}`).at(-1)).toBe('The tries are used up -> Ends: Stopped.');
+  expect(whyWords(c, catalogue, 'flow-lock.exhausted')).toBe('Lock the voucher: The tries are used up');
   // A declined payment leads past `burn`, which its `when` passes, to `restore`.
   expect(at(['ok', 'ok', 'ok']).map((each) => `${each.caption} -> ${each.lead}`)).toEqual(['Approved -> Burn the voucher', 'Declined -> Put the voucher back']);
   // Where the reader went back to a step taken, the result taken is marked.
@@ -146,7 +149,7 @@ test('the end says what led there in a sentence, and what its ending requires an
   expect(afterWords(later.c, later.catalogue, follow(later.c, 0, ['ok', 'ok', 'ok', 'ok', 'ok']))).toBe('After step 5, Apply the configuration.');
 });
 
-test('the sidebar: each step entered, with the result taken where its flow has more than one; one passed says why; the current one; those not reached; a move that breaks a rule', () => {
+test('the sidebar: each step entered, with the result taken where its flow has more than one, or where its tries are used up; one passed says why; the current one; those not reached; a move that breaks a rule', () => {
   const { catalogue, c } = golden();
   const path = follow(c, 0, ['ok', 'ok', 'ok', 'declined']);
   const rows = stepRows(c, catalogue, path, standOf(path, { start: 0, taken: ['ok', 'ok', 'ok', 'declined'] }));
@@ -158,6 +161,10 @@ test('the sidebar: each step entered, with the result taken where its flow has m
     '5 | Burn the voucher | skipped |  | Skipped: needs Payment to be approved; it is declined.',
     '6 | Put the voucher back | current | 5 | ',
   ]);
+  // A flow of one result, tried again until the tries are used up, says so.
+  const once = golden((m) => (m['scenario-pay']['steps'] as unknown[]).splice(1, 1, { flow: 'flow-pass', on: { ok: 'retry', exhausted: 'next' } }));
+  const tried = follow(once.c, 0, ['ok', 'ok', 'exhausted']);
+  expect(stepRows(once.c, once.catalogue, tried, standOf(tried, { start: 0, taken: ['ok', 'ok', 'exhausted'] }))[1]).toMatchObject({ name: 'Pass both to the engine', state: 'reached', k: 2, result: 'The tries are used up' });
   // Back at the lock, what follows is still on the path; nothing past the path is reached.
   const back = stepRows(c, catalogue, follow(c, 0, ['ok']), standOf(follow(c, 0, ['ok']), { start: 0, taken: ['ok'], at: 1 }));
   expect(back.map((row) => row.state)).toEqual(['current', 'reached', 'off', 'off', 'off', 'off']);

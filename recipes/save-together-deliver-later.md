@@ -4,7 +4,7 @@ A change and the record of a message about it are saved in one write. The user i
 
 **The way to write it**
 - One outcome sets both facts. They are saved together, or neither is.
-- The delivery is a later step, with its failure marked `retry`.
+- The delivery is a later step, with its failure marked `retry`. Once the tries are used up, `exhausted` ends the journey with the record still `pending`.
 - A rule of place says the order that matters: a delivery leaves only once its record is saved.
 - A refusal says that nothing changed, with `unchanged` on its ending.
 
@@ -86,11 +86,14 @@ scenario-change-a-document:
       on: {failed: refused}
     - flow-tell-user
     - flow: flow-deliver-message
-      on: {ok: delivered, failed: retry}
+      on: {ok: delivered, failed: retry, exhausted: undelivered}
   ends:
     delivered:
       name: The change is saved and the receiver has the message.
       require: {data-document: {status: changed}, data-delivery: {status: delivered}}
+    undelivered:
+      name: The change is saved, and its message still waits to be delivered.
+      require: {data-document: {status: changed}, data-delivery: {status: pending}}
     refused:
       name: The change is refused and nothing was saved.
       unchanged: [data-document, data-delivery]
@@ -111,16 +114,16 @@ rule-deliver-only-what-is-saved:
 expect:
   static: []
   scenario-change-a-document:
-    ends: {delivered: 1, refused: 1}
+    ends: {delivered: 1, refused: 1, undelivered: 1}
     review: []
     issues: []
   rule-deliver-only-what-is-saved: holds
 ```
 
-- **The scenario is complete.** The user is told before the delivery, and a delivery that fails is tried again.
+- **The scenario is complete.** The user is told before the delivery, and a delivery that fails is tried again. When the tries are used up, the record says the message still waits.
 - **The rule holds.** Put the delivery before the save and it breaks: the record is still `unset`.
 
 ## What it cannot show
 
-- **A message delivered twice.** After a lost answer the retry may deliver it again. Nothing counts.
+- **A message delivered twice.** After a lost answer the retry may deliver it again, and no fact says so.
 - **The worker as a part of its own.** Here the API delivers. With a worker, the delivery is a flow at the worker, which first reads the record from the database.

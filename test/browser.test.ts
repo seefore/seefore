@@ -377,7 +377,8 @@ test.skipIf(!HAS_CHROME).concurrent(
         await page(send, (each) => each.title === 'Start building the configuration');
         await press(send, 'ArrowRight');
         await page(send, (each) => each.title === 'Finish building the configuration');
-        await press(send, 'ArrowRight');
+        // The build may be slow: two results, so the right arrow takes none here either.
+        await clickOn(send, '.result', 'The configuration is built');
         read = await page(send, (each) => each.title === 'Ask again and take the configuration');
         expect(read.results).toEqual(['The server hands over the finished configuration / Apply the configuration', '- The server is still building / Needs Configuration build to be started; it is done.']);
         expect(read.search).toBe('?case=1&took=ok.ok.ok');

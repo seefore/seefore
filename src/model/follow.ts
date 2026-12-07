@@ -88,7 +88,8 @@ export function follow(c: Course, start: number, taken: readonly string[]): Path
       const arrival = arrived(c, index, test.where);
       const entry = new Set<string>();
       noteEntry(c, index, state, into(entry));
-      const options = optionsOf(c, index, state);
+      // Entered again by a retry, the step offers `exhausted` too, after the outcomes of its flow: it changes no fact.
+      const options = optionsOf(c, index, state, again);
       const stop: Entered = {
         step: index,
         ...(again ? { again: true as const } : {}),

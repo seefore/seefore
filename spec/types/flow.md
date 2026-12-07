@@ -1,5 +1,5 @@
 # Flow
-> Status: `trial` | Folder: `flows/` | Out of scope: preconditions (a rule of state or of place says them), timing, counted retries, an answer as a step of its own
+> Status: `trial` | Folder: `flows/` | Out of scope: preconditions (a rule of state or of place says them), timing, counted retries (where a step goes once its tries are used up is its scenario's `exhausted`), an answer as a step of its own
 
 One logical act of an app or a component, with every result it can have. A flow is always a record of its own; a scenario names it.
 
@@ -40,7 +40,7 @@ outcomes:             # optional: outcome id → outcome; left out, one result `
 | `flow-at` | error | **IF** `at` is missing or is not an existing `app-*` or `component-*` record, **REJECT**. | Name the part of ours that acts. |
 | `flow-verb` | error | **IF** a flow holds a `send` beside another verb, or store verbs that end in more than one store, or a verb names no existing `connection-*`, or that connection does not start at the flow's part, or the verb does not fit the connection's far end or its `access`, or a `send` ends at a component in more than one app, **REJECT**. | Keep one `send`, or store verbs of one transaction, on connections from this part: `send` to a part in one app, the others to one store with the access they need. |
 | `flow-data` | error | **IF** `data` is present without a verb, or names no existing `data-*`, or names one that no connection of the flow accepts, **REJECT**. | List Data that a connection of the flow accepts. |
-| `flow-outcomes` | error | **IF** `outcomes` is present and is empty, or has a key that is not a `tag`, **REJECT**. | Name each result, or leave `outcomes` out. |
+| `flow-outcomes` | error | **IF** `outcomes` is present and is empty, or has a key that is not a `tag`, or the key `exhausted`, **REJECT**. | Name each result, or leave `outcomes` out; `exhausted` is the way out of a retry. |
 | `flow-unused` | warn | **IF** no scenario names a flow, **WARN**. | Name it in a scenario, or remove it: a flow in no scenario is never walked, and no rule with `must` judges it. |
 | `outcome-name` | error | **IF** an outcome has no `name`, or two outcomes of one flow have the same `name` ignoring case and repeated spaces, **REJECT**. | Give each outcome its own caption. |
 
@@ -62,6 +62,6 @@ Given `connection-gateway-engine` (`app-gateway → app-engine`, `data: [data-ca
 | `send` beside `update`; `update` beside `create` on a table of another database; `send: connection-engine-vouchers`; `update: connection-gateway-engine`; `create` on a connection whose `access` is `read`; `send` on a connection that ends at a component in two apps, or at a person | `ERROR: flow-verb` |
 | `at: app-gateway` with `update: connection-engine-vouchers` | `ERROR: flow-verb` (the connection starts at the engine) |
 | `data: data-card` with no verb; or `data: data-card` on `connection-engine-vouchers` | `ERROR: flow-data` |
-| `outcomes: {}`, or an outcome `Not OK`; two outcomes captioned `Payment failed` | `ERROR: flow-outcomes`; `outcome-name` |
+| `outcomes: {}`, or an outcome `Not OK` or `exhausted`; two outcomes captioned `Payment failed` | `ERROR: flow-outcomes`; `outcome-name` |
 | A flow that no scenario names | `WARN: flow-unused` |
 | `require: {data-voucher: {status: locked}}`, or `reply: connection-gateway-engine` | `ERROR: unknown-key` (a flow has no precondition, and no verb for an answer) |
