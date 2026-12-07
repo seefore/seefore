@@ -1,5 +1,5 @@
 // The golden rows of spec/types/ that are held on the records alone, without the walk: connection,
-// data and its state maps, flow and scenario, each a test.
+// data and its state maps, flow and scenario, and those of spec/03-enter.md, each a test.
 import { expect, test } from 'vitest';
 import { goldenModel, read, told, verdict, verdictBut } from './golden.ts';
 import type { Files } from './golden.ts';
@@ -394,4 +394,114 @@ test('scenario: an ending that no route names: ending-unused', () => {
 
 test('scenario: a `when` or an `init` with a group the Data has not: state-ref', () => {
   scenarioEach(['ERROR: state-ref'], SCENARIO({ steps: [{ flow: 'flow-verify', when: { 'data-card': { kind: 'frozen' } } }] }), SCENARIO({ init: { 'data-card': { kind: 'frozen' } }, steps: ['flow-verify'] }));
+});
+
+// ---- 03-enter.md: a step that enters a scenario, and `hidden`
+
+/** A hidden scenario beside the golden model, which `scenario-x` may enter: the voucher is let go, or letting it go fails. */
+const ROLL_BACK = {
+  'flow-let-go': { name: 'Let the voucher go', at: 'app-engine', outcomes: { ok: { name: 'It is let go' }, failed: { name: 'Letting it go fails' } } },
+  'scenario-roll-back': { name: 'Roll back', hidden: true, steps: [{ flow: 'flow-let-go', on: { ok: 'undone', failed: 'stuck' } }], ends: { undone: { name: 'Undone.' }, stuck: { name: 'Stuck.' } } },
+};
+const STOPPED = { stopped: { name: 'Stopped.' } };
+/** `scenario-x` with a step that enters `roll-back` after `verify`. */
+const ENTERS = (step: Record<string, unknown> = {}, more: Files = {}) => SCENARIO({ steps: ['flow-verify', { scenario: 'scenario-roll-back', on: { undone: 'next', stuck: 'stopped' }, ...step }], ends: STOPPED }, { ...ROLL_BACK, ...more });
+
+test('scenario: a step that enters `roll-back`, which is hidden, routing its endings; a second such step with an id of its own: PASS', () => {
+  scenarioEach(['PASS'], ENTERS());
+  const twice = SCENARIO({ steps: ['flow-verify', { scenario: 'scenario-roll-back', on: { undone: 'next', stuck: 'stopped' } }, { scenario: 'scenario-roll-back', id: 'roll-back-again', on: { stuck: 'stopped' } }], ends: STOPPED }, ROLL_BACK);
+  scenarioEach(['PASS'], twice);
+  // With no id of its own, the second takes the scenario's, which the first has: step-id.
+  scenarioEach(['ERROR: step-id'], SCENARIO({ steps: [{ scenario: 'scenario-roll-back', on: { stuck: 'stopped' } }, { scenario: 'scenario-roll-back', on: { stuck: 'stopped' } }], ends: STOPPED }, ROLL_BACK));
+});
+
+test('scenario: `on` of that step names `done`, no ending of `roll-back`; or `exhausted`; or routes `undone: retry`: route-outcome; route-outcome; route-target', () => {
+  scenarioEach(['ERROR: route-outcome'], ENTERS({ on: { done: 'next', stuck: 'stopped' } }), ENTERS({ on: { undone: 'next', stuck: 'stopped', exhausted: 'stopped' } }));
+  scenarioEach(['ERROR: route-target'], ENTERS({ on: { undone: 'retry', stuck: 'stopped' } }), ENTERS({ on: { undone: 'stoped', stuck: 'stopped' } }));
+  expect(read(ENTERS({ on: { done: 'next', stuck: 'stopped' } })).problems.find((problem) => problem.rule === 'route-outcome')).toMatchObject({
+    message: 'At the step `scenario-roll-back`, `done` is no ending of `scenario-roll-back`. Its endings are `undone` and `stuck`.',
+    fix: 'Name its endings. A step inside may be tried again.',
+  });
+  expect(read(ENTERS({ on: { undone: 'retry', stuck: 'stopped' } })).problems.find((problem) => problem.rule === 'route-target')?.message).toBe('At the step `scenario-roll-back`, `undone` is routed to `retry`: a step that enters a scenario is not tried again.');
+});
+
+test('scenario: a step with `flow` and `scenario`; with neither; with `scenario: flow-verify`; with `in` beside `scenario`: step-form, and no other fault of the step', () => {
+  const at = (step: Record<string, unknown>) => SCENARIO({ steps: ['flow-lock', step] }, step['scenario'] === 'scenario-roll-back' ? ROLL_BACK : {});
+  scenarioEach(['ERROR: step-form'], at({ flow: 'flow-verify', scenario: 'scenario-roll-back' }), at({ when: { 'data-card': { status: 'active' } } }), at({ scenario: 'flow-verify' }), at({ scenario: 'scenario-roll-back', in: 'app-gateway' }));
+  expect(read(at({ when: { 'data-card': { status: 'active' } } })).problems.filter((problem) => problem.rule === 'step-form').map((problem) => problem.message)).toEqual(['The second step names neither a flow nor a scenario.']);
+  expect(read(at({ scenario: 'flow-verify' })).problems.find((problem) => problem.rule === 'step-form')?.message).toBe('The step `flow-verify` enters `flow-verify`, but it is a flow.');
+  // A bare id is a flow, as before: a scenario's id there is `scenario-steps`.
+  scenarioEach(['ERROR: scenario-steps'], SCENARIO({ steps: ['scenario-pay'] }));
+});
+
+test('scenario: a step of wrong form whose id is alike only by what it names wrongly: step-form alone, and no step-id', () => {
+  // `scenario-pay` of the golden model runs `flow-pay` already, at a step whose id is `flow-pay`.
+  const pay = (step: Record<string, unknown>) => {
+    const m = goldenModel();
+    (m['scenario-pay']['steps'] as unknown[]).push(step);
+    return m;
+  };
+  for (const step of [{ scenario: 'flow-pay' }, { flow: 'flow-pay', scenario: 'scenario-pay' }, { flow: 'flow-pay', scenario: 'flow-pay' }]) {
+    expect(verdict(pay(step)), JSON.stringify(step)).toEqual(['ERROR: step-form']);
+    expect(read(pay(step)).problems.filter((problem) => problem.file === 'scenarios/scenario-pay.yaml').map((problem) => problem.rule)).toEqual(['step-form']);
+  }
+});
+
+test('scenario: `a` enters `b`, and `b` enters `a`; `a` enters `a`: step-circle, naming the circle', () => {
+  const into = (id: string, to: string) => ({ name: id, feature: 'feature-pay', steps: ['flow-verify', { scenario: to, on: { done: 'done' } }], ends: { done: { name: 'Done.' } } });
+  const two = { ...goldenModel(), 'scenario-a': into('scenario-a', 'scenario-b'), 'scenario-b': into('scenario-b', 'scenario-a') };
+  scenarioEach(['ERROR: step-circle'], two, { ...goldenModel(), 'scenario-a': into('scenario-a', 'scenario-a') });
+  expect(read(two).problems.filter((problem) => problem.rule === 'step-circle').map((problem) => `${problem.file}: ${problem.message}`)).toEqual([
+    'scenarios/scenario-a.yaml: The step `scenario-b` makes a circle: `scenario-a` enters `scenario-b`, which enters `scenario-a`. No scenario may reach itself.',
+    'scenarios/scenario-b.yaml: The step `scenario-a` makes a circle: `scenario-b` enters `scenario-a`, which enters `scenario-b`. No scenario may reach itself.',
+  ]);
+});
+
+test('scenario: `hidden: false`; a hidden scenario with a `trigger`, with a `feature`, or with an `init`: hidden-form', () => {
+  const rollBack = (fields: Record<string, unknown>) => ENTERS({}, { 'scenario-roll-back': { ...ROLL_BACK['scenario-roll-back'], ...fields } });
+  scenarioEach(
+    ['ERROR: hidden-form'],
+    rollBack({ hidden: false, feature: 'feature-pay' }),
+    rollBack({ trigger: { name: 'A shopper rolls back' } }),
+    rollBack({ feature: 'feature-pay' }),
+    rollBack({ init: { 'data-card': { status: 'active' } } }),
+  );
+  expect(read(rollBack({ trigger: { name: 'A shopper rolls back' } })).problems.find((problem) => problem.rule === 'hidden-form')).toMatchObject({
+    field: 'trigger',
+    message: 'The scenario is hidden and holds `trigger`: it is entered from other scenarios, and has no start of its own.',
+    fix: 'Leave it out: it is entered, not started.',
+  });
+});
+
+test('scenario: a hidden scenario that nothing enters: hidden-unused, and nothing of its steps or endings', () => {
+  const m = { ...goldenModel(), ...ROLL_BACK };
+  expect(verdict(m)).toEqual(['WARN: hidden-unused']);
+  expect(read(m).problems.filter((problem) => problem.file === 'scenarios/scenario-roll-back.yaml').map((problem) => problem.rule)).toEqual(['hidden-unused']);
+});
+
+test('scenario: a hidden scenario that only a hidden scenario nothing enters enters: hidden-unused for each, and nothing of their steps or endings', () => {
+  const outer = { name: 'Outer', hidden: true, steps: ['flow-verify', { scenario: 'scenario-roll-back', on: { undone: 'done', stuck: 'done' } }], ends: { done: { name: 'Done.' } } };
+  const m = { ...goldenModel(), ...ROLL_BACK, 'scenario-outer-hidden': outer };
+  expect(verdict(m)).toEqual(['WARN: hidden-unused']);
+  const files = ['scenarios/scenario-outer-hidden.yaml', 'scenarios/scenario-roll-back.yaml'];
+  expect(read(m).problems.filter((problem) => files.includes(problem.file)).map((problem) => `${problem.file} ${problem.rule}: ${problem.message}`).sort()).toEqual([
+    'scenarios/scenario-outer-hidden.yaml hidden-unused: No scenario enters `scenario-outer-hidden`, and it is hidden: nothing walks it.',
+    'scenarios/scenario-roll-back.yaml hidden-unused: `scenario-roll-back` is entered only from `scenario-outer-hidden`, which nothing walks, and it is hidden: nothing walks it.',
+  ]);
+  // A scenario that is walked enters the outer one: both are walked, through it.
+  const walked = { ...m, 'scenario-x': { name: 'X', feature: 'feature-pay', steps: [{ scenario: 'scenario-outer-hidden', on: { done: 'done' } }], ends: { done: { name: 'Done.' } } } };
+  expect(verdict(walked)).toEqual(['PASS']);
+});
+
+test('scenario: a first step that enters `roll-back`, under a trigger whose `over` ends away from the part of its first flow: trigger-form; then at it: PASS', () => {
+  const first = (trigger: Record<string, unknown>) => SCENARIO({ trigger, steps: [{ scenario: 'scenario-roll-back', on: { undone: 'stopped', stuck: 'stopped' } }], ends: STOPPED }, ROLL_BACK);
+  scenarioEach(['ERROR: trigger-form'], first({ name: 'A shopper pays', over: 'connection-shopper-gateway' }));
+  expect(read(first({ name: 'A shopper pays', over: 'connection-shopper-gateway' })).problems.find((problem) => problem.rule === 'trigger-form')?.message).toBe('`connection-shopper-gateway` ends away from the part of the first flow reached, `flow-let-go` of `scenario-roll-back`.');
+  scenarioEach(['PASS'], first({ name: 'The gateway passes it on', over: 'connection-gateway-engine' }));
+  // Where that flow is at someone outside, the trigger is its sentence alone.
+  const outside = (trigger: Record<string, unknown>) => SCENARIO({ trigger, steps: [{ scenario: 'scenario-roll-back', on: { undone: 'stopped', stuck: 'stopped' } }], ends: STOPPED }, { ...ROLL_BACK, 'flow-let-go': { ...ROLL_BACK['flow-let-go'], at: 'person-shopper', send: 'connection-shopper-gateway' } });
+  scenarioEach(['PASS'], outside({ name: 'A shopper lets it go' }));
+  expect(read(outside({ name: 'A shopper lets it go', by: 'person-shopper' })).problems.find((problem) => problem.rule === 'trigger-form')?.message).toBe(
+    'The first flow reached, `flow-let-go` of `scenario-roll-back`, is a flow of someone outside, `person-shopper`: it says who acts and what they send. The trigger is then its sentence alone, and this one names `by` too.',
+  );
 });

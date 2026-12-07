@@ -11,7 +11,7 @@ import { VERBS } from './folders.ts';
 /** One row of the Software tab: a record, and how deep it stands in the tree. */
 export type TreeRow = { record: ModelRecord; depth: number };
 
-/** A step of a scenario that runs a flow: the scenario, the step's place in its steps from 0, and its id. */
+/** A step of a scenario that runs a flow, or enters a scenario: the scenario it is in, the step's place in its steps from 0, and its id. */
 export type StepOf = { scenario: ModelRecord; index: number; id: string };
 
 export type Catalogue = {
@@ -34,7 +34,7 @@ export type Catalogue = {
   flowsAt: (id: string) => ModelRecord[];
   /** The flows that act on a connection, by any verb. */
   flowsOn: (id: string) => ModelRecord[];
-  /** The steps that run a flow, scenario by scenario. */
+  /** The steps that run a flow, or that enter a scenario, scenario by scenario. */
   stepsOf: (id: string) => StepOf[];
   /** The scenarios of a feature. */
   scenariosOf: (id: string) => ModelRecord[];
@@ -193,7 +193,7 @@ export function catalogueOf(records: readonly ModelRecord[]): Catalogue {
     stepsOf: (id) =>
       scenarios.flatMap((scenario) =>
         (Array.isArray(scenario.fields.steps) ? scenario.fields.steps : []).flatMap((step, index): StepOf[] => {
-          const flow = typeof step === 'string' ? step : isMap(step) ? step.flow : undefined;
+          const flow = typeof step === 'string' ? step : isMap(step) ? (step.flow ?? step.scenario) : undefined;
           if (flow !== id) return [];
           const own = isMap(step) && typeof step.id === 'string' ? step.id : id;
           return [{ scenario, index, id: own }];

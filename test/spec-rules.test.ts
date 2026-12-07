@@ -6,7 +6,7 @@
 import { expect, test } from 'vitest';
 import type { Problem } from '../src/model/answer.ts';
 import { walk } from '../src/model/walk.ts';
-import { changed, goldenModel, judged, read, recipe, st, steps, unroute, walkVerdict } from './golden.ts';
+import { changed, enteringModel, goldenModel, judged, read, recipe, st, steps, unroute, walkVerdict } from './golden.ts';
 import type { Files, Model } from './golden.ts';
 
 const WORD: Record<Problem['severity'], string> = { error: 'ERROR', warning: 'WARN', info: 'INFO' };
@@ -742,4 +742,29 @@ test('the golden model and every rule it can hold beside one another: each judge
     alone[id] = ruled({ ...goldenModel(), [id]: rule }, id);
   }
   for (const id of Object.keys(rules)) expect(ruled(m, id), id).toEqual(alone[id]);
+});
+
+// ---- rule-end.md, on the scenarios of spec/03-enter.md that enter one: an ending of a scenario entered is no end
+
+/** No journey ends with the hold held; and `refund` of the entering model, with `stuck` routed as given and the hold freed after `roll-back`. */
+const NO_HOLD = R('end', { must: { 'data-hold': { status: ['unset', 'freed'] } } });
+const freedAfter = (stuck: string): Model => {
+  const m = enteringModel();
+  m['rule-a'] = NO_HOLD;
+  m['flow-free'] = { name: 'Free the hold', at: 'app-shop', outcomes: { ok: { name: 'The hold is freed', set: { 'data-hold': { status: 'freed' } } } } };
+  m['scenario-refund']['steps'] = ['flow-hold', { scenario: 'scenario-roll-back', on: { undone: 'next', stuck } }, 'flow-free', { flow: 'flow-pay-back', on: { ok: 'refunded' } }];
+  if (stuck === 'next') delete (m['scenario-refund']['ends'] as Record<string, unknown>)['refund-stuck'];
+  return m;
+};
+
+test('end: `roll-back` ends at `stuck` with the hold held, and `refund` routes `stuck` to `next` and frees the hold after: holds, no rule of end is judged at `stuck`', () => {
+  const m = freedAfter('next');
+  expect(walkVerdict(m)).toEqual(['PASS']);
+  expect(ruled(m)).toEqual(holds(2));
+});
+
+test('end: the same, where `refund` routes `stuck` to its ending `refund-stuck`: broken once, `scenario-refund` at `refund-stuck`', () => {
+  const m = freedAfter('refund-stuck');
+  expect(ruled(m)).toEqual(broken(2, ['scenario-refund at refund-stuck']));
+  expect(read(m).problems.filter((problem) => problem.rule === 'rules/rule-a').map((problem) => `${problem.file} ${problem.field}`)).toEqual(['scenarios/scenario-refund.yaml ends']);
 });

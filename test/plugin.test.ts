@@ -141,6 +141,13 @@ test('the skills and the readers speak of v1 alone: no key of format 1, the flow
   expect((await readFile(root('plugin/skills/change/SKILL.md'), 'utf8')).replace(/\s+/g, ' ')).toContain('The id is `change-` and a few words of what it does');
 });
 
+test('the flows skill writes steps that two journeys share once, as a hidden scenario that each enters, after a recipe that is there; the change skill reads the scenarios that enter one it touches', async () => {
+  const flows = (await readFile(root('plugin/skills/flows/SKILL.md'), 'utf8')).replace(/\s+/g, ' ');
+  expect(flows).toContain('Steps two journeys share stand once, in a scenario with `hidden: true` that each enters in a step `scenario: <id>`, as the recipe `a-rollback-that-two-journeys-run` does.');
+  await readFile(root('recipes/a-rollback-that-two-journeys-run.md'), 'utf8');
+  expect((await readFile(root('plugin/skills/change/SKILL.md'), 'utf8')).replace(/\s+/g, ' ')).toContain('the scenarios that run those flows, those that enter such a scenario,');
+});
+
 /** The number of the skills in words, as the plugin and the marketplace say it. */
 const COUNT = ['None', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
 

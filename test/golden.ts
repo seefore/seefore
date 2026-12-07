@@ -106,6 +106,54 @@ export function goldenModel(): Record<string, Record<string, unknown>> {
   };
 }
 
+/**
+ * The model of the golden rows of `spec/03-enter.md` on a step that enters a scenario: `refund`
+ * holds an order, enters `roll-back`, which is hidden, and pays the money back; `roll-back`
+ * releases a reserved order and frees its hold, or fails and leaves both as they are.
+ */
+export function enteringModel(): Record<string, Record<string, unknown>> {
+  return {
+    'feature-refund': { name: 'Refunds' },
+    'system-shop': { name: 'Shop' },
+    'app-shop': { name: 'Shop', in: 'system-shop', kind: 'service' },
+    'data-order': { name: 'Order', states: { status: ['reserved', 'shipped', 'released'] } },
+    'data-hold': { name: 'Hold', states: { status: ['held', 'freed'] } },
+    'flow-hold': { name: 'Hold the order', at: 'app-shop', outcomes: { ok: { name: 'The order is held', set: { 'data-order': { status: 'reserved' }, 'data-hold': { status: 'held' } } } } },
+    'flow-release': {
+      name: 'Release the order',
+      at: 'app-shop',
+      outcomes: {
+        ok: { name: 'The order is released', when: { 'data-order': { status: 'reserved' } }, set: { 'data-order': { status: 'released' }, 'data-hold': { status: 'freed' } } },
+        failed: { name: 'The release fails', when: { 'data-order': { status: 'reserved' } } },
+      },
+    },
+    'flow-pay-back': { name: 'Pay the money back', at: 'app-shop' },
+    'scenario-roll-back': {
+      name: 'Roll an order back',
+      hidden: true,
+      steps: [{ flow: 'flow-release', on: { ok: 'undone', failed: 'stuck' } }],
+      ends: { undone: { name: 'The order is released.' }, stuck: { name: 'The order stays held.' } },
+    },
+    'scenario-refund': {
+      name: 'Refund an order',
+      feature: 'feature-refund',
+      trigger: { name: 'A clerk refunds an order' },
+      steps: ['flow-hold', { scenario: 'scenario-roll-back', on: { undone: 'next', stuck: 'refund-stuck' } }, { flow: 'flow-pay-back', on: { ok: 'refunded' } }],
+      ends: { refunded: { name: 'The money is paid back.' }, 'refund-stuck': { name: 'The refund waits for the order.' } },
+    },
+  };
+}
+
+/** A second scenario that enters `roll-back` of `enteringModel`: it holds the order and rolls it back. */
+export const CANCEL: Record<string, Record<string, unknown>> = {
+  'scenario-cancel': {
+    name: 'Cancel an order',
+    feature: 'feature-refund',
+    steps: ['flow-hold', { scenario: 'scenario-roll-back', on: { undone: 'cancelled', stuck: 'cancel-stuck' } }],
+    ends: { cancelled: { name: 'The order is cancelled.' }, 'cancel-stuck': { name: 'The cancel waits for the order.' } },
+  },
+};
+
 /** The verdict of a model, leaving out the rules a row does not speak of. */
 export function verdictBut(files: Files, but: readonly string[]): string[] {
   const said = verdict(files).filter((each) => !but.includes(each));

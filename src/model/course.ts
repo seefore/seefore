@@ -13,10 +13,27 @@ import { STORE_VERBS } from './records.ts';
 /** A rule of the team, by its id, with its fields. */
 type Ruled = [string, Readonly<Record<string, unknown>>];
 
-/** A step of the scenario as a mapping, its id (its own, or its flow's), and what its flow does there. */
+/**
+ * A step of the course as a mapping: a step of the scenario, or of a scenario a step of it enters,
+ * laid in after the step that enters it; its ids; and what its flow does there. A step that enters
+ * a scenario has no flow: its part, and whether someone outside acts there, are those of the first
+ * flow of the scenario it enters, where its `when` is tested.
+ */
 export type Step = {
+  /** The flow it runs; `''` for a step that enters a scenario. */
   flow: string;
+  /** The scenario it enters, in place of a flow, and the block of the course that scenario's steps make, by its place in `blocks`. */
+  enters?: string;
+  block?: number;
+  /** Its id for a journey: its own, after the id of each step that entered a scenario it is inside, as `roll-back/release`. */
   id: string;
+  /** Its own id in the scenario whose file it is written in: its `id`, else its flow's, or the scenario's it enters. */
+  own: string;
+  /** That scenario, and the step's place among its steps, from 0. */
+  home: string;
+  at: number;
+  /** The blocks it is inside, by their places in `blocks`, the outermost first. */
+  inside: number[];
   in?: string;
   when?: Record<string, unknown>;
   on: Record<string, unknown>;
@@ -42,9 +59,26 @@ export type Step = {
 };
 
 /**
- * A scenario made ready to walk: its steps, its endings, the facts the walk tracks, its starting
- * cases, and the rules of place, of state and of end that it meets. `starts` is what a reader
- * reads; the rest is for the walk.
+ * The steps of a scenario entered at a step, as the course lays them in after that step: the step
+ * that enters it, the scenario, where the course goes on past its steps, its endings, and the
+ * facts the walk keeps as they were at the entry, for the `unchanged` of those endings.
+ */
+export type Block = {
+  /** The step that enters it, by its place in the steps. */
+  enter: number;
+  scenario: string;
+  /** The place of the first step past its steps. */
+  after: number;
+  /** Its declared endings, by id. */
+  ends: Record<string, unknown>;
+  /** The facts of each Data its endings name in `unchanged`, as `data.group`: none where they name none. */
+  kept: string[];
+};
+
+/**
+ * A scenario made ready to walk: its steps, with those of each scenario a step enters laid in
+ * after that step; its endings, the facts the walk tracks, its starting cases, and the rules of
+ * place, of state and of end that it meets. `starts` is what a reader reads; the rest is for the walk.
  */
 export type Course = {
   records: Records;
@@ -52,6 +86,8 @@ export type Course = {
   id: string;
   scenario: Readonly<Record<string, unknown>>;
   steps: Step[];
+  /** The scenarios its steps enter, by the steps that enter them. */
+  blocks: Block[];
   /** The declared endings, by id. */
   ends: Record<string, unknown>;
   /** The facts the walk tracks, each as `data.group`, sorted. */
@@ -60,7 +96,9 @@ export type Course = {
   starts: StartCase[];
   /** Whether it has more starting cases than a walk has configurations: then none is made, and the scenario is not walked. */
   tooMany?: true;
-  /** The first step that names no flow, by its id: then the scenario cannot be walked. */
+  /** Whether its steps, with those of the scenarios it enters laid in, are more than a walk has configurations: then no more are laid, no starting case is made, and the scenario is not walked. */
+  tooLong?: true;
+  /** The first step that names no flow, or enters no scenario or one that is being laid in already, by its id: then the scenario cannot be walked. */
   missing?: string;
   /** For each step, the rules of place its flow brings a thing to, with the moments it does. */
   placed: [string, Readonly<Record<string, unknown>>, Set<string>][][];
@@ -105,8 +143,19 @@ export const EXHAUSTED = 'exhausted';
 /** The caption of `exhausted`, where the page offers it beside the outcomes of the step's flow. */
 export const EXHAUSTED_NAME = 'The tries are used up';
 
-/** Where a journey goes after a move: to a step, entered again where a retry routes it; or to an ending, `review` among them, with the result that led there. */
-export type Onward = { step: number; again: boolean } | { ending: string; why: string };
+/**
+ * A scenario entered that a journey leaves at one of its endings: its block, by its place in
+ * `blocks`; the ending; and the result that led there, as that scenario's own steps name it.
+ */
+export type Leave = { block: number; ending: string; why: string };
+
+/**
+ * Where a journey goes after a move: to a step, entered again where a retry routes it; or to an
+ * ending, `review` among them, with the result that led there. `left` holds each scenario entered
+ * that the move leaves on the way, the innermost first. At `review`, `cause` is the step that
+ * says why, by its place in the steps, and why in the words of that step's own scenario.
+ */
+export type Onward = ({ step: number; again: boolean } | { ending: string; why: string; cause?: { step: number; said: string } }) & { left?: Leave[] };
 
 /** The app a part acts in: an app is its own, a component its first app. */
 const appOf = (records: Records, id: unknown): string => (prefix(String(id)) === 'component' ? (strings(records.get(String(id))?.['in'])[0] ?? String(id)) : String(id));
@@ -146,32 +195,78 @@ export const MOST_CONFIGURATIONS = 10_000;
 export function courseOf(records: Records, scenarioId: string, rules: readonly string[] = []): Course {
   const scenario = records.get(scenarioId) ?? {};
   const fields = (id: unknown): Readonly<Record<string, unknown>> => (typeof id === 'string' ? (records.get(id) ?? {}) : {});
-  const steps: Step[] = (Array.isArray(scenario['steps']) ? scenario['steps'] : []).map((raw) => {
-    const step = typeof raw === 'string' ? { flow: raw } : isMap(raw) ? raw : {};
-    const flow = String(step['flow']);
-    const own = fields(flow);
-    const acts = actsOf(records, own);
-    const stored = acts.filter((each) => (STORE_VERBS as readonly string[]).includes(each.verb));
-    const outcomes = outcomesOf(own);
-    const uses = new Set(acts.flatMap((each) => each.data));
-    for (const [, outcome] of outcomes) for (const data of [...Object.keys(isMap(outcome['when']) ? outcome['when'] : {}), ...Object.keys(isMap(outcome['set']) ? outcome['set'] : {})]) uses.add(data);
-    return {
-      flow,
-      id: String(step['id'] ?? step['flow']),
-      ...(typeof step['in'] === 'string' ? { in: step['in'] } : {}),
-      ...(isMap(step['when']) ? { when: step['when'] } : {}),
-      on: isMap(step['on']) ? step['on'] : {},
-      part: typeof step['in'] === 'string' ? step['in'] : appOf(records, own['at']),
-      outside: outsider(records, own['at']),
-      fields: own,
-      outcomes,
-      acts,
-      stored,
-      uses,
-      touched: new Set(stored.flatMap((each) => each.data)),
-    };
-  });
-  const missing = steps.find((step) => !records.has(step.flow))?.id;
+  const steps: Step[] = [];
+  const blocks: Block[] = [];
+  let missing: string | undefined;
+  // Where a step of it enters a scenario, the course holds no more steps than a walk has configurations: a scenario of more cannot be walked whole, and no more are laid.
+  const entering = (Array.isArray(scenario['steps']) ? scenario['steps'] : []).some((raw) => isMap(raw) && typeof raw['scenario'] === 'string' && raw['flow'] === undefined);
+  let tooLong = false;
+  /**
+   * Lays the steps of a scenario into the course: a step that runs a flow as it is, and a step that
+   * enters a scenario as itself, then the steps of that scenario, laid in by the same means. `path`
+   * holds the ids of the steps that entered the scenarios it is inside, `inside` their blocks, and
+   * `laying` the scenarios being laid in: one that is among them is not laid in again.
+   */
+  const lay = (home: string, path: readonly string[], inside: readonly number[], laying: readonly string[]) => {
+    const written = records.get(home) ?? {};
+    (Array.isArray(written['steps']) ? written['steps'] : []).forEach((raw, at) => {
+      if (tooLong) return;
+      if (entering && steps.length >= MOST_CONFIGURATIONS) {
+        tooLong = true;
+        return;
+      }
+      const step = typeof raw === 'string' ? { flow: raw } : isMap(raw) ? raw : {};
+      const placed = { home, at, inside: [...inside], ...(isMap(step['when']) ? { when: step['when'] } : {}), on: isMap(step['on']) ? step['on'] : {} };
+      // A step that names a scenario and no flow enters it.
+      if (typeof step['scenario'] === 'string' && step['flow'] === undefined) {
+        const entered = step['scenario'];
+        const own = String(step['id'] ?? entered);
+        const index = steps.length;
+        const enter: Step = { ...placed, flow: '', enters: entered, own, id: [...path, own].join('/'), part: '', outside: false, fields: {}, outcomes: [], acts: [], stored: [], uses: new Set(), touched: new Set() };
+        steps.push(enter);
+        // A scenario that is no record, or that is being laid in already, cannot be walked: the course stops at it.
+        if (!records.has(entered) || laying.includes(entered)) {
+          missing ??= enter.id;
+          return;
+        }
+        const block = blocks.length;
+        const ends = isMap(records.get(entered)?.['ends']) ? (records.get(entered)?.['ends'] as Record<string, unknown>) : {};
+        blocks.push({ enter: index, scenario: entered, after: index + 1, ends, kept: [] });
+        enter.block = block;
+        lay(entered, [...path, own], [...inside, block], [...laying, entered]);
+        (blocks[block] as Block).after = steps.length;
+        // Its `when` is tested where the first flow of the scenario it enters is, looked for through a first step that enters one in turn.
+        const first = steps.slice(index + 1, steps.length).find((each) => each.enters === undefined);
+        if (first !== undefined) Object.assign(enter, { part: first.part, outside: first.outside });
+        return;
+      }
+      const flow = String(step['flow']);
+      const own = fields(flow);
+      const acts = actsOf(records, own);
+      const stored = acts.filter((each) => (STORE_VERBS as readonly string[]).includes(each.verb));
+      const outcomes = outcomesOf(own);
+      const uses = new Set(acts.flatMap((each) => each.data));
+      for (const [, outcome] of outcomes) for (const data of [...Object.keys(isMap(outcome['when']) ? outcome['when'] : {}), ...Object.keys(isMap(outcome['set']) ? outcome['set'] : {})]) uses.add(data);
+      const id = String(step['id'] ?? step['flow']);
+      if (!records.has(flow)) missing ??= [...path, id].join('/');
+      steps.push({
+        ...placed,
+        flow,
+        own: id,
+        id: [...path, id].join('/'),
+        ...(typeof step['in'] === 'string' ? { in: step['in'] } : {}),
+        part: typeof step['in'] === 'string' ? step['in'] : appOf(records, own['at']),
+        outside: outsider(records, own['at']),
+        fields: own,
+        outcomes,
+        acts,
+        stored,
+        uses,
+        touched: new Set(stored.flatMap((each) => each.data)),
+      });
+    });
+  };
+  lay(scenarioId, [], [], [scenarioId]);
   const ends = isMap(scenario['ends']) ? scenario['ends'] : {};
 
   // The facts the walk tracks: those the steps test and set, the endings ask, the rules it meets name, and the starting cases give.
@@ -184,16 +279,20 @@ export function courseOf(records: Records, scenarioId: string, rules: readonly s
       scan(outcome['set']);
     }
   }
-  for (const ending of Object.values(ends)) {
-    if (!isMap(ending)) continue;
-    scan(ending['require']);
-    for (const data of strings(ending['unchanged'])) for (const group of Object.keys(isMap(fields(data)['states']) ? (fields(data)['states'] as object) : {})) tracked.add(`${data}.${group}`);
+  /** The facts of each Data that the endings name in `unchanged`, as `data.group`. */
+  const unchangedOf = (endings: Record<string, unknown>): string[] =>
+    Object.values(endings).flatMap((ending) => (isMap(ending) ? strings(ending['unchanged']).flatMap((data) => Object.keys(isMap(fields(data)['states']) ? (fields(data)['states'] as object) : {}).map((group) => `${data}.${group}`)) : []));
+  for (const endings of [ends, ...blocks.map((block) => block.ends)]) {
+    for (const ending of Object.values(endings)) if (isMap(ending)) scan(ending['require']);
+    for (const fact of unchangedOf(endings)) tracked.add(fact);
   }
+  for (const block of blocks) block.kept = [...new Set(unchangedOf(block.ends))].sort();
   // The rules the walk meets: each rule of end; each rule of place where a step's flow brings its thing there; each rule of state of a fact a step sets.
   const ruled = rules.map((id): Ruled => [id, fields(id)]);
   const ended = ruled.filter(([, rule]) => rule['kind'] === 'end');
   const placed = steps.map((step) =>
-    ruled
+    // A step that enters a scenario brings nothing in: its flows do, each at its own step.
+    (step.enters !== undefined ? [] : ruled)
       .filter(([, rule]) => rule['kind'] === 'place')
       .map(([id, rule]): [string, Readonly<Record<string, unknown>>, Set<string>] => [id, rule, arrival(records, step.fields, rule, step.part)])
       .filter(([, , moments]) => moments.size > 0),
@@ -226,7 +325,7 @@ export function courseOf(records: Records, scenarioId: string, rules: readonly s
     const by = isMap(trigger) && typeof trigger['by'] === 'string' ? trigger['by'] : over !== undefined && typeof fields(over)['from'] === 'string' ? (fields(over)['from'] as string) : undefined;
     const said = isMap(trigger) ? { trigger: { index, name: String(trigger['name'] ?? ''), ...(by !== undefined ? { by } : {}), ...(over !== undefined ? { over } : {}), data } } : {};
     cases.forEach((each: unknown, init) => {
-      if (tooMany) return;
+      if (tooMany || tooLong) return;
       const given = new Map(pairs(each));
       let states: State[] = [{}];
       for (const name of names) {
@@ -244,7 +343,7 @@ export function courseOf(records: Records, scenarioId: string, rules: readonly s
   // The rules with `after` remember, in each configuration, whether it has held.
   const memory = [...stated, ...ended].filter(([, rule]) => rule['after'] !== undefined);
   const afterEnds = ended.filter(([, rule]) => rule['after'] !== undefined);
-  return { records, id: scenarioId, scenario, steps, ends, names, starts: tooMany ? [] : starts, ...(tooMany ? { tooMany } : {}), ...(missing !== undefined ? { missing } : {}), placed, stated, ended, watched, memory, afterEnds };
+  return { records, id: scenarioId, scenario, steps, blocks, ends, names, starts: tooMany ? [] : starts, ...(tooMany ? { tooMany } : {}), ...(tooLong ? { tooLong } : {}), ...(missing !== undefined ? { missing } : {}), placed, stated, ended, watched, memory, afterEnds };
 }
 
 /** Every fact the walk tracks, with its tag: `unset` where nothing set it. */
@@ -372,25 +471,63 @@ export function applied(c: Course, index: number, outcome: string, chosen: Recor
   return { state: next, where: after };
 }
 
-/** Where the journey goes on at a step, by its place in the steps: there, or past the last step to `review`. */
-const goTo = (c: Course, index: number, why: string): Onward => (index < c.steps.length ? { step: index, again: false } : { ending: 'review', why: `${why}, past the last step` });
+/** The place past the last step of a step's own scenario: past its block where it is inside one, else past the last step. */
+const scopeEnd = (c: Course, index: number): number => {
+  const block = (c.steps[index] as Step).inside.at(-1);
+  return block === undefined ? c.steps.length : (c.blocks[block] as Block).after;
+};
 
-/** Where the journey goes past a step whose `when` does not hold: on at the next. */
-export const passed = (c: Course, index: number): Onward => goTo(c, index + 1, `after skipping ${(c.steps[index] as Step).id}`);
+/** The place of the step after a step in its own scenario: past the steps of the scenario it enters, where it enters one. */
+const nextOf = (c: Course, index: number): number => {
+  const block = (c.steps[index] as Step).block;
+  return block === undefined ? index + 1 : (c.blocks[block] as Block).after;
+};
+
+/** Where the journey goes on after the step `from`, at a step of the same scenario, by its place: there, or past the last step of that scenario to `review`. */
+const goTo = (c: Course, from: number, index: number, why: string, said: string): Onward =>
+  index < scopeEnd(c, from) ? { step: index, again: false } : { ending: 'review', why: `${why}, past the last step`, cause: { step: from, said: `${said}, past the last step` } };
+
+/** Where the journey goes past a step whose `when` does not hold: on at the next, past the steps of the scenario it would enter. */
+export const passed = (c: Course, index: number): Onward => {
+  const step = c.steps[index] as Step;
+  return goTo(c, index, nextOf(c, index), `after skipping ${step.id}`, `after skipping ${step.own}`);
+};
+
+/** Where the journey goes at a step that enters a scenario, once its `when` holds: on at the first step of that scenario. */
+export const into = (index: number): Onward => ({ step: index + 1, again: false });
 
 /**
  * Where an outcome routes: with a route in `on`, to that ending, on for `next`, or into the same
  * step again for `retry`; with none, an `ok` goes on, and any other ends at `review`, `exhausted`
- * among them.
+ * among them. Inside a scenario entered, an ending of that scenario leaves it, and the step that
+ * entered it routes that ending as it routes a result, but that none goes on by itself.
  */
 export function routed(c: Course, index: number, outcome: string): Onward {
   const step = c.steps[index] as Step;
   // Its own route: a mapping read from a file answers `constructor` though the file gave it none.
   const route = Object.hasOwn(step.on, outcome) ? step.on[outcome] : undefined;
-  const why = `${step.id}.${outcome}`;
   if (route === 'retry') return { step: index, again: true };
-  if (route === 'next' || (route === undefined && goesOn(outcome))) return goTo(c, index + 1, why);
-  return { ending: route === undefined ? 'review' : String(route), why };
+  return onward(c, index, outcome, route === undefined && goesOn(outcome) ? 'next' : route, []);
+}
+
+/**
+ * Where a step leads with a result, by its route: on at the next step of its scenario for `next`;
+ * to an ending of its scenario; or, for `review` or none, to `review`, told at this step. An ending
+ * of a scenario entered is left at, and the step that entered it routes that ending in turn.
+ * `left` holds the scenarios left so far, the innermost first.
+ */
+function onward(c: Course, index: number, result: string, route: unknown, left: readonly Leave[]): Onward {
+  const step = c.steps[index] as Step;
+  const why = `${step.id}.${result}`;
+  const said = `${step.own}.${result}`;
+  const out = (to: Onward): Onward => (left.length > 0 ? { ...to, left: [...left] } : to);
+  if (route === 'next') return out(goTo(c, index, nextOf(c, index), why, said));
+  if (typeof route !== 'string' || route === 'review' || route === 'retry') return out({ ending: 'review', why, cause: { step: index, said } });
+  const block = step.inside.at(-1);
+  if (block === undefined) return out({ ending: route, why });
+  const caller = (c.blocks[block] as Block).enter;
+  const on = (c.steps[caller] as Step).on;
+  return onward(c, caller, route, Object.hasOwn(on, route) ? on[route] : undefined, [...left, { block, ending: route, why: said }]);
 }
 
 /** A rule of place judges what a step brings in as the step is entered. */
@@ -428,11 +565,33 @@ export function noteEnd(c: Course, ending: string, state: State, now: Memory, no
   for (const [id, rule] of c.ended) if (rule['after'] === undefined || now[id] === true) note(id, rule, `${c.id} at ${ending}`, breaksRule(rule, state), c.id);
 }
 
-/** What an ending asks of a journey that reaches it: each fact of its `require`, and for each Data of its `unchanged` whether every fact of it is as it was at the start. */
-export function endTests(c: Course, ending: string, state: State, start: State): { require: Asked[]; unchanged: { data: string; holds: boolean }[] } {
-  const declared = isMap(c.ends[ending]) ? c.ends[ending] : {};
+/**
+ * What an ending asks of a journey that reaches it: each fact of its `require`, and for each Data of
+ * its `unchanged` whether every fact of it is as it was at the start. `ends` are the endings it is
+ * among: of a scenario entered, whose start is where the journey entered it.
+ */
+export function endTests(c: Course, ending: string, state: State, start: State, ends: Record<string, unknown> = c.ends): { require: Asked[]; unchanged: { data: string; holds: boolean }[] } {
+  const declared = isMap(ends[ending]) ? ends[ending] : {};
   return {
     require: asked(state, declared['require']),
     unchanged: strings(declared['unchanged']).map((data) => ({ data, holds: !c.names.some((name) => name.split('.')[0] === data && state[name] !== start[name]) })),
   };
+}
+
+/** What a journey inside scenarios entered keeps of where it entered each, the outermost first: the facts of `kept` of each block, with their tags then. */
+export type Kept = readonly State[];
+
+/** The facts kept as a journey enters the block of a step that enters a scenario: those of its `kept`, with their tags now. */
+export const keptAt = (c: Course, index: number, state: State): State => {
+  const block = (c.steps[index] as Step).block;
+  return Object.fromEntries((block === undefined ? [] : (c.blocks[block] as Block).kept).map((name) => [name, state[name] ?? 'unset']));
+};
+
+/** What a journey keeps at a step it goes on to: of each block that step is inside, what was kept at its entry; the rest is left with the blocks it left. */
+export const keptTo = (c: Course, kept: Kept, index: number): Kept => kept.slice(0, (c.steps[index] as Step).inside.length);
+
+/** What a leave asks of the journey: the ending's `require`, and its `unchanged` against the facts kept where the journey entered that scenario, at the step `from` the move is made at. */
+export function leaveTests(c: Course, from: number, leave: Leave, state: State, kept: Kept): ReturnType<typeof endTests> {
+  const depth = (c.steps[from] as Step).inside.indexOf(leave.block);
+  return endTests(c, leave.ending, state, kept[depth] ?? {}, (c.blocks[leave.block] as Block).ends);
 }

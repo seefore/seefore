@@ -7,6 +7,7 @@ import type { ListAsked } from '../src/model/list.ts';
 import { changeMark } from '../src/model/mark.ts';
 import { readModel } from '../src/model/read.ts';
 import type { SourceFile } from '../src/model/read.ts';
+import { enteringModel, sources } from './golden.ts';
 
 const file = (path: string, text: string): SourceFile => ({ path: `${path}.yaml`, text });
 
@@ -171,4 +172,12 @@ test('a decided change says applied or rejected in place of who is next, is not 
   expect(decided.laid?.map((laid) => laid.change)).toEqual(['change-done', 'change-fixing', 'change-ledger', 'change-waiting']);
   expect(listLines(decided, { change: 'change-kept' })).toEqual({ error: 'The change `change-kept` is applied: the model has its records already.' });
   expect(listLines(decided, { change: 'change-refused' })).toEqual({ error: 'The change `change-refused` is rejected: it is not laid over the model.' });
+});
+
+test('a hidden scenario says so in its line, in the place of a feature; and a scenario is near each it enters', () => {
+  const entering = readModel(sources(enteringModel()));
+  const said = listLines(entering, { folders: ['scenarios'] });
+  expect('lines' in said && said.lines).toEqual(['scenarios/scenario-refund  Refund an order  feature-refund  3 steps', 'scenarios/scenario-roll-back  Roll an order back  hidden  1 step']);
+  const near = listLines(entering, { near: 'scenario-roll-back', folders: ['scenarios'] });
+  expect('lines' in near && near.lines).toEqual(['scenarios/scenario-roll-back  Roll an order back  hidden  1 step', 'named by:', '  scenarios/scenario-refund  Refund an order  feature-refund  3 steps']);
 });

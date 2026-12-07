@@ -305,15 +305,23 @@ const Trigger = z
 
 const Step = z
   .strictObject({
-    flow: ref('scenario-steps', 'The id of the flow of the step.'),
+    flow: ref('scenario-steps', 'The id of the flow of the step. A step names one flow, or one scenario in its place.').optional(),
+    scenario: ref(
+      'step-form',
+      "In place of `flow`: the id of a scenario the step enters. Its steps are walked here, with the facts as they are, and each of its endings comes back to this step, which routes it in `on`. A step with no `id` takes the scenario's.",
+    ).optional(),
     id: tag('step-id', 'Its own id, needed where one flow is in two steps; left out, the id of its flow.').optional(),
     in: ref('step-host', 'The id of the app that runs a flow at a component of several apps.').optional(),
     when: stateMap(false).optional(),
     on: nonEmpty(z.record(tag('route-outcome'), z.string().meta({ rule: 'route-target' })), 'list-unique')
-      .meta({ rule: 'route-target', description: 'Outcome to an ending, `next`, `retry` or `review`; and beside a `retry`, `exhausted`, where the step goes once the tries are used up: an ending, `next` or `review`.' })
+      .meta({
+        rule: 'route-target',
+        description:
+          'Outcome to an ending, `next`, `retry` or `review`; and beside a `retry`, `exhausted`, where the step goes once the tries are used up: an ending, `next` or `review`. At a step that enters a scenario: each ending of that scenario to an ending, `next` or `review`.',
+      })
       .optional(),
   })
-  .meta({ description: 'One step of a scenario: its flow, and the condition and routes of it here.' });
+  .meta({ description: 'One step of a scenario: its flow, or the scenario it enters, and the condition and routes of it here.' });
 
 const Ending = z
   .strictObject({
@@ -323,20 +331,32 @@ const Ending = z
   })
   .meta({ description: 'One ending of a scenario: its sentence, and what must hold there.' });
 
+/** The keys of a scenario, in the order of its file. */
+const SCENARIO_KEYS = {
+  name: Name('scenario-name'),
+  description: Description.optional(),
+  hidden: z
+    .literal(true)
+    .meta({ rule: 'hidden-form', description: '`true` for a scenario that is only entered from other scenarios: it has no start of its own, so no `feature`, `trigger` or `init`, and is walked only inside the journeys that enter it.' })
+    .optional(),
+  feature: ref('scenario-feature', 'The id of the feature the journey is for.'),
+  trigger: z.union([Trigger, z.array(Trigger).min(1).superRefine(unique())]).meta({ rule: 'trigger-form' }).optional(),
+  init: stateMaps('Facts set at the start, or a list of such cases.').optional(),
+  steps: z
+    .array(z.union([ref('scenario-steps', 'The id of a flow.'), Step]).meta({ rule: 'scenario-steps' }))
+    .min(1)
+    .meta({ rule: 'scenario-steps', own: true, description: 'The steps in order: a flow id, or a step.' }),
+  ends: nonEmpty(z.record(tag('ending-form'), Ending), 'list-unique').meta({ rule: 'ending-form', description: 'Each ending by its tag.' }).optional(),
+};
+const SCENARIO_SAYS = 'One journey: what starts it, flows in order, each under a condition, and how it ends.';
+
+/** A scenario, as the schema and the guide give it: `feature` is needed, but not with `hidden`. */
 export const ScenarioSchema = z
-  .strictObject({
-    name: Name('scenario-name'),
-    description: Description.optional(),
-    feature: ref('scenario-feature', 'The id of the feature the journey is for.'),
-    trigger: z.union([Trigger, z.array(Trigger).min(1).superRefine(unique())]).meta({ rule: 'trigger-form' }).optional(),
-    init: stateMaps('Facts set at the start, or a list of such cases.').optional(),
-    steps: z
-      .array(z.union([ref('scenario-steps', 'The id of a flow.'), Step]).meta({ rule: 'scenario-steps' }))
-      .min(1)
-      .meta({ rule: 'scenario-steps', own: true, description: 'The steps in order: a flow id, or a step.' }),
-    ends: nonEmpty(z.record(tag('ending-form'), Ending), 'list-unique').meta({ rule: 'ending-form', description: 'Each ending by its tag.' }).optional(),
-  })
-  .meta({ description: 'One journey: what starts it, flows in order, each under a condition, and how it ends.' });
+  .strictObject({ ...SCENARIO_KEYS, feature: ref('scenario-feature', 'The id of the feature the journey is for; needed, but not with `hidden`.').optional() })
+  .meta({ description: SCENARIO_SAYS });
+
+/** A scenario that is not hidden, as the check holds it: it needs its `feature`. */
+const StartedSchema = z.strictObject(SCENARIO_KEYS).meta({ description: SCENARIO_SAYS });
 
 export const RepositorySchema = z
   .strictObject({
@@ -625,11 +645,14 @@ export const SHAPES: Readonly<Record<string, z.ZodType>> = {
 
 /**
  * The shape a record is held to: that of its folder; for a rule, that of its kind, or the keys
- * every rule has where its kind is none of the five, so that the kind is what is told.
+ * every rule has where its kind is none of the five, so that the kind is what is told; for a
+ * scenario that is not hidden, one that needs its `feature`.
  */
 export function shapeFor(folder: string, fields: unknown): z.ZodType | undefined {
+  const own = (key: string): unknown => (typeof fields === 'object' && fields !== null ? (fields as Record<string, unknown>)[key] : undefined);
+  if (folder === 'scenarios') return own('hidden') === true ? ScenarioSchema : StartedSchema;
   if (folder !== 'rules') return SHAPES[folder];
-  const kind = typeof fields === 'object' && fields !== null ? (fields as Record<string, unknown>)['kind'] : undefined;
+  const kind = own('kind');
   return isRuleKind(kind) ? RULE_SHAPES[kind] : RuleBaseSchema;
 }
 

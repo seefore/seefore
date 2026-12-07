@@ -20,6 +20,8 @@ import {
   journeyAddress,
   journeyEntries,
   journeyPlace,
+  leadWords,
+  leftAt,
   linePanel,
   momentsOf,
   needWords,
@@ -39,7 +41,7 @@ import {
 } from '../src/model/reading.ts';
 import type { Panel, Place, Scene, Words } from '../src/model/reading.ts';
 import { litBy, scenarioView, stepLight, thingsOf, withRows } from '../src/model/view.ts';
-import { changed, goldenModel, read, recipe, steps } from './golden.ts';
+import { changed, enteringModel, goldenModel, read, recipe, steps } from './golden.ts';
 import type { Files } from './golden.ts';
 
 /** A model read, its catalogue and the course of one of its scenarios. */
@@ -392,4 +394,115 @@ test('a name opens a panel where it has one on this drawing: a thing or a connec
   // Words that are no names are text.
   const words: Words = ['Engine ', { id: 'app-engine', name: 'Engine' }];
   expect(textOf(words)).toBe('Engine Engine');
+});
+
+/** The recipe of a rollback that two journeys run, at the scenario that pays for an order. */
+const ROLLBACK = 'a-rollback-that-two-journeys-run.md';
+const paying = () => open(recipe(ROLLBACK).records, 'scenario-pay-for-an-order');
+
+test('the sidebar names a step that enters a scenario by that scenario, a link to its page, with its steps set in under it, and under it the ending the path left at; it is no place to stand', () => {
+  const { catalogue, c } = paying();
+  const path = follow(c, 0, ['ok', 'declined', 'failed']);
+  const rows = stepRows(c, catalogue, path, standOf(path, { start: 0, taken: ['ok', 'declined', 'failed'] }));
+  expect(rows.map((row) => [row.step + 1, row.name, row.state, row.k, row.result, row.depth, row.to])).toEqual([
+    [1, 'Hold the stock for the order', 'reached', 1, undefined, undefined, undefined],
+    [2, 'Take the payment', 'reached', 2, 'The payment is declined', undefined, undefined],
+    [3, 'Mark the order paid', 'skipped', undefined, undefined, undefined, undefined],
+    [4, 'Give back the stock an order holds', 'reached', undefined, 'The stock is still held.', undefined, '/scenarios/scenario-give-back-stock'],
+    [5, 'Release the stock', 'reached', 3, 'The stock table does not answer', 1, undefined],
+    [6, 'Hand the stock to a person', 'current', 4, undefined, undefined, undefined],
+  ]);
+  expect(rows[3]?.enters).toBe(true);
+  // Before the path comes to it, the step is off, and so are the steps inside it.
+  const early = follow(c, 0, ['ok']);
+  expect(stepRows(c, catalogue, early, standOf(early, { start: 0, taken: ['ok'] })).map((row) => row.state)).toEqual(['reached', 'current', 'off', 'off', 'off', 'off']);
+  // Passed by its `when`, it says why, and nothing inside it is reached.
+  const passed = open(
+    {
+      ...recipe(ROLLBACK).records,
+      'scenario-pay-for-an-order': { ...recipe(ROLLBACK).records['scenario-pay-for-an-order'], steps: ['flow-hold-stock', { flow: 'flow-take-payment', on: { declined: 'next' } }, { flow: 'flow-mark-paid', when: { 'data-payment': { status: 'approved' } }, on: { ok: 'next' } }, { scenario: 'scenario-give-back-stock', when: { 'data-payment': { status: 'declined' } }, on: { undone: 'refused', stuck: 'next' } }, { flow: 'flow-hand-to-a-person', when: { 'data-stock': { status: 'held' } }, on: { ok: 'by-hand' } }] },
+    },
+    'scenario-pay-for-an-order',
+  );
+  const paid = follow(passed.c, 0, ['ok', 'ok', 'ok', 'ok']);
+  expect(stepRows(passed.c, passed.catalogue, paid, standOf(paid, { start: 0, taken: ['ok', 'ok', 'ok', 'ok'] })).slice(3, 5).map((row) => [row.state, row.why])).toEqual([
+    ['skipped', 'Skipped: needs Payment to be declined; it is approved.'],
+    ['off', undefined],
+  ]);
+});
+
+test('a scenario entered inside an entered one is set in once more', () => {
+  const m = enteringModel();
+  m['scenario-middle'] = { name: 'Roll back, then tell', hidden: true, steps: ['flow-hold', { scenario: 'scenario-roll-back', id: 'inner', on: { undone: 'told', stuck: 'told' } }], ends: { told: { name: 'Told.' } } };
+  m['scenario-refund']['steps'] = [{ scenario: 'scenario-middle', id: 'outer', on: { told: 'next' } }, { flow: 'flow-pay-back', on: { ok: 'refunded' } }];
+  delete (m['scenario-refund']['ends'] as Record<string, unknown>)['refund-stuck'];
+  const { catalogue, c } = open(m, 'scenario-refund');
+  const path = follow(c, 0, ['ok', 'ok', 'ok']);
+  expect(stepRows(c, catalogue, path, standOf(path, { start: 0, taken: ['ok', 'ok', 'ok'] })).map((row) => `${row.step + 1} ${'  '.repeat(row.depth ?? 0)}${row.name}${row.result !== undefined ? ` / ${row.result}` : ''}`)).toEqual([
+    '1 Roll back, then tell / Told.',
+    '2   Hold the order',
+    '3   Roll an order back / The order is released.',
+    '4     Release the order / The order is released',
+    '5 Pay the money back',
+  ]);
+});
+
+test('a result inside a scenario entered leads where the step that entered it routes its ending; a result that leads to a step that enters a scenario names that scenario', () => {
+  const { catalogue, c } = open(enteringModel(), 'scenario-refund');
+  expect(resultButtons(c, catalogue, enteredOf(follow(c, 0, []))[0] as NonNullable<ReturnType<typeof enteredOf>[0]>).map((button) => `${button.caption} / ${button.lead}`)).toEqual(['The order is held / Roll an order back']);
+  expect(resultButtons(c, catalogue, enteredOf(follow(c, 0, ['ok']))[1] as NonNullable<ReturnType<typeof enteredOf>[0]>).map((button) => `${button.caption} / ${button.lead}`)).toEqual([
+    'The order is released / Pay the money back',
+    'The release fails / Ends: The refund waits for the order.',
+  ]);
+  expect(leadWords(c, catalogue, { step: 1 })).toBe('Roll an order back');
+});
+
+test('what led a journey to its end reads right where it left a scenario entered, and inside one; Jump to says each', () => {
+  const { model, catalogue, c } = open(enteringModel(), 'scenario-refund');
+  expect(whyWords(c, catalogue, 'scenario-roll-back.stuck')).toBe('Roll an order back: The order stays held');
+  expect(whyWords(c, catalogue, 'scenario-roll-back/flow-release.failed')).toBe('Release the order: The release fails');
+  expect(whyWords(c, catalogue, 'after skipping scenario-roll-back, past the last step')).toBe('Past the last step, after skipping Roll an order back');
+  expect(whyWords(c, catalogue, 'scenario-roll-back.undone, past the last step')).toBe('Roll an order back: The order is released, past the last step');
+  expect(afterWords(c, catalogue, follow(c, 0, ['ok', 'failed']))).toBe('After step 3, Release the order: The release fails.');
+  expect(journeyEntries(c, catalogue, model.walks?.['scenario-refund']?.journeys ?? []).map((entry) => `${entry.ending} / ${entry.how}`)).toEqual([
+    'The money is paid back. / Pay the money back',
+    'The refund waits for the order. / Roll an order back: The order stays held',
+  ]);
+});
+
+test('where the path comes out of a scenario entered, the bar says at which ending, and what that ending asks, its `unchanged` against where the path entered; at the end too; nowhere else', () => {
+  const m = enteringModel();
+  (m['scenario-roll-back']['ends'] as Record<string, Record<string, unknown>>)['undone'] = { name: 'The order is released.', require: { 'data-hold': { status: 'freed' } }, unchanged: 'data-order' };
+  const { catalogue, c } = open(m, 'scenario-refund');
+  const said = (taken: string[], at?: number) => {
+    const path = follow(c, 0, taken);
+    return leftAt(c, catalogue, path, standOf(path, { start: 0, taken, ...(at !== undefined ? { at } : {}) })).map((left) => ({ words: left.words, require: left.require.map((row) => `${textOf([row.name])} ${row.value} ${row.holds}`), unchanged: left.unchanged.map((row) => `${textOf([row.name])} ${row.value} ${row.holds}`) }));
+  };
+  expect(said(['ok', 'ok'])).toEqual([{ words: 'Roll an order back ends: The order is released.', require: ['Hold freed true'], unchanged: ['Order as when entered false'] }]);
+  expect(said(['ok', 'failed'])).toEqual([{ words: 'Roll an order back ends: The order stays held.', require: [], unchanged: [] }]);
+  // At step 0, at a step before the path comes out, and back at the step whose result left it, nothing is said of it.
+  expect([said([], 0), said(['ok']), said(['ok', 'ok'], 2)]).toEqual([[], [], []]);
+});
+
+test('a step from a flow\'s page is found by its place in its scenario\'s own file, past the steps of a scenario entered', () => {
+  const { model, c } = open(enteringModel(), 'scenario-refund');
+  const journeys = model.walks?.['scenario-refund']?.journeys ?? [];
+  const params = (search: string) => (name: string) => new URLSearchParams(search).get(name);
+  // `pay-back` is the third step of the file, and the fourth the journey takes.
+  expect(placeFrom(params('step=3'), journeys, c.steps)).toEqual({ place: { start: 0, taken: ['ok', 'ok', 'ok'], at: 3 }, old: true });
+  expect(placeFrom(params('step=1'), journeys, c.steps)).toEqual({ place: { start: 0, taken: ['ok', 'ok', 'ok'], at: 1 }, old: true });
+});
+
+test('a panel names a step that enters a scenario by it; a hidden scenario lists its steps, none of them reached', () => {
+  const m = enteringModel();
+  (m['scenario-refund']['steps'] as unknown[])[1] = { scenario: 'scenario-roll-back', when: { 'data-order': { status: 'reserved' } }, on: { undone: 'next', stuck: 'refund-stuck' } };
+  const refund = open(m, 'scenario-refund');
+  expect(said(dataPanel(scene(refund, { start: 0, taken: ['ok', 'ok'] }), 'data-order')).steps).toEqual([
+    'Steps that set or test it',
+    '1 Hold the order: sets reserved',
+    '2 Roll an order back: tests reserved',
+    '3 Release the order: tests reserved; sets released',
+  ]);
+  const hidden = open(m, 'scenario-roll-back');
+  expect(stepRows(hidden.c, hidden.catalogue, undefined, { kind: 'zero' }).map((row) => `${row.step + 1} ${row.name} ${row.state}`)).toEqual(['1 Release the order off']);
 });

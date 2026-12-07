@@ -20,6 +20,7 @@ Some recipes hold a second scenario that makes the mistake the recipe guards aga
 | [hold-across-an-outside-call.md](hold-across-an-outside-call.md) | A thing that is locked while an outside system is asked, and never left locked |
 | [a-lost-reply.md](a-lost-reply.md) | Trying again, and finding out what the first try did |
 | [a-retry-that-runs-out.md](a-retry-that-runs-out.md) | Trying again until the tries are used up, and where the journey goes then |
+| [a-rollback-that-two-journeys-run.md](a-rollback-that-two-journeys-run.md) | Steps that two journeys share, written once and entered from each |
 | [a-thing-that-expires.md](a-thing-that-expires.md) | A thing that an outside system lets go by itself, found out when it is next used |
 | [a-crash-after-taking-a-job.md](a-crash-after-taking-a-job.md) | A worker that fails between taking a job and doing it |
 | [a-fork-by-kind.md](a-fork-by-kind.md) | Two ways through a journey that meet again |

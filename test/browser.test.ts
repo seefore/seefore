@@ -784,3 +784,86 @@ test.skipIf(!HAS_CHROME).concurrent(
     }, refundModel()),
   30_000,
 );
+
+/** The recipe of a rollback that two journeys run, with an ending of the rollback that nothing reaches, a rule that a step inside it breaks, and a change that renames the rollback. */
+function rollbackModel(): { records: Files; name: string } {
+  const records: Files = { ...recipe('a-rollback-that-two-journeys-run.md').records };
+  const rollback = records['scenario-give-back-stock'] as { ends: Record<string, unknown> };
+  records['scenario-give-back-stock'] = { ...rollback, ends: { ...rollback.ends, gone: { name: 'The stock is gone.' } } };
+  records['rule-free-only-when-cancelled'] = { kind: 'state', name: 'Stock is freed only for an order that is cancelled', change: { 'data-stock': 'status' }, to: 'free', must: { 'data-order': { status: 'cancelled' } } };
+  records['changes/change-name-the-rollback.yaml'] = { name: 'Name the rollback', prompt: 'Say that the stock is freed.', update: { 'scenarios/scenario-give-back-stock': { name: 'Free the stock an order holds' } } };
+  return { records, name: 'a-rollback-that-two-journeys-run' };
+}
+
+/** What the bar says where a journey comes out of a scenario it entered: its quiet sentences, and each list of an ending with its rows. */
+const LEFT = `(() => { const bar = document.querySelector('section[aria-label="Where the journey stands"]'); return bar && { quiet: [...bar.querySelectorAll('.bar-quiet')].map((each) => each.textContent), lists: [...bar.querySelectorAll('.end-list')].map((list) => list.querySelector('.bar-caption').textContent + ': ' + [...list.querySelectorAll('.end-row')].map((row) => [...row.children].map((each) => each.textContent).join(' ')).join(' | ')) }; })()`;
+
+test.skipIf(!HAS_CHROME).concurrent(
+  HAS_CHROME
+    ? 'a journey goes into a scenario it enters and comes out: the step that enters names it, a link to its page, with its steps set in under it, and where the journey comes out the bar says at which ending and what that ending asks; the hidden scenario has a page of its own that says who enters it; a change to it touches both journeys'
+    : `skipped: there is no Chrome at ${CHROME}`,
+  () =>
+    inChrome(async (send, address) => {
+      // Out of the rollback at `stuck`, on to the step that hands the stock to a person.
+      await send('Page.navigate', { url: `${address}/scenarios/scenario-pay-for-an-order?case=1&took=ok.declined.failed` });
+      let read = await page(send, (each) => each.title === 'Hand the stock to a person' && each.lit !== null);
+      expect(read).toMatchObject({ says: ['Order service creates in Cases for a person.'], results: ['The case is on record for a person / Ends: The payment is declined, and a person has the stock to free.'], lit: 'app-orders->store-db' });
+      expect(read.rows).toEqual([
+        '0 · Pay for an order',
+        '1 · Hold the stock for the order',
+        '2 · Take the payment · The payment is declined',
+        '- 3 · Mark the order paid · Skipped: needs Payment to be approved; it is declined.',
+        '4 · Give back the stock an order holds · The stock is still held.',
+        '5 · Release the stock · The stock table does not answer',
+        '> 6 · Hand the stock to a person',
+      ]);
+      expect(await waitFor(send, LEFT)).toEqual({ quiet: ['Give back the stock an order holds ends: The stock is still held.'], lists: ['Unchanged: Stock held for the order as when entered holds'] });
+      // The step that enters is no button, and its name is the link; the step inside is set in, the others not.
+      expect(await waitFor(send, `[...document.querySelectorAll('nav[aria-label="Steps"] .journey-step')].map((row) => row.tagName.toLowerCase() + ' ' + getComputedStyle(row).marginLeft + (row.querySelector('a') ? ' ' + row.querySelector('a').getAttribute('href') : '')).join(' | ')`)).toBe(
+        'button 0px | button 0px | button 0px | button 0px | div 0px /scenarios/scenario-give-back-stock | button 24px | button 0px',
+      );
+      // Back at the step inside: it is lit, and its results lead out of the rollback, where the step that entered it routes them.
+      await clickOn(send, 'nav[aria-label="Steps"] .journey-row', 'Release the stock');
+      read = await page(send, (each) => each.title === 'Release the stock');
+      expect(read).toMatchObject({ results: ['The stock is free again / Ends: The payment is declined, and the stock is free again.', '* The stock table does not answer / Hand the stock to a person'], lit: 'app-orders->store-db', search: '?case=1&took=ok.declined.failed&at=3' });
+      expect(await waitFor(send, LEFT)).toEqual({ quiet: [], lists: [] });
+
+      // The rollback's own page: its steps, no journeys of its own, and the scenarios that enter it.
+      await click(send, 'nav[aria-label="Steps"] a[href="/scenarios/scenario-give-back-stock"]');
+      read = await page(send, (each) => each.title === 'Give back the stock an order holds');
+      // A problem in it is told on it.
+      expect(read).toMatchObject({
+        results: [],
+        lines: ['Warning: No journey reaches the ending gone.', 'Warning: No route names the ending gone.', 'Entered from: Cancel an order, Pay for an order'],
+        rows: ['> 0 · Give back the stock an order holds', '- 1 · Release the stock'],
+        search: '',
+      });
+      expect(await waitFor(send, `document.querySelector('button[aria-haspopup="menu"]')?.disabled`)).toBe(true);
+      await click(send, 'section[aria-label="Where the journey stands"] a[href="/scenarios/scenario-cancel-an-order"]');
+      read = await page(send, (each) => each.title === 'Cancel an order');
+
+      // A rule broken by a step inside it is broken where that step stands in the journey.
+      await send('Page.navigate', { url: `${address}/rules/rule-free-only-when-cancelled` });
+      expect(await waitFor(send, `(() => { const link = document.querySelector('section[aria-label="Where a journey breaks it"] a'); return link && link.textContent + ' ' + link.getAttribute('href'); })()`)).toBe(
+        'Pay for an order · Release the stock /scenarios/scenario-pay-for-an-order?case=1&took=ok.declined.ok&at=3',
+      );
+
+      // Features lists it under no feature, with the scenarios that enter it in place of journeys.
+      await send('Page.navigate', { url: `${address}/features` });
+      expect(await waitFor(send, `document.querySelector('main a[href="/scenarios/scenario-give-back-stock"]')?.textContent`)).toBe('Give back the stock an order holdsEntered from 2 scenarios');
+
+      // A change that renames it touches both journeys that enter it; under the change, the step that enters leads to its page there.
+      await send('Page.navigate', { url: `${address}/changes/change-name-the-rollback/scenarios` });
+      expect(await waitFor(send, `(() => { const rows = [...document.querySelectorAll('main .row-list a')]; return rows.length > 0 && rows.map((row) => row.querySelector('.row-name').textContent + ' ' + row.getAttribute('href')); })()`)).toEqual([
+        'Free the stock an order holds /changes/change-name-the-rollback/scenarios/scenario-give-back-stock',
+        'Cancel an order /changes/change-name-the-rollback/scenarios/scenario-cancel-an-order',
+        'Pay for an order /changes/change-name-the-rollback/scenarios/scenario-pay-for-an-order',
+      ]);
+      await click(send, 'main a[href="/changes/change-name-the-rollback/scenarios/scenario-cancel-an-order"]');
+      read = await page(send, (each) => each.title === 'Cancel an order' && each.rows.length > 2);
+      expect(read.rows.slice(1)).toEqual(['- 1 · Mark the order cancelled', '2 · Free the stock an order holds', '- 3 · Release the stock']);
+      expect(await waitFor(send, `document.querySelector('.desktop-sidebar .sidebar-under')?.textContent`)).toBe('Changed by Name the rollback');
+      expect(await waitFor(send, `document.querySelector('nav[aria-label="Steps"] div.journey-row a')?.getAttribute('href')`)).toBe('/changes/change-name-the-rollback/scenarios/scenario-give-back-stock');
+    }, rollbackModel()),
+  30_000,
+);

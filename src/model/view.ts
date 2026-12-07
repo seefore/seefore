@@ -380,14 +380,23 @@ export function litByItem(view: View, records: readonly ModelRecord[], store: st
   return { boxes: view.boxes.filter((box) => bright.has(box.id)).map((box) => box.id), arrows: arrows.map((arrow) => arrow.id) };
 }
 
-/** The steps of a scenario as the walk takes them: the flow each runs, and the app it runs in, where it names one. */
-function stepsOf(scenario: ModelRecord | undefined): { flow: string; in?: string }[] {
+/**
+ * The steps of a scenario as the walk takes them: the flow each runs, and the app it runs in, where
+ * it names one. A step that enters a scenario stands for that scenario's steps, laid in by the same
+ * means, the first time it is entered: what is drawn is the same however often a scenario is
+ * entered, and `seen` holds those laid in already, the scenario itself among them.
+ */
+function stepsOf(byId: ReadonlyMap<string, ModelRecord>, scenario: ModelRecord | undefined, seen = new Set(scenario === undefined ? [] : [scenario.id])): { flow: string; in?: string }[] {
   const steps = Array.isArray(scenario?.fields.steps) ? scenario.fields.steps : [];
   return steps.flatMap((step) => {
     if (typeof step === 'string') return [{ flow: step }];
-    if (typeof step !== 'object' || step === null || typeof (step as { flow?: unknown }).flow !== 'string') return [];
-    const { flow, in: host } = step as { flow: string; in?: unknown };
-    return [{ flow, ...(typeof host === 'string' ? { in: host } : {}) }];
+    if (typeof step !== 'object' || step === null) return [];
+    const { flow, in: host, scenario: entered } = step as { flow?: unknown; in?: unknown; scenario?: unknown };
+    if (typeof flow === 'string') return [{ flow, ...(typeof host === 'string' ? { in: host } : {}) }];
+    const inner = flow === undefined && typeof entered === 'string' ? byId.get(entered) : undefined;
+    if (inner?.kind !== 'scenarios' || seen.has(inner.id)) return [];
+    seen.add(inner.id);
+    return stepsOf(byId, inner, seen);
   });
 }
 
@@ -411,7 +420,8 @@ function appOf(all: Things, at: unknown, host?: string): string | undefined {
  * starts it; each with what it is in, as frames; and those connections alone. A resource is drawn
  * at its store, as in every view. A component in several apps is drawn in the app each step that
  * uses it runs in, and only there; and where the trigger comes over a connection to it, in the app
- * of the first step.
+ * of the first step. The steps of a scenario a step enters are drawn as its own, and the first
+ * flow reached inside stands for the first step.
  */
 export function scenarioView(records: readonly ModelRecord[], scenarioId: string): View {
   const all = thingsOf(records);
@@ -436,7 +446,7 @@ export function scenarioView(records: readonly ModelRecord[], scenarioId: string
     touch(connection.fields.from, host);
     touch(connection.fields.to, host);
   };
-  const steps = stepsOf(scenario);
+  const steps = stepsOf(byId, scenario);
   for (const step of steps) {
     const flow = byId.get(step.flow);
     const app = appOf(all, flow?.fields.at, step.in);

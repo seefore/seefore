@@ -12,6 +12,7 @@ import { asBeforeWords, asItWouldBe, changeWrites, entriesBetween, keyWritten, l
 import { readModel } from '../src/model/read.ts';
 import type { SourceFile } from '../src/model/read.ts';
 import { SAMPLE, SAMPLE_FILES } from '../src/ui/demo/sample.ts';
+import { enteringModel, sources } from './golden.ts';
 
 /** A record's file, a line an argument. */
 const file = (path: string, ...lines: string[]): SourceFile => ({ path: `${path}.yaml`, text: `${lines.join('\n')}\n` });
@@ -242,4 +243,24 @@ test('the outcomes of a flow as a change would make it: each with what the chang
   expect(outcomesWritten({ name: 'Ask for a ride', at: 'app-b' }, { name: 'Ask for a ride', at: 'app-a' })).toEqual([{ id: 'ok', fields: { name: 'Ask for a ride' } }]);
   // A flow the change adds has none before: each of its outcomes is added.
   expect(outcomesWritten(hold, undefined).map((each) => each.verb)).toEqual(['add', 'add', 'add']);
+});
+
+test('a change that updates a scenario touches each scenario that enters it, straight or through another; so does one that updates a flow of it', () => {
+  const m = enteringModel();
+  m['scenario-middle'] = { name: 'Roll back, then tell', hidden: true, steps: [{ scenario: 'scenario-roll-back', on: { undone: 'told', stuck: 'told' } }], ends: { told: { name: 'Told.' } } };
+  m['scenario-outer'] = { name: 'Outer', feature: 'feature-refund', steps: [{ scenario: 'scenario-middle', on: { told: 'done' } }], ends: { done: { name: 'Done.' } } };
+  const touched = (update: string, keys: Record<string, unknown>) => {
+    const files = [...sources({ ...m, 'change-x': { name: 'X', prompt: 'Change it.', update: { [update]: keys } } })];
+    const model = { ...readModel(files), folder: 'shop' };
+    const after = asItWouldBe(model, 'change-x');
+    return after === undefined ? undefined : scenariosTouched(catalogueOf(model.records).record('change-x') as ModelRecord, catalogueOf(after.records));
+  };
+  expect(touched('scenarios/scenario-roll-back', { name: 'Roll the order back' })).toEqual([
+    { id: 'scenario-roll-back', verb: 'update' },
+    { id: 'scenario-outer', verb: 'update' },
+    { id: 'scenario-refund', verb: 'update' },
+    { id: 'scenario-middle', verb: 'update' },
+  ]);
+  expect(touched('flows/flow-release', { name: 'Free the order' })?.map((each) => each.id)).toEqual(['scenario-outer', 'scenario-refund', 'scenario-roll-back', 'scenario-middle']);
+  expect(touched('flows/flow-pay-back', { name: 'Pay back' })).toEqual([{ id: 'scenario-refund', verb: 'update' }]);
 });

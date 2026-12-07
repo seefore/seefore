@@ -56,23 +56,38 @@ export function endingWords(c: Course, ending: string): string {
   return isMap(declared) && typeof declared['name'] === 'string' ? declared['name'] : ending;
 }
 
-/** The name of an outcome of a step's flow; a flow that lists none has `ok`, under its own name; `exhausted` is "The tries are used up". */
+/** The name of an outcome of a step's flow; a flow that lists none has `ok`, under its own name; `exhausted` is "The tries are used up". At a step that enters a scenario, the sentence of that scenario's ending. */
 export function outcomeWords(c: Course, index: number, outcome: string): string {
   if (outcome === EXHAUSTED) return EXHAUSTED_NAME;
-  const found = c.steps[index]?.outcomes.find(([id]) => id === outcome)?.[1];
+  const step = c.steps[index];
+  if (step?.enters !== undefined) return leftWords(c, index, outcome);
+  const found = step?.outcomes.find(([id]) => id === outcome)?.[1];
   return typeof found?.['name'] === 'string' && found['name'] !== '' ? found['name'] : outcome;
+}
+
+/** The sentence of an ending of the scenario that the step at `index` enters, as that scenario names it. */
+function leftWords(c: Course, index: number, ending: string): string {
+  const block = c.steps[index]?.block;
+  const declared = block === undefined ? undefined : c.blocks[block]?.ends[ending];
+  return isMap(declared) && typeof declared['name'] === 'string' ? declared['name'] : ending;
+}
+
+/** The name of a step: its flow's, or, where it enters a scenario, that scenario's. */
+export function stepName(c: Course, catalogue: Catalogue, index: number): string {
+  const step = c.steps[index];
+  return step === undefined ? '' : catalogue.nameOf(step.enters ?? step.flow);
 }
 
 const PAST = ', past the last step';
 
-/** What led a journey to its ending, in words: "Verify the card: Card is expired", or that it ran past the last step. */
+/** What led a journey to its ending, in words: "Verify the card: Card is expired", or that it ran past the last step; at a step that enters a scenario, the ending of it that the journey left at: "Roll an order back: The order stays held". */
 export function whyWords(c: Course, catalogue: Catalogue, why: string): string {
   const past = why.endsWith(PAST);
   const head = past ? why.slice(0, -PAST.length) : why;
   const skipped = /^after skipping (.+)$/.exec(head);
   if (skipped !== null) {
     const step = c.steps.find((each) => each.id === skipped[1]);
-    return `Past the last step, after skipping ${step !== undefined ? catalogue.nameOf(step.flow) : skipped[1]}`;
+    return `Past the last step, after skipping ${step !== undefined ? catalogue.nameOf(step.enters ?? step.flow) : skipped[1]}`;
   }
   const dot = head.lastIndexOf('.');
   const index = c.steps.findIndex((each) => each.id === head.slice(0, dot));
@@ -80,10 +95,11 @@ export function whyWords(c: Course, catalogue: Catalogue, why: string): string {
   return past ? `${words}${PAST}` : words;
 }
 
-/** A step's flow and the result it gave: "Pay: Declined"; the flow alone where the result is captioned by its name, as the one result of a flow that lists none. */
+/** A step's flow and the result it gave: "Pay: Declined"; the flow alone where the result is captioned by its name, as the one result of a flow that lists none. A step that enters a scenario is named by it, and its result is the ending left at. */
 function resultWords(c: Course, catalogue: Catalogue, index: number, outcome: string): string {
-  const flow = catalogue.nameOf((c.steps[index] as Step).flow);
-  const result = outcomeWords(c, index, outcome);
+  const flow = stepName(c, catalogue, index);
+  // The sentence of an ending of a scenario entered stands inside a sentence here: its full stop goes.
+  const result = c.steps[index]?.enters !== undefined ? outcomeWords(c, index, outcome).replace(/\.$/, '') : outcomeWords(c, index, outcome);
   return result === flow ? flow : `${flow}: ${result}`;
 }
 
@@ -99,11 +115,11 @@ export function afterWords(c: Course, catalogue: Catalogue, path: Path): string 
   return `${whyWords(c, catalogue, end.why)}.`;
 }
 
-/** What an ending asks, as two lists: each fact of its `require` with the tags it asks, and each Data of its `unchanged`; each with whether it holds. */
-export function endLists(catalogue: Catalogue, end: PathEnd): { require: EndRow[]; unchanged: EndRow[] } {
+/** What an ending asks, as two lists: each fact of its `require` with the tags it asks, and each Data of its `unchanged`; each with whether it holds. So too an ending of a scenario entered, `left`: what it keeps is as it was where the path entered it, not at the start. */
+export function endLists(catalogue: Catalogue, end: { require: readonly Asked[]; unchanged: readonly { data: string; holds: boolean }[] }, left = false): { require: EndRow[]; unchanged: EndRow[] } {
   return {
     require: end.require.map((each) => ({ name: factWord(catalogue, each.fact), value: each.wants.map(tagWords).join(' or '), holds: each.holds })),
-    unchanged: end.unchanged.map((each) => ({ name: named(catalogue, each.data), value: 'as at the start', holds: each.holds })),
+    unchanged: end.unchanged.map((each) => ({ name: named(catalogue, each.data), value: left ? 'as when entered' : 'as at the start', holds: each.holds })),
   };
 }
 export type EndRow = { name: Word; value: string; holds: boolean };
@@ -180,12 +196,12 @@ export function stepWords(c: Course, catalogue: Catalogue, index: number): Words
   return [named(catalogue, partOf(step)), ...(does.length > 0 ? [' ', ...does] : [' decides']), '.'];
 }
 
-/** Where an outcome leads, under its caption: the next step by its name alone, "Ends: " and the ending, or that the step is tried again. */
+/** Where an outcome leads, under its caption: the next step by its name alone, a step that enters a scenario by that scenario's; "Ends: " and the ending, or that the step is tried again. */
 export function leadWords(c: Course, catalogue: Catalogue, lead: Lead | undefined): string {
   if (lead === undefined) return '';
   if ('ending' in lead) return `Ends: ${endingWords(c, lead.ending)}`;
   if (lead.again === true) return 'Tries this step again';
-  return catalogue.nameOf((c.steps[lead.step] as Step).flow);
+  return stepName(c, catalogue, lead.step);
 }
 
 /** A button of the bar: a starting case at step 0, or an outcome at a step; with where it leads, or why it cannot be taken, and whether the path took it. */
@@ -209,7 +225,7 @@ export function startButtons(c: Course, catalogue: Catalogue, chosen: number | u
   return c.starts.map((_, index) => {
     const path = follow(c, index, []);
     const first = enteredOf(path)[0];
-    const lead = first !== undefined ? catalogue.nameOf((c.steps[first.step] as Step).flow) : path.end !== undefined ? `Ends: ${endingWords(c, path.end.ending)}` : '';
+    const lead = first !== undefined ? stepName(c, catalogue, first.step) : path.end !== undefined ? `Ends: ${endingWords(c, path.end.ending)}` : '';
     return { id: String(index), caption: captions[index] as string, offered: path.cannot === undefined, lead, why: '', taken: chosen === index };
   });
 }
@@ -266,9 +282,10 @@ export function journeyPlace(journey: Journey, at?: number): Place {
  * The place an address names, and whether it is in an older form, which the page writes anew. The
  * address is `case=<n>&took=<outcome>.<outcome>&at=<k>`, the case counted from 1. The older forms:
  * `journey=<n>&at=<k>`, a journey of the walk at its k-th move; `step=<n>`, from a flow's page, the
- * first journey that enters that step, at it.
+ * first journey that enters that step, at it. That `n` counts the steps of the scenario's own file:
+ * where `steps`, the course's, lay those of a scenario entered among them, it is found there.
  */
-export function placeFrom(get: (name: string) => string | null, journeys: readonly Journey[]): { place: Place; old: boolean } {
+export function placeFrom(get: (name: string) => string | null, journeys: readonly Journey[], steps?: readonly Pick<Step, 'inside' | 'at'>[]): { place: Place; old: boolean } {
   const journey = get('journey');
   if (journey !== null) {
     const found = journeys[Math.min(Math.max(Number(journey) - 1, 0), journeys.length - 1)];
@@ -277,8 +294,9 @@ export function placeFrom(get: (name: string) => string | null, journeys: readon
   }
   const step = get('step');
   if (step !== null) {
+    const index = steps === undefined ? Number(step) - 1 : steps.findIndex((each) => each.inside.length === 0 && each.at === Number(step) - 1);
     for (const each of journeys) {
-      const move = each.moves.findIndex((one) => one.step === Number(step) - 1 && one.outcome !== undefined);
+      const move = each.moves.findIndex((one) => one.step === index && one.outcome !== undefined);
       if (move >= 0) return { place: journeyPlace(each, move + 1), old: true };
     }
     return { place: { taken: [] }, old: true };
@@ -432,14 +450,20 @@ export function factEntries(catalogue: Catalogue, facts: readonly DataFacts[], n
     .map(({ data, groups }) => ({ data, name: catalogue.nameOf(data), lines: linesOf(catalogue, data, groups, now.facts, changed), kept: placesOf(catalogue, data, now.looks, stores) }));
 }
 
-/** A step as the sidebar lists it: where the path is at it, the last result taken there where its flow has more than one or its tries are used up, why it was skipped, and whether its move breaks a rule. */
-export type StepRow = { step: number; name: string; state: 'current' | 'reached' | 'skipped' | 'off'; k?: number; result?: string; why?: string; breaks: boolean };
+/**
+ * A step as the sidebar lists it: where the path is at it, the last result taken there where its
+ * flow has more than one or its tries are used up, why it was skipped, and whether its move breaks
+ * a rule. A step inside a scenario entered is set in, `depth`, once for each scenario it is inside.
+ * A step that enters a scenario is named by it, leads to its page, `to`, and has for its result
+ * the ending of it that the path left at.
+ */
+export type StepRow = { step: number; name: string; state: 'current' | 'reached' | 'skipped' | 'off'; k?: number; result?: string; why?: string; breaks: boolean; depth?: number; enters?: true; to?: string };
 
 /** Where a path is at a step: the reader stands there, the path entered it, passed it, or has not come to it. */
 function stateOf(path: Path | undefined, stand: Stand, step: number): StepRow['state'] {
   if (stand.kind === 'stop' && stand.stop.step === step) return 'current';
   const stops = path?.stops ?? [];
-  if (stops.some((stop) => stop.step === step && 'choices' in stop)) return 'reached';
+  if (stops.some((stop) => stop.step === step && ('choices' in stop || 'into' in stop))) return 'reached';
   if (stops.some((stop) => stop.step === step && 'skipped' in stop)) return 'skipped';
   return 'off';
 }
@@ -449,21 +473,37 @@ export function stepRows(c: Course, catalogue: Catalogue, path: Path | undefined
   const entered = enteredOf(path);
   return c.steps.map((step, index) => {
     const mine = entered.filter((stop) => stop.step === index);
-    const result = mine.filter((stop) => stop.taken !== undefined).at(-1)?.taken?.outcome;
+    // At a step that enters a scenario, the ending of it that the path left at.
+    const left = step.enters === undefined ? undefined : entered.flatMap((stop) => stop.taken?.left ?? []).find((each) => each.step === index)?.ending;
+    const result = left ?? mine.filter((stop) => stop.taken !== undefined).at(-1)?.taken?.outcome;
     const skipped = (path?.stops ?? []).filter((stop) => stop.step === index && 'skipped' in stop).at(-1);
     const state = stateOf(path, stand, index);
     const first = mine[0];
+    const to = step.enters === undefined ? undefined : catalogue.address(step.enters);
     return {
       step: index,
-      name: catalogue.nameOf(step.flow),
+      name: stepName(c, catalogue, index),
       state,
       ...(first !== undefined ? { k: entered.indexOf(first) + 1 } : {}),
       // A flow of one result is named by it, unless its tries were used up.
-      ...(result !== undefined && (step.outcomes.length > 1 || result === EXHAUSTED) ? { result: outcomeWords(c, index, result) } : {}),
+      ...(result !== undefined && (step.outcomes.length > 1 || result === EXHAUSTED || left !== undefined) ? { result: outcomeWords(c, index, result) } : {}),
       ...(state === 'skipped' && skipped !== undefined && 'skipped' in skipped ? { why: `Skipped: needs ${needWords(catalogue, skipped.skipped)}.` } : {}),
       breaks: mine.some((stop) => (stop.taken?.broken ?? stop.broken).length > 0),
+      ...(step.inside.length > 0 ? { depth: step.inside.length } : {}),
+      ...(step.enters !== undefined ? { enters: true as const, ...(to !== undefined ? { to } : {}) } : {}),
     };
   });
+}
+
+/**
+ * Each scenario entered that the result before a place left, the innermost first: in words, as
+ * "Roll an order back ends: The order is released.", and what its ending asks there, as `endLists`
+ * says it. None at step 0, nor where that result left none.
+ */
+export function leftAt(c: Course, catalogue: Catalogue, path: Path | undefined, stand: Stand): { words: string; require: EndRow[]; unchanged: EndRow[] }[] {
+  const entered = enteredOf(path);
+  const before = stand.kind === 'stop' ? entered[stand.k - 2] : stand.kind === 'end' ? entered.at(-1) : undefined;
+  return (before?.taken?.left ?? []).map((left) => ({ words: `${stepName(c, catalogue, left.step)} ends: ${leftWords(c, left.step, left.ending)}`, ...endLists(catalogue, left, true) }));
 }
 
 /** The rules the move where the reader stands breaks: those broken on entry, and where the reader went back to a step taken, those of the result taken. */
@@ -523,7 +563,7 @@ function farWords(scene: Scene, id: unknown): Words {
 function panelSteps(scene: Scene, involves: (step: Step, index: number) => boolean, does: (index: number) => Words): PanelStep[] {
   const reading = scene.reading;
   if (reading === undefined) return [];
-  return reading.course.steps.flatMap((step, index) => (involves(step, index) ? [{ step: index + 1, name: scene.catalogue.nameOf(step.flow), does: does(index), state: stateOf(reading.path, reading.stand, index) }] : []));
+  return reading.course.steps.flatMap((step, index) => (involves(step, index) ? [{ step: index + 1, name: stepName(reading.course, scene.catalogue, index), does: does(index), state: stateOf(reading.path, reading.stand, index) }] : []));
 }
 
 /**

@@ -68,6 +68,19 @@ test('a step is lit at the arrow of its connection, or at the box of its part wh
   expect([stepLight(view, all, 'flow-pass'), stepLight(view, all, 'flow-lock'), stepLight(view, all, 'flow-verify')]).toEqual(['app-gateway->app-engine', 'app-engine->store-db', 'app-gateway']);
 });
 
+test('the page of a scenario draws and lights the flows of the steps of a scenario it enters as its own; a hidden scenario draws its own steps', () => {
+  const all = records(recipe('a-rollback-that-two-journeys-run.md').records);
+  // The cancel marks the order alone; the release of the stock is inside the scenario it enters.
+  const cancel = scenarioView(all, 'scenario-cancel-an-order');
+  expect(cancel.arrows.map((arrow) => `${arrow.id}: ${arrow.connections.join(' ')}`)).toEqual(['app-orders->store-db: connection-orders-table connection-orders-stock']);
+  expect(stepLight(cancel, all, 'flow-release-stock')).toBe('app-orders->store-db');
+  const hidden = scenarioView(all, 'scenario-give-back-stock');
+  expect(hidden.arrows.map((arrow) => `${arrow.id}: ${arrow.connections.join(' ')}`)).toEqual(['app-orders->store-db: connection-orders-stock']);
+  // A scenario that enters itself is drawn with its own steps alone.
+  const circle = records({ ...recipe('a-rollback-that-two-journeys-run.md').records, 'scenario-give-back-stock': { name: 'Give back', hidden: true, steps: ['flow-release-stock', { scenario: 'scenario-give-back-stock' }] } });
+  expect(scenarioView(circle, 'scenario-give-back-stock').arrows.map((arrow) => arrow.id)).toEqual(['app-orders->store-db']);
+});
+
 /** The recipe of a module built into a server and a worker: `component-locks` is in both. */
 const shared = (more: Files = {}): ModelRecord[] => records({ ...recipe('one-module-in-two-apps.md').records, ...more });
 const boxesIn = (view: View) => view.boxes.map((box) => `${box.frame ? `[${box.id}]` : box.id}${box.in ? ` in ${box.in}` : ''}`);

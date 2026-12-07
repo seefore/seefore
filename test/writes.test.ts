@@ -13,6 +13,7 @@ import { removeRecords } from '../src/model/remove.ts';
 import { renameRecords } from '../src/model/rename.ts';
 import { run } from '../src/server/command.ts';
 import { blockedWrites, writeApplied, writeRenamed } from '../src/server/files.ts';
+import { enteringModel, sources as recordFiles } from './golden.ts';
 
 /** A small shop: the API writes the orders, and a clerk whom nothing names. */
 const SHOP: Record<string, string> = {
@@ -229,4 +230,10 @@ test('an id that one line of a list leaves and another takes stays taken: a conn
   expect(after['connections/connection-b.yaml']).toBe('from: app-api\nto: app-b\nname: Is renamed to b\n');
   expect(after['connections/connection-c.yaml']).toBe('from: app-api\nto: store-orders\naccess: read\nname: Is renamed to c\n');
   expect((await runIn(folder, 'check')).out[0]).toMatch(/^9 records read\. No problem/);
+});
+
+test('remove refuses a scenario that another enters, and says which step names it; with the scenario that enters it, both go', () => {
+  const files = recordFiles(enteringModel());
+  expect(removeRecords(files, ['scenario-roll-back'])).toEqual({ refusals: [expect.stringMatching(/^`scenario-roll-back` stays: scenarios\/scenario-refund\.yaml:\d+:\d+ names it$/), 'remove what names it in the same call, or change it first'] });
+  expect(removeRecords(files, ['scenario-roll-back', 'scenario-refund'])).toEqual({ files: ['scenarios/scenario-refund.yaml', 'scenarios/scenario-roll-back.yaml'] });
 });

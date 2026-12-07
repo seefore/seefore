@@ -76,11 +76,11 @@ export function names(records: ReadonlyMap<string, Fields>, address: string): bo
   return false;
 }
 
-/** What an address may name after `#` in a record: the outcomes of a flow; the endings and the step ids of a scenario. */
+/** What an address may name after `#` in a record: the outcomes of a flow; the endings and the step ids of a scenario, a step with no `id` by its flow's, or by the scenario's it enters. */
 export function partsOf(fields: Fields): { outcomes: string[]; ends: string[]; steps: string[] } {
   const steps = (Array.isArray(fields['steps']) ? fields['steps'] : []).flatMap((step): string[] => {
     if (typeof step === 'string') return [step];
-    const id = isMap(step) ? (step['id'] ?? step['flow']) : undefined;
+    const id = isMap(step) ? (step['id'] ?? step['flow'] ?? step['scenario']) : undefined;
     return typeof id === 'string' ? [id] : [];
   });
   return { outcomes: Object.keys(isMap(fields['outcomes']) ? fields['outcomes'] : { ok: {} }), ends: Object.keys(isMap(fields['ends']) ? fields['ends'] : {}), steps };

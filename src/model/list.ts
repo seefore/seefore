@@ -28,8 +28,8 @@ function byPlace(a: ModelRecord, b: ModelRecord): number {
 
 /**
  * One record in a line: its path, its name, and what it has of what it is in; a connection's two
- * ends and what lies between them; a flow's part and what it acts on; a scenario's feature and
- * steps; and its kind.
+ * ends and what lies between them; a flow's part and what it acts on; a scenario's feature, or
+ * that it is hidden, and its steps; and its kind.
  */
 function recordLine(record: ModelRecord): string {
   const fields = record.fields;
@@ -46,6 +46,7 @@ function recordLine(record: ModelRecord): string {
     for (const verb of VERBS) if (fields[verb] !== undefined) parts.push(`${verb} ${ids(fields[verb]).join(', ')}`);
   }
   if (record.kind === 'scenarios') {
+    if (fields.hidden === true) parts.push('hidden');
     if (text(fields.feature) !== undefined) parts.push(fields.feature as string);
     const steps = Array.isArray(fields.steps) ? fields.steps.length : 0;
     parts.push(steps === 1 ? '1 step' : `${steps} steps`);

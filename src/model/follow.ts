@@ -1,6 +1,6 @@
-import type { DataFacts, Entered, Item, Journey, Lead, Look, ModelRead, Path, PathEnd, Skipped } from './answer.ts';
-import { applied, arrived, courseOf, endTests, factsAt, noteChange, noteEnd, noteEntry, noteStored, optionsOf, owes, passed, placesAt, recall, routed, sameShelf, storeOf, tested } from './course.ts';
-import type { Course, Memory, Note, Onward, Option, State, Step, Where } from './course.ts';
+import type { DataFacts, Entered, Into, Item, Journey, Lead, Left, Look, ModelRead, Path, PathEnd, Skipped } from './answer.ts';
+import { applied, arrived, courseOf, endTests, factsAt, into, keptAt, keptTo, leaveTests, noteChange, noteEnd, noteEntry, noteStored, optionsOf, owes, passed, placesAt, recall, routed, sameShelf, storeOf, tested } from './course.ts';
+import type { Block, Course, Kept, Memory, Note, Onward, Option, State, Step, Where } from './course.ts';
 import { ofModel } from './folders.ts';
 import { goesOn, isMap, prefix } from './judge.ts';
 
@@ -29,7 +29,7 @@ export function courseIn(model: ModelRead, scenarioId: string): Course {
 }
 
 /** A note that keeps each rule that breaks and does not stand in debt. */
-const into =
+const keeping =
   (broken: Set<string>): Note =>
   (id, rule, who, breaks, key = who) => {
     if (!breaks || owes(rule, key)) return false;
@@ -37,57 +37,72 @@ const into =
     return true;
   };
 
-/** Where an outcome leads: what it routes to, past the steps whose `when` does not hold once it is applied. */
+/** The scenarios entered that a move leaves, as a lead and a move say them: the step that entered each, by its place, and the ending. */
+const leftOf = (c: Course, onward: Onward): { left?: { step: number; ending: string }[] } =>
+  onward.left === undefined ? {} : { left: onward.left.map((leave) => ({ step: (c.blocks[leave.block] as Block).enter, ending: leave.ending })) };
+
+/** Where an outcome leads: what it routes to, past the steps whose `when` does not hold once it is applied; and the scenarios entered that it leaves. */
 function leadOf(c: Course, index: number, option: Option, state: State, where: Where): Lead {
   const after = applied(c, index, option.id, option.outcome, state, where);
-  let onward = routed(c, index, option.id);
+  const first = routed(c, index, option.id);
+  const left = leftOf(c, first);
+  let onward = first;
   let w = after.where;
   while (!('ending' in onward) && !onward.again) {
     const test = tested(c, onward.step, after.state, w, false);
-    if (test.holds) return { step: onward.step };
+    if (test.holds) return { step: onward.step, ...left };
     w = test.where;
     onward = passed(c, onward.step);
   }
-  return 'ending' in onward ? { ending: onward.ending, why: onward.why } : { step: onward.step, again: true };
+  return 'ending' in onward ? { ending: onward.ending, why: onward.why, ...left } : { step: onward.step, again: true, ...left };
 }
 
 /** What an ending asks of the path that reaches it, and the rules of end the path breaks there; nothing at `review`. */
 function endOf(c: Course, ending: string, why: string, state: State, now: Memory, start: State): PathEnd {
   if (ending === 'review') return { ending, why, require: [], unchanged: [], broken: [] };
   const broken = new Set<string>();
-  noteEnd(c, ending, state, now, into(broken));
+  noteEnd(c, ending, state, now, keeping(broken));
   return { ending, why, ...endTests(c, ending, state, start), broken: [...broken].sort() };
 }
 
 /**
  * Follows a path: the starting case `start`, by its place in `course.starts`, and the outcomes
- * `taken` in order, one at each step entered. Gives each step the path reaches, what holds there
- * and after each outcome, the rules each move breaks, and where the reader stands: at the last step
- * entered, to choose, or at the end. Where an outcome cannot be taken, or more are taken than the
- * path has room for, it stops there and says why.
+ * `taken` in order, one at each step entered that runs a flow. Gives each step the path reaches,
+ * what holds there and after each outcome, the rules each move breaks, each scenario entered that
+ * it leaves, and where the reader stands: at the last step entered, to choose, or at the end. A
+ * step that enters a scenario asks for no outcome: the path goes on into it. Where an outcome
+ * cannot be taken, or more are taken than the path has room for, it stops there and says why.
  */
 export function follow(c: Course, start: number, taken: readonly string[]): Path {
   const begin = c.starts[start];
   if (begin === undefined) return { stops: [], cannot: { why: 'no-case' } };
   if (c.missing !== undefined || c.steps.length === 0) return { start: begin, stops: [], cannot: { why: 'no-walk' } };
-  const stops: (Skipped | Entered)[] = [];
+  const stops: (Skipped | Entered | Into)[] = [];
   let index = 0;
   let again = false;
   let state: State = begin.facts;
   let where: Where = begin.where;
   let mem = recall(c, state);
   let next = 0;
+  /** What is kept where the path entered each scenario it is inside. */
+  let kept: Kept = [];
   for (;;) {
     const test = tested(c, index, state, where, again);
+    const enters = (c.steps[index] as Step).enters;
     let onward: Onward;
     if (!test.holds) {
       stops.push({ step: index, skipped: test.asks, absent: test.absent, facts: factsAt(c, state), where: placesAt(test.where) });
       where = test.where;
       onward = passed(c, index);
+    } else if (enters !== undefined) {
+      stops.push({ step: index, into: enters, absent: test.absent, facts: factsAt(c, state), where: placesAt(test.where) } satisfies Into);
+      where = test.where;
+      kept = [...kept, keptAt(c, index, state)];
+      onward = into(index);
     } else {
       const arrival = arrived(c, index, test.where);
       const entry = new Set<string>();
-      noteEntry(c, index, state, into(entry));
+      noteEntry(c, index, state, keeping(entry));
       // Entered again by a retry, the step offers `exhausted` too, after the outcomes of its flow: it changes no fact.
       const options = optionsOf(c, index, state, again);
       const stop: Entered = {
@@ -107,19 +122,22 @@ export function follow(c: Course, start: number, taken: readonly string[]): Path
       next++;
       // The move breaks what its entry broke, and what its outcome breaks.
       const moved = new Set(entry);
-      noteChange(c, index, outcome, option.outcome, state, mem, into(moved));
+      noteChange(c, index, outcome, option.outcome, state, mem, keeping(moved));
       const after = applied(c, index, outcome, option.outcome, state, arrival.where);
-      noteStored(c, index, outcome, state, after.state, into(moved));
-      stop.taken = { outcome, facts: factsAt(c, after.state), where: placesAt(after.where), broken: [...moved].sort() };
+      noteStored(c, index, outcome, state, after.state, keeping(moved));
+      onward = routed(c, index, outcome);
+      // Each scenario entered that the outcome leaves: what its ending asks, against where the path entered it.
+      const left = (onward.left ?? []).map((leave): Left => ({ step: (c.blocks[leave.block] as Block).enter, ending: leave.ending, ...leaveTests(c, index, leave, after.state, kept) }));
+      stop.taken = { outcome, facts: factsAt(c, after.state), where: placesAt(after.where), broken: [...moved].sort(), ...(left.length > 0 ? { left } : {}) };
       state = after.state;
       where = after.where;
-      onward = routed(c, index, outcome);
     }
     if ('ending' in onward) {
       const end = endOf(c, onward.ending, onward.why, state, recall(c, state, mem), begin.facts);
       return { start: begin, stops, end, ...(next < taken.length ? { cannot: { why: 'ended' as const, index: next } } : {}) };
     }
     mem = recall(c, state, mem);
+    kept = keptTo(c, kept, onward.step);
     index = onward.step;
     again = onward.again;
   }
@@ -195,7 +213,7 @@ export function factsOf(c: Course): DataFacts[] {
       add(outcome['set']);
     }
   }
-  for (const ending of Object.values(c.ends)) if (isMap(ending)) add(ending['require']);
+  for (const ends of [c.ends, ...c.blocks.map((block) => block.ends)]) for (const ending of Object.values(ends)) if (isMap(ending)) add(ending['require']);
   return [...found].map(([data, groups]) => ({ data, groups }));
 }
 

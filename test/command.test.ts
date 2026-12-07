@@ -168,6 +168,13 @@ test('every verb finds the model: the folder given, else this folder, else archi
   expect(large.out.slice(-2)).toEqual(['1 of 2 scenarios walked. 1 journey ends at `review`: nothing is decided there yet.', '2 rules: 1 holds, 1 looks at nothing.']);
   await rm(join(architecture, 'scenarios/scenario-many.yaml'));
   await rm(join(architecture, 'data'), { recursive: true });
+  // A hidden scenario is walked inside the scenario that enters it, not by itself: it is not counted among those walked.
+  await writeFile(join(architecture, 'scenarios/scenario-take.yaml'), 'name: Take\nhidden: true\nsteps: [{flow: flow-take, on: {ok: taken}}]\nends: {taken: {name: Taken.}}\n');
+  await writeFile(join(architecture, 'scenarios/scenario-order.yaml'), 'name: Order\nfeature: feature-ordering\nsteps: [{scenario: scenario-take, on: {taken: done}}]\nends: {done: {name: Done.}}\n');
+  expect((await runIn(folder, ['check'])).out.slice(-2)).toEqual(['1 scenario walked.', '2 rules: 1 holds, 1 looks at nothing.']);
+  expect(JSON.parse((await runIn(folder, ['check', '--json'])).out[0] as string).walks).toEqual({ 'scenario-order': { endings: { done: 1 }, review: [], broken: [] } });
+  await rm(join(architecture, 'scenarios/scenario-take.yaml'));
+  await writeFile(join(architecture, 'scenarios/scenario-order.yaml'), 'name: Order\nfeature: feature-ordering\nsteps: [flow-take]\n');
   await writeFile(join(architecture, 'apps/app-api.yaml'), 'name: API\nin: system-shop\n');
   expect((await runIn(folder, ['check'])).out.slice(-2)).toEqual(['No scenario is walked while a record has an error.', '2 rules: 2 not judged.']);
   await rm(folder, { recursive: true, force: true });

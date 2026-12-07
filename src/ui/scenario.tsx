@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -21,6 +21,7 @@ import {
   itemRows,
   journeyEntries,
   journeyPlace,
+  leftAt,
   linePanel,
   momentsOf,
   opens,
@@ -38,7 +39,7 @@ import {
 } from '../model/reading.ts';
 import type { Button as Choice, Place, Scene, Stand, Words } from '../model/reading.ts';
 import { arrowOf, litByItem, recordOf, scenarioView, stepLight, thingsOf, withRows } from '../model/view.ts';
-import { RecordLink, useModel } from './common.tsx';
+import { RecordLink, RecordLinks, useModel } from './common.tsx';
 import { Diagram } from './diagram.tsx';
 import { recordKind, SidePanel } from './panel.tsx';
 import { BarQuiet, BarText, EndLists, JourneyBar, Line, Lines, NotWalked, ProblemLines, Results } from './parts/bar.tsx';
@@ -137,8 +138,8 @@ function ScenarioBody({
   const navigate = useNavigate();
   const asked = useMemo(() => {
     const params = new URLSearchParams(location.search);
-    return placeFrom((name) => params.get(name), journeys);
-  }, [location.search, journeys]);
+    return placeFrom((name) => params.get(name), journeys, course.steps);
+  }, [location.search, journeys, course]);
   const { place, path } = useMemo((): { place: Place; path?: Path } => (walk !== undefined ? settle(course, asked.place) : { place: { taken: [] } }), [walk, course, asked]);
   const search = searchOf(place);
   const written = search === '' ? '' : `?${search}`;
@@ -264,11 +265,18 @@ function ScenarioBody({
   }, [undo, back, offered, take, pick]);
 
   const problems = problemsOf(answer.problems, scenario.file);
+  // What a hidden scenario is entered from: it has no start, nor journeys, of its own.
+  const hidden = scenario.fields.hidden === true;
+  const from = hidden ? [...new Set(catalogue.stepsOf(scenario.id).map((each) => each.scenario.id))] : [];
+  // The scenarios entered that the result before this place left, and what each ending asks.
+  const left = leftAt(course, catalogue, path, stand);
   const entries = useMemo(() => journeyEntries(course, catalogue, journeys), [course, catalogue, journeys]);
   const on = journeys.findIndex((journey) => journey.case === place.start && sameTaken(journey, place.taken));
   const trigger = shown?.trigger?.name !== undefined && shown.trigger.name !== '' ? shown.trigger.name : catalogue.nameOf(scenario.id);
   const said = (words: Words) => <Said words={words} opens={opener} onOpen={onOpen} />;
   const step = stand.kind === 'stop' ? course.steps[stand.stop.step] : undefined;
+  // A step inside a scenario entered is told of at that scenario's file, by its own id there.
+  const stepProblems = step === undefined ? [] : (step.home === scenario.id ? problems : problemsOf(answer.problems, catalogue.record(step.home)?.file ?? '')).filter((problem) => problem.field === 'steps' && problem.message.includes(`\`${step.own}\``));
   // Where the steps are out of sight, the bar says at which the reader stands; at an ending its "Ends" says it.
   const stepAt = folded && walk !== undefined && course.steps.length > 0 && stand.kind !== 'end' ? { at: stand.kind === 'stop' ? stand.stop.step + 1 : 0, of: course.steps.length } : undefined;
 
@@ -304,7 +312,17 @@ function ScenarioBody({
         step={stepAt}
         place={search}
       >
-        {walk === undefined ? (
+        {hidden && walk === undefined ? (
+          <>
+            {typeof scenario.fields.description === 'string' && <BarQuiet>{scenario.fields.description}</BarQuiet>}
+            <ProblemLines problems={problems.filter((problem) => problem.severity !== 'info' || problem.rule === 'scenario-incomplete')} />
+            <Lines>
+              <Line label="Entered from">
+                <RecordLinks catalogue={catalogue} ids={from} />
+              </Line>
+            </Lines>
+          </>
+        ) : walk === undefined ? (
           <NotWalked
             alone={answer.walks !== undefined}
             problems={problems.filter((problem) => problem.severity !== 'info')}
@@ -322,12 +340,13 @@ function ScenarioBody({
         ) : stand.kind === 'stop' ? (
           <>
             <BarText>{said(stepWords(course, catalogue, stand.stop.step))}</BarText>
+            <LeftLines left={left} said={said} />
             <Breaks rules={brokenAt(stand)} catalogue={catalogue} />
-            <ProblemLines problems={problems.filter((problem) => problem.field === 'steps' && problem.message.includes(`\`${step?.id ?? ''}\``))} />
+            <ProblemLines problems={stepProblems} />
             <Results choices={choices} onTake={take} />
           </>
         ) : (
-          <EndLines course={course} catalogue={catalogue} end={stand} path={path} problems={problems} said={said} />
+          <EndLines course={course} catalogue={catalogue} end={stand} path={path} problems={problems} left={left} said={said} />
         )}
       </JourneyBar>
       {view.boxes.length === 0 ? (
@@ -380,12 +399,23 @@ function Breaks({ rules, catalogue }: { rules: readonly string[]; catalogue: Cat
   );
 }
 
-/** The end: what led there in a sentence, the rules of end it breaks, and what the ending requires and keeps unchanged, side by side. */
-function EndLines({ course, catalogue, end, path, problems, said }: { course: Course; catalogue: Catalogue; end: Extract<Stand, { kind: 'end' }>; path: Path | undefined; problems: readonly Problem[]; said: (words: Words) => ReactNode }) {
+/** Each scenario entered that the result before a place left: which ending it left at, and what that ending requires and keeps unchanged, side by side. */
+function LeftLines({ left, said }: { left: ReturnType<typeof leftAt>; said: (words: Words) => ReactNode }) {
+  return left.map((each, index) => (
+    <Fragment key={index}>
+      <BarQuiet>{each.words}</BarQuiet>
+      <EndLists require={each.require} unchanged={each.unchanged} said={said} />
+    </Fragment>
+  ));
+}
+
+/** The end: what led there in a sentence, each scenario entered that the last result left, the rules of end it breaks, and what the ending requires and keeps unchanged, side by side. */
+function EndLines({ course, catalogue, end, path, problems, left, said }: { course: Course; catalogue: Catalogue; end: Extract<Stand, { kind: 'end' }>; path: Path | undefined; problems: readonly Problem[]; left: ReturnType<typeof leftAt>; said: (words: Words) => ReactNode }) {
   const { require, unchanged } = endLists(catalogue, end.end);
   return (
     <>
       {path !== undefined && <BarText>{afterWords(course, catalogue, path)}</BarText>}
+      <LeftLines left={left} said={said} />
       {end.end.ending === 'review' && <BarQuiet>No route says what happens here: the journey ends where nobody decided.</BarQuiet>}
       <Breaks rules={end.end.broken} catalogue={catalogue} />
       <ProblemLines problems={problems.filter((problem) => problem.field === 'ends' && problem.message.includes(`\`${end.end.ending}\``))} />
