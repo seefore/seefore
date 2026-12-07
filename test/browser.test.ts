@@ -539,16 +539,26 @@ test.skipIf(!HAS_CHROME).concurrent(
 const END_LISTS = `[...document.querySelectorAll('.end-list')].map((list) => [...list.querySelectorAll('.bar-caption, .end-row, .end-or')].map((row) => [...row.children].map((each) => each.textContent).join(' ') || row.textContent).join(' | ')).join(' || ')`;
 
 test.skipIf(!HAS_CHROME).concurrent(
-  HAS_CHROME ? 'an ending whose `require` is a list says "Requires any of", with "or" between its maps; a fact that does not hold is marked as a break only where no map holds' : `skipped: there is no Chrome at ${CHROME}`,
+  HAS_CHROME ? 'an ending whose `require` is a list says "Requires any of", with "or" between its maps; a fact that does not hold is marked as a break only where no map holds; a result under a `when` that is a list says what each map needs, and the page of its flow says the list' : `skipped: there is no Chrome at ${CHROME}`,
   () =>
     inChrome(
       async (send, address) => {
         // The followed endpoint never takes the message: the first map of the list holds, and the second, of the other endpoints, does not.
-        await send('Page.navigate', { url: `${address}/scenarios/scenario-deliver-a-message?case=1&took=failed.ok.failed.exhausted.followed-waits` });
+        await send('Page.navigate', { url: `${address}/scenarios/scenario-deliver-a-message?case=1&took=failed.ok.failed.exhausted.waits` });
         const read = await page(send, (each) => each.title.startsWith('Ends'));
         expect(read.title).toBe('Ends The tries are used up, and an endpoint still waits.');
         expect(await waitFor(send, END_LISTS)).toBe('Requires any of | Message followed pending holds | or | Message others pending does not hold');
         expect(await waitFor(send, `document.querySelectorAll('.end-verdict.is-broken').length`)).toBe(0);
+        // Where every endpoint took the message, the result under a `when` that is a list cannot happen, and says what each of its maps needs.
+        await send('Page.navigate', { url: `${address}/scenarios/scenario-deliver-a-message?case=1&took=ok.ok` });
+        const decides = await page(send, (each) => each.title.includes('See which endpoints still wait'));
+        expect(decides.results).toEqual(['Every endpoint has the message / Ends: Every endpoint has the message.', '- An endpoint still waits / Needs Message followed to be pending; it is delivered, or Message others to be pending; it is delivered.']);
+        // The page of the flow says the list as it reads.
+        await send('Page.navigate', { url: `${address}/flows/flow-see-what-waits` });
+        expect(await until<string[]>(send, `[...new Set([...document.querySelectorAll('.state-words')].map((each) => each.parentElement.textContent))]`, (said) => said.length > 0)).toEqual([
+          'WhenMessage followed delivered, Message others delivered',
+          'WhenMessage followed pending; or Message others pending',
+        ]);
       },
       { records: recipe('a-batch-tried-again-whole.md').records, name: 'a-batch-tried-again-whole' },
     ),

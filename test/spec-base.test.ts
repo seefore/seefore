@@ -88,7 +88,7 @@ test('`add: {}` or `update: {apps/app-api: {}}` in a change; `points: {}` in a r
   expect(verdict({ ...SHOP, 'change-x': input, 'review-x': { read: changeMark(input), points: {} } })).toEqual(['ERROR: list-unique']);
 });
 
-test('`to: [burned, burned]` or `by: [read, read]` in a rule; a `trigger`, an `init` or a `require` list with one item twice; a state map with a tag twice: list-unique, an item twice; an empty list of tags: state-ref', () => {
+test('`to: [burned, burned]` or `by: [read, read]` in a rule; a `trigger`, an `init`, a `when` or a `require` list with one item twice; a state map with a tag twice: list-unique, an item twice; an empty list of tags: state-ref', () => {
   const rule = (body: Record<string, unknown>) => verdict({ ...goldenModel(), 'rule-a': { name: 'A rule', ...body } });
   expect(rule({ kind: 'state', change: { 'data-voucher': 'status' }, to: ['burned', 'burned'], must: { 'data-voucher': { status: 'locked' } } })).toEqual(['ERROR: list-unique']);
   expect(rule({ kind: 'place', data: 'data-voucher', at: 'resource-vouchers', by: ['read', 'read'], never: true })).toEqual(['ERROR: list-unique']);
@@ -106,7 +106,9 @@ test('`to: [burned, burned]` or `by: [read, read]` in a rule; a `trigger`, an `i
   expect(twice?.message).toBe('The second state map in `must` is the same as an item before it. Keep one.');
   const trigger = scenario((s) => (s['trigger'] = [s['trigger'], s['trigger']]));
   expect(verdict(trigger)).toEqual(['ERROR: list-unique']);
-  // So too the `require` of an ending, a list of state maps.
+  // So too a `when`, of a step and of a result, and the `require` of an ending: each a list of state maps.
+  const stepWhen = scenario((_s, steps) => (steps[1] = { flow: 'flow-pass', when: [both, turned] }));
+  expect(verdict(stepWhen)).toEqual(['ERROR: list-unique']);
   const required = scenario((s) => ((s['ends'] as Record<string, Record<string, unknown>>)['stopped'] = { name: 'Stopped.', require: [both, turned] }));
   expect(verdict(required)).toEqual(['ERROR: list-unique']);
   // A mapping twice is said as the same as one before it, at its place.

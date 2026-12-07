@@ -152,6 +152,8 @@ test('a `set` that names a group its Data has not is state-ref, and no fact: not
 test('the status of the card is asked by a `when` of a step, by a `require`, by `unchanged` of its Data, or by a rule: every fact is asked', () => {
   const cases: [string, (m: Model) => void][] = [
     ['a `when` of a step', (m) => (steps(m)[1] = { flow: 'flow-pass', when: { 'data-card': { status: 'active' } } })],
+    ['a `when` of a step that is a list, in one of its maps', (m) => (steps(m)[1] = { flow: 'flow-pass', when: [{ 'data-voucher': { status: 'unset' } }, { 'data-card': { status: 'active' } }] })],
+    ['a `when` of a result that is a list', (m) => (((m['flow-lock']['outcomes'] as Record<string, Record<string, unknown>>)['ok'] as Record<string, unknown>)['when'] = [{ 'data-voucher': { status: 'unset' } }, { 'data-card': { status: 'active' } }])],
     ['a `require`', (m) => (ends(m)['paid'] = { name: 'Paid.', require: { 'data-voucher': { status: 'burned' }, 'data-card': { status: 'active' } } })],
     ['a `require` that is a list, in one of its maps', (m) => Object.assign(ends(m)['stopped'] as object, { require: [{ 'data-card': { status: 'expired' } }, ASKED] })],
     ['`unchanged`', (m) => Object.assign(ends(m)['stopped'] as object, { unchanged: 'data-card' })],

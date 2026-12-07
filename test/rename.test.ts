@@ -69,7 +69,7 @@ const SHOP: SourceFile[] = [
       '  - flow: flow-pass',
       '  - {flow: flow-save, in: app-api}',
       '  - flow: flow-pay',
-      '    when: {data-order: {status: saved}}',
+      '    when: [{data-order: {status: saved}}, {data-order: {status: paid}}]',
       '    on: {ok: paid}',
       'ends:',
       '  paid:',

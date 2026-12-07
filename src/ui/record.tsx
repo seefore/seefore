@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import type { ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import type { ModelAnswer, ModelRecord } from '../model/answer.ts';
@@ -193,8 +194,19 @@ function DataStates({ record, catalogue }: { record: ModelRecord; catalogue: Cat
   );
 }
 
-/** A state map as it reads: "Voucher status locked or burned", each fact once. */
+/** A state map as it reads: "Voucher status locked or burned", each fact once; a list of them, any of which may hold, each after a quiet "; or". */
 export function StateWords({ map, catalogue }: { map: unknown; catalogue: Catalogue }) {
+  if (Array.isArray(map))
+    return (
+      <>
+        {map.map((each, index) => (
+          <Fragment key={index}>
+            {index > 0 && <span className="quiet">; or </span>}
+            <StateWords map={each} catalogue={catalogue} />
+          </Fragment>
+        ))}
+      </>
+    );
   if (!isMap(map)) return null;
   const facts = Object.entries(map).flatMap(([data, groups]) => (isMap(groups) ? Object.entries(groups).map(([group, tags]) => ({ key: `${data}.${group}`, data: <RecordLink catalogue={catalogue} id={data} />, group, tags: ids(tags) })) : []));
   return <FactWords facts={facts} />;

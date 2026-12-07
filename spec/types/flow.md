@@ -28,7 +28,7 @@ data: id | list       # optional, only with a verb: the data-* that pass, each o
 outcomes:             # optional: outcome id → outcome; left out, one result `ok`, captioned by `name`
   ok:
     name: string      # required: the button caption, single line, 1..100 chars
-    when: map         # optional: state map; the outcome is offered only while it holds
+    when: map | list  # optional: state map, or a list of them, any of; the outcome is offered only while it holds
     set: map          # optional: exact state map, applied when the outcome is chosen
 ```
 
@@ -52,7 +52,7 @@ Given `connection-gateway-engine` (`app-gateway → app-engine`, `data: [data-ca
 
 | Input | Expected |
 | :--- | :--- |
-| `flow-classify-card` (`at: app-gateway`, outcomes `ok-corporate`, `ok-personal`) | `PASS` (no verb: it decides) |
+| `flow-classify-card` (`at: app-gateway`, outcomes `ok-corporate`, `ok-personal`); an outcome with `when: [{data-card: {status: active}}, {data-voucher: {status: locked}}]` | `PASS` (no verb: it decides; either map may hold) |
 | `flow-lock-voucher` (`at: app-engine`, `update: connection-engine-vouchers`, `data: data-voucher`) | `PASS` |
 | `flow-pass-to-engine` (`at: app-gateway`, `send: connection-gateway-engine`, no `data`, no `outcomes`) | `PASS` (all the connection lists; one result, `ok`) |
 | `flow-charge` (`at: system-payment`, `send: connection-payment-engine`, outcomes `ok`, `unheard`, `never`); `at: person-shopper`, `send: connection-shopper-gateway`, outcomes `ok`, `never`; the same, sending to `system-payment` | `PASS` (someone outside) |

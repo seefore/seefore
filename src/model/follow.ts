@@ -207,9 +207,9 @@ export function factsOf(c: Course): DataFacts[] {
   const init = c.scenario['init'];
   for (const each of Array.isArray(init) ? init : [init]) add(each);
   for (const step of c.steps) {
-    add(step.when);
+    for (const map of Array.isArray(step.when) ? step.when : [step.when]) add(map);
     for (const [, outcome] of step.outcomes) {
-      add(outcome['when']);
+      for (const map of Array.isArray(outcome['when']) ? outcome['when'] : [outcome['when']]) add(map);
       add(outcome['set']);
     }
   }

@@ -251,11 +251,12 @@ const itemOf = (path: Path): string => {
 const ITEMS: Record<string, string> = { steps: 'step', comments: 'line', given: 'line', assumed: 'line', about: 'address', trigger: 'trigger', init: 'case' };
 
 /**
- * The lists of state maps, any of which may hold: the `require` of an ending and the `must` of a
- * rule. An item of one is a state map, and is named in its list, "the second state map in
- * `ends.stopped.require`", so that the ending it is of stays said.
+ * The lists of state maps, any of which may hold: the `when` of a step and of an outcome, the
+ * `require` of an ending and the `must` of a rule. An item of one is a state map, and is named in
+ * its list, "the second state map in `ends.stopped.require`", so that the ending it is of stays
+ * said.
  */
-const STATE_MAPS: ReadonlySet<string> = new Set(['require', 'must']);
+const STATE_MAPS: ReadonlySet<string> = new Set(['when', 'require', 'must']);
 
 /** An item of a list in words: "the third step", or "step 12" past the tenth. */
 function nth(index: number, item: string): string {

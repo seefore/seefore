@@ -7,7 +7,7 @@ A task posts one message to each endpoint of an application. One endpoint fails,
 - Two steps post, one to each place, and the failure of each goes to `next`. So "ours took it and another failed", and its mirror, come by themselves.
 - A rule of place says that the followed endpoint gets the message only while its delivery is `pending`. A rule of state would not see a second post: setting `delivered` again is no change.
 - Trying again is a step of its own for each place, under `when` its fact is still `pending`: only what still waits is posted to again.
-- A last step with no verb names the ending, since either step of trying again may be skipped. A step that only decides gives one result for one state: where both still wait, one result says so, not two.
+- A last step with no verb names the ending, since either step of trying again may be skipped. A step that only decides gives one result for one state. "An endpoint still waits" is one result, under a `when` that is a list of two state maps, any of which may hold. A result for each endpoint would both hold where both wait, and that journey would be counted twice.
 - The ending that gives up says "an endpoint still waits", either of two. Its `require` is a list of two state maps, any of which may hold.
 
 ```yaml
@@ -77,12 +77,11 @@ flow-see-what-waits:
     ok:
       name: Every endpoint has the message
       when: {data-message: {followed: delivered, others: delivered}}
-    followed-waits:
-      name: The followed endpoint still waits
-      when: {data-message: {followed: pending}}
-    others-wait:
-      name: Only another endpoint still waits
-      when: {data-message: {followed: delivered, others: pending}}
+    waits:
+      name: An endpoint still waits
+      when:
+        - data-message: {followed: pending}
+        - data-message: {others: pending}
 ```
 
 ```yaml
@@ -104,7 +103,7 @@ scenario-deliver-a-message:
       when: {data-message: {others: pending}}
       on: {failed: retry, exhausted: next}
     - flow: flow-see-what-waits
-      on: {ok: delivered, followed-waits: gave-up, others-wait: gave-up}
+      on: {ok: delivered, waits: gave-up}
   ends:
     delivered:
       name: Every endpoint has the message.
@@ -127,7 +126,7 @@ scenario-try-the-whole-task-again:
       on: {failed: next}
     - flow: flow-see-what-waits
       id: see-before-trying-again
-      on: {ok: delivered, followed-waits: next, others-wait: next}
+      on: {ok: delivered, waits: next}
     - flow: flow-post-to-followed
       id: post-to-followed-again
       on: {failed: next}
@@ -135,7 +134,7 @@ scenario-try-the-whole-task-again:
       id: post-to-others-again
       on: {failed: next}
     - flow: flow-see-what-waits
-      on: {ok: delivered, followed-waits: gave-up, others-wait: gave-up}
+      on: {ok: delivered, waits: gave-up}
   ends:
     delivered:
       name: Every endpoint has the message.

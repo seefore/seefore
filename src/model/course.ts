@@ -35,7 +35,8 @@ export type Step = {
   /** The blocks it is inside, by their places in `blocks`, the outermost first. */
   inside: number[];
   in?: string;
-  when?: Record<string, unknown>;
+  /** Its condition: a state map, or a list of them, any of which may hold. */
+  when?: unknown;
   on: Record<string, unknown>;
   /** The part that runs it: the app its `in` names, else its flow's part; a component's first app. */
   part: string;
@@ -171,6 +172,28 @@ export const holds = (state: State, map: unknown): boolean => pairs(map).every((
 /** Each fact a state map asks, with the tags it wants, the tag it has, and whether that is one of them. */
 const asked = (state: State, map: unknown): Asked[] => pairs(map).map(([fact, tags]) => ({ fact, wants: tags, is: state[fact] ?? 'unset', holds: meets(state, fact, tags) }));
 
+/**
+ * Each fact a `when` or a `require` asks: of one state map, its facts; of a list of two maps or
+ * more, any of which may hold, the facts of each with the map they stand in, `way`. A list of one
+ * map is that map.
+ */
+export function askedOf(state: State, value: unknown): Asked[] {
+  const maps = list(value);
+  return maps.length > 1 ? maps.flatMap((map, way) => asked(state, map).map((each) => ({ ...each, way }))) : asked(state, maps[0]);
+}
+
+/**
+ * Whether what a `when` or a `require` asks is met: every fact of its one state map; or, of a
+ * list, every fact of one of its maps. What asks nothing is met.
+ */
+export function isMet(asks: readonly Asked[]): boolean {
+  const ways = [...new Set(asks.map((each) => each.way))];
+  return ways.length === 0 || ways.some((way) => asks.filter((each) => each.way === way).every((each) => each.holds));
+}
+
+/** The Data that a state map names, or the maps of a list, each once: whichever map holds, the part that tests them looks at each. */
+const dataOf = (value: unknown): string[] => [...new Set(list(value).flatMap((map) => Object.keys(isMap(map) ? map : {})))];
+
 /** The demands of a rule: a state map, or a list of them, any of which may hold. */
 const demands = (rule: Readonly<Record<string, unknown>>): unknown[] => list(rule['must']);
 /** Whether a state breaks a rule: it bans the thing, or no state map of its `must` holds. */
@@ -216,7 +239,7 @@ export function courseOf(records: Records, scenarioId: string, rules: readonly s
         return;
       }
       const step = typeof raw === 'string' ? { flow: raw } : isMap(raw) ? raw : {};
-      const placed = { home, at, inside: [...inside], ...(isMap(step['when']) ? { when: step['when'] } : {}), on: isMap(step['on']) ? step['on'] : {} };
+      const placed = { home, at, inside: [...inside], ...(isMap(step['when']) || Array.isArray(step['when']) ? { when: step['when'] } : {}), on: isMap(step['on']) ? step['on'] : {} };
       // A step that names a scenario and no flow enters it.
       if (typeof step['scenario'] === 'string' && step['flow'] === undefined) {
         const entered = step['scenario'];
@@ -247,7 +270,7 @@ export function courseOf(records: Records, scenarioId: string, rules: readonly s
       const stored = acts.filter((each) => (STORE_VERBS as readonly string[]).includes(each.verb));
       const outcomes = outcomesOf(own);
       const uses = new Set(acts.flatMap((each) => each.data));
-      for (const [, outcome] of outcomes) for (const data of [...Object.keys(isMap(outcome['when']) ? outcome['when'] : {}), ...Object.keys(isMap(outcome['set']) ? outcome['set'] : {})]) uses.add(data);
+      for (const [, outcome] of outcomes) for (const data of [...dataOf(outcome['when']), ...Object.keys(isMap(outcome['set']) ? outcome['set'] : {})]) uses.add(data);
       const id = String(step['id'] ?? step['flow']);
       if (!records.has(flow)) missing ??= [...path, id].join('/');
       steps.push({
@@ -274,9 +297,9 @@ export function courseOf(records: Records, scenarioId: string, rules: readonly s
   const tracked = new Set<string>();
   const scan = (map: unknown) => pairs(map).forEach(([fact]) => tracked.add(fact));
   for (const step of steps) {
-    scan(step.when);
+    for (const map of list(step.when)) scan(map);
     for (const [, outcome] of step.outcomes) {
-      scan(outcome['when']);
+      for (const map of list(outcome['when'])) scan(map);
       scan(outcome['set']);
     }
   }
@@ -377,23 +400,25 @@ function comesBack(records: Records, part: string, data: string, where: Where): 
 
 /**
  * The step's own part tests its `when`, unless a retry enters it `again`: a Data it names that is
- * somewhere must be at that part, or come back to it. Someone outside is not asked where a thing
- * is: the test places nothing, and finds nothing elsewhere. Gives where each Data is after the
- * test, each Data it found elsewhere, each fact it asks, and whether it holds.
+ * somewhere must be at that part, or come back to it. Of a list, that is each Data any of its maps
+ * names, each once, whatever the order of the maps: the part looks at each to tell which map
+ * holds. Someone outside is not asked where a thing is: the test places nothing, and finds nothing
+ * elsewhere. Gives where each Data is after the test, each Data it found elsewhere, each fact it
+ * asks, and whether it holds.
  */
 export function tested(c: Course, index: number, state: State, where: Where, again: boolean): { where: Where; absent: string[]; asks: Asked[]; holds: boolean } {
   const step = c.steps[index] as Step;
   if (step.when === undefined || again) return { where, absent: [], asks: [], holds: true };
   let after = where;
   const absent: string[] = [];
-  for (const data of step.outside ? [] : Object.keys(step.when)) {
+  for (const data of step.outside ? [] : dataOf(step.when)) {
     const at = after[data];
     if (at === undefined || at.length === 0 || at.includes(step.part)) continue;
     if (comesBack(c.records, step.part, data, after)) after = { ...after, [data]: withPlace(at, step.part) };
     else absent.push(data);
   }
-  const asks = asked(state, step.when);
-  return { where: after, absent, asks, holds: asks.every((each) => each.holds) };
+  const asks = askedOf(state, step.when);
+  return { where: after, absent, asks, holds: isMet(asks) };
 }
 
 /**
@@ -439,8 +464,8 @@ export type Option = { id: string; outcome: Record<string, unknown>; asks: Asked
  */
 export function optionsOf(c: Course, index: number, state: State, again = false): Option[] {
   const own = (c.steps[index] as Step).outcomes.map(([id, outcome]) => {
-    const asks = asked(state, outcome['when']);
-    return { id, outcome, asks, offered: asks.every((each) => each.holds) };
+    const asks = askedOf(state, outcome['when']);
+    return { id, outcome, asks, offered: isMet(asks) };
   });
   return again && own.some((each) => each.offered) ? [...own, { id: EXHAUSTED, outcome: { name: EXHAUSTED_NAME }, asks: [], offered: true }] : own;
 }
@@ -567,15 +592,6 @@ export function noteEnd(c: Course, ending: string, state: State, now: Memory, no
 }
 
 /**
- * Whether what an ending requires holds: every fact of its one state map; or, where its `require`
- * is a list, every fact of one of its maps. An ending that requires nothing asks nothing.
- */
-export function requireHolds(asks: readonly Asked[]): boolean {
-  const ways = [...new Set(asks.map((each) => each.way))];
-  return ways.length === 0 || ways.some((way) => asks.filter((each) => each.way === way).every((each) => each.holds));
-}
-
-/**
  * What an ending asks of a journey that reaches it: each fact of its `require`, of a list of two
  * maps or more each with the map it stands in, and for each Data of its `unchanged` whether every
  * fact of it is as it was at the start. A list of one map is that map. `ends` are the endings it
@@ -583,9 +599,8 @@ export function requireHolds(asks: readonly Asked[]): boolean {
  */
 export function endTests(c: Course, ending: string, state: State, start: State, ends: Record<string, unknown> = c.ends): { require: Asked[]; unchanged: { data: string; holds: boolean }[] } {
   const declared = isMap(ends[ending]) ? ends[ending] : {};
-  const maps = list(declared['require']);
   return {
-    require: maps.length > 1 ? maps.flatMap((map, way) => asked(state, map).map((each) => ({ ...each, way }))) : asked(state, maps[0]),
+    require: askedOf(state, declared['require']),
     unchanged: strings(declared['unchanged']).map((data) => ({ data, holds: !c.names.some((name) => name.split('.')[0] === data && state[name] !== start[name]) })),
   };
 }

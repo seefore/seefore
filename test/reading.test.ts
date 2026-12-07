@@ -169,6 +169,15 @@ test('each outcome is a button in file order: its caption, and where it leads, t
   const fetch = resultButtons(later.c, later.catalogue, enteredOf(follow(later.c, 0, ['ok', 'ok', 'ok'])).at(-1) as NonNullable<ReturnType<typeof enteredOf>[0]>);
   expect(fetch[1]).toEqual({ id: 'not-ready', caption: 'The server is still building', offered: false, lead: '', why: 'Needs Configuration build to be started; it is done.', taken: false });
   expect(needWords(catalogue, [{ fact: 'data-payment.status', wants: ['approved', 'unset'], is: 'unset', holds: false }])).toBe('Payment to be approved or not set; it is not set');
+  // Of a list of state maps, any of which may hold, each map says what it needs, with "or" between them; a fact that holds is not said.
+  expect(
+    needWords(catalogue, [
+      { fact: 'data-payment.status', wants: ['approved'], is: 'declined', holds: false, way: 0 },
+      { fact: 'data-card.status', wants: ['expired'], is: 'active', holds: false, way: 1 },
+      { fact: 'data-voucher.status', wants: ['released'], is: 'locked', holds: false, way: 1 },
+      { fact: 'data-payment.status', wants: ['declined'], is: 'declined', holds: true, way: 1 },
+    ]),
+  ).toBe('Payment to be approved; it is declined, or Card to be expired; it is active; Voucher to be released; it is locked');
 });
 
 test('the end says what led there in a sentence, and what its ending requires and keeps unchanged, each with whether it holds', () => {

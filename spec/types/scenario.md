@@ -4,7 +4,7 @@
 One journey: what starts it, flows in order, each under a condition, and how it ends. How it is walked is in `02-run.md`; a step that enters another scenario, and `hidden`, in `03-enter.md`.
 
 - **`trigger` starts.** It is the one thing in a scenario that we do not do: who or what comes, and with what. Only its sentence is required. What it brings is at the part of the first step. A start that may itself be lost is a first step at someone outside (`flow.md`), and the trigger is then its sentence alone.
-- **`when` branches.** A step is skipped unless its state map holds. Two steps with opposite conditions are a fork, and the step after them is where the paths meet.
+- **`when` branches.** A step is skipped unless its state map holds, or one map of a list. Two steps with opposite conditions are a fork, and the step after them is where the paths meet.
 - **`in` names the host.** A flow at a component that is in several apps is written once; each step that names it says which app runs it there.
 - **`on` ends.** It sends an outcome to an ending of `ends`; to `next`, which lets a result that is not `ok` go on; or to `retry`, a mark that the step may be tried again: its `when` is not tested a second time, and nothing counts the tries. Beside a `retry`, `exhausted` says where the step goes once they are used up; with none, `review`.
 - **`review` is built in.** An outcome that is not `ok` and has no route ends there, and so does a journey that runs past the last step. A scenario is **complete** when it raises no error, no journey ends at `review`, and none is stuck.
@@ -27,7 +27,7 @@ steps:                # required: in order; each item is a flow id or this mappi
   - flow: id          # required: existing flow-* record; it may stand in more than one step
     id: tag           # optional: the step's own id in this scenario; left out, it is the flow's id
     in: id            # only for a flow at a component in several apps: the app-* that runs it here
-    when: map         # optional: state map; the step is skipped unless it holds
+    when: map | list  # optional: state map, or a list of them, any of; the step is skipped unless it holds
     on: map           # optional: outcome id → an ending id, `next`, `retry` or `review`; `exhausted` → an ending id, `next` or `review`
 ends:                 # optional: ending id → ending; `review` is never declared
   paid:
@@ -67,4 +67,4 @@ ends:                 # optional: ending id → ending; `review` is never declar
 | `on: {refused: stopped}`, where the flow has no `refused`, or `on: {exhausted: stopped}` with no `retry`; `on: {expired: stoped}`, `on: {expired: flow-lock-voucher}` or `on: {timeout: retry, exhausted: retry}` | `ERROR: route-outcome`; `route-target` |
 | `ends: {review: {name: Later}}` or `ends: {exhausted: …}`, or `ends: {paid: {}}`, or `unchanged: data-no-such`, or `unchanged` a Data with no `states` | `ERROR: ending-form` |
 | An ending `refunded` that no route names; an ending with `require: [{data-card: {status: active}}, {data-card: {status: expired}}]` | `WARN: ending-unused`; `PASS` (either may hold there) |
-| `when: {data-card: {kind: frozen}}`, or `init: {data-card: {kind: frozen}}`, or that map as one of a list in `require` | `ERROR: state-ref` |
+| `when: {data-card: {kind: frozen}}`, or `init: {data-card: {kind: frozen}}`, or that map as one of a list in `when` or in `require` | `ERROR: state-ref` |
