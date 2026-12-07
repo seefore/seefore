@@ -225,10 +225,11 @@ test('the same, with `never` routed to `next`: run-absent, on that way the gatew
 /**
  * `pay` only asks; then the payment service calls the engine back with the payment: `ok` approved,
  * `ok-declined` declined, a lost call back `unheard` that sets it approved, routed as given, and
- * `never` to `stopped`. With `ask`, the connection the engine pays on carries the payment too, and
- * the engine asks the service what happened before it burns or puts back.
+ * `never` to `stopped`. With `ask`, the engine then asks the service what happened, by the card, over
+ * a connection of its own that carries the Data `ask` names; the connection it pays on carries the
+ * card alone.
  */
-const calledBack = (unheard: string, ask = false) =>
+const calledBack = (unheard: string, ask?: string[]) =>
   changed((m) => {
     m['flow-pay']['outcomes'] = { ok: { name: 'Asked' } };
     unroute(st(m, 'flow-pay'));
@@ -245,15 +246,9 @@ const calledBack = (unheard: string, ask = false) =>
       },
     };
     steps(m).splice(4, 0, { flow: 'flow-back', on: { unheard, never: 'stopped' } });
-    if (!ask) return;
-    m['connection-engine-payment']['data'] = ['data-card', 'data-payment'];
-    m['flow-pay']['data'] = 'data-card';
-    m['flow-ask'] = {
-      name: 'Ask the service what happened',
-      at: 'app-engine',
-      send: 'connection-engine-payment',
-      outcomes: { ok: { name: 'Approved', when: { 'data-payment': { status: 'approved' } } }, 'ok-declined': { name: 'Declined', when: { 'data-payment': { status: 'declined' } } } },
-    };
+    if (ask === undefined) return;
+    m['connection-engine-status'] = { name: 'Asks how the payment went', from: 'app-engine', to: 'system-payment', data: ask };
+    m['flow-ask'] = { name: 'Ask the service what happened', at: 'app-engine', send: 'connection-engine-status', data: 'data-card' };
     steps(m).splice(5, 0, 'flow-ask');
   });
 
@@ -270,15 +265,81 @@ test('`pay` only asks, and the payment service calls the engine back with the pa
   expect(lost?.moves.at(-1)?.where).toMatchObject({ 'data-payment': ['system-payment'] });
 });
 
-test('the same with `unheard` routed to `next`, where the connection the engine pays on carries the payment too, and the engine asks the service what happened: PASS, the payment comes back from the service', () => {
-  expect(walkVerdict(calledBack('next', true))).toEqual(['PASS']);
-  // Followed on the lost way: before the ask the payment is at the service alone, and after it at the engine too.
-  const path = follow(courseIn(read(calledBack('next', true)), 'scenario-pay'), 0, ['ok', 'ok', 'ok', 'ok', 'unheard', 'ok', 'ok']);
+test('the same with `unheard` routed to `next`, and a step where the engine asks the service by the card over a connection of its own that carries the payment: PASS, the payment comes back to the next step; with the ask taken out, or over a connection that carries the card alone: run-absent', () => {
+  const asked = calledBack('next', ['data-card', 'data-payment']);
+  expect(walkVerdict(asked)).toEqual(['PASS']);
+  expect(walkVerdict(calledBack('next', ['data-card']))).toEqual(['ERROR: run-absent']);
+  // Taken out, the ask and its connection are gone, and the request it pays on carries the card alone.
+  expect(walkVerdict(changed((m) => Object.assign(m, calledBack('next', ['data-card', 'data-payment']), { 'scenario-pay': calledBack('next')['scenario-pay'] })))).toEqual(['ERROR: run-absent', 'WARN: flow-unused']);
+  // Followed on the lost way: the payment stays at the service through the ask, and comes back to the engine at `burn`.
+  const path = follow(courseIn(read(asked), 'scenario-pay'), 0, ['ok', 'ok', 'ok', 'ok', 'unheard', 'ok', 'ok']);
   expect(path.end?.ending).toBe('paid');
-  const ask = path.stops.find((stop) => stop.step === 5);
-  expect(ask).toMatchObject({ where: { 'data-payment': ['system-payment', 'app-engine'] }, taken: { outcome: 'ok' } });
-  expect(path.stops.find((stop) => stop.step === 4)).toMatchObject({ taken: { outcome: 'unheard', where: { 'data-payment': ['system-payment'] } } });
+  expect(path.stops.find((stop) => stop.step === 5)).toMatchObject({ taken: { outcome: 'ok', where: { 'data-payment': ['system-payment'] } } });
+  expect(path.stops.find((stop) => stop.step === 6)).toMatchObject({ where: { 'data-payment': ['system-payment', 'app-engine'] }, taken: { outcome: 'ok' } });
 });
+
+/**
+ * A hosted checkout, a scenario of its own: the shopper pays on the page of the payment service,
+ * which may call the gateway back; the gateway asks the service how the payment went, by the card,
+ * and confirms the payment. With `back` false there is no step of the call back; `page` is the Data
+ * the shopper's page sends, the payment or the voucher alone, while the shopper's `ok` sets the
+ * payment approved.
+ */
+const hosted = (back = true, page = 'data-payment') =>
+  changed((m) => {
+    m['connection-shopper-payment'] = { name: 'Pays on the page of', from: 'person-shopper', to: 'system-payment', data: page };
+    m['connection-payment-gateway'] = { name: 'Calls back', from: 'system-payment', to: 'app-gateway', data: 'data-payment' };
+    m['connection-gateway-status'] = { name: 'Asks how the payment went', from: 'app-gateway', to: 'system-payment', data: ['data-card', 'data-payment'] };
+    m['flow-pay-on-page'] = { name: 'Pay on the page of the service', at: 'person-shopper', send: 'connection-shopper-payment', outcomes: { ok: { name: 'The shopper pays', set: { 'data-payment': { status: 'approved' } } }, never: { name: 'The shopper leaves the page' } } };
+    m['flow-call-back'] = { name: 'Call the gateway back', at: 'system-payment', send: 'connection-payment-gateway', outcomes: { ok: { name: 'The call back arrives' }, unheard: { name: 'The call back is lost' } } };
+    m['flow-ask-status'] = { name: 'Ask the service how the payment went', at: 'app-gateway', send: 'connection-gateway-status', data: 'data-card' };
+    m['flow-confirm'] = { name: 'Confirm the payment', at: 'app-gateway', outcomes: { ok: { name: 'Confirmed', when: { 'data-payment': { status: 'approved' } } } } };
+    m['scenario-hosted'] = {
+      name: 'Pay on the page of the payment service',
+      feature: 'feature-pay',
+      trigger: { name: 'A shopper pays on the page of the payment service' },
+      steps: [{ flow: 'flow-pay-on-page', on: { never: 'left' } }, ...(back ? [{ flow: 'flow-call-back', on: { unheard: 'next' } }] : []), 'flow-ask-status', { flow: 'flow-confirm', on: { ok: 'confirmed' } }],
+      ends: { confirmed: { name: 'The payment is confirmed.' }, left: { name: 'The shopper left.' } },
+    };
+  });
+
+test('a hosted checkout: the shopper pays on the page of the payment service, its call back is lost, and the gateway asks the service: PASS; with no step of the call back at all: PASS, the ask alone brings the payment back', () => {
+  expect(walkVerdict(hosted())).toEqual(['PASS']);
+  expect(walkVerdict(hosted(false))).toEqual(['WARN: flow-unused']);
+  expect(read(hosted(false)).problems.find((problem) => problem.rule === 'flow-unused')?.record).toBe('flow-call-back');
+  // What the shopper sent is at the service, and on the lost way it comes back to the gateway when it confirms.
+  const path = follow(courseIn(read(hosted()), 'scenario-hosted'), 0, ['ok', 'unheard', 'ok', 'ok']);
+  expect(path.end?.ending).toBe('confirmed');
+  expect(path.stops[0]).toMatchObject({ taken: { where: { 'data-payment': ['system-payment'] } } });
+  expect(path.stops[3]).toMatchObject({ where: { 'data-payment': ['system-payment', 'app-gateway'] } });
+});
+
+test('the same, where the page sends the voucher alone and the shopper\'s `ok` sets the payment: PASS, the service takes as its own the payment only the shopper had; with no step of the call back: run-absent, only the shopper has it', () => {
+  expect(walkVerdict(hosted(true, 'data-voucher'))).toEqual(['PASS']);
+  expect(walkVerdict(hosted(false, 'data-voucher'))).toEqual(['ERROR: run-absent', 'WARN: flow-unused']);
+});
+
+test('a fork whose two ways join with the card at the gateway, one by the shopper\'s send and one by a flow of ours: one configuration where they join, and a rule of state there looked at once', () => {
+  const m = changed((m) => {
+    m['data-route'] = { name: 'Route', states: { way: ['first', 'second', 'joined'] } };
+    m['data-flag'] = { name: 'Flag', states: { status: ['up', 'down'] } };
+    m['flow-fork'] = { name: 'Choose a way', at: 'app-gateway', outcomes: { 'ok-first': { name: 'First', set: { 'data-route': { way: 'first' } } }, 'ok-second': { name: 'Second', set: { 'data-route': { way: 'second' } } } } };
+    m['flow-hand'] = { name: 'Hand the card over', at: 'person-shopper', send: 'connection-shopper-gateway', data: 'data-card', outcomes: { ok: { name: 'Handed', set: { 'data-route': { way: 'joined' } } }, never: { name: 'Not handed' } } };
+    m['flow-take'] = { name: 'Take the card', at: 'app-gateway', outcomes: { ok: { name: 'Taken', when: { 'data-card': { status: 'unset' } }, set: { 'data-route': { way: 'joined' } } } } };
+    m['flow-raise'] = { name: 'Raise the flag', at: 'app-gateway', outcomes: { ok: { name: 'Raised', when: { 'data-card': { status: 'unset' } }, set: { 'data-flag': { status: 'up' } } } } };
+    m['scenario-join'] = {
+      name: 'Join two ways',
+      feature: 'feature-pay',
+      steps: ['flow-fork', { flow: 'flow-hand', when: { 'data-route': { way: 'first' } }, on: { never: 'stopped' } }, { flow: 'flow-take', when: { 'data-route': { way: 'second' } } }, { flow: 'flow-raise', on: { ok: 'raised' } }],
+      ends: { raised: { name: 'Raised.' }, stopped: { name: 'Stopped.' } },
+    };
+    m['rule-joined'] = { kind: 'state', name: 'The flag goes up only once the ways joined', change: { 'data-flag': 'status' }, to: 'up', must: { 'data-route': { way: 'joined' } } };
+  });
+  expect(walkVerdict(m)).toEqual(['PASS']);
+  expect(read(m).rulings?.['rule-joined']).toEqual({ state: 'holds', looked: 1, breaks: [], debt: [] });
+});
+
+/** A step of the payment service after `pay`, under `when` the card is active, that sends the payment to a part of ours, its other results routed as given. */
 
 /** A step of the payment service after `pay`, under `when` the card is active, that sends the payment to a part of ours, its other results routed as given. */
 const charged = (to: string, on: Record<string, string>, change: (m: Model) => void = () => {}) =>

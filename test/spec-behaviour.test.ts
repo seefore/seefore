@@ -166,6 +166,12 @@ test('flow: at the shopper, a `send` to `system-shop`, a system of ours: flow-ve
   flowsEach(['PASS'], { 'connection-engine-shop': { from: 'app-engine', to: 'system-shop' }, 'flow-x': { name: 'X', at: 'app-engine', send: 'connection-engine-shop' } });
 });
 
+test('flow: at the shopper, a `send` to a system with a fault of its own, `external: false`, or an id two files hold: that fault alone, and no flow-verb', () => {
+  const to = (more: Files) => ({ ...more, 'connection-shopper-x': { from: 'person-shopper', to: 'system-x' }, 'flow-x': { ...SEND, send: 'connection-shopper-x' } });
+  expect(told(FLOWS(to({ 'systems/system-x.yaml': { name: 'X', external: false } }))).filter((each) => !each.startsWith('flow-unused'))).toEqual(['system-external systems/system-x.yaml']);
+  expect(told(FLOWS(to({ 'systems/system-x.yaml': { name: 'X', external: true }, 'stores/system-x.yaml': { name: 'X', in: 'system-shop', kind: 'database' } }))).filter((each) => each.startsWith('flow-'))).toEqual(['flow-unused flows/flow-x.yaml']);
+});
+
 test('flow: at the shopper with no verb, with a `read` of the voucher table, or with a `send` on the connection from the gateway: flow-verb', () => {
   const reads = { 'connection-shopper-vouchers': { from: 'person-shopper', to: 'resource-vouchers', access: 'read' } };
   const { send: _send, ...decides } = SEND;

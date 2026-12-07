@@ -238,7 +238,7 @@ expect:
 - **The first scenario is complete.** On both ways the shop asks: where the provider answers, the payment comes back to the shop and the order is paid; where the tries are used up, the journey ends at `ask-later`, which the rule allows. Each ending is reached once, since both ways end alike.
 - **The second fails `run-absent`.** The lost call back goes on to the step that marks the order paid, which tests a payment still at the provider. The walk reports it and goes on to `paid`, as though the call back had come.
 - **The third breaks the rule of end** at `unrecorded`: the card is charged, the order still waits, and the shop has not asked.
-- **The request for the charge carries only the order.** Were the payment on it too, the payment would come back over it whenever the provider has it, and the second scenario would pass.
+- **The request for the charge carries only the order.** Were the payment on it too, the payment would come back over it whenever the provider has it, with no step that asks, and the second scenario would pass. Keep the request and the ask on two connections, and let only the ask carry the payment.
 - **The rule of state holds.** Only the provider's flow sets the payment `charged`. A step of ours that set it, to say that the shop has recorded the payment, would break it: what the shop recorded is a fact of the order.
 
 ## What it cannot show
@@ -247,3 +247,4 @@ expect:
 - **The later ask.** `ask-later` says that the shop must ask again. That ask is a journey of its own, and the walk does not join two journeys.
 - **That the call back arrives twice.** A provider may call again when it hears no answer. The journey has one call back, so a step that must take it only once is not tested.
 - **How late it may come.** There is no time. A call back that comes after the shop has given up asking is another order of steps, and another scenario.
+- **What an app of ours had before the provider acted.** Where a part of ours has a thing already, it stays where it is when the provider acts, and is not put at the provider. Another app of ours that asks the provider for it is then told it is absent.

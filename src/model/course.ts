@@ -249,6 +249,12 @@ export function courseOf(records: Records, scenarioId: string, rules: readonly s
 
 /** Every fact the walk tracks, with its tag: `unset` where nothing set it. */
 export const factsAt = (c: Course, state: State): Facts => Object.fromEntries(c.names.map((name) => [name, state[name] ?? 'unset']));
+/** The places of a Data with one more, where it is not there yet: a real place takes the place of the mark that only a person outside had it. */
+const withPlace = (at: readonly string[], place: string): string[] => {
+  const real = at.filter((each) => each !== OUTSIDE);
+  return real.includes(place) ? real : [...real, place];
+};
+
 /** Where each Data is, without the connections sent on: the parts and the stores, and none for a Data only a person outside has. */
 export const placesAt = (where: Where): Places =>
   Object.fromEntries(
@@ -283,7 +289,7 @@ export function tested(c: Course, index: number, state: State, where: Where, aga
   for (const data of step.outside ? [] : Object.keys(step.when)) {
     const at = after[data];
     if (at === undefined || at.length === 0 || at.includes(step.part)) continue;
-    if (comesBack(c.records, step.part, data, after)) after = { ...after, [data]: [...at, step.part] };
+    if (comesBack(c.records, step.part, data, after)) after = { ...after, [data]: withPlace(at, step.part) };
     else absent.push(data);
   }
   const asks = asked(state, step.when);
@@ -294,16 +300,17 @@ export function tested(c: Course, index: number, state: State, where: Where, aga
  * What the flow of an entered step uses comes to its part: a Data that is nowhere yet begins there,
  * and one that is elsewhere comes back where it can. Each Data used must then be at the part; one
  * that passes on a store verb may be in that store instead. Someone outside uses what they use
- * where we do not see it, and nothing comes to them: a Data that is nowhere yet begins at an outside
- * system, a place like any other, and with a person, who is no place, it is outside from then on.
- * One that a part of ours has stays where it is. Gives where each Data is on entry, and each Data
- * that is not where the step uses it.
+ * where we do not see it, and nothing comes to them: a Data that is nowhere yet, or only with a
+ * person outside, begins at an outside system, a place like any other; with a person, who is no
+ * place, one that is nowhere yet is outside from then on. One that a part of ours has stays where
+ * it is. Gives where each Data is on entry, and each Data that is not where the step uses it.
  */
 export function arrived(c: Course, index: number, where: Where): { where: Where; absent: string[] } {
   const step = c.steps[index] as Step;
   if (step.outside) {
-    const fresh = [...step.uses].filter((data) => (where[data] ?? []).length === 0);
-    const at = prefix(step.part) === 'system' ? step.part : OUTSIDE;
+    const system = prefix(step.part) === 'system';
+    const fresh = [...step.uses].filter((data) => (where[data] ?? []).every((place) => system && place === OUTSIDE));
+    const at = system ? step.part : OUTSIDE;
     return { where: fresh.length === 0 ? where : { ...where, ...Object.fromEntries(fresh.map((data) => [data, [at]])) }, absent: [] };
   }
   const w: Record<string, readonly string[]> = { ...where };
@@ -316,7 +323,7 @@ export function arrived(c: Course, index: number, where: Where): { where: Where;
     }
     if (at.includes(step.part)) continue;
     if (step.touched.has(data) && step.stored.some((each) => each.data.includes(data) && at.some((place) => sameShelf(c.records, String(each.fields['to']), place)))) continue;
-    if (comesBack(c.records, step.part, data, w)) w[data] = [...at, step.part];
+    if (comesBack(c.records, step.part, data, w)) w[data] = withPlace(at, step.part);
     else absent.push(data);
   }
   return { where: w, absent };
@@ -341,8 +348,9 @@ export function optionsOf(c: Course, index: number, state: State, again = false)
 /**
  * Applies the chosen outcome: its `set` at once; after an `ok`, a send has brought what passed to
  * the far part, a read to the flow's own; what passed on a store verb is at the flow's part, a
- * create or an update has put it in the store, and a delete has taken it out. Nothing comes back to
- * someone outside over what they sent on. Gives the facts after it, and where each Data is.
+ * create or an update has put it in the store, and a delete has taken it out. A send of someone
+ * outside to an outside system brings what passed there too. Nothing comes back to someone outside
+ * over what they sent on. Gives the facts after it, and where each Data is.
  */
 export function applied(c: Course, index: number, outcome: string, chosen: Record<string, unknown>, state: State, where: Where): { state: State; where: Where } {
   const step = c.steps[index] as Step;
@@ -352,12 +360,13 @@ export function applied(c: Course, index: number, outcome: string, chosen: Recor
   if (!goesOn(outcome) || act === undefined) return { state: next, where };
   const after: Record<string, readonly string[]> = { ...where };
   const far = act.verb === 'send' ? act.fields['to'] : act.verb === 'read' ? step.part : undefined;
-  if (far !== undefined && ['app', 'component'].includes(prefix(String(far)))) for (const data of act.data) after[data] = [...new Set([...(after[data] ?? []), appOf(c.records, far)])];
+  const reached = far !== undefined && (['app', 'component'].includes(prefix(String(far))) || (step.outside && act.verb === 'send' && outsider(c.records, far)));
+  if (reached) for (const data of act.data) after[data] = withPlace(after[data] ?? [], appOf(c.records, far));
   if (step.stored.length > 0) {
-    for (const data of step.touched) after[data] = [...new Set([...(after[data] ?? []), step.part])];
+    for (const data of step.touched) after[data] = withPlace(after[data] ?? [], step.part);
     // What is taken out first, then what is put in.
     for (const each of step.stored) if (each.verb === 'delete') for (const data of each.data) after[data] = (after[data] ?? []).filter((place) => !sameShelf(c.records, String(each.fields['to']), place));
-    for (const each of step.stored) if (each.verb === 'create' || each.verb === 'update') for (const data of each.data) if (!(after[data] ?? []).includes(String(each.fields['to']))) after[data] = [...(after[data] ?? []), String(each.fields['to'])];
+    for (const each of step.stored) if (each.verb === 'create' || each.verb === 'update') for (const data of each.data) after[data] = withPlace(after[data] ?? [], String(each.fields['to']));
   }
   if (act.verb === 'send' && !step.outside) after[SENT] = [...new Set([...(after[SENT] ?? []), `${act.connection}|${step.part}`])];
   return { state: next, where: after };

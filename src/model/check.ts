@@ -363,6 +363,8 @@ function flow(model: Model, entry: Entry): void {
     for (const act of acts) {
       if (model.twice(act.connection) || model.faulty(act.connection)) continue;
       const c = act.fields;
+      // Where someone outside sends to a record with a fault of its own, that fault is told, and the send is not held against it.
+      const unsure = outside && c !== undefined && (model.twice(c['to']) || model.faulty(c['to']));
       const why =
         c === undefined
           ? model.kindOf(act.connection) === undefined
@@ -371,13 +373,15 @@ function flow(model: Model, entry: Entry): void {
           : !endAt(model, c['from'], f['at'])
             ? `it starts at ${quote(String(c['from']))}, not at ${quote(String(f['at']))}${outside ? '' : ' or in its app'}`
             : act.verb === 'send'
-              ? !['apps', 'components', 'systems'].includes(model.kindOf(c['to']) ?? '')
-                ? `a \`send\` calls an app, a component or a system, and it ends at ${quote(String(c['to']))}`
-                : model.kindOf(c['to']) === 'components' && strings(model.fields(c['to'])['in']).length !== 1
-                  ? `it ends at ${quote(String(c['to']))}, a component in more than one app`
-                  : outside && model.kindOf(c['to']) === 'systems' && !outsider(model, c['to'])
-                    ? `it ends at ${quote(String(c['to']))}, a system of ours: someone outside sends to the app or the component of ours that takes the call, or to another outside system`
-                    : undefined
+              ? unsure
+                ? undefined
+                : !['apps', 'components', 'systems'].includes(model.kindOf(c['to']) ?? '')
+                  ? `a \`send\` calls an app, a component or a system, and it ends at ${quote(String(c['to']))}`
+                  : model.kindOf(c['to']) === 'components' && strings(model.fields(c['to'])['in']).length !== 1
+                    ? `it ends at ${quote(String(c['to']))}, a component in more than one app`
+                    : outside && model.kindOf(c['to']) === 'systems' && !outsider(model, c['to'])
+                      ? `it ends at ${quote(String(c['to']))}, a system of ours: someone outside sends to the app or the component of ours that takes the call, or to another outside system`
+                      : undefined
               : !['stores', 'resources'].includes(model.kindOf(c['to']) ?? '')
                 ? `\`${act.verb}\` acts on a store or a resource, and it ends at ${quote(String(c['to']))}`
                 : !(act.verb === 'read' ? ['read', 'read-write'] : ['write', 'read-write']).includes(String(c['access']))

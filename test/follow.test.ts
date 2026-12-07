@@ -91,6 +91,17 @@ function models(): [string, Files][] {
       m['scenario-pay']['trigger'] = { name: 'A shopper comes back to pay' };
       steps(m).unshift({ flow: 'flow-send', on: { never: 'next' } });
     })],
+    // A hosted checkout: what the shopper sends to the payment service is at the service, which takes too what only the shopper had; a lost call back, and an ask that brings it back.
+    ['a hosted checkout, a lost call back, and an ask', changed((m) => {
+      m['connection-shopper-payment'] = { from: 'person-shopper', to: 'system-payment', data: ['data-voucher', 'data-payment'] };
+      m['connection-payment-gateway'] = { from: 'system-payment', to: 'app-gateway', data: 'data-payment' };
+      m['connection-gateway-status'] = { from: 'app-gateway', to: 'system-payment', data: ['data-card', 'data-payment'] };
+      m['flow-pay-on-page'] = { name: 'Pay on the page', at: 'person-shopper', send: 'connection-shopper-payment', data: 'data-voucher', outcomes: { ok: { name: 'Paid', set: { 'data-payment': { status: 'approved' } } }, never: { name: 'Left' } } };
+      m['flow-call-back'] = { name: 'Call back', at: 'system-payment', send: 'connection-payment-gateway', outcomes: { ok: { name: 'Arrives' }, unheard: { name: 'Lost' } } };
+      m['flow-ask-status'] = { name: 'Ask how it went', at: 'app-gateway', send: 'connection-gateway-status', data: 'data-card' };
+      m['flow-confirm'] = { name: 'Confirm', at: 'app-gateway', outcomes: { ok: { name: 'Confirmed', when: { 'data-payment': { status: 'approved' } } }, open: { name: 'Still open', when: { 'data-payment': { status: 'unset' } } } } };
+      m['scenario-hosted'] = { name: 'Hosted', feature: 'feature-pay', steps: [{ flow: 'flow-pay-on-page', on: { never: 'next' } }, { flow: 'flow-call-back', on: { unheard: 'next' } }, 'flow-ask-status', { flow: 'flow-confirm', on: { ok: 'confirmed', open: 'left' } }], ends: { confirmed: { name: 'Confirmed.' }, left: { name: 'Left.' } } };
+    })],
     // An outside system calls back, under a `when` on a Data it does not have; a lost call back is tried again, and the tries may run out.
     ['a step of an outside system that calls back, tried again when the call back is lost', changed((m) => {
       m['connection-payment-gateway'] = { from: 'system-payment', to: 'app-gateway', data: 'data-payment' };
