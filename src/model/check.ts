@@ -404,7 +404,7 @@ function flow(model: Model, entry: Entry): void {
     }
   }
   if (f['data'] !== undefined && !acts.some((act) => model.faulty(act.connection))) {
-    if (acts.length === 0) model.fault('flow-data', entry, 'data', 'The flow names `data` and has no verb: nothing passes when it only decides.', 'Take `data` out, or give the flow its verb.');
+    if (acts.length === 0) model.fault('flow-data', entry, 'data', 'The flow names `data` and has no verb: nothing passes when it only decides.', 'Take `data` out, or give the flow its verb. What a flow that only decides tests and sets is read from its results: its page and `seefore list` say it.');
     else
       strings(f['data']).forEach((data, index) => {
         if (model.twice(data)) return;

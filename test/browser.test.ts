@@ -559,6 +559,8 @@ test.skipIf(!HAS_CHROME).concurrent(
           'WhenMessage followed delivered, Message others delivered',
           'WhenMessage followed pending; or Message others pending',
         ]);
+        // It has no verb and names no `data`: what its results test is said where a reader looks for it.
+        expect(await waitFor(send, `[...document.querySelectorAll('dl.facts > div')].map((row) => row.querySelector('dt').textContent + ': ' + row.querySelector('dd').textContent).join(' | ')`)).toBe('At: Worker | Does: Decides | Tests: Message');
       },
       { records: recipe('a-batch-tried-again-whole.md').records, name: 'a-batch-tried-again-whole' },
     ),

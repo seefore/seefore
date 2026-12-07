@@ -221,6 +221,26 @@ export function catalogueOf(records: readonly ModelRecord[]): Catalogue {
 }
 
 /**
+ * What a flow that only decides is about: the Data its results test, in a `when`, and the Data
+ * they set, each once, in the order of its file. None for a flow with a verb: its `data` says
+ * what passes on its connection. It is worked out from the results and written nowhere, so the
+ * page of the flow and its line of `seefore list` cannot say otherwise than the file.
+ */
+export function decidesOn(flow: Readonly<Record<string, unknown>>): { tests: string[]; sets: string[] } | undefined {
+  if (VERBS.some((verb) => flow[verb] !== undefined)) return undefined;
+  const map = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+  const tests = new Set<string>();
+  const sets = new Set<string>();
+  for (const outcome of Object.values(map(flow['outcomes']) ? flow['outcomes'] : {})) {
+    if (!map(outcome)) continue;
+    // A `when` is one state map, or a list of them, any of which may hold.
+    for (const each of Array.isArray(outcome['when']) ? outcome['when'] : [outcome['when']]) for (const data of Object.keys(map(each) ? each : {})) tests.add(data);
+    for (const data of Object.keys(map(outcome['set']) ? outcome['set'] : {})) sets.add(data);
+  }
+  return { tests: [...tests], sets: [...sets] };
+}
+
+/**
  * The trigger a journey of a scenario starts with: of a list, each a starting case of its own, the
  * one that brings the Data the journey starts with, the first where several bring the same; none
  * where the scenario has no trigger. What a trigger brings is its `data`, else all that its `over`

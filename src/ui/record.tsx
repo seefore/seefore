@@ -2,6 +2,7 @@ import { Fragment } from 'react';
 import type { ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import type { ModelAnswer, ModelRecord } from '../model/answer.ts';
+import { decidesOn } from '../model/catalogue.ts';
 import type { Catalogue } from '../model/catalogue.ts';
 import { outcomesOf, outcomesWritten } from '../model/diff.ts';
 import type { OutcomeWritten } from '../model/diff.ts';
@@ -222,13 +223,17 @@ function Flow({ record, catalogue, written }: { record: ModelRecord; catalogue: 
   const { fields } = record;
   const outcomes = written === undefined ? outcomesOf(fields).map(([id, outcome]): OutcomeWritten => ({ id, fields: outcome })) : outcomesWritten(fields, written.verb === 'update' ? written.before.fields : undefined);
   const steps = catalogue.stepsOf(record.id);
+  // A flow with no verb names no `data`: the Data its results test and set are read from them, and said where a reader looks for `data`.
+  const decides = decidesOn(fields);
   return (
     <>
       <FactsOf
         rows={[
           { label: 'At', value: <RecordLink catalogue={catalogue} id={fields.at} />, shown: true },
-          { label: 'Does', value: actWords(record, catalogue), shown: actWords(record, catalogue) !== '' },
+          { label: 'Does', value: decides !== undefined ? 'Decides' : actWords(record, catalogue), shown: decides !== undefined || actWords(record, catalogue) !== '' },
           { label: 'Data', value: <RecordLinks catalogue={catalogue} ids={ids(fields.data)} />, shown: fields.data !== undefined },
+          { label: 'Tests', value: <RecordLinks catalogue={catalogue} ids={decides?.tests ?? []} />, shown: (decides?.tests.length ?? 0) > 0 },
+          { label: 'Sets', value: <RecordLinks catalogue={catalogue} ids={decides?.sets ?? []} />, shown: (decides?.sets.length ?? 0) > 0 },
         ]}
       />
       <Section title="Outcomes">

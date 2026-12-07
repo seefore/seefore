@@ -1,4 +1,5 @@
 import type { ModelRead, ModelRecord } from './answer.ts';
+import { decidesOn } from './catalogue.ts';
 import { writtenBy } from './change.ts';
 import { FOLDER_NAMES, VERBS, ofModel } from './folders.ts';
 import { changeMark } from './mark.ts';
@@ -28,8 +29,9 @@ function byPlace(a: ModelRecord, b: ModelRecord): number {
 
 /**
  * One record in a line: its path, its name, and what it has of what it is in; a connection's two
- * ends and what lies between them; a flow's part and what it acts on; a scenario's feature, or
- * that it is hidden, and its steps; and its kind.
+ * ends and what lies between them; a flow's part and what it acts on, or, of one that only
+ * decides, the Data its results test and set; a scenario's feature, or that it is hidden, and its
+ * steps; and its kind.
  */
 function recordLine(record: ModelRecord): string {
   const fields = record.fields;
@@ -44,6 +46,10 @@ function recordLine(record: ModelRecord): string {
   if (record.kind === 'flows') {
     parts.push(`at ${String(fields.at)}`);
     for (const verb of VERBS) if (fields[verb] !== undefined) parts.push(`${verb} ${ids(fields[verb]).join(', ')}`);
+    // A flow with no verb names no `data`: what it decides on is read from its results.
+    const decides = decidesOn(fields);
+    if (decides !== undefined && decides.tests.length > 0) parts.push(`tests ${decides.tests.join(', ')}`);
+    if (decides !== undefined && decides.sets.length > 0) parts.push(`sets ${decides.sets.join(', ')}`);
   }
   if (record.kind === 'scenarios') {
     if (fields.hidden === true) parts.push('hidden');
