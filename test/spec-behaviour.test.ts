@@ -482,7 +482,7 @@ test('scenario: a hidden scenario with a `trigger` whose `over` names no connect
 test('scenario: a hidden scenario that nothing enters: hidden-unused, and nothing of its steps or endings', () => {
   const m = { ...goldenModel(), ...ROLL_BACK };
   expect(verdict(m)).toEqual(['WARN: hidden-unused']);
-  expect(read(m).problems.filter(notHeld).filter((problem) => problem.file === 'scenarios/scenario-roll-back.yaml').map((problem) => problem.rule)).toEqual(['hidden-unused']);
+  expect(read(m).problems.filter((problem) => problem.file === 'scenarios/scenario-roll-back.yaml').map((problem) => problem.rule)).toEqual(['hidden-unused']);
 });
 
 test('scenario: a hidden scenario that only a hidden scenario nothing enters enters: hidden-unused for each, and nothing of their steps or endings', () => {
@@ -490,7 +490,7 @@ test('scenario: a hidden scenario that only a hidden scenario nothing enters ent
   const m = { ...goldenModel(), ...ROLL_BACK, 'scenario-outer-hidden': outer };
   expect(verdict(m)).toEqual(['WARN: hidden-unused']);
   const files = ['scenarios/scenario-outer-hidden.yaml', 'scenarios/scenario-roll-back.yaml'];
-  expect(read(m).problems.filter(notHeld).filter((problem) => files.includes(problem.file)).map((problem) => `${problem.file} ${problem.rule}: ${problem.message}`).sort()).toEqual([
+  expect(read(m).problems.filter((problem) => files.includes(problem.file)).map((problem) => `${problem.file} ${problem.rule}: ${problem.message}`).sort()).toEqual([
     'scenarios/scenario-outer-hidden.yaml hidden-unused: No scenario enters `scenario-outer-hidden`, and it is hidden: nothing walks it.',
     'scenarios/scenario-roll-back.yaml hidden-unused: `scenario-roll-back` is entered only from `scenario-outer-hidden`, which nothing walks, and it is hidden: nothing walks it.',
   ]);

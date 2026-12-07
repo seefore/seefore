@@ -467,15 +467,20 @@ function circle(model: Model, entered: string, home: string): string[] | undefin
   return undefined;
 }
 
-/** `hidden-unused`: a hidden scenario that no scenario that is not hidden enters, straight or through others, is never walked. */
-function unusedHidden(model: Model): void {
+/** The scenarios each scenario's steps enter, but itself; and the scenarios walked: each that is not hidden, and each it enters, straight or through others. */
+function walkedOf(model: Model): { enters: Map<string, string[]>; walked: Set<string> } {
   const scenarios = model.entries.filter((entry) => entry.folder === 'scenarios');
-  // The scenarios each scenario's steps enter, but itself.
   const enters = new Map<string, string[]>();
   for (const entry of scenarios) enters.set(entry.id, [...(enters.get(entry.id) ?? []), ...list_(entry.fields['steps']).map(stepOf).flatMap((step) => (typeof step['scenario'] === 'string' && step['scenario'] !== entry.id ? [step['scenario']] : []))]);
-  // The scenarios walked: each that is not hidden, and each it enters, straight or through others; each looked into once.
+  // Each is looked into once.
   const walked = new Set(scenarios.filter((entry) => entry.fields['hidden'] !== true).map((entry) => entry.id));
   for (const id of walked) for (const entered of enters.get(id) ?? []) walked.add(entered);
+  return { enters, walked };
+}
+
+/** `hidden-unused`: a hidden scenario that no scenario that is not hidden enters, straight or through others, is never walked. */
+function unusedHidden(model: Model): void {
+  const { enters, walked } = walkedOf(model);
   for (const entry of model.sound('scenarios')) {
     if (entry.fields['hidden'] !== true || walked.has(entry.id)) continue;
     // Each scenario that enters it is hidden, and walked by nothing.
@@ -977,13 +982,19 @@ function unused(model: Model): void {
   }
 }
 
-/** Every fact a value names, as `data.group`: under a Data's id, the keys of a state map, or the group or groups of a rule's `change`. */
+/**
+ * Every fact a value names, as `data.group`: under a Data's id, the keys of a state map, or the
+ * group or groups of a rule's `change`. A group the Data has not is no fact: `state-ref` tells it.
+ */
 function factsIn(model: Model, value: unknown, into: Set<string>): void {
   if (Array.isArray(value)) for (const item of value) factsIn(model, item, into);
   else if (isMap(value))
     for (const [key, inner] of Object.entries(value)) {
       if (model.kindOf(key) !== 'data') factsIn(model, inner, into);
-      else for (const group of isMap(inner) ? Object.keys(inner) : strings(inner)) into.add(`${key}.${group}`);
+      else {
+        const states = model.fields(key)['states'];
+        for (const group of isMap(inner) ? Object.keys(inner) : strings(inner)) if (isMap(states) && Object.hasOwn(states, group)) into.add(`${key}.${group}`);
+      }
     }
 }
 
@@ -991,8 +1002,10 @@ function factsIn(model: Model, value: unknown, into: Set<string>): void {
  * How much of the model is held to something, `spec/04-held.md`, and what is not, said as
  * information: `ending-asks-nothing`, `flow-does-nothing` and `connection-accepts-any`. Each count
  * falls short by the lines told of it, so a person finds what a count names. A fact is no record,
- * and has no line: the count names the facts that nothing asks. What names and routes a thing is
- * read from every file; what is told and counted is of the records whose form is sound.
+ * and has no line: the count names the facts that nothing asks. What names, routes, uses and asks
+ * is read from every file; what is told and counted is of the records whose form is sound. What
+ * another rule tells to go takes no part: a hidden scenario that nothing enters, an ending that
+ * no route names and a flow that no scenario names are in no journey.
  */
 function heldTo(model: Model): Held {
   const held: Held = { endings: { held: 0, of: 0 }, flows: { held: 0, of: 0 }, connections: { held: 0, of: 0 }, facts: { held: 0, of: 0, not: [] } };
@@ -1001,7 +1014,10 @@ function heldTo(model: Model): Held {
   const routed = new Set<unknown>();
   const used = new Set<string>();
   const asked = new Set<string>();
+  const { walked } = walkedOf(model);
   for (const entry of model.entries.filter((each) => each.folder === 'scenarios')) {
+    // A hidden scenario that nothing enters is told so, `hidden-unused`: nothing walks it.
+    if (!walked.has(entry.id)) continue;
     const s = entry.fields;
     const steps = list_(s['steps']).map(stepOf);
     for (const step of steps) {
@@ -1013,12 +1029,12 @@ function heldTo(model: Model): Held {
     const ends = isMap(s['ends']) ? s['ends'] : {};
     const reached = new Set(steps.flatMap((step) => Object.values(isMap(step['on']) ? step['on'] : {})));
     for (const [id, ending] of Object.entries(ends)) {
-      if (!isMap(ending)) continue;
+      // An ending that no route names is told so, `ending-unused`: no journey ends there, so what it requires asks nothing.
+      if (!isMap(ending) || !reached.has(id)) continue;
       factsIn(model, ending['require'], asked);
       // `unchanged` asks every fact of the Data it names.
       for (const data of strings(ending['unchanged'])) for (const group of Object.keys(isMap(model.fields(data)['states']) ? (model.fields(data)['states'] as object) : {})) asked.add(`${data}.${group}`);
-      // An ending that no route names is told so, and asked to go: `ending-unused`.
-      if (!entry.sound || !reached.has(id)) continue;
+      if (!entry.sound) continue;
       held.endings.of++;
       if (ending['require'] !== undefined || ending['unchanged'] !== undefined) held.endings.held++;
       else
@@ -1031,22 +1047,23 @@ function heldTo(model: Model): Held {
         );
     }
   }
-  for (const entry of model.entries.filter((each) => each.folder === 'rules' && each.sound)) {
+  for (const entry of model.entries.filter((each) => each.folder === 'rules')) {
     const { name: _name, description: _description, ...rest } = entry.fields;
     factsIn(model, rest, asked);
   }
   const set = new Set<string>();
-  for (const entry of model.sound('flows')) {
+  for (const entry of model.entries.filter((each) => each.folder === 'flows')) {
+    // A flow that no scenario names is told so, `flow-unused`: it is never walked.
+    if (!named.has(entry.id)) continue;
     const f = entry.fields;
     const acts = actsOf(model, f);
     for (const act of acts) used.add(act.connection);
     const outcomes = isMap(f['outcomes']) ? Object.values(f['outcomes']).filter(isMap) : [];
-    for (const outcome of outcomes) {
-      factsIn(model, outcome['when'], asked);
-      factsIn(model, outcome['set'], set);
-    }
-    // A flow that no scenario names is told so: `flow-unused`. One of someone outside with no verb is an error of its own.
-    if (!named.has(entry.id) || outsider(model, f['at'])) continue;
+    for (const outcome of outcomes) factsIn(model, outcome['when'], asked);
+    if (!entry.sound) continue;
+    for (const outcome of outcomes) factsIn(model, outcome['set'], set);
+    // A flow of someone outside with no verb is an error of its own.
+    if (outsider(model, f['at'])) continue;
     held.flows.of++;
     const idle = acts.length === 0 && outcomes.every((outcome) => outcome['when'] === undefined && outcome['set'] === undefined) && outcomesOf(f).every(goesOn) && !routed.has(entry.id);
     if (!idle) held.flows.held++;

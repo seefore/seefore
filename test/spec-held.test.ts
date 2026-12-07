@@ -3,8 +3,10 @@
 // what it counts; and the last line it prints of the counts that fall short.
 import { readdirSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import type { Held } from '../src/model/answer.ts';
+import type { Held, ModelRead } from '../src/model/answer.ts';
+import { EXAMPLE } from '../scripts/example.ts';
 import { heldLine } from '../src/server/command.ts';
+import { readFolder } from '../src/server/files.ts';
 import { HELD_RULES, RECIPES, changed, goldenModel, heldLines, read, recipe, steps, verdict } from './golden.ts';
 import type { Files, Model } from './golden.ts';
 
@@ -36,11 +38,25 @@ test('`stopped` with a `require`, or with `unchanged`: nothing is told of it', (
   }
 });
 
-test('a third ending with neither, that no route names: ending-unused alone, and it is not counted', () => {
+test('a third ending with neither, that no route names: ending-unused alone, and it is not counted; what it requires asks nothing, since no journey ends there', () => {
   const m = changed((m) => (ends(m)['refunded'] = { name: 'Refunded.' }));
   expect(verdict(m)).toEqual(['WARN: ending-unused']);
   expect(heldLines(m)).toEqual(['ending-asks-nothing scenario-pay#stopped']);
   expect(held(m).endings).toEqual({ held: 1, of: 2 });
+  for (const asks of [{ require: { 'data-card': { status: 'active' } } }, { unchanged: 'data-card' }]) {
+    const dead = changed((m) => (ends(m)['refunded'] = { name: 'Refunded.', ...asks }));
+    expect(verdict(dead), JSON.stringify(asks)).toEqual(['WARN: ending-unused']);
+    expect(held(dead), JSON.stringify(asks)).toEqual(held(goldenModel()));
+  }
+});
+
+test('a hidden scenario that nothing enters, with an ending that asks nothing: hidden-unused alone, and nothing of it is counted', () => {
+  const spare = { name: 'Spare', hidden: true, steps: [{ flow: 'flow-verify', when: { 'data-card': { status: 'unset' } }, on: { ok: 'over', expired: 'over' } }], ends: { over: { name: 'Over.' } } };
+  const m = changed((m) => (m['scenario-spare'] = spare));
+  expect(verdict(m)).toEqual(['WARN: hidden-unused']);
+  expect(heldLines(m)).toEqual(['ending-asks-nothing scenario-pay#stopped']);
+  // Neither its ending, nor the `when` of its step, which would ask the status of the card.
+  expect(held(m)).toEqual(held(goldenModel()));
 });
 
 test('a step whose flow has no verb, sets and tests nothing and goes on: flow-does-nothing, with one result or two, under a `when`, or routed to `next`', () => {
@@ -80,11 +96,20 @@ test('the same step routed to an ending, or its flow with a result that does not
   }
 });
 
-test('a flow with no verb that no step names: flow-unused alone, and it is not counted', () => {
+test('a flow with no verb that no step names: flow-unused alone, and it is not counted; the fact it sets and the connection it sends on are as if it were not there', () => {
   const m = changed((m) => (m['flow-note'] = { ...NOTE }));
   expect(verdict(m)).toEqual(['WARN: flow-unused']);
   expect(heldLines(m)).toEqual(['ending-asks-nothing scenario-pay#stopped']);
   expect(held(m).flows).toEqual({ held: 6, of: 6 });
+  const orphan = changed((m) => {
+    m['connection-engine-gateway'] = { from: 'app-engine', to: 'app-gateway' };
+    m['data-note'] = { name: 'Note', states: { kept: ['once', 'twice'] } };
+    m['flow-note'] = { ...NOTE, send: 'connection-engine-gateway', outcomes: { ok: { name: 'Noted', when: { 'data-card': { status: 'active' } }, set: { 'data-note': { kept: 'once' } } } } };
+  });
+  expect(verdict(orphan)).toEqual(['WARN: flow-unused']);
+  expect(heldLines(orphan)).toEqual(['ending-asks-nothing scenario-pay#stopped']);
+  // Its `when` does not ask the status of the card either.
+  expect(held(orphan)).toEqual(held(goldenModel()));
 });
 
 test('a connection that a flow uses, or that only the trigger names, with no `data`: connection-accepts-any', () => {
@@ -100,6 +125,26 @@ test('a connection with no `data` that no flow and no trigger names: nothing is 
   const m = changed((m) => (m['connection-gateway-payment'] = { from: 'app-gateway', to: 'system-payment' }));
   expect(heldLines(m)).toEqual(['ending-asks-nothing scenario-pay#stopped']);
   expect(held(m).connections).toEqual({ held: 4, of: 4 });
+});
+
+test('a flow whose form has a fault still uses its connection, and a rule whose form has a fault still asks: neither is told of or counted itself', () => {
+  const flow = changed((m) => {
+    m['flow-pass'] = { ...m['flow-pass'], colour: 'red' };
+    delete m['connection-gateway-engine']?.['data'];
+  });
+  expect(verdict(flow)).toEqual(['ERROR: unknown-key']);
+  expect(heldLines(flow)).toEqual(['connection-accepts-any connection-gateway-engine', 'ending-asks-nothing scenario-pay#stopped']);
+  expect(held(flow)).toMatchObject({ flows: { held: 5, of: 5 }, connections: { held: 3, of: 4 } });
+  const rule = changed((m) => (m['rule-card-checked-once'] = { kind: 'state', name: 'A card is checked once', change: { 'data-card': 'status' }, must: { 'data-card': { status: 'unset' } }, colour: 'red' }));
+  expect(read(rule).problems.filter((problem) => problem.severity === 'error').map((problem) => problem.file)).toEqual(['rules/rule-card-checked-once.yaml']);
+  expect(held(rule).facts).toEqual({ held: 3, of: 3, not: [] });
+});
+
+test('a `set` that names a group its Data has not is state-ref, and no fact: nothing is said of it among the facts', () => {
+  const m = changed((m) => ((m['flow-verify']['outcomes'] as Record<string, Record<string, unknown>>)['ok'] = { name: 'Card is active', set: { 'data-card': { level: 'active' } } }));
+  expect(verdict(m)).toEqual(['ERROR: state-ref']);
+  // `expired` still sets the status of the card.
+  expect(held(m).facts).toEqual({ held: 2, of: 3, not: ['data-card.status'] });
 });
 
 test('the status of the card is asked by a `when` of a step, by a `require`, by `unchanged` of its Data, or by a rule: every fact is asked', () => {
@@ -144,10 +189,27 @@ test('one file that does not read: none of the three is told, and nothing is cou
   expect(heldLine(read(m))).toBeUndefined();
 });
 
-test('each count falls short by the lines told of it, in the example and in every recipe', () => {
-  const models: [string, Files][] = readdirSync(RECIPES).filter((name) => name.endsWith('.md') && name !== 'README.md').map((name) => [name, recipe(name).records]);
-  for (const [name, files] of [['the golden model', goldenModel()] as [string, Files], ...models]) {
-    const model = read(files);
+test('an open change that brings an ending that asks nothing is told so at the change, as every problem a change brings', () => {
+  const late = changed((m) => {
+    const scenario = m['scenario-pay'];
+    m['change-late'] = {
+      name: 'A late ending',
+      prompt: 'End an expired card apart.',
+      update: { 'scenarios/scenario-pay': { steps: [{ flow: 'flow-verify', on: { expired: 'late' } }, ...(scenario['steps'] as unknown[]).slice(1)], ends: { ...(scenario['ends'] as object), late: { name: 'The card is expired.' } } } },
+    };
+  });
+  const told = read(late).problems.filter((problem) => problem.file === 'changes/change-late.yaml');
+  expect(told.map((problem) => `${problem.severity} ${problem.rule}: ${problem.message}`)).toEqual(['info ending-asks-nothing: With this change, `scenarios/scenario-pay`: The ending `late` asks nothing: it has neither `require` nor `unchanged`, so any journey may end there.']);
+  // What the model holds today is counted, not what it would hold.
+  expect(held(late)).toEqual(held(goldenModel()));
+});
+
+test('each count falls short by the lines told of it, in the golden model, in the example and in every recipe; and in the example every count is whole', async () => {
+  const example = await readFolder(EXAMPLE);
+  expect(example.held).toEqual({ endings: { held: 14, of: 14 }, flows: { held: 30, of: 30 }, connections: { held: 15, of: 15 }, facts: { held: 5, of: 5, not: [] } });
+  expect(heldLine(example)).toBeUndefined();
+  const models: [string, Pick<ModelRead, 'problems' | 'held'>][] = readdirSync(RECIPES).filter((name) => name.endsWith('.md') && name !== 'README.md').map((name) => [name, read(recipe(name).records)]);
+  for (const [name, model] of [['the golden model', read(goldenModel())] as [string, Pick<ModelRead, 'problems' | 'held'>], ['the example', example] as [string, Pick<ModelRead, 'problems' | 'held'>], ...models]) {
     const lines = (rule: string) => model.problems.filter((problem) => problem.rule === rule).length;
     const short = (count: { held: number; of: number }) => count.of - count.held;
     const counted = model.held as Held;
