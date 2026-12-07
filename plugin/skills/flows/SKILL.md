@@ -25,8 +25,7 @@ With none typed, run `seefore list scenarios`, say which are written, ask which 
    its documents say, may tell you where to look; neither is a flow.
    - Code that several apps run is a flow at the component, and each step that runs it names
      its app in `in`. Of a part with no code here, write only what its config here shows.
-   - Where no file shows the next hop, the journey ends there, at an ending that says only
-     what is true at that point; your last message says where the trail ended.
+   - Where no file shows the next hop, the journey ends there; your last message says where.
 2. **A flow is one act of one part, on records of the model.** `at` is the app or component that
    acts. `send` names the connection it calls on; `create`, `read`, `update` and `delete` name its
    connection to the store, all in one store, and several only where they are one transaction. A
@@ -36,7 +35,8 @@ With none typed, run `seefore list scenarios`, say which are written, ask which 
    the model before the code, and at each hop ask what it holds:
    - the connection for this act: the flow is on it, by any name;
    - both parts, and no such connection: write it too, as `seefore guide connections` says;
-   - a part the model lacks: write **no flow on it**. Your last message asks.
+   - a part the model lacks: write **no flow on it** and none after it. Route the result that leads
+     to it to `review`, and name the part in the scenario's `description`. Your last message asks.
    Through a queue or a topic the thing takes two flows: the writer's, then the reader's.
    Where the journey waits for a person or an outside system and then goes on (a code sent
    back, an approval, a call back), their act is a flow at them: `send` alone, and a result for
@@ -115,6 +115,6 @@ With none typed, run `seefore list scenarios`, say which are written, ask which 
      act of someone outside, known only by the handler that takes it;
    - what in the model the code shows otherwise, at most five lines;
    - "Follow it with `seefore --server`. Next: another journey, or `/seefore:context`."
-9. **When the person says yes**, write each part they agreed to, as `seefore guide <its
-   folder>` says; write its connections and the flows that waited for it; and run `seefore
-   check` again. Write no part they did not agree to.
+9. **When the person says yes**, write each part they agreed to, as `seefore guide <its folder>`
+   says; write its connections, the flows that waited for it and the steps after them, in place
+   of the route to `review`; and run `seefore check` again. Write no part they did not agree to.
