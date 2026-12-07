@@ -1,7 +1,7 @@
 # System
 > Status: `trial` | Folder: `systems/` | Out of scope: `owner`, `repository`, profiles
 
-Software seen as one whole — ours or external (C4 Software System).
+Software seen as one whole — ours or external (C4 Software System). An external one may act in a flow of its own, by one `send`; one of ours acts by its apps (`flow.md`).
 
 ## Shape
 - **Path:** `systems/<id>.yaml`

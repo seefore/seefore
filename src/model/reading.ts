@@ -571,7 +571,9 @@ export function thingPanel(scene: Scene, id: string): Panel {
       return own.length > 0 ? own : ['at ', named(catalogue, partOf(step))];
     },
   );
-  const title = record?.kind === 'stores' ? 'Steps that write or read it' : record?.kind === 'systems' && fields.external === true ? 'Steps that reach it' : 'Steps that act here';
+  // An outside system that acts in a step of its own has steps that act there; else they only reach it.
+  const acts = reading?.course.steps.some((step) => partOf(step) === id) === true;
+  const title = record?.kind === 'stores' ? 'Steps that write or read it' : record?.kind === 'systems' && fields.external === true && !acts ? 'Steps that reach it' : 'Steps that act here';
 
   // The connections at it: those that cross its edge, or pass through it.
   const source = reading !== undefined ? usedBy(reading.course).flatMap((each) => catalogue.record(each) ?? []) : catalogue.of('connections');

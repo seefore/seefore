@@ -480,6 +480,13 @@ test('rule of place: `at` beside `outside`, `by: post`, places of two kinds: rul
   each(['ERROR: state-ref'], RULE({ ...card, must: { 'data-payment': { status: 'shredded' } } }));
 });
 
+test('rule of place: `at: person-shopper`, or a list with the shopper: rule-shape, nothing is sent to a person; a rule of state `at: person-shopper`, or `outside` them and the engine: PASS', () => {
+  const card = { kind: 'place', data: 'data-card', at: 'person-shopper', never: true };
+  each(['ERROR: rule-shape'], RULE(card), RULE({ ...card, at: ['person-shopper', 'app-gateway'] }));
+  expect(read(RULE(card)).problems.find((problem) => problem.rule === 'rule-shape')?.message).toBe('A rule of place names no person: nothing is sent to a person, so the rule would look at nothing there.');
+  each(['PASS'], RULE({ ...BURN, at: 'person-shopper' }), RULE({ ...BURN, outside: ['person-shopper', 'app-engine'] }));
+});
+
 test('rule of state: `change` that is no map or names no group, a tag the group has not, `at` beside `outside`, a place that is none: rule-shape; `change` of a Data that is not there: rule-ref', () => {
   each(
     ['ERROR: rule-shape'],
@@ -487,7 +494,7 @@ test('rule of state: `change` that is no map or names no group, a tag the group 
     RULE({ ...BURN, change: { 'data-voucher': 'use' } }),
     RULE({ ...BURN, to: 'shredded' }),
     RULE({ ...BURN, at: 'app-engine', outside: 'app-gateway' }),
-    RULE({ ...BURN, at: 'person-shopper' }),
+    RULE({ ...BURN, at: 'flow-pay' }),
     RULE({ ...BURN, outside: 'data-card' }),
   );
   each(['ERROR: rule-ref'], RULE({ ...BURN, change: { 'data-basket': 'status' } }));

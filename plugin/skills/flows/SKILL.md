@@ -40,6 +40,10 @@ to write, and stop.
      connections` says;
    - a part the model lacks: write **no flow on it**. Your last message asks.
    Through a queue or a topic the thing takes two flows: the writer's, then the reader's.
+   Where the journey waits for a person or an outside system and then goes on (a code sent
+   back, an approval, a call back), their act is a flow at them: `send` alone, and a result for
+   when they do not act, as `never`, routed. No file shows their act; the handler that takes
+   what they send does: keep its line. The recipe `a-code-sent-back` shows one.
 3. **Every result the code shows is an outcome**, named by its caption: the answer of the call,
    a refusal, an error, no answer, a thing that is there already or not found. `ok` lets the
    journey go on; every other result is routed in the step's `on`: to an ending, to `next`
@@ -91,8 +95,9 @@ to write, and stop.
    - **The feature** is what the software does for somebody, under the name its own people use.
    - **A flow**: `name` the act, verb first; its outcomes, each a caption the code shows. A
      flow with one result leaves `outcomes` out: that result is `ok`.
-   - **The scenario**: `trigger` with `by`, `over` and `data`; its `steps` in order, each with
-     its `on`; a step under a condition, `when`; its `ends`, each with its `require`.
+   - **The scenario**: `trigger` with `by`, `over` and `data`, or its sentence alone before a
+     flow of someone outside; its `steps` in order, each with its `on`; a step under a
+     condition, `when`; its `ends`, each with its `require`.
 6. **Hold every flow, result and fact against rule 1 once more**, before the check, by what you
    kept. One with no file and line that a Read or a search of this session showed you goes,
    and the routes and facts that lean on it with it.
@@ -106,7 +111,8 @@ to write, and stop.
    - **what the model lacks**, numbered: each part the journey passes and the model does not
      hold, with what it is, the flow that waits for it, and the file that shows it. Then:
      "Shall I add them?";
-   - what you did not find: a hop no file showed, a result nobody knows the route of;
+   - what you did not find: a hop no file showed, a result nobody knows the route of, each
+     act of someone outside, known only by the handler that takes it;
    - what in the model the code shows otherwise, at most five lines;
    - "Follow it with `seefore --server`. Next: another journey, or `/seefore:context`."
 9. **When the person says yes**, write each part they agreed to, as `seefore guide <its

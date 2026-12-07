@@ -382,6 +382,12 @@ test('way: the engine has a connection to the shopper; `never` from the engine t
   expect(ruled(withRule(R('way', { from: 'app-engine', to: 'app-gateway', never: true }), (m) => (m['connection-engine-shopper'] = { from: 'app-engine', to: 'person-shopper' })))).toEqual(holds(1));
 });
 
+/** The payment service charges the card and calls the engine back with the payment, in a flow of its own that no scenario names. */
+const charge = (m: Model) => {
+  m['connection-payment-engine'] = { from: 'system-payment', to: 'app-engine', data: 'data-payment' };
+  m['flow-charge'] = { name: 'Charge the card and call back', at: 'system-payment', send: 'connection-payment-engine', outcomes: { ok: { name: 'Charged', set: { 'data-payment': { status: 'approved' } } }, never: { name: 'Not charged' } } };
+};
+
 // ---- rule-place.md
 
 const ONCE = R('place', { data: 'data-card', at: 'system-payment', must: { 'data-payment': { status: 'unset' } } });
@@ -486,6 +492,13 @@ test('place: one flow at the engine reads the card from a table and updates the 
   expect(ruled(withRule(must('read'), both))).toEqual(broken(1, ['flow-check']));
 });
 
+test('place: the payment `never` passes the connection from the payment service to the engine, `by: send`, with a flow of the payment service that sends it there: broken, that flow, a flow of someone outside is looked at; with no `by`: the connection too', () => {
+  const rule = (by: Record<string, unknown>) => R('place', { data: 'data-payment', at: 'connection-payment-engine', ...by, never: true });
+  expect(ruled(withRule(rule({ by: 'send' }), charge))).toEqual(broken(1, ['flow-charge']));
+  expect(ruled(withRule(rule({}), charge))).toEqual(broken(1, ['connection-payment-engine', 'flow-charge']));
+  expect(ruled(withRule(R('place', { data: 'data-payment', at: 'app-engine', by: 'send', never: true }), charge))).toEqual(broken(1, ['flow-charge']));
+});
+
 // ---- rule-state.md
 
 const FINAL = R('state', { change: { 'data-voucher': 'status' }, after: { 'data-voucher': { status: 'burned' } }, never: true });
@@ -523,6 +536,63 @@ test('state: the payment changes only in the engine: holds; with a flow at the g
   expect(ruled(withRule(ENGINE))).toEqual(holds(1));
   const claim = (m: Model) => (m['flow-claim'] = { name: 'Claim the payment', at: 'app-gateway', outcomes: { ok: { name: 'Called approved', set: { 'data-payment': { status: 'approved' } } } } });
   expect(ruled(withRule(ENGINE, claim))).toEqual(broken(1, ['flow-claim']));
+});
+
+test('state: the payment changes only in the engine, with a flow of the payment service that sets it, in no scenario: broken, that flow, a change from outside; with `outside: [app-engine, system-payment]`: holds', () => {
+  expect(ruled(withRule(ENGINE, charge))).toEqual(broken(1, ['flow-charge']));
+  expect(ruled(withRule({ ...ENGINE, outside: ['app-engine', 'system-payment'] }, charge))).toEqual(holds(1));
+});
+
+test('state: the card `never` changes at the shopper: holds; with a flow of the shopper that sets it, in no scenario: broken, that flow', () => {
+  const rule = R('state', { change: { 'data-card': 'status' }, at: 'person-shopper', never: true });
+  expect(ruled(withRule(rule))).toEqual(holds(1));
+  const show = (m: Model) => (m['flow-show'] = { name: 'Show the card', at: 'person-shopper', send: 'connection-shopper-gateway', data: 'data-card', outcomes: { ok: { name: 'Shown', set: { 'data-card': { status: 'active' } } }, never: { name: 'Not shown' } } });
+  expect(ruled(withRule(rule, show))).toEqual(broken(1, ['flow-show']));
+});
+
+test('state: in a first step where the shopper shows the card and it turns active, the card turns active `at` the shopper only from `unset`: holds (looked at 1); `outside` the shopper, `never`: broken, that flow; `at` the gateway, the far part: nothing', () => {
+  const first = (m: Model) => {
+    m['flow-show'] = { name: 'Show the card', at: 'person-shopper', send: 'connection-shopper-gateway', outcomes: { ok: { name: 'Shown', set: { 'data-card': { status: 'active' } } }, never: { name: 'Not shown' } } };
+    m['scenario-pay']['trigger'] = { name: 'A shopper comes back to pay' };
+    steps(m).unshift({ flow: 'flow-show', on: { never: 'stopped' } });
+  };
+  const at = (where: Record<string, unknown>, demand: Record<string, unknown>) => R('state', { change: { 'data-card': 'status' }, to: 'active', ...where, ...demand });
+  expect(ruled(withRule(at({ at: 'person-shopper' }, { must: { 'data-card': { status: 'unset' } } }), first))).toEqual(holds(1));
+  expect(ruled(withRule(at({ outside: 'person-shopper' }, { never: true }), first))).toEqual(broken(1, ['flow-verify']));
+  expect(ruled(withRule(at({ at: 'app-gateway' }, { must: { 'data-card': { status: 'expired' } } }), (m) => {
+    first(m);
+    m['flow-verify']['outcomes'] = { ok: { name: 'Card is active' }, expired: { name: 'Card is expired', set: { 'data-card': { status: 'expired' } } } };
+  }))).toEqual(NOTHING);
+});
+
+test('a model with no flow of someone outside is judged as it was: rules of place and of state at the payment service, at a connection, outside the engine and in the shop', () => {
+  const m = withRule(R('place', { data: 'data-card', at: 'system-payment', never: true }), (m) => {
+    m['rule-b'] = R('state', { change: { 'data-payment': 'status' }, outside: 'app-engine', never: true });
+    m['rule-c'] = BURN;
+    m['rule-d'] = R('place', { data: 'data-voucher', outside: 'resource-vouchers', never: true });
+    m['rule-e'] = R('state', { change: { 'data-voucher': 'status' }, at: 'system-payment', never: true });
+    m['rule-f'] = R('place', { data: 'data-card', at: 'connection-engine-payment', by: 'send', never: true });
+    m['rule-g'] = R('state', { change: { 'data-payment': 'status' }, at: 'system-shop', must: { 'data-card': { status: 'active' } } });
+    m['flow-gw'] = { name: 'Set the payment at the gateway', at: 'app-gateway', outcomes: { ok: { name: 'Set', set: { 'data-payment': { status: 'approved' } } } } };
+  });
+  const model = read(m);
+  expect(model.rulings).toEqual({
+    'rule-a': { state: 'broken', looked: 1, breaks: ['connection-engine-payment', 'flow-pay'], debt: [] },
+    'rule-b': { state: 'broken', looked: 1, breaks: ['flow-gw'], debt: [] },
+    'rule-c': { state: 'holds', looked: 1, breaks: [], debt: [] },
+    'rule-d': { state: 'holds', looked: 1, breaks: [], debt: [] },
+    'rule-e': { state: 'holds', looked: 1, breaks: [], debt: [] },
+    'rule-f': { state: 'broken', looked: 1, breaks: ['flow-pay'], debt: [] },
+    'rule-g': { state: 'holds', looked: 2, breaks: [], debt: [] },
+  });
+  expect(model.problems.map((problem) => `${problem.severity} ${problem.rule} ${problem.record}`)).toEqual([
+    'error rules/rule-a connection-engine-payment',
+    'warning flow-unused flow-gw',
+    'error rules/rule-b flow-gw',
+    'error rules/rule-a flow-pay',
+    'error rules/rule-f flow-pay',
+  ]);
+  expect(model.walks?.['scenario-pay']).toMatchObject({ endings: { stopped: 4, paid: 1 }, broken: ['rule-a', 'rule-f'] });
 });
 
 test('state: locked, `at` the voucher table, only from `unset`: holds (looked at 1); `at: store-db` or `at: system-shop`: holds (looked at 1), the table is in the store, the engine in the system', () => {

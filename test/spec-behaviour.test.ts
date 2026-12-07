@@ -1,7 +1,7 @@
 // The golden rows of spec/types/ that are held on the records alone, without the walk: connection,
 // data and its state maps, flow and scenario, each a test.
 import { expect, test } from 'vitest';
-import { goldenModel, told, verdict, verdictBut } from './golden.ts';
+import { goldenModel, read, told, verdict, verdictBut } from './golden.ts';
 import type { Files } from './golden.ts';
 
 const SHOP = { 'system-shop': { name: 'Shop' } };
@@ -128,8 +128,78 @@ test('flow: one that only decides, one that locks the voucher, one that passes a
   );
 });
 
-test('flow: `at: system-payment`, or `at` a connection: flow-at', () => {
-  flowsEach(['ERROR: flow-at'], { 'flow-x': { name: 'X', at: 'system-payment' } }, { 'flow-x': { name: 'X', at: 'connection-gateway-engine' } });
+/** Someone outside who acts in a flow of their own: the payment service, which calls the engine back with the payment, and the shopper, who sends the card and the voucher to the gateway. */
+const CALLBACK = { 'connection-payment-engine': { from: 'system-payment', to: 'app-engine', data: 'data-payment' } };
+const CHARGE = {
+  name: 'Charge the card and tell the engine',
+  at: 'system-payment',
+  send: 'connection-payment-engine',
+  outcomes: {
+    ok: { name: 'The card is charged, and the engine is told', set: { 'data-payment': { status: 'approved' } } },
+    unheard: { name: 'The card is charged, but the call back is lost', set: { 'data-payment': { status: 'approved' } } },
+    never: { name: 'The service does not charge' },
+  },
+};
+const SEND = { name: 'Send the card and the voucher', at: 'person-shopper', send: 'connection-shopper-gateway', outcomes: { ok: { name: 'The shopper sends them' }, never: { name: 'The shopper does not come back' } } };
+
+test('flow: `flow-charge` of the payment service, `external: true`, that sends the payment to the engine; the shopper who sends the card and the voucher to the gateway, or who pays on the page of the payment service: PASS', () => {
+  const page = { 'connection-shopper-payment': { from: 'person-shopper', to: 'system-payment', data: 'data-card' } };
+  flowsEach(['PASS'], { ...CALLBACK, 'flow-charge': CHARGE }, { 'flow-send': SEND }, { 'flow-send': { ...SEND, data: 'data-card' } }, { ...page, 'flow-send': { ...SEND, send: 'connection-shopper-payment' } });
+});
+
+test('flow: `at: system-shop`, a system of ours; `at: store-db`; or `at` a connection: flow-at', () => {
+  flowsEach(['ERROR: flow-at'], { 'flow-x': { name: 'X', at: 'system-shop' } }, { 'flow-x': { name: 'X', at: 'store-db' } }, { 'flow-x': { name: 'X', at: 'connection-gateway-engine' } });
+  expect(read(FLOWS({ 'flow-x': { name: 'X', at: 'system-shop' } })).problems.find((problem) => problem.rule === 'flow-at')?.message).toBe(
+    '`at` names `system-shop`, a system of ours: a flow of ours acts at the app or the component that does it, and only a system marked `external: true` acts as a whole.',
+  );
+});
+
+test('flow: at the shopper, a `send` to `system-shop`, a system of ours: flow-verb, someone outside sends to an app or a component of ours', () => {
+  const shop = { 'connection-shopper-shop': { from: 'person-shopper', to: 'system-shop' } };
+  flowsEach(['ERROR: flow-verb'], { ...shop, 'flow-x': { ...SEND, send: 'connection-shopper-shop' } });
+  expect(read(FLOWS({ ...shop, 'flow-x': { ...SEND, send: 'connection-shopper-shop' } })).problems.find((problem) => problem.rule === 'flow-verb')).toMatchObject({
+    field: 'send',
+    message: '`send` names `connection-shopper-shop`, but it ends at `system-shop`, a system of ours: someone outside sends to the app or the component of ours that takes the call, or to another outside system.',
+    fix: 'Give the flow one `send` on a connection from them, to an app or a component of ours or to another outside system.',
+  });
+  // A flow of ours may still call a system of ours as a whole, as before.
+  flowsEach(['PASS'], { 'connection-engine-shop': { from: 'app-engine', to: 'system-shop' }, 'flow-x': { name: 'X', at: 'app-engine', send: 'connection-engine-shop' } });
+});
+
+test('flow: at the shopper, a `send` to a system with a fault of its own, `external: false`, or an id two files hold: that fault alone, and no flow-verb', () => {
+  const to = (more: Files) => ({ ...more, 'connection-shopper-x': { from: 'person-shopper', to: 'system-x' }, 'flow-x': { ...SEND, send: 'connection-shopper-x' } });
+  expect(told(FLOWS(to({ 'systems/system-x.yaml': { name: 'X', external: false } }))).filter((each) => !each.startsWith('flow-unused'))).toEqual(['system-external systems/system-x.yaml']);
+  expect(told(FLOWS(to({ 'systems/system-x.yaml': { name: 'X', external: true }, 'stores/system-x.yaml': { name: 'X', in: 'system-shop', kind: 'database' } }))).filter((each) => each.startsWith('flow-'))).toEqual(['flow-unused flows/flow-x.yaml']);
+});
+
+test('flow: at the shopper with no verb, with a `read` of the voucher table, or with a `send` on the connection from the gateway: flow-verb', () => {
+  const reads = { 'connection-shopper-vouchers': { from: 'person-shopper', to: 'resource-vouchers', access: 'read' } };
+  const { send: _send, ...decides } = SEND;
+  flowsEach(['ERROR: flow-verb'], { 'flow-x': decides }, { ...reads, 'flow-x': { ...decides, read: 'connection-shopper-vouchers' } }, { 'flow-x': { ...SEND, send: 'connection-gateway-engine' } });
+  const said = (flow: Record<string, unknown>, more: Files = {}) => read(FLOWS({ ...more, 'flow-x': flow })).problems.find((problem) => problem.rule === 'flow-verb');
+  expect(said(decides)).toMatchObject({ field: 'at', message: 'The flow is at `person-shopper`, someone outside, and has no verb. Someone outside acts in a flow only by a `send`.' });
+  expect(said({ ...decides, read: 'connection-shopper-vouchers' }, reads)).toMatchObject({ field: 'read', message: 'The flow is at `person-shopper`, someone outside, and holds `read`. Someone outside acts in a flow only by a `send`.' });
+  expect(said({ ...SEND, send: 'connection-gateway-engine' })?.message).toBe('`send` names `connection-gateway-engine`, but it starts at `app-gateway`, not at `person-shopper`.');
+});
+
+test('flow: at the shopper or at the payment service, where every result goes on, or `outcomes` is left out: flow-always-acts, a warning; with `ok` and one result that does not go on: none', () => {
+  const { outcomes: _outcomes, ...one } = SEND;
+  flowsEach(
+    ['WARN: flow-always-acts'],
+    { 'flow-x': one },
+    { 'flow-x': { ...SEND, outcomes: { ok: { name: 'The shopper sends them' }, 'ok-later': { name: 'The shopper sends them a day later' } } } },
+    { ...CALLBACK, 'flow-x': { ...CHARGE, outcomes: { ok: CHARGE.outcomes.ok } } },
+  );
+  flowsEach(['PASS'], { 'flow-x': SEND }, { ...CALLBACK, 'flow-x': { ...CHARGE, outcomes: { ok: CHARGE.outcomes.ok, unheard: CHARGE.outcomes.unheard } } });
+  // A flow of ours with one result is no flow of someone outside: it says nothing.
+  flowsEach(['PASS'], { 'flow-x': { name: 'X', at: 'app-gateway', send: 'connection-gateway-engine' } });
+  expect(read(FLOWS({ 'flow-x': one })).problems.find((problem) => problem.rule === 'flow-always-acts')).toMatchObject({
+    severity: 'warning',
+    file: 'flows/flow-x.yaml',
+    field: 'at',
+    message: 'Every result of the flow goes on, as if `person-shopper` always acted. Someone outside may always not act: not come back, not answer, or give up.',
+    fix: 'Add the result where they do not act, as `never`, and route it in each scenario that names the flow.',
+  });
 });
 
 /** The golden model with a component in the gateway and the engine, one beside it in the gateway, and their connections. */
@@ -228,6 +298,12 @@ test('scenario: that step with no `in`, with `in` an app the component is not in
   scenarioEach(['ERROR: step-host'], SCENARIO({ steps: ['flow-acquire-lease'] }, LEASE), SCENARIO({ steps: [{ flow: 'flow-acquire-lease', in: 'app-gateway' }] }, LEASE), SCENARIO({ steps: [{ flow: 'flow-verify', in: 'app-gateway' }] }));
 });
 
+test('scenario: a step with `in` whose flow is at the shopper: step-host, they act in no app of ours', () => {
+  const m = SCENARIO({ steps: [{ flow: 'flow-send', in: 'app-gateway' }, 'flow-verify'] }, { 'flow-send': SEND });
+  scenarioEach(['ERROR: step-host'], m);
+  expect(read(m).problems.find((problem) => problem.rule === 'step-host')?.message).toBe('At the step `flow-send`, the flow `flow-send` is a flow of someone outside, who acts in no app of ours, so the step names none in `in`.');
+});
+
 test('scenario: no name: scenario-name; `steps: []`, or a step `flow-no-such`: scenario-steps', () => {
   scenarioEach(['ERROR: scenario-name'], { ...goldenModel(), 'scenario-x': { feature: 'feature-pay', steps: ['flow-verify'] } });
   scenarioEach(['ERROR: scenario-steps'], SCENARIO({ steps: [] }), SCENARIO({ steps: ['flow-no-such'] }));
@@ -251,6 +327,22 @@ test('scenario: a trigger with `over` and no `by`; with `by` and `data` and no `
 test('scenario: `over` a connection that ends at a component in two apps, one of them the app of the first step: PASS', () => {
   const codec = { 'component-codec': { name: 'Codec', in: ['app-gateway', 'app-engine'] }, 'connection-shopper-codec': { from: 'person-shopper', to: 'component-codec' } };
   scenarioEach(['PASS'], SCENARIO({ trigger: { name: 'A shopper pays', by: 'person-shopper', over: 'connection-shopper-codec' }, steps: ['flow-verify'] }, codec));
+});
+
+test('scenario: before a first step of the shopper, a trigger that is its sentence alone, or no trigger: PASS', () => {
+  scenarioEach(['PASS'], SCENARIO({ trigger: { name: 'A shopper comes back to pay' }, steps: ['flow-send', 'flow-verify'] }, { 'flow-send': SEND }), SCENARIO({ steps: ['flow-send', 'flow-verify'] }, { 'flow-send': SEND }));
+});
+
+test('scenario: before a first step of the shopper, a trigger with `by`, `over` or `data`: trigger-form, said plainly, once for the trigger', () => {
+  const before = (trigger: Record<string, unknown>) => SCENARIO({ trigger: { name: 'A shopper comes back to pay', ...trigger }, steps: ['flow-send', 'flow-verify'] }, { 'flow-send': SEND });
+  scenarioEach(['ERROR: trigger-form'], before({ by: 'person-shopper' }), before({ over: 'connection-shopper-gateway' }), before({ data: 'data-card' }), before({ by: 'store-db' }));
+  const told = read(before({ by: 'person-shopper', over: 'connection-shopper-gateway' })).problems.filter((problem) => problem.rule === 'trigger-form');
+  expect(told).toHaveLength(1);
+  expect(told[0]).toMatchObject({
+    field: 'trigger',
+    message: 'The first step, `flow-send`, is a flow of someone outside, `person-shopper`: it says who acts and what they send. The trigger is then its sentence alone, and this one names `by` and `over` too.',
+    fix: 'Take `by`, `over` and `data` out of the trigger, and keep its sentence.',
+  });
 });
 
 test('scenario: a first step that names no flow is told as such, and the trigger over a connection is not held against a part nobody knows', () => {

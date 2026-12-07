@@ -38,8 +38,8 @@ import {
   whyWords,
 } from '../src/model/reading.ts';
 import type { Panel, Place, Scene, Words } from '../src/model/reading.ts';
-import { scenarioView, thingsOf, withRows } from '../src/model/view.ts';
-import { changed, goldenModel, read, recipe } from './golden.ts';
+import { litBy, scenarioView, stepLight, thingsOf, withRows } from '../src/model/view.ts';
+import { changed, goldenModel, read, recipe, steps } from './golden.ts';
 import type { Files } from './golden.ts';
 
 /** A model read, its catalogue and the course of one of its scenarios. */
@@ -109,6 +109,44 @@ test('a step says where it acts and what it does in one sentence, verbs joined w
   ]);
   const shared = open(recipe('one-module-in-two-apps.md').records, 'scenario-handle-payment-event');
   expect(textOf(stepWords(shared.c, shared.catalogue, 0))).toBe('Event worker creates in Cart locks.');
+});
+
+test('a step of someone outside says who acts and what they send; the sidebar names it; the drawing lights its line, with the person or the outside system bright at its end; and an outside system that acts in a step has steps that act there', () => {
+  const outside = open(
+    changed((m) => {
+      m['connection-payment-engine'] = { from: 'system-payment', to: 'app-engine', data: 'data-payment' };
+      m['flow-send'] = { name: 'Send the card and the voucher', at: 'person-shopper', send: 'connection-shopper-gateway', outcomes: { ok: { name: 'Sent' }, never: { name: 'Not sent' } } };
+      m['flow-charge'] = { name: 'Call the engine back', at: 'system-payment', send: 'connection-payment-engine', outcomes: { ok: { name: 'Called back' }, never: { name: 'No call back' } } };
+      m['scenario-pay']['trigger'] = { name: 'A shopper comes back to pay' };
+      steps(m).unshift({ flow: 'flow-send', on: { never: 'stopped' } });
+      steps(m).splice(5, 0, { flow: 'flow-charge', on: { never: 'stopped' } });
+    }),
+    'scenario-pay',
+  );
+  const { model, catalogue, c } = outside;
+  expect(model.problems.filter((problem) => problem.severity !== 'info')).toEqual([]);
+  expect(textOf(stepWords(c, catalogue, 0))).toBe('Shopper sends to Gateway.');
+  expect(textOf(stepWords(c, catalogue, 5))).toBe('Payment service sends to Engine.');
+  expect(startWords(catalogue, c.starts[0] as NonNullable<(typeof c.starts)[0]>)).toEqual([]);
+  const { path } = settle(c, { start: 0, taken: ['ok'] });
+  expect(stepRows(c, catalogue, path, standOf(path, { start: 0, taken: ['ok'] })).slice(0, 2)).toMatchObject([
+    { step: 0, name: 'Send the card and the voucher', state: 'reached', result: 'Sent' },
+    { step: 1, name: 'Verify the card', state: 'current' },
+  ]);
+  // On the drawing, at every step of someone outside: the line they send on, and its two ends.
+  const view = scenarioView(model.records, 'scenario-pay');
+  expect(view.boxes.map((box) => box.id)).toEqual(expect.arrayContaining(['person-shopper', 'system-payment']));
+  for (const [flow, who, arrow] of [
+    ['flow-send', 'person-shopper', 'person-shopper->app-gateway'],
+    ['flow-charge', 'system-payment', 'system-payment->app-engine'],
+  ] as const) {
+    expect(stepLight(view, model.records, flow), flow).toBe(arrow);
+    expect(litBy(view, arrow)?.boxes, flow).toContain(who);
+  }
+  // A step at the payment service acts there; the shopper's panel lists the step they act in.
+  const here = scene(outside, { start: 0, taken: ['ok', 'ok', 'ok', 'ok', 'ok'] });
+  expect(said(thingPanel(here, 'system-payment')).steps).toEqual(['Steps that act here', '5 Pay: sends to Payment service', '6 Call the engine back: sends to Engine (current)']);
+  expect(said(thingPanel(here, 'person-shopper')).steps).toEqual(['Steps that act here', '1 Send the card and the voucher: sends to Gateway']);
 });
 
 test('each outcome is a button in file order: its caption, and where it leads, the next step entered, the ending, or the step again; one not offered says what it needs', () => {

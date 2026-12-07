@@ -1,7 +1,7 @@
 # Person
 > Status: `trial` | Folder: `people/` | Out of scope: profiles, conditions
 
-A role of person who uses or operates the software (C4 Person).
+A role of person who uses or operates the software (C4 Person). A person may act in a flow of their own, by one `send` (`flow.md`).
 
 ## Shape
 - **Path:** `people/<id>.yaml`

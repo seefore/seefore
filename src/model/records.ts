@@ -182,13 +182,13 @@ export const SystemSchema = z
   .strictObject({
     name: Name('system-name'),
     description: Description.optional(),
-    external: z.literal(true).meta({ rule: 'system-external', description: '`true` if outside our control; left out for a system of ours.' }).optional(),
+    external: z.literal(true).meta({ rule: 'system-external', description: '`true` if outside our control, and then it may act in a flow of its own, by one `send`; left out for a system of ours, which acts by its apps.' }).optional(),
   })
-  .meta({ description: 'Software seen as one whole, ours or outside (C4 Software System).' });
+  .meta({ description: 'Software seen as one whole, ours or outside (C4 Software System). An outside one may act in a flow of its own.' });
 
 export const PersonSchema = z
   .strictObject({ name: Name('person-name'), description: Description.optional() })
-  .meta({ description: 'A role of person who uses or runs the software (C4 Person).' });
+  .meta({ description: 'A role of person who uses or runs the software (C4 Person). A person may act in a flow of their own, by one `send`.' });
 
 const Technology = refs('tech-ref', 'The ids of the records of technologies/ it is built with, or the protocol it carries.');
 
@@ -281,7 +281,7 @@ export const FlowSchema = z
   .strictObject({
     name: Name('flow-name'),
     description: Description.optional(),
-    at: ref('flow-at', 'The id of the app or the component that acts.'),
+    at: ref('flow-at', 'The id of the app or the component that acts; or of someone outside, a person or a system marked `external: true`, whose flow holds one `send` and nothing else.'),
     send: ref('flow-verb', 'The id of the connection it calls on.').optional(),
     create: verb('The ids of the connections to a store it creates on.'),
     read: verb('The ids of the connections to a store it reads on.'),
@@ -292,14 +292,14 @@ export const FlowSchema = z
       .meta({ rule: 'flow-outcomes', description: 'Each result by its tag; left out, one result `ok`. None may be called `exhausted`: that word is a step\'s way out once its tries are used up.' })
       .optional(),
   })
-  .meta({ description: 'One act of an app or a component, with every result it can have.' });
+  .meta({ description: 'One act of an app, a component or someone outside, with every result it can have.' });
 
 const Trigger = z
   .strictObject({
     name: line('name', SENTENCE_MAX, { rule: 'trigger-form', description: 'The start as one sentence.' }),
-    by: ref('trigger-form', 'The id of the person, app or system that starts it.').optional(),
-    over: ref('trigger-form', 'The id of the connection it comes over.').optional(),
-    data: refs('trigger-form', 'The ids of the Data it brings.').optional(),
+    by: ref('trigger-form', 'The id of the person, app or system that starts it; left out where the first step is a flow of someone outside.').optional(),
+    over: ref('trigger-form', 'The id of the connection it comes over; left out where the first step is a flow of someone outside.').optional(),
+    data: refs('trigger-form', 'The ids of the Data it brings; left out where the first step is a flow of someone outside.').optional(),
   })
   .meta({ rule: 'trigger-form', description: 'What starts a journey: who or what comes, and with what.' });
 
@@ -396,7 +396,7 @@ export const RULE_KEYS: Readonly<Record<RuleKind, Readonly<Record<string, { hold
   state: {
     change: { holds: 'fact', says: 'The fact, as `{<data id>: <group>}`.', needed: true },
     to: { holds: 'tags', says: 'Only changes to these tags of the group.' },
-    at: { holds: 'places', says: 'Only changes that happen here: apps, systems, components, stores, resources or connections. In a store a fact changes only by a write that ends `ok`.' },
+    at: { holds: 'places', says: 'Only changes that happen here: people, apps, systems, components, stores, resources or connections. In a store a fact changes only by a write that ends `ok`.' },
     outside: { holds: 'places', says: 'Or: only changes that happen nowhere here.' },
     after: { holds: 'state', says: 'Only once this state map has held.' },
     must: { holds: 'states', says: 'The demand: a state map that must hold just before the change, or a list of them.' },

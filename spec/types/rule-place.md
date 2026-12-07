@@ -11,7 +11,7 @@ A rule about where a thing may be, and in what state: "X is at P only in state S
 | the same, with `by` | `read`s or `delete`s X there | at an `ok`, before its `set`: the state as it was stored |
 | a connection | acts on it with X | when the step is entered |
 
-- **A thing is at a place when it is the place or is in it** (`01-base.md`, Inside). A flow at a component in several apps is in that component and in the app its step names, not in the other apps; one that no step names may act in any of them.
+- **A thing is at a place when it is the place or is in it** (`01-base.md`, Inside). A flow at a component in several apps is in that component and in the app its step names, not in the other apps; one that no step names may act in any of them. A flow at someone outside is looked at as any other: what it sends arrives where its connection ends.
 - **`outside` is the opposite of `at`:** every place of that kind that is not named, nor inside one. A store added later is outside from the start.
 - **`must` is an allow-list.** `unset`, and a tag added later, are not allowed until listed.
 - **A rule with `never` needs no journey.** Each flow alone breaks it. With no `by`, so does a connection that accepts X, or lists no `data` and so accepts any, and can bring it into the place: one that ends at a part there or starts at one (X can come back that way), or one that can write into a store there. With `by`, only flows are judged: a connection does not say which verb is used on it.
@@ -20,7 +20,7 @@ A rule about where a thing may be, and in what state: "X is at P only in state S
 ```yaml
 kind: place
 data: id | list     # optional: the data-* the rule is about; left out, anything that arrives
-at: id | list       # the place: app-*, system-*, component-*, store-*, resource-* or connection-*
+at: id | list       # the place: app-*, system-*, component-*, store-*, resource-* or connection-*; never a person-*, as nothing is sent to one
 outside: id | list  # or: every place that is none of these, nor inside one; all of one kind of place
 by: enum | list     # optional: only these verbs: send | create | read | update | delete
 must: map | list    # the demand: the state map that must hold on arrival; a list means any of
@@ -30,7 +30,7 @@ never: true         # or: X may not be there at all
 ## Rules (EARS)
 | ID | Sev | Rule | Fix |
 | :--- | :--- | :--- | :--- |
-| `rule-shape` | error | **IF** a rule of place holds neither `at` nor `outside`, or both, or places of two kinds, or a `by` that is no verb, or `must` beside `never`, or neither, **REJECT**. | Name one side, of one kind, and one demand. |
+| `rule-shape` | error | **IF** a rule of place holds neither `at` nor `outside`, or both, or places of two kinds, or a person, or a `by` that is no verb, or `must` beside `never`, or neither, **REJECT**. | Name one side, of one kind, and one demand. |
 | `rules/<id>` | error | **IF** an arrival the rule binds is in a state `must` does not allow, or is forbidden by `never`, **REJECT**, naming the flow, or the connection that accepts X. | Put the missing step before it, mend the flow, or narrow what the connection accepts. |
 
 `state-ref` of `types/data.md` holds for `must`. A rule with `must` looks at the arrivals the walk judged; with `never` it is never `nothing`.
@@ -53,5 +53,6 @@ Given the model of the Golden Cases of `02-run.md`.
 | `data: data-card`, `outside: system-shop`, `must` the card `active`; then without `verify` | `holds`; `broken`: `flow-pay` |
 | `data: data-voucher`, `at: resource-vouchers`, `by: delete`, `must` the voucher `locked`, with a flow after `lock` that `delete`s it there and sets it `released`; then `must` the voucher `released` | `holds` (looked at 1: the state as it was stored); `broken`: that flow |
 | One flow at the engine that `read`s the card from a table of the database and `update`s the voucher, in one transaction: `data: data-card`, `by: update`, `never: true`, `at` the connection of that read or `at: app-engine`; then `by: read` | `holds` (each act is judged by its own verb); `broken`: that flow |
-| `at` beside `outside`; `by: post`; `outside: [store-db, app-engine]` | `not-judged`, `ERROR: rule-shape` |
+| `data: data-payment`, `at: connection-payment-engine`, `by: send`, `never: true`, with a flow of the payment service that sends the payment on that connection to the engine, in no scenario; then with no `by`; then `at: app-engine`, `by: send` | `broken`: that flow (a flow of someone outside is looked at); and the connection; that flow |
+| `at` beside `outside`; `by: post`; `outside: [store-db, app-engine]`; `at: person-shopper` | `not-judged`, `ERROR: rule-shape` |
 | `at: app-no-such`; `must` with a tag the Data does not have | `not-judged`, `ERROR: rule-ref`; `ERROR: state-ref` |

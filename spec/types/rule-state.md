@@ -5,7 +5,7 @@ A rule about how a thing's state may change: "F changes only while S holds", or 
 
 - **A change** is an outcome, of any flow, that gives the fact a tag it does not have. The first set, from `unset`, is a change. Setting the same tag again is none.
 - **`must` is judged just before the change**, so one step cannot grant a state and use it.
-- **`at` and `outside` say where the change happens:** at the flow's part, on the connection of its verb, or by a `create`, `update` or `delete` on a store. With `outside` and `never` the rule says the only place where the fact may change. A write changes a fact in a store only where it carries that fact's Data, and only with a result that is `ok`: a flow that sets a fact and writes only other Data changes it in no store, and neither does a result that is not `ok`, which stored nothing (`flow.md`); what that sets changes at the part and on the connection. A thing is at a place when it is the place or is in it (`01-base.md`, Inside); a list may mix kinds of place.
+- **`at` and `outside` say where the change happens:** at the flow's part, a person or an outside system among them where they act in a flow of their own, on the connection of its verb, or by a `create`, `update` or `delete` on a store. With `outside` and `never` the rule says the only place where the fact may change. A write changes a fact in a store only where it carries that fact's Data, and only with a result that is `ok`: a flow that sets a fact and writes only other Data changes it in no store, and neither does a result that is not `ok`, which stored nothing (`flow.md`); what that sets changes at the part and on the connection. A thing is at a place when it is the place or is in it (`01-base.md`, Inside); a list may mix kinds of place.
 - **`after` is memory.** It is met once its state map has held at some time in the journey, the start included.
 - **A rule with `never` and no `after` needs no journey.** Each flow alone breaks it.
 
@@ -14,7 +14,7 @@ A rule about how a thing's state may change: "F changes only while S holds", or 
 kind: state
 change: map         # required: the fact, as {<data id>: <group>}
 to: tag | list      # optional: only changes to these tags
-at: id | list       # optional: only changes that happen here: app-*, system-*, component-*, store-*, resource-* or connection-*
+at: id | list       # optional: only changes that happen here: person-*, app-*, system-*, component-*, store-*, resource-* or connection-*
 outside: id | list  # optional: only changes that happen nowhere here; never beside `at`
 after: map          # optional: only once this state map has held
 must: map | list    # the demand: the state map that must hold just before; a list means any of
@@ -24,7 +24,7 @@ never: true         # or: such a change may not happen
 ## Rules (EARS)
 | ID | Sev | Rule | Fix |
 | :--- | :--- | :--- | :--- |
-| `rule-shape` | error | **IF** `change` is missing, or is not a map of one Data to one of its groups, or `to` holds a tag that group does not have, or the rule holds `at` beside `outside`, or names there a record that is no place, or holds `must` beside `never`, or neither, **REJECT**. | Name the Data, its group, tags of that group, one side with places, and one demand. |
+| `rule-shape` | error | **IF** `change` is missing, or is not a map of one Data to one of its groups, or `to` holds a tag that group does not have, or the rule holds `at` beside `outside`, or names there a record that is no place and no person, or holds `must` beside `never`, or neither, **REJECT**. | Name the Data, its group, tags of that group, one side with places, and one demand. |
 | `rules/<id>` | error | **IF** a change the rule binds happens while `must` does not hold, or is forbidden by `never`, **REJECT**, naming the flow. | Put the missing step before it, or mend the flow. |
 | `rule-looks-at-nothing` | warn | **WHERE** the rule holds `never` and `after`, **IF** no journey meets `after`, **WARN**. | Mend `after`, or write the scenario. |
 
@@ -51,5 +51,8 @@ Given the model of the Golden Cases of `02-run.md`.
 | One flow `update`s the account table and `create`s a notice in the outbox table, and sets both: `change` the notice, `at` the account table, `never: true`; then `outside` the account table | `holds`; `broken`: that flow (the notice changes in the outbox) |
 | The same flow, where it names only the account as what passes; `change` the notice, `outside` the outbox table, `never: true` | `broken`: that flow (it sets the notice and writes it nowhere) |
 | `change: {data-card: status}`, `to: expired`, `at: app-engine`, `must` the card `active` | `nothing`, `WARN: rule-looks-at-nothing` |
-| `change: data-voucher`; `change: {data-voucher: use}`; `to: shredded`; `at` beside `outside`; `at: person-shopper`; `outside: data-card` | `not-judged`, `ERROR: rule-shape` |
+| `change: {data-payment: status}`, `outside: app-engine`, `never: true`, with a flow of the payment service that sets the payment and sends it to the engine, in no scenario; then `outside: [app-engine, system-payment]` | `broken`: that flow (a change from outside); `holds` |
+| `change: {data-card: status}`, `at: person-shopper`, `never: true`; then with a flow of the shopper that sets the card | `holds`; `broken`: that flow |
+| A first step where the shopper shows the card and it turns `active`: `to: active`, `at: person-shopper`, `must` the card `unset`; `outside: person-shopper`, `never: true`; `at: app-gateway`, the far part, where `verify` sets no card | `holds` (looked at 1); `broken`: `flow-verify`; `nothing`, `WARN: rule-looks-at-nothing` |
+| `change: data-voucher`; `change: {data-voucher: use}`; `to: shredded`; `at` beside `outside`; `at: flow-pay`; `outside: data-card` | `not-judged`, `ERROR: rule-shape` |
 | `change: {data-basket: status}` | `not-judged`, `ERROR: rule-ref` |

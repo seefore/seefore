@@ -32,7 +32,7 @@ One file a kind, each with its shape, its rules and its golden cases.
 | :--- | :--- | :--- |
 | [Feature](types/feature.md) | `features/` | A thing the software does for somebody, under the name its own people use for it. |
 | [Data](types/data.md) | `data/` | A thing a flow carries or changes, with the facts a scenario tracks about it. |
-| [Flow](types/flow.md) | `flows/` | One act of an app or a component, with every result it can have. |
+| [Flow](types/flow.md) | `flows/` | One act of an app, a component or someone outside, with every result it can have. |
 | [Scenario](types/scenario.md) | `scenarios/` | One journey: what starts it, flows in order, each under a condition, and how it ends. |
 
 **What a design is held to:**
