@@ -57,7 +57,20 @@ export type ModelRead = {
   rulings?: Record<string, Ruling>;
   /** Each open change laid over the model, with the records it adds and updates as the check read them there, and what the check says there; a change with an error of its own is not laid. */
   laid?: Laid[];
+  /** How much of the model is held to something, as `spec/04-held.md` counts it; left out while a file does not read, since then it is not known what names what. */
+  held?: Held;
 };
+
+/** Of some things of a model, how many are held to something. */
+export type Count = { held: number; of: number };
+
+/**
+ * How much of a model is held to something: of the endings a route names, those that ask
+ * something; of the flows a scenario names, those that do something; of the connections in use,
+ * those that list their Data; and of the facts a flow sets, those that something asks, with the
+ * others by name, each as `data.group`, sorted.
+ */
+export type Held = { endings: Count; flows: Count; connections: Count; facts: Count & { not: string[] } };
 
 /**
  * One change laid over the model: its id; the records it adds and updates, as the check read them

@@ -5,6 +5,7 @@ import type { ModelAnswer, ModelRead, Problem } from '../model/answer.ts';
 import { fileURLToPath } from 'node:url';
 import { applyChange } from '../model/apply.ts';
 import { ofModel } from '../model/folders.ts';
+import { list as named, quote } from '../model/problem.ts';
 import { guideText } from '../model/guide.ts';
 import { listLines } from '../model/list.ts';
 import { removeRecords } from '../model/remove.ts';
@@ -69,7 +70,7 @@ const VERBS: readonly Verb[] = [
     what: 'Checks the model and lists each problem with its mend',
     options: [
       WORKDIR,
-      ['--json', 'One line of JSON: the problems, how many of each severity, how many journeys end at review, what each walk came to, and the state of each rule'],
+      ['--json', 'One line of JSON: the problems, how many of each severity, how many journeys end at review, what each walk came to, the state of each rule, and how much is held to something'],
       ['--fail-on=<severity>', 'With warning, it ends with 1 on a warning too, not only on an error; error is the default'],
     ],
   },
@@ -589,6 +590,29 @@ function rulesLine(model: ModelRead): string | undefined {
   return `${states.length} ${states.length === 1 ? 'rule' : 'rules'}: ${said.join(', ')}.`;
 }
 
+/**
+ * The line that says how much of the model is held to something, `spec/04-held.md`: each count
+ * that falls short, and the facts that nothing asks, the first three by name. None where every
+ * count is whole, so that a model with no such gap says what it said.
+ */
+export function heldLine(model: ModelRead): string | undefined {
+  const held = model.held;
+  if (held === undefined) return undefined;
+  const said: string[] = [];
+  const short = (count: { held: number; of: number }, what: string) => {
+    if (count.held < count.of) said.push(`${what}: ${count.held} of ${count.of}`);
+  };
+  short(held.endings, 'Endings that ask something');
+  short(held.flows, 'Flows that do something');
+  short(held.connections, 'Connections in use that list their data');
+  if (held.facts.not.length > 0) {
+    const more = held.facts.not.length - 3;
+    const names = more > 0 ? `${held.facts.not.slice(0, 3).map(quote).join(', ')} and ${more} more` : named(held.facts.not);
+    said.push(`Facts that something asks: ${held.facts.held} of ${held.facts.of}; nothing asks ${names}`);
+  }
+  return said.length === 0 ? undefined : `${said.join('. ')}.`;
+}
+
 /** How many journeys of the walks end at `review`, where nothing is decided yet; none where no scenario was walked. */
 function atReview(model: ModelRead): number {
   return Object.values(model.walks ?? {}).reduce((sum, walk) => sum + (walk.endings['review'] ?? 0), 0);
@@ -605,10 +629,10 @@ function check(model: ModelAnswer, json: boolean, failOn: Options['failOn'], io:
   const { errors, warnings, infos } = counts(model);
   const failed = errors > 0 || (failOn === 'warning' && warnings > 0) ? 1 : 0;
   if (json) {
-    const { folder, name, records, problems, walks, rulings } = model;
+    const { folder, name, records, problems, walks, rulings, held } = model;
     // The journeys, and the steps they take through the scenarios entered, are for the page to follow: the check says what each walk came to without them.
     const ended = walks === undefined ? undefined : Object.fromEntries(Object.entries(walks).map(([id, { journeys: _journeys, steps: _steps, ...walk }]) => [id, walk]));
-    io.out(JSON.stringify({ folder, name, records: records.length, errors, warnings, infos, problems, ...(ended !== undefined ? { review: atReview(model), walks: ended } : {}), ...(rulings !== undefined ? { rulings } : {}) }));
+    io.out(JSON.stringify({ folder, name, records: records.length, errors, warnings, infos, problems, ...(ended !== undefined ? { review: atReview(model), walks: ended } : {}), ...(rulings !== undefined ? { rulings } : {}), ...(held !== undefined ? { held } : {}) }));
     return failed;
   }
   for (const problem of model.problems) for (const line of problemLines(problem)) io.out(line);
@@ -629,5 +653,8 @@ function check(model: ModelAnswer, json: boolean, failOn: Options['failOn'], io:
   else if (model.walks === undefined && scenarios > 0) io.out('No scenario is walked while a record has an error.');
   const rules = rulesLine(model);
   if (rules !== undefined) io.out(rules);
+  // A clean check that says nothing of what asks nothing reads as a model that is held throughout.
+  const held = heldLine(model);
+  if (held !== undefined) io.out(held);
   return failed;
 }

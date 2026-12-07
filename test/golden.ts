@@ -35,8 +35,14 @@ export const WALK_RULES: ReadonlySet<string> = new Set(['run-absent', 'run-no-ou
 /** Whether a problem is what the judging of a rule of the team says: its break, `rules/<id>`, or its state. */
 export const judged = (rule: string): boolean => rule.startsWith('rules/') || ['rule-looks-at-nothing', 'rule-debt-paid', 'rule-not-judged'].includes(rule);
 
-/** Whether a problem is of a record's own rules: neither the walk's nor the judging's. */
-const own = (rule: string): boolean => !WALK_RULES.has(rule) && !judged(rule);
+/** What `spec/04-held.md` tells of a model that is held to little: a row of another file does not speak of it. */
+export const HELD_RULES: ReadonlySet<string> = new Set(['ending-asks-nothing', 'flow-does-nothing', 'connection-accepts-any']);
+
+/** Whether a problem is none of what `spec/04-held.md` tells: a test of another rule that lists every problem of a file leaves those out. */
+export const notHeld = (problem: Problem): boolean => !HELD_RULES.has(problem.rule);
+
+/** Whether a problem is of a record's own rules: neither the walk's nor the judging's, nor what is held to little. */
+const own = (rule: string): boolean => !WALK_RULES.has(rule) && !judged(rule) && !HELD_RULES.has(rule);
 
 /**
  * The verdict of a model as a golden row of a record's own rules says it: each rule that is
@@ -50,8 +56,16 @@ export function verdict(files: Files, infos = false, marker: string | null = MAR
 
 /** The verdict of a model as a golden row of `02-run.md` says it: every rule broken, the walk's among them, its information too; `PASS` when nothing is. */
 export function walkVerdict(files: Files): string[] {
-  const said = [...new Set(read(files).problems.filter((problem) => problem.rule !== 'record-unused' && problem.rule !== 'part-alone' && !judged(problem.rule)).map((problem) => `${WORD[problem.severity]}: ${problem.rule}`))].sort();
+  const said = [...new Set(read(files).problems.filter((problem) => problem.rule !== 'record-unused' && problem.rule !== 'part-alone' && !judged(problem.rule) && !HELD_RULES.has(problem.rule)).map((problem) => `${WORD[problem.severity]}: ${problem.rule}`))].sort();
   return said.length === 0 ? ['PASS'] : said;
+}
+
+/** What `spec/04-held.md` tells of a model, each line as `rule record`, a flow, a connection, or an ending as `scenario#ending`; none where it tells nothing. */
+export function heldLines(files: Files): string[] {
+  return read(files)
+    .problems.filter((problem) => HELD_RULES.has(problem.rule))
+    .map((problem) => `${problem.rule} ${problem.rule === 'ending-asks-nothing' ? `${problem.record}#${/`([^`]+)`/.exec(problem.message)?.[1]}` : problem.record}`)
+    .sort();
 }
 
 /** The problems of a model, each as `rule file`, for a row that says where a fault is told. */

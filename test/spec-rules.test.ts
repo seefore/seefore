@@ -6,7 +6,7 @@
 import { expect, test } from 'vitest';
 import type { Problem } from '../src/model/answer.ts';
 import { walk } from '../src/model/walk.ts';
-import { changed, enteringModel, goldenModel, judged, read, recipe, st, steps, unroute, walkVerdict } from './golden.ts';
+import { HELD_RULES, changed, enteringModel, goldenModel, judged, read, recipe, st, steps, unroute, walkVerdict } from './golden.ts';
 import type { Files, Model } from './golden.ts';
 
 const WORD: Record<Problem['severity'], string> = { error: 'ERROR', warning: 'WARN', info: 'INFO' };
@@ -585,7 +585,8 @@ test('a model with no flow of someone outside is judged as it was: rules of plac
     'rule-f': { state: 'broken', looked: 1, breaks: ['flow-pay'], debt: [] },
     'rule-g': { state: 'holds', looked: 2, breaks: [], debt: [] },
   });
-  expect(model.problems.map((problem) => `${problem.severity} ${problem.rule} ${problem.record}`)).toEqual([
+  // What `spec/04-held.md` tells of the model is no part of its judging.
+  expect(model.problems.filter((problem) => !HELD_RULES.has(problem.rule)).map((problem) => `${problem.severity} ${problem.rule} ${problem.record}`)).toEqual([
     'error rules/rule-a connection-engine-payment',
     'warning flow-unused flow-gw',
     'error rules/rule-b flow-gw',

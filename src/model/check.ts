@@ -1,4 +1,4 @@
-import type { Problem, Ruling, Walk } from './answer.ts';
+import type { Held, Problem, Ruling, Walk } from './answer.ts';
 import { layOver, names, partsOf, pathOf } from './change.ts';
 import { EXHAUSTED } from './course.ts';
 import { NOUN, idFits, ofModel } from './folders.ts';
@@ -33,7 +33,7 @@ export type Entry = {
 
 /** The rules whose fault is a warning, and those whose fault is said as information. */
 const WARNINGS = new Set(['connection-via-end', 'connection-dup', 'flow-unused', 'flow-always-acts', 'ending-unused', 'hidden-unused', 'context-many', 'change-rule', 'change-no-effect', 'change-same-key', 'review-many', 'review-thread', 'review-behind', 'ending-unreached', 'step-never-entered', 'rule-looks-at-nothing', 'rule-debt-paid']);
-const INFOS = new Set(['record-unused', 'part-alone', 'scenario-assumes', 'scenario-incomplete', 'rule-not-judged']);
+const INFOS = new Set(['record-unused', 'part-alone', 'scenario-assumes', 'scenario-incomplete', 'rule-not-judged', 'ending-asks-nothing', 'flow-does-nothing', 'connection-accepts-any']);
 
 /** The most context lines a model holds before the check warns. */
 const CONTEXT_MOST = 12;
@@ -120,9 +120,9 @@ const RULE_WORDS: Record<string, string> = { shape: 'a rule of shape', way: 'a r
 /**
  * Holds every rule of `spec/` that a model breaks on its records alone, without the walk of a
  * scenario or the judging of a rule. `allRead` is whether every file read as YAML: only then is it
- * said which records nothing names.
+ * said which records nothing names, and how much of the model is held to something.
  */
-export function checkModel(entries: readonly Entry[], allRead: boolean): Problem[] {
+export function checkModel(entries: readonly Entry[], allRead: boolean): { problems: Problem[]; held?: Held } {
   const model = new Model(entries);
   unique(model);
   for (const entry of entries) {
@@ -176,7 +176,8 @@ export function checkModel(entries: readonly Entry[], allRead: boolean): Problem
   contextLines(model);
   sameKeys(model);
   if (allRead) unused(model);
-  return model.problems;
+  const held = allRead ? heldTo(model) : undefined;
+  return { problems: model.problems, ...(held !== undefined ? { held } : {}) };
 }
 
 /** `id-unique`: two files of one id are each told, and nothing that names the id is faulted. */
@@ -466,15 +467,20 @@ function circle(model: Model, entered: string, home: string): string[] | undefin
   return undefined;
 }
 
-/** `hidden-unused`: a hidden scenario that no scenario that is not hidden enters, straight or through others, is never walked. */
-function unusedHidden(model: Model): void {
+/** The scenarios each scenario's steps enter, but itself; and the scenarios walked: each that is not hidden, and each it enters, straight or through others. */
+function walkedOf(model: Model): { enters: Map<string, string[]>; walked: Set<string> } {
   const scenarios = model.entries.filter((entry) => entry.folder === 'scenarios');
-  // The scenarios each scenario's steps enter, but itself.
   const enters = new Map<string, string[]>();
   for (const entry of scenarios) enters.set(entry.id, [...(enters.get(entry.id) ?? []), ...list_(entry.fields['steps']).map(stepOf).flatMap((step) => (typeof step['scenario'] === 'string' && step['scenario'] !== entry.id ? [step['scenario']] : []))]);
-  // The scenarios walked: each that is not hidden, and each it enters, straight or through others; each looked into once.
+  // Each is looked into once.
   const walked = new Set(scenarios.filter((entry) => entry.fields['hidden'] !== true).map((entry) => entry.id));
   for (const id of walked) for (const entered of enters.get(id) ?? []) walked.add(entered);
+  return { enters, walked };
+}
+
+/** `hidden-unused`: a hidden scenario that no scenario that is not hidden enters, straight or through others, is never walked. */
+function unusedHidden(model: Model): void {
+  const { enters, walked } = walkedOf(model);
   for (const entry of model.sound('scenarios')) {
     if (entry.fields['hidden'] !== true || walked.has(entry.id)) continue;
     // Each scenario that enters it is hidden, and walked by nothing.
@@ -976,6 +982,119 @@ function unused(model: Model): void {
   }
 }
 
+/**
+ * Every fact a value names, as `data.group`: under a Data's id, the keys of a state map, or the
+ * group or groups of a rule's `change`. A group the Data has not is no fact: `state-ref` tells it.
+ */
+function factsIn(model: Model, value: unknown, into: Set<string>): void {
+  if (Array.isArray(value)) for (const item of value) factsIn(model, item, into);
+  else if (isMap(value))
+    for (const [key, inner] of Object.entries(value)) {
+      if (model.kindOf(key) !== 'data') factsIn(model, inner, into);
+      else {
+        const states = model.fields(key)['states'];
+        for (const group of isMap(inner) ? Object.keys(inner) : strings(inner)) if (isMap(states) && Object.hasOwn(states, group)) into.add(`${key}.${group}`);
+      }
+    }
+}
+
+/**
+ * How much of the model is held to something, `spec/04-held.md`, and what is not, said as
+ * information: `ending-asks-nothing`, `flow-does-nothing` and `connection-accepts-any`. Each count
+ * falls short by the lines told of it, so a person finds what a count names. A fact is no record,
+ * and has no line: the count names the facts that nothing asks. What names, routes, uses and asks
+ * is read from every file; what is told and counted is of the records whose form is sound. What
+ * another rule tells to go takes no part: a hidden scenario that nothing enters, an ending that
+ * no route names and a flow that no scenario names are in no journey.
+ */
+function heldTo(model: Model): Held {
+  const held: Held = { endings: { held: 0, of: 0 }, flows: { held: 0, of: 0 }, connections: { held: 0, of: 0 }, facts: { held: 0, of: 0, not: [] } };
+  // The flows the steps name, and those of which a step routes a result elsewhere than on to the next step; the connections in use; and the facts that something asks.
+  const named = new Set<unknown>();
+  const routed = new Set<unknown>();
+  const used = new Set<string>();
+  const asked = new Set<string>();
+  const { walked } = walkedOf(model);
+  for (const entry of model.entries.filter((each) => each.folder === 'scenarios')) {
+    // A hidden scenario that nothing enters is told so, `hidden-unused`: nothing walks it.
+    if (!walked.has(entry.id)) continue;
+    const s = entry.fields;
+    const steps = list_(s['steps']).map(stepOf);
+    for (const step of steps) {
+      named.add(step['flow']);
+      if (Object.values(isMap(step['on']) ? step['on'] : {}).some((target) => target !== 'next')) routed.add(step['flow']);
+      factsIn(model, step['when'], asked);
+    }
+    if (s['hidden'] !== true) for (const trigger of list_(s['trigger'])) if (isMap(trigger) && typeof trigger['over'] === 'string') used.add(trigger['over']);
+    const ends = isMap(s['ends']) ? s['ends'] : {};
+    const reached = new Set(steps.flatMap((step) => Object.values(isMap(step['on']) ? step['on'] : {})));
+    for (const [id, ending] of Object.entries(ends)) {
+      // An ending that no route names is told so, `ending-unused`: no journey ends there, so what it requires asks nothing.
+      if (!isMap(ending) || !reached.has(id)) continue;
+      factsIn(model, ending['require'], asked);
+      // `unchanged` asks every fact of the Data it names.
+      for (const data of strings(ending['unchanged'])) for (const group of Object.keys(isMap(model.fields(data)['states']) ? (model.fields(data)['states'] as object) : {})) asked.add(`${data}.${group}`);
+      if (!entry.sound) continue;
+      held.endings.of++;
+      if (ending['require'] !== undefined || ending['unchanged'] !== undefined) held.endings.held++;
+      else
+        model.fault(
+          'ending-asks-nothing',
+          entry,
+          `ends.${id}`,
+          `The ending ${quote(id)} asks nothing: it has neither \`require\` nor \`unchanged\`, so any journey may end there.`,
+          'Say in `require` what must hold there, or in `unchanged` what must be as it was at the start: `seefore guide refused-and-nothing-changed` shows both. None, where its sentence says "either of two": one state map cannot.',
+        );
+    }
+  }
+  for (const entry of model.entries.filter((each) => each.folder === 'rules')) {
+    const { name: _name, description: _description, ...rest } = entry.fields;
+    factsIn(model, rest, asked);
+  }
+  const set = new Set<string>();
+  for (const entry of model.entries.filter((each) => each.folder === 'flows')) {
+    // A flow that no scenario names is told so, `flow-unused`: it is never walked.
+    if (!named.has(entry.id)) continue;
+    const f = entry.fields;
+    const acts = actsOf(model, f);
+    for (const act of acts) used.add(act.connection);
+    const outcomes = isMap(f['outcomes']) ? Object.values(f['outcomes']).filter(isMap) : [];
+    for (const outcome of outcomes) factsIn(model, outcome['when'], asked);
+    if (!entry.sound) continue;
+    for (const outcome of outcomes) factsIn(model, outcome['set'], set);
+    // A flow of someone outside with no verb is an error of its own.
+    if (outsider(model, f['at'])) continue;
+    held.flows.of++;
+    const idle = acts.length === 0 && outcomes.every((outcome) => outcome['when'] === undefined && outcome['set'] === undefined) && outcomesOf(f).every(goesOn) && !routed.has(entry.id);
+    if (!idle) held.flows.held++;
+    else
+      model.fault(
+        'flow-does-nothing',
+        entry,
+        undefined,
+        `The flow ${quote(entry.id)} does nothing: it has no verb, no result of it sets or tests a fact, and each step that names it goes on. No journey differs for it.`,
+        'Give it its verb, or the fact it sets. Where it is an answer, take the step out: an answer is the outcome of the call, and `seefore guide telling-the-caller` shows what a caller learns.',
+      );
+  }
+  for (const id of [...used].sort()) {
+    const entry = model.one(id);
+    if (entry === undefined || entry.folder !== 'connections' || !entry.sound) continue;
+    held.connections.of++;
+    if (entry.fields['data'] !== undefined) held.connections.held++;
+    else
+      model.fault(
+        'connection-accepts-any',
+        entry,
+        undefined,
+        `${quote(id)} is in use and lists no \`data\`: it accepts any Data.`,
+        'List in `data` what it carries. A flow or a trigger that names another Data on it is then refused, and a rule has a list to go by.',
+      );
+  }
+  held.facts.of = set.size;
+  held.facts.not = [...set].filter((fact) => !asked.has(fact)).sort();
+  held.facts.held = set.size - held.facts.not.length;
+  return held;
+}
 
 /** The folders whose errors leave the scenarios walked and the rules judged: a rule, a context line, a change and a review are no part of the walk. */
 const APART = new Set(['rules', 'context', 'changes', 'reviews']);

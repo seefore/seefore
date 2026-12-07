@@ -121,7 +121,7 @@ test('every verb finds the model: the folder given, else this folder, else archi
   expect(findModel(architecture)).toBe(architecture);
   expect(readOptions(['check'], folder)).toHaveProperty('workdir', architecture);
   expect(await runIn(folder, ['check'])).toEqual({ code: 0, out: ['0 records read. No problem.'], err: [] });
-  expect(await runIn(folder, ['check', '--json'])).toEqual({ code: 0, out: [JSON.stringify({ folder: 'architecture', name: 'Shop', records: 0, errors: 0, warnings: 0, infos: 0, problems: [], review: 0, walks: {}, rulings: {} })], err: [] });
+  expect(await runIn(folder, ['check', '--json'])).toEqual({ code: 0, out: [JSON.stringify({ folder: 'architecture', name: 'Shop', records: 0, errors: 0, warnings: 0, infos: 0, problems: [], review: 0, walks: {}, rulings: {}, held: { endings: { held: 0, of: 0 }, flows: { held: 0, of: 0 }, connections: { held: 0, of: 0 }, facts: { held: 0, of: 0, not: [] } } })], err: [] });
   // A record and its fault, with how many there are of each kind.
   await mkdir(join(architecture, 'systems'));
   await writeFile(join(architecture, 'systems/system-shop.yaml'), 'name: Shop\n');
@@ -145,17 +145,19 @@ test('every verb finds the model: the folder given, else this folder, else archi
   await mkdir(join(architecture, 'scenarios'));
   await writeFile(join(architecture, 'scenarios/scenario-order.yaml'), 'name: Order\nfeature: feature-ordering\nsteps: [flow-take]\n');
   // Its journey runs past its one step to `review`: the check says so beside the scenarios walked, since "No problem" leaves that unsaid.
-  expect((await runIn(folder, ['check'])).out.slice(-2)).toEqual(['6 records read. No problem. 3 for information.', '1 scenario walked. 1 journey ends at `review`: nothing is decided there yet.']);
-  expect(JSON.parse((await runIn(folder, ['check', '--json'])).out[0] as string)).toMatchObject({ review: 1, walks: { 'scenario-order': { endings: { review: 1 } } } });
+  // Its one step does nothing, and the last line says so: a count that falls short is said, and no other.
+  expect((await runIn(folder, ['check'])).out.slice(-3)).toEqual(['6 records read. No problem. 4 for information.', '1 scenario walked. 1 journey ends at `review`: nothing is decided there yet.', 'Flows that do something: 0 of 1.']);
+  expect(JSON.parse((await runIn(folder, ['check', '--json'])).out[0] as string)).toMatchObject({ review: 1, walks: { 'scenario-order': { endings: { review: 1 } } }, held: { endings: { held: 0, of: 0 }, flows: { held: 0, of: 1 }, connections: { held: 0, of: 0 }, facts: { held: 0, of: 0, not: [] } } });
   await writeFile(join(architecture, 'scenarios/scenario-order.yaml'), 'name: Order\nfeature: feature-ordering\nsteps: [{flow: flow-take, on: {ok: taken}}]\nends: {taken: {name: Taken.}}\n');
-  expect((await runIn(folder, ['check'])).out.slice(-2)).toEqual(['6 records read. No problem. 2 for information.', '1 scenario walked.']);
+  // Routed to an ending, the step ends the journey, and does something; the ending asks nothing.
+  expect((await runIn(folder, ['check'])).out.slice(-3)).toEqual(['6 records read. No problem. 3 for information.', '1 scenario walked.', 'Endings that ask something: 0 of 1.']);
   await writeFile(join(architecture, 'scenarios/scenario-order.yaml'), 'name: Order\nfeature: feature-ordering\nsteps: [flow-take]\n');
   // Each rule of the team is judged, and the check says what the rules came to.
   await mkdir(join(architecture, 'rules'));
   await writeFile(join(architecture, 'rules/rule-api-in-the-shop.yaml'), 'kind: shape\nname: Every app is in the shop\neach: {kind: apps}\nmust: {within: system-shop}\n');
   await writeFile(join(architecture, 'rules/rule-no-queue.yaml'), 'kind: shape\nname: Every queue is in the shop\neach: {kind: queue}\nmust: {within: system-shop}\n');
   const judged = await runIn(folder, ['check']);
-  expect(judged.out.slice(-3)).toEqual(['8 records read. 0 errors, 1 warning. 3 for information.', '1 scenario walked. 1 journey ends at `review`: nothing is decided there yet.', '2 rules: 1 holds, 1 looks at nothing.']);
+  expect(judged.out.slice(-4)).toEqual(['8 records read. 0 errors, 1 warning. 4 for information.', '1 scenario walked. 1 journey ends at `review`: nothing is decided there yet.', '2 rules: 1 holds, 1 looks at nothing.', 'Flows that do something: 0 of 1.']);
   expect(judged.out).toContain('rules/rule-no-queue.yaml:1:1: warning: The rule `rule-no-queue`, “Every queue is in the shop” looks at nothing: as written it cannot break.');
   // A scenario too large to walk is told so, and the check says how many it walked.
   const flags = Array.from({ length: 14 }, (_, index) => `flag-${index}: [raised, lowered]`);
@@ -165,18 +167,18 @@ test('every verb finds the model: the folder given, else this folder, else archi
   const large = await runIn(folder, ['check']);
   expect(large.code).toBe(1);
   expect(large.out).toContain('scenarios/scenario-many.yaml:4:3: error: The scenario has more than 10 000 configurations in its starting cases alone: each combination of the tags `init` lists is one. It is not walked.');
-  expect(large.out.slice(-2)).toEqual(['1 of 2 scenarios walked. 1 journey ends at `review`: nothing is decided there yet.', '2 rules: 1 holds, 1 looks at nothing.']);
+  expect(large.out.slice(-3)).toEqual(['1 of 2 scenarios walked. 1 journey ends at `review`: nothing is decided there yet.', '2 rules: 1 holds, 1 looks at nothing.', 'Flows that do something: 0 of 1.']);
   await rm(join(architecture, 'scenarios/scenario-many.yaml'));
   await rm(join(architecture, 'data'), { recursive: true });
   // A hidden scenario is walked inside the scenario that enters it, not by itself: it is not counted among those walked.
   await writeFile(join(architecture, 'scenarios/scenario-take.yaml'), 'name: Take\nhidden: true\nsteps: [{flow: flow-take, on: {ok: taken}}]\nends: {taken: {name: Taken.}}\n');
   await writeFile(join(architecture, 'scenarios/scenario-order.yaml'), 'name: Order\nfeature: feature-ordering\nsteps: [{scenario: scenario-take, on: {taken: done}}]\nends: {done: {name: Done.}}\n');
-  expect((await runIn(folder, ['check'])).out.slice(-2)).toEqual(['1 scenario walked.', '2 rules: 1 holds, 1 looks at nothing.']);
+  expect((await runIn(folder, ['check'])).out.slice(-3)).toEqual(['1 scenario walked.', '2 rules: 1 holds, 1 looks at nothing.', 'Endings that ask something: 0 of 2.']);
   expect(JSON.parse((await runIn(folder, ['check', '--json'])).out[0] as string).walks).toEqual({ 'scenario-order': { endings: { done: 1 }, review: [], broken: [] } });
   await rm(join(architecture, 'scenarios/scenario-take.yaml'));
   await writeFile(join(architecture, 'scenarios/scenario-order.yaml'), 'name: Order\nfeature: feature-ordering\nsteps: [flow-take]\n');
   await writeFile(join(architecture, 'apps/app-api.yaml'), 'name: API\nin: system-shop\n');
-  expect((await runIn(folder, ['check'])).out.slice(-2)).toEqual(['No scenario is walked while a record has an error.', '2 rules: 2 not judged.']);
+  expect((await runIn(folder, ['check'])).out.slice(-3)).toEqual(['No scenario is walked while a record has an error.', '2 rules: 2 not judged.', 'Flows that do something: 0 of 1.']);
   await rm(folder, { recursive: true, force: true });
 });
 
@@ -193,8 +195,8 @@ test('--help says the verbs, a line each, and the options of one', async () => {
   expect(check.code).toBe(0);
   expect(check.out[0]).toBe('seefore check [--workdir=<dir>] [--json] [--fail-on=<severity>]');
   expect(check.out.filter((line) => line.startsWith('  ')).map((line) => line.trim().split(' ')[0])).toEqual(['--workdir=<dir>', '--json', '--fail-on=<severity>']);
-  // What `--json` gives: the problems, the counts, how many journeys end at `review` (its key `review`, there whenever the walks are), the walks and the rulings.
-  expect(check.out.find((line) => line.trim().startsWith('--json'))).toMatch(/the problems, how many of each severity, how many journeys end at review, what each walk came to, and the state of each rule$/);
+  // What `--json` gives: the problems, the counts, how many journeys end at `review` (its key `review`, there whenever the walks are), the walks, the rulings, and how much is held to something (its key `held`).
+  expect(check.out.find((line) => line.trim().startsWith('--json'))).toMatch(/the problems, how many of each severity, how many journeys end at review, what each walk came to, the state of each rule, and how much is held to something$/);
   expect(check.out.find((line) => line.trim().startsWith('--fail-on'))).toMatch(/With warning, it ends with 1 on a warning too, not only on an error; error is the default$/);
   expect(await runIn('/here', ['check', '-h'])).toEqual(check);
   const guide = await runIn('/here', ['guide', '--help']);
@@ -326,7 +328,7 @@ test('init with no name, or a name the marker refuses, says so in one line and w
 test('a name YAML would misread is written in quotes, and reads back as it was given', async () => {
   for (const name of ['Shop', 'Corner shop', "Ann's shop", 'true', '1.0', 'null', 'Shop: the back office', 'Shop # two', '#1 shop', '- shop', '"Shop"', "'Shop'", '@shop', '`shop`', '[shop]', '{shop}', 'shop!', '!shop', '&shop', '*shop', '% shop', 'Shop\\n', 'Café']) {
     const text = markerText(name);
-    expect(readModel([{ path: 'seefore.yaml', text }]), text).toEqual({ name, records: [], problems: [], rulings: {}, laid: [], walks: {} });
+    expect(readModel([{ path: 'seefore.yaml', text }]), text).toEqual({ name, records: [], problems: [], rulings: {}, laid: [], walks: {}, held: { endings: { held: 0, of: 0 }, flows: { held: 0, of: 0 }, connections: { held: 0, of: 0 }, facts: { held: 0, of: 0, not: [] } } });
   }
   expect(markerText('Corner shop')).toBe('format: 2\nname: Corner shop\n');
   expect(markerText('true')).toBe('format: 2\nname: "true"\n');

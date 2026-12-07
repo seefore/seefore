@@ -69,7 +69,8 @@ const error = (asked: ListAsked): string => {
 const markOf = (id: string) => changeMark(parse(changeText[id] as string));
 
 test('the model is as the tests take it: only the broken change is faulted, and every other is laid', () => {
-  expect(model.problems.map((problem) => `${problem.file} ${problem.rule}`)).toEqual(['changes/change-broken.yaml change-no-record']);
+  // What is said for information is no fault: an order with no states gives its ending nothing to ask, and the connection to the store lists no Data.
+  expect(model.problems.filter((problem) => problem.severity !== 'info').map((problem) => `${problem.file} ${problem.rule}`)).toEqual(['changes/change-broken.yaml change-no-record']);
   expect(model.laid?.map((laid) => laid.change)).toEqual(['change-done', 'change-fixing', 'change-ledger', 'change-waiting']);
 });
 

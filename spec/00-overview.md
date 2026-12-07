@@ -9,6 +9,7 @@ A compact, YAML-backed C4 architecture workbench for humans and AI agents. A mod
 | [`01-base.md`](01-base.md) | The root file `seefore.yaml`, the folders of a model, the types every record shares, and what is inside what. |
 | [`02-run.md`](02-run.md) | How a scenario is walked, what the walk reports, and where the rules are judged in it. |
 | [`03-enter.md`](03-enter.md) | A step that enters another scenario, how the walk goes in and comes back, and a scenario that is only entered. |
+| [`04-held.md`](04-held.md) | How much of a model is held to something: what asks nothing, told for information, and what the check counts. |
 
 ## The records
 One file a kind, each with its shape, its rules and its golden cases.

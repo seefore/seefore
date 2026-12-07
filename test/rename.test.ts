@@ -49,7 +49,7 @@ const SHOP: SourceFile[] = [
   file('components/component-checkout', 'name: Checkout\nin: [app-api, app-web]\n'),
   file('stores/store-db', 'name: Database\nin: system-shop\nkind: database\ntechnology: tech-go\n'),
   file('resources/resource-orders', 'name: Orders\nin: store-db\nkind: table\n'),
-  file('connections/connection-customer-web', 'from: person-customer\nto: app-web\n'),
+  file('connections/connection-customer-web', 'from: person-customer\nto: app-web\ndata: [data-order]\n'),
   file('connections/connection-web-api', 'from: app-web\nto: app-api\ndata: [data-order]\n'),
   file('connections/connection-checkout-orders', 'from: component-checkout\nto: resource-orders\naccess: read-write\ndata: data-order\n'),
   file('connections/connection-api-bank', 'from: app-api\nto: system-bank\nvia: [app-web]\ntechnology: [tech-go]\ndata: [data-order]\n'),

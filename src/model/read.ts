@@ -86,7 +86,8 @@ function readAll(files: readonly SourceFile[]): { model: ModelRead; compared: ()
 
   const cache: Cache = new Map();
   const { entries, problems, allRead } = readEntries(files, marked.problems, cache);
-  problems.push(...checkModel(entries, allRead));
+  const checked = checkModel(entries, allRead);
+  problems.push(...checked.problems);
   const walked = walkAndJudge(entries, problems);
   problems.push(...walked.problems);
   const before = [...problems];
@@ -96,7 +97,7 @@ function readAll(files: readonly SourceFile[]): { model: ModelRead; compared: ()
   const changes = layChanges(files, entries, before, compared, cache);
   problems.push(...changes.problems);
   const records: ModelRecord[] = entries.filter((entry) => entry.sound).map(({ folder, id, file, fields }) => ({ kind: folder, id, file, fields }));
-  return { model: { ...named, records, problems: problems.sort(compareProblems), ...(walked.walks !== undefined ? { walks: walked.walks } : {}), rulings: walked.rulings, laid: changes.laid }, compared };
+  return { model: { ...named, records, problems: problems.sort(compareProblems), ...(walked.walks !== undefined ? { walks: walked.walks } : {}), rulings: walked.rulings, laid: changes.laid, ...(checked.held !== undefined ? { held: checked.held } : {}) }, compared };
 }
 
 /**
@@ -241,7 +242,7 @@ function layChanges(files: readonly SourceFile[], entries: readonly Entry[], pro
  */
 function readLaid(files: readonly SourceFile[], cache: Cache): { records: ModelRecord[]; problems: Problem[]; walks: Record<string, Walk>; rulings: Record<string, Ruling> } {
   const { entries, problems, allRead } = readEntries(files, [], cache);
-  problems.push(...checkModel(entries, allRead));
+  problems.push(...checkModel(entries, allRead).problems);
   const walked = walkAndJudge(entries, problems, true);
   problems.push(...walked.problems);
   return { records: entries.filter((entry) => entry.sound).map(({ folder, id, file, fields }) => ({ kind: folder, id, file, fields })), problems: problems.sort(compareProblems), walks: walked.walks ?? {}, rulings: walked.rulings };

@@ -33,7 +33,7 @@ test('/api/model answers with the name, the records and the problems, read anew 
   const address = await serve(folder);
   const get = async (): Promise<ModelAnswer> => (await fetch(`${address}/api/model`)).json() as Promise<ModelAnswer>;
 
-  expect(await get()).toEqual({ folder: basename(folder), name: 'Shop', records: [], problems: [], walks: {}, rulings: {}, laid: [] });
+  expect(await get()).toEqual({ folder: basename(folder), name: 'Shop', records: [], problems: [], walks: {}, rulings: {}, laid: [], held: { endings: { held: 0, of: 0 }, flows: { held: 0, of: 0 }, connections: { held: 0, of: 0 }, facts: { held: 0, of: 0, not: [] } } });
   await writeFile(join(folder, 'seefore.yaml'), 'format: 2\nname: Corner shop\n');
   expect(await get()).toMatchObject({ name: 'Corner shop', problems: [] });
   await writeFile(join(folder, 'seefore.yaml'), 'format: 2\nname: Shop # a note\n');

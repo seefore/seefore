@@ -211,7 +211,7 @@ expect:
 ```
 
 - **The first scenario is complete,** and every way out leaves the voucher burned, free, or with a person.
-- **The second scenario raises nothing by itself,** because its endings ask for nothing. The rule of end catches it: three of its results end with the voucher still locked.
+- **The second scenario raises no error by itself,** because its endings ask for nothing: the check says that much, for information. The rule of end catches it: three of its results end with the voucher still locked.
 
 ## What it cannot show
 
