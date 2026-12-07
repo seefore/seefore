@@ -19,5 +19,5 @@
     "name"
   ],
   "additionalProperties": false,
-  "description": "A role of person who uses or runs the software (C4 Person)."
+  "description": "A role of person who uses or runs the software (C4 Person). A person may act in a flow of their own, by one `send`."
 }

@@ -78,6 +78,27 @@ function models(): [string, Files][] {
       st(m, 'flow-pay').on = { declined: 'retry', exhausted: 'next' };
       m['rule-burn'] = { kind: 'state', name: 'A voucher is burned only while locked', change: { 'data-voucher': 'status' }, to: 'burned', must: { 'data-voucher': { status: 'locked' } } };
     })],
+    // Someone outside acts first, and the walk asks no place of them: the shopper sends the card and the voucher, and may not come back; a rule of state looks at the change they make.
+    ['a first step of someone outside, under a trigger that is its sentence alone', changed((m) => {
+      m['flow-send'] = { name: 'Send the card and the voucher', at: 'person-shopper', send: 'connection-shopper-gateway', outcomes: { ok: { name: 'Sent', set: { 'data-card': { status: 'active' } } }, never: { name: 'Not sent' } } };
+      m['scenario-pay']['trigger'] = { name: 'A shopper comes back to pay' };
+      steps(m).unshift({ flow: 'flow-send', on: { never: 'stopped' } });
+      m['rule-shopper'] = { kind: 'state', name: 'The card turns active at the shopper only from nothing', change: { 'data-card': 'status' }, at: 'person-shopper', must: { 'data-card': { status: 'unset' } } };
+    })],
+    // What only someone outside had, and did not send, is with them alone: on the way of `never` the gateway uses a card it never got.
+    ['a first step of someone outside who may not act, and a journey that goes on all the same', changed((m) => {
+      m['flow-send'] = { name: 'Send the card and the voucher', at: 'person-shopper', send: 'connection-shopper-gateway', outcomes: { ok: { name: 'Sent' }, never: { name: 'Not sent' } } };
+      m['scenario-pay']['trigger'] = { name: 'A shopper comes back to pay' };
+      steps(m).unshift({ flow: 'flow-send', on: { never: 'next' } });
+    })],
+    // An outside system calls back, under a `when` on a Data it does not have; a lost call back is tried again, and the tries may run out.
+    ['a step of an outside system that calls back, tried again when the call back is lost', changed((m) => {
+      m['connection-payment-gateway'] = { from: 'system-payment', to: 'app-gateway', data: 'data-payment' };
+      m['flow-charge'] = { name: 'Charge and call back', at: 'system-payment', send: 'connection-payment-gateway', outcomes: { ok: { name: 'Called back' }, unheard: { name: 'Call back lost' } } };
+      m['flow-note'] = { name: 'Note the payment', at: 'app-gateway' };
+      steps(m).splice(4, 0, { flow: 'flow-charge', when: { 'data-card': { status: 'active' } }, on: { unheard: 'retry', exhausted: 'stopped' } }, { flow: 'flow-note', when: { 'data-payment': { status: 'approved' } } });
+      m['rule-outside'] = { kind: 'state', name: 'The payment changes only at the engine', change: { 'data-payment': 'status' }, outside: 'app-engine', never: true };
+    })],
     // A walk cut by `run-absent` keeps back a rule that found no break, and the walk still tracks the facts it names; a rule with a fault of its form is walked with none.
     ['a cut walk, a rule kept back, and a rule with a fault', changed((m) => {
       steps(m).splice(1, 1);

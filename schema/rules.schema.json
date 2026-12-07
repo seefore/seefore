@@ -435,7 +435,7 @@
               }
             }
           ],
-          "description": "Only changes that happen here: apps, systems, components, stores, resources or connections. In a store a fact changes only by a write that ends `ok`."
+          "description": "Only changes that happen here: people, apps, systems, components, stores, resources or connections. In a store a fact changes only by a write that ends `ok`."
         },
         "outside": {
           "anyOf": [

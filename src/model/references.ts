@@ -18,8 +18,8 @@ const isMap = (value: unknown): value is Record<string, unknown> => typeof value
 
 const THINGS = ['people', 'systems', 'apps', 'components', 'stores', 'resources'] as const;
 const ACTORS = ['people', 'systems', 'apps', 'stores', 'components'] as const;
-/** What a rule of place or of state may look at, or past. */
-const PLACES = ['apps', 'systems', 'components', 'stores', 'resources', 'connections'] as const;
+/** What a rule of place or of state may look at, or past: a person only a rule of state, where they act in a flow of their own. */
+const PLACES = ['people', 'apps', 'systems', 'components', 'stores', 'resources', 'connections'] as const;
 /** What the `debt` of a rule may name, of any kind: the check holds which of them fits the kind. */
 const DEBT = [...THINGS, 'connections', 'flows', 'scenarios'] as const;
 /** What a line of context may be about. */
@@ -89,7 +89,7 @@ export function referencesOf(folder: string, fields: Readonly<Record<string, unk
       at('data', ['data']);
       break;
     case 'flows': {
-      at('at', ['apps', 'components']);
+      at('at', ['apps', 'components', 'people', 'systems']);
       for (const verb of ['send', 'create', 'read', 'update', 'delete']) at(verb, ['connections']);
       at('data', ['data']);
       if (isMap(fields.outcomes))

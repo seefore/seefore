@@ -6,7 +6,7 @@ import { canonical, changeMark } from './mark.ts';
 import { START, capital, error, info, list, nearest, quote, warning } from './problem.ts';
 import type { Position } from './problem.ts';
 import { VERBS } from './records.ts';
-import { judge } from './judge.ts';
+import { goesOn, judge } from './judge.ts';
 import type { Noted } from './judge.ts';
 import { walk } from './walk.ts';
 
@@ -30,7 +30,7 @@ export type Entry = {
 };
 
 /** The rules whose fault is a warning, and those whose fault is said as information. */
-const WARNINGS = new Set(['connection-via-end', 'connection-dup', 'flow-unused', 'ending-unused', 'context-many', 'change-rule', 'change-no-effect', 'change-same-key', 'review-many', 'review-thread', 'review-behind', 'ending-unreached', 'step-never-entered', 'rule-looks-at-nothing', 'rule-debt-paid']);
+const WARNINGS = new Set(['connection-via-end', 'connection-dup', 'flow-unused', 'flow-always-acts', 'ending-unused', 'context-many', 'change-rule', 'change-no-effect', 'change-same-key', 'review-many', 'review-thread', 'review-behind', 'ending-unreached', 'step-never-entered', 'rule-looks-at-nothing', 'rule-debt-paid']);
 const INFOS = new Set(['record-unused', 'part-alone', 'scenario-assumes', 'scenario-incomplete', 'rule-not-judged']);
 
 /** The most context lines a model holds before the check warns. */
@@ -233,6 +233,12 @@ function appsOf(model: Model, id: unknown): string[] {
   return [];
 }
 
+/** Whether an id names someone outside, who may act in a flow of their own: a person, or a system marked `external: true`. */
+function outsider(model: Model, id: unknown): boolean {
+  const kind = model.kindOf(id);
+  return kind === 'people' || (kind === 'systems' && model.fields(id)['external'] === true);
+}
+
 /** Whether a connection's end is at a part: the part itself, an app it is in, or a component of such an app. `host` is the app a shared component runs in. */
 function endAt(model: Model, end: unknown, part: unknown, host?: string): boolean {
   const mine = host !== undefined ? [host] : appsOf(model, part);
@@ -331,11 +337,27 @@ function storeOf(model: Model, id: unknown): unknown {
 
 function flow(model: Model, entry: Entry): void {
   const f = entry.fields;
-  refer(model, entry, 'at', ['apps', 'components'], 'flow-at', 'Name in `at` the app or the component of ours that acts.');
+  // The one who acts: an app or a component of ours, or someone outside, a person or a system marked `external: true`.
+  const atFix = 'Name in `at` the app or the component of ours that acts, or the person or the outside system that acts in a flow of their own.';
+  refer(model, entry, 'at', ['apps', 'components', 'people', 'systems'], 'flow-at', atFix);
+  if (model.kindOf(f['at']) === 'systems' && !model.twice(f['at']) && !model.faulty(f['at']) && !outsider(model, f['at']))
+    model.fault('flow-at', entry, 'at', `\`at\` names ${quote(String(f['at']))}, a system of ours: a flow of ours acts at the app or the component that does it, and only a system marked \`external: true\` acts as a whole.`, atFix);
+  const outside = !model.twice(f['at']) && !model.faulty(f['at']) && outsider(model, f['at']);
   const acts = actsOf(model, f);
-  const verbFix = 'Keep one `send`, or store verbs of one transaction, on connections from this part: `send` to a part in one app, the others to one store with the access they need.';
+  const outsideFix = 'Give the flow one `send` on a connection from them, to an app or a component of ours or to another outside system.';
+  const verbFix = outside ? outsideFix : 'Keep one `send`, or store verbs of one transaction, on connections from this part: `send` to a part in one app, the others to one store with the access they need.';
   const stores = new Set(acts.filter((act) => act.fields !== undefined).map((act) => storeOf(model, act.fields?.['to'])));
-  if (acts.length > 1 && acts.some((act) => act.verb === 'send')) model.fault('flow-verb', entry, 'send', 'The flow holds a `send` beside another verb. A flow is one act: a call, or store verbs that commit together.', verbFix);
+  // Someone outside acts in a flow by a `send` alone: what they keep and what they decide inside is not seen.
+  const kept = acts.find((act) => act.verb !== 'send');
+  if (outside && (acts.length === 0 || kept !== undefined))
+    model.fault(
+      'flow-verb',
+      entry,
+      kept?.verb ?? 'at',
+      `The flow is at ${quote(String(f['at']))}, someone outside, and ${kept === undefined ? 'has no verb' : `holds \`${kept.verb}\``}. Someone outside acts in a flow only by a \`send\`.`,
+      outsideFix,
+    );
+  else if (acts.length > 1 && acts.some((act) => act.verb === 'send')) model.fault('flow-verb', entry, 'send', 'The flow holds a `send` beside another verb. A flow is one act: a call, or store verbs that commit together.', verbFix);
   else if (acts.length > 1 && stores.size > 1) model.fault('flow-verb', entry, undefined, `The store verbs of the flow end in more than one store: ${list([...stores].map(String))}. Store verbs commit together in one store.`, verbFix);
   else {
     for (const act of acts) {
@@ -347,13 +369,15 @@ function flow(model: Model, entry: Entry): void {
             ? model.missing(act.connection)
             : `it is ${NOUN[model.kindOf(act.connection) as string]}`
           : !endAt(model, c['from'], f['at'])
-            ? `it starts at ${quote(String(c['from']))}, not at ${quote(String(f['at']))} or in its app`
+            ? `it starts at ${quote(String(c['from']))}, not at ${quote(String(f['at']))}${outside ? '' : ' or in its app'}`
             : act.verb === 'send'
               ? !['apps', 'components', 'systems'].includes(model.kindOf(c['to']) ?? '')
                 ? `a \`send\` calls an app, a component or a system, and it ends at ${quote(String(c['to']))}`
                 : model.kindOf(c['to']) === 'components' && strings(model.fields(c['to'])['in']).length !== 1
                   ? `it ends at ${quote(String(c['to']))}, a component in more than one app`
-                  : undefined
+                  : outside && model.kindOf(c['to']) === 'systems' && !outsider(model, c['to'])
+                    ? `it ends at ${quote(String(c['to']))}, a system of ours: someone outside sends to the app or the component of ours that takes the call, or to another outside system`
+                    : undefined
               : !['stores', 'resources'].includes(model.kindOf(c['to']) ?? '')
                 ? `\`${act.verb}\` acts on a store or a resource, and it ends at ${quote(String(c['to']))}`
                 : !(act.verb === 'read' ? ['read', 'read-write'] : ['write', 'read-write']).includes(String(c['access']))
@@ -388,6 +412,15 @@ function flow(model: Model, entry: Entry): void {
     stateRef(model, entry, `outcomes.${id}.when`, outcome['when'], false);
     stateRef(model, entry, `outcomes.${id}.set`, outcome['set'], true);
   }
+  // `flow-always-acts`: someone outside may always not act, and a flow of theirs says what follows then.
+  if (outside && outcomesOf(f).every(goesOn))
+    model.fault(
+      'flow-always-acts',
+      entry,
+      isMap(f['outcomes']) ? 'outcomes' : 'at',
+      `Every result of the flow goes on, as if ${quote(String(f['at']))} always acted. Someone outside may always not act: not come back, not answer, or give up.`,
+      'Add the result where they do not act, as `never`, and route it in each scenario that names the flow.',
+    );
 }
 
 /** The outcomes of a flow: its own, or one `ok` when it lists none. */
@@ -431,7 +464,9 @@ function scenario(model: Model, entry: Entry): void {
         host !== undefined ? `${at}.in` : at,
         shared
           ? `At ${theStep}, the flow ${quote(String(flowId))} acts at a component of ${list(hosts)}, and the step names ${host === undefined ? 'no app in `in`' : `${quote(String(host))}, which is none of them`}.`
-          : `At ${theStep}, the flow ${quote(String(flowId))} acts in one app, so the step names none in \`in\`.`,
+          : outsider(model, f['at'])
+            ? `At ${theStep}, the flow ${quote(String(flowId))} is a flow of someone outside, who acts in no app of ours, so the step names none in \`in\`.`
+            : `At ${theStep}, the flow ${quote(String(flowId))} acts in one app, so the step names none in \`in\`.`,
         'Name the app that runs the shared component in this journey, and only there.',
       );
     else if (typeof host === 'string' && actsOf(model, f).some((act) => act.fields !== undefined && !endAt(model, act.fields['from'], f['at'], host)))
@@ -469,11 +504,22 @@ function scenario(model: Model, entry: Entry): void {
   const firstAt = first !== undefined ? model.fields(first['flow'])['at'] : undefined;
   // Where the first step names no flow, or one with a fault of its own, its part is not known: that is told of the step, and the trigger is not held against it.
   const firstKnown = first !== undefined && model.kindOf(first['flow']) === 'flows' && !model.twice(first['flow']) && !model.faulty(first['flow']);
+  // Where someone outside acts in the first step, that step says who acts and what they send: the trigger is its sentence alone.
+  const firstOutside = firstKnown && outsider(model, firstAt);
   const triggers = s['trigger'] === undefined ? [] : Array.isArray(s['trigger']) ? s['trigger'] : [s['trigger']];
   triggers.forEach((trigger, index) => {
     if (!isMap(trigger)) return;
     const at = Array.isArray(s['trigger']) ? `trigger[${index}]` : 'trigger';
     const { by, over, data } = trigger;
+    const named = (['by', 'over', 'data'] as const).filter((key) => trigger[key] !== undefined);
+    if (firstOutside && named.length > 0)
+      return model.fault(
+        'trigger-form',
+        entry,
+        `${at}.${named[0] as string}`,
+        `The first step, ${quote(String(stepId(first as Record<string, unknown>)))}, is a flow of someone outside, ${quote(String(firstAt))}: it says who acts and what they send. The trigger is then its sentence alone, and this one names ${list(named)} too.`,
+        'Take `by`, `over` and `data` out of the trigger, and keep its sentence.',
+      );
     if (model.faulty(over) || model.faulty(by)) return;
     const c = over !== undefined && model.kindOf(over) === 'connections' ? model.fields(over) : undefined;
     const fix = 'Keep the sentence; name only what is known: who starts it, over a connection to the part of the first step, with the Data it accepts.';
@@ -507,6 +553,8 @@ const DEBT_KINDS: Record<string, string[]> = { shape: [...THINGS, 'connections']
 const placeKind = (folder: string | undefined): string => (folder === 'connections' ? 'pass' : folder === 'stores' || folder === 'resources' ? 'store' : 'reach');
 /** Whether an id begins with the word of a place: an app, a system, a component, a store, a resource or a connection. */
 const isPlace = (id: string): boolean => /^(app|system|component|store|resource|connection)-/.test(id);
+/** Whether an id may say where a fact changes: a place, or a person, who acts in a flow of their own. Nothing is sent to a person, so a rule of place cannot look there. */
+const changesAt = (id: string): boolean => isPlace(id) || id.startsWith('person-');
 
 /**
  * `rule-shape`, `rule-ref` and `state-ref` of a rule, against the model and between its keys: one
@@ -548,6 +596,7 @@ function rule(model: Model, entry: Entry): void {
     const places = strings(r['at'] !== undefined ? r['at'] : r['outside']);
     if ((r['at'] === undefined) === (r['outside'] === undefined)) return shape('A rule of place names its place in `at` or in `outside`, one of them.');
     refs.push(...places, ...strings(r['data']));
+    if (places.some((place) => place.startsWith('person-'))) return shape('A rule of place names no person: nothing is sent to a person, so the rule would look at nothing there.');
     if (!places.every(isPlace)) return shape('A place is an app, a system, a component, a store, a resource or a connection.');
     if (new Set(places.map((place) => placeKind(model.kindOf(place) ?? (prefix(place) === 'connection' ? 'connections' : prefix(place) === 'store' || prefix(place) === 'resource' ? 'stores' : 'apps')))).size > 1)
       return shape('The places of a rule are of one kind: parts, stores, or connections.');
@@ -558,7 +607,7 @@ function rule(model: Model, entry: Entry): void {
     const data = isMap(change) && Object.keys(change).length === 1 ? (Object.keys(change)[0] as string) : undefined;
     if (data === undefined) return shape('`change` names one fact: `{<data id>: <group>}`.');
     if (r['at'] !== undefined && r['outside'] !== undefined) return shape('A rule of state holds `at` or `outside`, not both.');
-    if (![...strings(r['at']), ...strings(r['outside'])].every(isPlace)) return shape('A place is an app, a system, a component, a store, a resource or a connection.');
+    if (![...strings(r['at']), ...strings(r['outside'])].every(changesAt)) return shape('A fact changes at a person, an app, a system, a component, a store, a resource or a connection.');
     if (model.kindOf(data) === undefined && !model.twice(data)) return model.fault('rule-ref', entry, 'change', `\`change\` names ${quote(data)}, but ${model.missing(data)}.`, 'Mend the id, or remove it.');
     if (model.twice(data) || model.faulty(data)) return;
     const states = model.fields(data)['states'];

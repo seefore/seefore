@@ -81,10 +81,13 @@ export function inside(m: Records, id: unknown, place: string): boolean {
   return false;
 }
 
-/** The apps a part acts in: an app is in itself, a component in its apps. */
-const appsOf = (m: Records, id: unknown): string[] => (prefix(id) === 'app' ? [String(id)] : prefix(id) === 'component' ? strings(m.get(String(id))?.['in']) : []);
+/** Whether an id names someone outside, who may act in a flow of their own: a person, or a system marked `external: true`. */
+export const outsider = (m: Records, id: unknown): boolean => prefix(id) === 'person' || (prefix(id) === 'system' && m.get(String(id))?.['external'] === true);
 
-/** Whether a flow acts at a place: its part is the place, or the app it runs in is in it. */
+/** Where a flow at a part acts: an app in itself, a component in each of its apps, someone outside as they are. */
+const actsIn = (m: Records, id: unknown): string[] => (prefix(id) === 'app' || outsider(m, id) ? [String(id)] : prefix(id) === 'component' ? strings(m.get(String(id))?.['in']) : []);
+
+/** Whether a flow acts at a place: its part is the place, or where it acts, the app it runs in or someone outside, is in it. */
 const flowIn = (m: Records, flow: Readonly<Record<string, unknown>>, host: string | undefined, place: string): boolean => flow['at'] === place || (host !== undefined && inside(m, host, place));
 
 /** The kind of place a record is to a rule: a connection is passed, a store or a resource keeps, the rest are reached. */
@@ -117,7 +120,7 @@ export function arrival(m: Records, flow: Readonly<Record<string, unknown>>, rul
   const kind = placeKind(places[0]);
   for (const [where, moment, data] of targets(m, flow, kind, strings(rule['by']))) {
     if (datas.length > 0 && !datas.some((each) => data.includes(each))) continue;
-    for (const h of host !== undefined ? [host] : appsOf(m, flow['at'])) {
+    for (const h of host !== undefined ? [host] : actsIn(m, flow['at'])) {
       const within = places.some((place) => (kind === 'pass' ? where === place : where === '~flow' ? flowIn(m, flow, h, place) : inside(m, where, place)));
       if (rule['at'] !== undefined ? within : !within) moments.add(moment);
     }
@@ -150,7 +153,7 @@ function happensAt(m: Records, flow: Readonly<Record<string, unknown>>, place: s
 export function whereFits(m: Records, flow: Readonly<Record<string, unknown>>, rule: Readonly<Record<string, unknown>>, host: string | undefined, outcome: string): boolean {
   const data = isMap(rule['change']) ? Object.keys(rule['change'])[0] : undefined;
   const kept = goesOn(outcome);
-  return (host !== undefined ? [host] : appsOf(m, flow['at'])).some((h) =>
+  return (host !== undefined ? [host] : actsIn(m, flow['at'])).some((h) =>
     rule['at'] !== undefined ? strings(rule['at']).some((place) => happensAt(m, flow, place, h, data, kept)) : rule['outside'] !== undefined ? !strings(rule['outside']).some((place) => happensAt(m, flow, place, h, data, kept)) : true,
   );
 }

@@ -1,5 +1,5 @@
 import type { Journey, Move } from './answer.ts';
-import { EXHAUSTED, MOST_CONFIGURATIONS, applied, arrived, courseOf, endTests, factsAt, holds, noteChange, noteEnd, noteEntry, noteStored, optionsOf, owes, passed, placesAt, recall, routed, tested } from './course.ts';
+import { EXHAUSTED, MOST_CONFIGURATIONS, OUTSIDE, applied, arrived, courseOf, endTests, factsAt, holds, noteChange, noteEnd, noteEntry, noteStored, optionsOf, owes, passed, placesAt, recall, routed, tested } from './course.ts';
 import type { Memory, Note, Onward, State, Step, Where } from './course.ts';
 import type { Noted, Records } from './judge.ts';
 
@@ -219,13 +219,17 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
     const step = steps[index] as Step;
     here = key;
     const path = `steps[${index}]`;
-    const absent = (data: string, w: Where) =>
+    const absent = (data: string, w: Where) => {
+      // A Data that only a person outside has is at no place: no send of theirs that goes on brought it.
+      const places = (w[data] ?? []).filter((place) => place !== OUTSIDE);
+      const said = places.length > 0 ? `at ${places.map(quote).join(', ')}` : (w[data] ?? []).includes(OUTSIDE) ? 'only with someone outside, who has not sent it here' : 'nowhere';
       find(
         'run-absent',
         path,
-        `The step ${quote(step.id)} uses ${quote(data)} at ${quote(step.part)}, and it is ${w[data]?.length ? `at ${(w[data] as string[]).map(quote).join(', ')}` : 'nowhere'}: not at that part, nor in the store of its verb.`,
+        `The step ${quote(step.id)} uses ${quote(data)} at ${quote(step.part)}, and it is ${said}: not at that part, nor in the store of its verb.`,
         'Send it there first, store it where this part fetches it, or let the connection that was sent on accept it, where the far part has it.',
       );
+    };
     const test = tested(c, index, state, where, again);
     for (const data of test.absent) absent(data, test.where);
     if (!test.holds) {

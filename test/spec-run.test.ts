@@ -2,6 +2,7 @@
 // walk of `scenario-pay`. Where a row takes a step out, its flow stays in the model, and
 // flow-unused is raised as well.
 import { expect, test } from 'vitest';
+import { courseIn, follow } from '../src/model/follow.ts';
 import { changed, goldenModel, read, st, steps, unroute, walkVerdict } from './golden.ts';
 import type { Model, Step } from './golden.ts';
 
@@ -188,6 +189,126 @@ test('`pass` sends only the card, and the trigger names no `data` over a connect
 
 test('a trigger by the engine with `data` and no `over`: PASS, what it brings is at the gateway', () => {
   expect(walkVerdict(changed((m) => (m['scenario-pay']['trigger'] = { name: 'The engine wakes up', by: 'app-engine', data: ['data-card', 'data-voucher'] })))).toEqual(['PASS']);
+});
+
+/** A first step where the shopper sends the card and the voucher to the gateway, its `never` routed to `stopped`, under a trigger that is its sentence alone. */
+const sent = () =>
+  changed((m) => {
+    m['flow-send'] = { name: 'Send the card and the voucher', at: 'person-shopper', send: 'connection-shopper-gateway', outcomes: { ok: { name: 'The shopper sends them' }, never: { name: 'The shopper does not come back' } } };
+    m['scenario-pay']['trigger'] = { name: 'A shopper comes back to pay' };
+    steps(m).unshift({ flow: 'flow-send', on: { never: 'stopped' } });
+  });
+
+test('a first step where the shopper sends the card and the voucher to the gateway, `never` routed to `stopped`, under a trigger that is its sentence alone: PASS; one more journey to `stopped`; nothing is at the shopper, and after `ok` both are at the gateway', () => {
+  const m = sent();
+  expect(walkVerdict(m)).toEqual(['PASS']);
+  expect(walked(m)?.endings).toEqual({ paid: 1, stopped: 5 });
+  const paid = walked(m)?.journeys.find((journey) => journey.ending === 'paid');
+  expect(paid?.start.where).toEqual({});
+  expect(paid?.moves[0]).toMatchObject({ step: 0, outcome: 'ok', where: { 'data-card': ['app-gateway'], 'data-voucher': ['app-gateway'] } });
+  expect(walked(m)?.journeys.find((journey) => journey.why === 'flow-send.never')?.moves).toMatchObject([{ step: 0, outcome: 'never', where: {} }]);
+});
+
+test('the same, with `never` routed to `next`: run-absent, on that way the gateway uses a card and a voucher only the shopper had; with `never` routed to `stopped`: PASS', () => {
+  const next = changed((m) => {
+    m['flow-send'] = { name: 'Send the card and the voucher', at: 'person-shopper', send: 'connection-shopper-gateway', outcomes: { ok: { name: 'The shopper sends them' }, never: { name: 'The shopper does not come back' } } };
+    m['scenario-pay']['trigger'] = { name: 'A shopper comes back to pay' };
+    steps(m).unshift({ flow: 'flow-send', on: { never: 'next' } });
+  });
+  expect(walkVerdict(next)).toEqual(['ERROR: run-absent']);
+  expect(read(next).problems.find((problem) => problem.rule === 'run-absent')?.message).toBe(
+    'The step `flow-verify` uses `data-card` at `app-gateway`, and it is only with someone outside, who has not sent it here: not at that part, nor in the store of its verb.',
+  );
+  expect(walkVerdict(sent())).toEqual(['PASS']);
+});
+
+/**
+ * `pay` only asks; then the payment service calls the engine back with the payment: `ok` approved,
+ * `ok-declined` declined, a lost call back `unheard` that sets it approved, routed as given, and
+ * `never` to `stopped`. With `ask`, the connection the engine pays on carries the payment too, and
+ * the engine asks the service what happened before it burns or puts back.
+ */
+const calledBack = (unheard: string, ask = false) =>
+  changed((m) => {
+    m['flow-pay']['outcomes'] = { ok: { name: 'Asked' } };
+    unroute(st(m, 'flow-pay'));
+    m['connection-payment-engine'] = { from: 'system-payment', to: 'app-engine', data: 'data-payment' };
+    m['flow-back'] = {
+      name: 'Call the engine back',
+      at: 'system-payment',
+      send: 'connection-payment-engine',
+      outcomes: {
+        ok: { name: 'Approved, and the engine is told', set: { 'data-payment': { status: 'approved' } } },
+        'ok-declined': { name: 'Declined, and the engine is told', set: { 'data-payment': { status: 'declined' } } },
+        unheard: { name: 'Approved, but the call back is lost', set: { 'data-payment': { status: 'approved' } } },
+        never: { name: 'No call back' },
+      },
+    };
+    steps(m).splice(4, 0, { flow: 'flow-back', on: { unheard, never: 'stopped' } });
+    if (!ask) return;
+    m['connection-engine-payment']['data'] = ['data-card', 'data-payment'];
+    m['flow-pay']['data'] = 'data-card';
+    m['flow-ask'] = {
+      name: 'Ask the service what happened',
+      at: 'app-engine',
+      send: 'connection-engine-payment',
+      outcomes: { ok: { name: 'Approved', when: { 'data-payment': { status: 'approved' } } }, 'ok-declined': { name: 'Declined', when: { 'data-payment': { status: 'declined' } } } },
+    };
+    steps(m).splice(5, 0, 'flow-ask');
+  });
+
+test('`pay` only asks, and the payment service calls the engine back with the payment, a lost call back `unheard` routed to `next`: run-absent, on that way the payment is at the service, and the engine has no connection that brings it back; with `unheard` routed to `stopped`: PASS', () => {
+  expect(walkVerdict(calledBack('next'))).toEqual(['ERROR: run-absent']);
+  expect(read(calledBack('next')).problems.filter((problem) => problem.rule === 'run-absent').map((problem) => problem.message)).toEqual([
+    'The step `flow-burn` uses `data-payment` at `app-engine`, and it is at `system-payment`: not at that part, nor in the store of its verb.',
+  ]);
+  expect(walkVerdict(calledBack('stopped'))).toEqual(['PASS']);
+  // On the way of `ok` the payment is at the service, where it began, and at the engine; on the lost way, at the service alone.
+  const paid = walked(calledBack('stopped'))?.journeys.find((journey) => journey.ending === 'paid');
+  expect(paid?.moves.find((move) => move.step === 4)).toMatchObject({ outcome: 'ok', where: { 'data-payment': ['system-payment', 'app-engine'] } });
+  const lost = walked(calledBack('stopped'))?.journeys.find((journey) => journey.why === 'flow-back.unheard');
+  expect(lost?.moves.at(-1)?.where).toMatchObject({ 'data-payment': ['system-payment'] });
+});
+
+test('the same with `unheard` routed to `next`, where the connection the engine pays on carries the payment too, and the engine asks the service what happened: PASS, the payment comes back from the service', () => {
+  expect(walkVerdict(calledBack('next', true))).toEqual(['PASS']);
+  // Followed on the lost way: before the ask the payment is at the service alone, and after it at the engine too.
+  const path = follow(courseIn(read(calledBack('next', true)), 'scenario-pay'), 0, ['ok', 'ok', 'ok', 'ok', 'unheard', 'ok', 'ok']);
+  expect(path.end?.ending).toBe('paid');
+  const ask = path.stops.find((stop) => stop.step === 5);
+  expect(ask).toMatchObject({ where: { 'data-payment': ['system-payment', 'app-engine'] }, taken: { outcome: 'ok' } });
+  expect(path.stops.find((stop) => stop.step === 4)).toMatchObject({ taken: { outcome: 'unheard', where: { 'data-payment': ['system-payment'] } } });
+});
+
+/** A step of the payment service after `pay`, under `when` the card is active, that sends the payment to a part of ours, its other results routed as given. */
+const charged = (to: string, on: Record<string, string>, change: (m: Model) => void = () => {}) =>
+  changed((m) => {
+    m[`connection-payment-${to}`] = { from: 'system-payment', to: `app-${to}`, data: 'data-payment' };
+    m['flow-charge'] = {
+      name: 'Charge the card and call back',
+      at: 'system-payment',
+      send: `connection-payment-${to}`,
+      outcomes: { ok: { name: 'Charged, and the call back arrives' }, unheard: { name: 'Charged, but the call back is lost' }, never: { name: 'Not charged' } },
+    };
+    steps(m).splice(4, 0, { flow: 'flow-charge', when: { 'data-card': { status: 'active' } }, on });
+    change(m);
+  });
+
+test('a step of the payment service after `pay`, under `when` the card is active, that sends the payment to the engine, `unheard` and `never` routed to `next`: PASS, where a thing is, is not asked of someone outside, and nothing is at them', () => {
+  const m = charged('engine', { unheard: 'next', never: 'next' });
+  expect(walkVerdict(m)).toEqual(['PASS']);
+  const places = (walked(m)?.journeys ?? []).flatMap((journey) => journey.moves.flatMap((move) => Object.values(move.where).flat()));
+  expect(places).not.toContain('system-payment');
+});
+
+test('the same, sending the payment to the gateway, before a step at the gateway under `when` the payment is approved: run-absent, `unheard` and `never` pass nothing; with both routed to `stopped`: PASS, after `ok` the payment is at the gateway', () => {
+  const note = (on: Record<string, string>) =>
+    charged('gateway', on, (m) => {
+      m['flow-note'] = { name: 'Note the payment', at: 'app-gateway' };
+      steps(m).splice(5, 0, { flow: 'flow-note', when: { 'data-payment': { status: 'approved' } } });
+    });
+  expect(walkVerdict(note({ unheard: 'next', never: 'next' }))).toEqual(['ERROR: run-absent']);
+  expect(walkVerdict(note({ unheard: 'stopped', never: 'stopped' }))).toEqual(['PASS']);
 });
 
 /** `pass` sends only the card, after a step where the gateway keeps the voucher in a store, as a change of the row says. */

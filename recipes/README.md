@@ -35,3 +35,6 @@ Some recipes hold a second scenario that makes the mistake the recipe guards aga
 | [one-module-in-two-apps.md](one-module-in-two-apps.md) | A flow at a component that two apps hold, with the app named on each step |
 | [work-handed-over-through-a-store.md](work-handed-over-through-a-store.md) | One app saves a piece of work, and another picks it up from the store |
 | [only-one-app-reaches-the-database.md](only-one-app-reaches-the-database.md) | Rules about the picture alone: what every way must pass, and who may write where |
+| [a-code-sent-back.md](a-code-sent-back.md) | A journey that waits for a person to act, who may never come back |
+| [a-change-on-their-side.md](a-change-on-their-side.md) | An outside system that changes a thing on its side and calls back, and the shop that asks it when the call back is lost |
+| [the-client-is-an-app.md](the-client-is-an-app.md) | A page or a phone app that calls the server and uploads straight into a store |

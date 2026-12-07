@@ -3,7 +3,7 @@
 
 One journey: what starts it, flows in order, each under a condition, and how it ends. How it is walked is in `02-run.md`.
 
-- **`trigger` starts.** It is the one thing in a scenario that we do not do: who or what comes, and with what. Only its sentence is required. What it brings is at the part of the first step.
+- **`trigger` starts.** It is the one thing in a scenario that we do not do: who or what comes, and with what. Only its sentence is required. What it brings is at the part of the first step. A start that may itself be lost is a first step at someone outside (`flow.md`), and the trigger is then its sentence alone.
 - **`when` branches.** A step is skipped unless its state map holds. Two steps with opposite conditions are a fork, and the step after them is where the paths meet.
 - **`in` names the host.** A flow at a component that is in several apps is written once; each step that names it says which app runs it there.
 - **`on` ends.** It sends an outcome to an ending of `ends`; to `next`, which lets a result that is not `ok` go on; or to `retry`, a mark that the step may be tried again: its `when` is not tested a second time, and nothing counts the tries. Beside a `retry`, `exhausted` says where the step goes once they are used up; with none, `review`.
@@ -43,8 +43,8 @@ ends:                 # optional: ending id → ending; `review` is never declar
 | `scenario-name` | error | **IF** `name` is missing on a Scenario, **REJECT**. | Add `name: <string>`. |
 | `scenario-feature` | error | **IF** `feature` is missing or is not an existing `feature-*` record, **REJECT**. | Name the feature the journey belongs to; write the feature first if it is not there. |
 | `scenario-steps` | error | **IF** `steps` is missing or empty, or a step names no existing `flow-*` record, **REJECT**. | List at least one existing flow. |
-| `trigger-form` | error | **IF** a trigger has no `name`, or `by` is not an existing `person-*`, `app-*` or `system-*`, or `over` is not an existing `connection-*` that starts at `by` (with no `by`: at a person, an app or a system) and ends at the part of the first step, or `data` names no existing `data-*` or one that `over` does not accept, **REJECT**. | Keep the sentence; name only what is known. |
-| `step-host` | error | **IF** a step's flow is at a component in more than one app and the step has no `in`, or `in` is not one of those apps, or the flow's connection does not start in that app; or the flow's part is in one app and the step has `in`, **REJECT**. | Name the app that runs the shared component in this journey, and only there. |
+| `trigger-form` | error | **IF** a trigger has no `name`, or `by` is not an existing `person-*`, `app-*` or `system-*`, or `over` is not an existing `connection-*` that starts at `by` (with no `by`: at a person, an app or a system) and ends at the part of the first step, or `data` names no existing `data-*` or one that `over` does not accept, or the first step is at someone outside and the trigger names `by`, `over` or `data`, **REJECT**. | Keep the sentence; name only what is known. |
+| `step-host` | error | **IF** a step's flow is at a component in more than one app and the step has no `in`, or `in` is not one of those apps, or the flow's connection does not start in that app; or the flow's part is in one app, or is someone outside, and the step has `in`, **REJECT**. | Name the app that runs the shared component in this journey, and only there. |
 | `step-id` | error | **IF** two steps of a scenario have one id, or a step's `id` is not a `tag` or is the id of an ending, **REJECT**. | Give the second step of one flow an `id` of its own. |
 | `route-outcome` | error | **IF** a key of `on` is not an outcome of the step's flow, or is `exhausted` where no result of the step routes to `retry`, **REJECT**. | Use an outcome id of that flow; `exhausted` only beside a `retry`. |
 | `route-target` | error | **IF** a route is not an ending in `ends`, `next`, `retry` or `review`, or `exhausted` routes to `retry`, **REJECT**. | Name a declared ending; once the tries are used up, not `retry`. |
@@ -57,13 +57,13 @@ ends:                 # optional: ending id → ending; `review` is never declar
 | `steps: [flow-verify-card, {flow: flow-lock-voucher, when: {data-card: {status: active}}, on: {duplicate: stopped, timeout: retry}}]`, `ends: {stopped: {name: …}}`; with `exhausted: stopped`, `next` or `review` beside | `PASS` |
 | `steps: [flow-verify-card, flow-lock-voucher, {flow: flow-verify-card, id: verify-again}]`; then with no `id` on the third, or with `id: stopped`, an ending | `PASS` (one act twice, each step with its own id); `ERROR: step-id` |
 | `{flow: flow-acquire-lease, in: app-server}` in one scenario and `in: app-worker` in another, for a flow at a component that is in both | `PASS` (one flow, two hosts) |
-| The same step with no `in`; with `in` an app the component is not in; or `in` on a step whose flow is at an app | `ERROR: step-host` |
+| The same step with no `in`; with `in` an app the component is not in; or `in` on a step whose flow is at an app, or at `person-shopper` | `ERROR: step-host` |
 | A scenario with no `name`, or with `steps: []`, or a step `flow-no-such` | `ERROR: scenario-name`; `scenario-steps`; `scenario-steps` |
 | A scenario with no `feature`, or with `feature: feature-no-such`, or `feature: flow-verify-card` | `ERROR: scenario-feature` |
 | `trigger: {name: Every ten seconds the sync wakes up, by: app-engine}`, or a list of two triggers | `PASS` |
-| A trigger with `over` and no `by`; with `by` and `data` and no `over`; with `over` and no `data` | `PASS` |
+| A trigger with `over` and no `by`; with `by` and `data` and no `over`; with `over` and no `data`; a sentence alone, or none, before a first step at `person-shopper` | `PASS` |
 | `over` a connection that ends at a component in two apps, one of them the app of the first step | `PASS` (what it brings is at that app) |
-| A trigger with no `name`; `by: store-shop-db`; `over` with no `by` that starts at a store; `over` a connection that ends away from the first step; `data` the connection does not accept | `ERROR: trigger-form` |
+| A trigger with no `name`; `by: store-shop-db`; `over` with no `by` that starts at a store; `over` a connection that ends away from the first step; `data` the connection does not accept; `by`, `over` or `data` before a first step at `person-shopper` | `ERROR: trigger-form` |
 | `on: {refused: stopped}`, where the flow has no `refused`, or `on: {exhausted: stopped}` with no `retry`; `on: {expired: stoped}`, `on: {expired: flow-lock-voucher}` or `on: {timeout: retry, exhausted: retry}` | `ERROR: route-outcome`; `route-target` |
 | `ends: {review: {name: Later}}` or `ends: {exhausted: …}`, or `ends: {paid: {}}`, or `unchanged: data-no-such`, or `unchanged` a Data with no `states` | `ERROR: ending-form` |
 | An ending `refunded` that no route names | `WARN: ending-unused` |

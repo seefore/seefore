@@ -17,12 +17,12 @@
     "external": {
       "type": "boolean",
       "const": true,
-      "description": "`true` if outside our control; left out for a system of ours."
+      "description": "`true` if outside our control, and then it may act in a flow of its own, by one `send`; left out for a system of ours, which acts by its apps."
     }
   },
   "required": [
     "name"
   ],
   "additionalProperties": false,
-  "description": "Software seen as one whole, ours or outside (C4 Software System)."
+  "description": "Software seen as one whole, ours or outside (C4 Software System). An outside one may act in a flow of its own."
 }

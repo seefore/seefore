@@ -17,6 +17,7 @@ The walk, for each starting case. A journey takes these steps in order.
 | `past` | Past the last step the journey ends at `review`. | Nothing. |
 | `end` | The journey ends. | The ending's `require`, and its `unchanged` against the starting case. At a declared ending, each rule of end. |
 
+- **Someone outside acts as a trigger does.** At a step whose flow is at a person or an outside system (`flow.md`), where a thing is, is not asked, for the step's `when` or for what the flow uses, and nothing comes to them. A Data that is nowhere yet and that their flow uses begins at an outside system, a place like any other, and comes back from it as from a part; with a person, who is no place, it is outside: a later step of ours that uses or tests it raises `run-absent` until an `ok` of their `send` has brought it to the far part. A Data a part of ours has stays where it is.
 - **A part is an app, and a store is a place too** (`01-base.md`, Inside). A part finds in a store what a part put there, and what is put in one table is not in the table beside it. A component in several apps does not receive.
 - **`ok`** means an outcome whose id is `ok` or begins with `ok-`.
 - **A fact has one value for all.** A part that has a Data sees its state as it is now, and a Data comes back whenever the far part has it, not only at the moment of the call. What a part has learned is written as a fact of its own, set by its own call.
@@ -27,7 +28,7 @@ The walk, for each starting case. A journey takes these steps in order.
 ## Rules (EARS)
 | ID | Sev | Rule | Fix |
 | :--- | :--- | :--- | :--- |
-| `run-absent` | error | **IF** a reachable step uses a Data, or names it in its `when`, while it is at another part or store and neither at its own part nor in the store of its verb, **REJECT**. | Send it there first, store it where this part fetches it, or let the connection that was sent on accept it, where the far part has it. |
+| `run-absent` | error | **IF** a reachable step that is not at someone outside uses a Data, or names it in its `when`, while it is at another part or store, or outside, and neither at its own part nor in the store of its verb, **REJECT**. | Send it there first, store it where this part fetches it, or let the connection that was sent on accept it, where the far part has it. |
 | `run-no-outcome` | error | **IF** at a reachable step no outcome's `when` holds, **REJECT**. | Add the outcome for that case, or put a `when` on the step. |
 | `run-ending` | error | **IF** the `require` of a reachable ending does not hold, **REJECT**. | Route that outcome elsewhere, or add the missing step. |
 | `run-changed` | error | **IF** at a reachable ending a Data in its `unchanged` differs from the starting case, **REJECT**. | Route that outcome to another ending, or undo the change first. |
@@ -62,6 +63,12 @@ Given steps `verify` (at the gateway: `ok` sets the card `active`, `expired`), `
 | `pass` with no `data`, on a connection that lists none; then with `data` the card and the voucher | `ERROR: run-absent` (nothing named, nothing moves); `PASS` |
 | `pass` sends only the card, and the trigger names no `data` over a connection that lists both; then the trigger names only the card | `ERROR: run-absent` (the voucher came to the gateway); `PASS` (it begins at the engine) |
 | A trigger `by` the engine with `data` and no `over` | `PASS` (what it brings is at the gateway, the part of the first step) |
+| A first step where the shopper `send`s the card and the voucher to the gateway, `never` routed to `stopped`, under a trigger that is its sentence alone | `PASS`; `stopped` 5, one by `never`: nothing is at the shopper, and after `ok` both are at the gateway |
+| The same with `never` routed to `next` | `ERROR: run-absent` (on that way the gateway uses a card only the shopper had) |
+| `pay` only asks; then the payment service `send`s the payment to the engine: `ok` sets it `approved`, `ok-declined` `declined`, `unheard` `approved` and is routed to `next`, `never` to `stopped`; then `unheard` routed to `stopped` | `ERROR: run-absent` (after a lost call back the payment is at the service, and no connection of the engine brings it back); `PASS` |
+| The same with `unheard → next`, where `connection-engine-payment` carries the payment too, and a step at the engine asks the service what happened | `PASS` (the payment comes back from the service) |
+| A step of the payment service after `pay`, under `when` the card is `active`, that `send`s the payment to the engine, `unheard` and `never` routed to `next` | `PASS` (where a thing is, is not asked of someone outside) |
+| The same, sending to the gateway, before a step at the gateway under `when` the payment is `approved`; then `unheard` and `never` routed to `stopped` | `ERROR: run-absent` (neither passes anything); `PASS` |
 | `pass` sends only the card, after a step where the gateway `create`s the voucher in the store that `lock` updates | `PASS` (the engine finds it in the store) |
 | The same, where the gateway `create`s it in another table of that database; then in the database with no table named | `ERROR: run-absent`; `PASS` |
 | The same without that step; with its failed result routed to `next`; with a `read` in place of the `create`; or with a `delete` of the voucher from that store before `lock` | `ERROR: run-absent` (a read puts nothing in the store) |

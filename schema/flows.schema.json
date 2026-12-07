@@ -18,7 +18,7 @@
       "type": "string",
       "maxLength": 80,
       "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-      "description": "The id of the app or the component that acts."
+      "description": "The id of the app or the component that acts; or of someone outside, a person or a system marked `external: true`, whose flow holds one `send` and nothing else."
     },
     "send": {
       "type": "string",
@@ -205,5 +205,5 @@
     "at"
   ],
   "additionalProperties": false,
-  "description": "One act of an app or a component, with every result it can have."
+  "description": "One act of an app, a component or someone outside, with every result it can have."
 }
