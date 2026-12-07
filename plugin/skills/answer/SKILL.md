@@ -17,7 +17,8 @@ id, take the one open change; with several, name them and stop. Its review is
 
 ## Where the change stands
 
-Run `seefore list changes`. The end of the change's line says what you do.
+Run `seefore list changes`. The end of the change's line says what you do. If the shell finds
+no `seefore`, tell the person to run `npm install -g seefore`, and stop.
 
 | The line ends with | With the id alone | With `yes` | With `no <why>` |
 | --- | --- | --- | --- |

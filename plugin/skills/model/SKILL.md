@@ -43,13 +43,13 @@ work as "With several agents" says below.
 
 ## The steps
 
-1. Run `seefore list`. If it says "is not a model", tell the person to run
-   `seefore init --name=<the system's name>` and stop. "No records yet." is a new model. If
-   records are there, this is a mend: keep every record that is still true, with its id, and
-   change only what the code shows otherwise. An id changes by `seefore rename <old> <new>`,
-   and a record that is no longer true goes by `seefore remove <id>`, never by another way,
-   and only from a folder that step 4 names, with the records there that name it. Where it
-   still refuses, another skill's work names the record: touch neither, and say so at the end.
+1. Run `seefore list`. If the shell finds no `seefore`, tell the person to run `npm install -g seefore`,
+   and stop. If it says "is not a model", tell them to run `seefore init --name=<the system's name>` and
+   stop. "No records yet." is a new model. If records are there, this is a mend: keep every record that
+   is still true, with its id, and change only what the code shows otherwise. An id changes by
+   `seefore rename <old> <new>`, and a record that is no longer true goes by `seefore remove <id>`,
+   never by another way, and only from a folder that step 4 names, with the records there that name it.
+   Where it still refuses, another skill's work names the record: touch neither, and say so at the end.
 2. **Find what runs.** Read with the file tools: Glob lists, Grep searches, Read opens. The shell
    is for `seefore` alone, one command a call: anything else may be refused. List the tree first,
    with Glob; search freely, a search opens no file. Where a clone script or a manifest names

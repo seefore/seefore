@@ -66,13 +66,13 @@ With none typed, run `seefore list scenarios`, say which are written, ask which 
 
 ## The steps
 
-1. Run `seefore list`, from here: it finds the records, in `architecture/` or here when this
-   folder holds `seefore.yaml`. If it says "is not a model" or "No records yet.", tell the
-   person to run `/seefore:model` first, and stop. Where the shell cuts the list off and saves
-   it to a file, read that file, or name the folders after `list`. Note the parts near the journey, the
-   features, Data, flows and scenarios that are there, and open each connection you may put a
-   flow on: `seefore list --near=<id>`. A scenario of this journey that is there is mended in
-   place, keeping its id and the ids of the flows that are still true.
+1. Run `seefore list`, from here: it finds the records, in `architecture/` or here when this folder holds
+   `seefore.yaml`. If the shell finds no `seefore`, tell the person to run `npm install -g seefore`, and
+   stop. If it says "is not a model" or "No records yet.", tell them to run `/seefore:model` first, and
+   stop. Where the shell cuts the list off and saves it to a file, read that file, or name the folders
+   after `list`. Note the parts near the journey, the features, Data, flows and scenarios that are there,
+   and open each connection you may put a flow on: `seefore list --near=<id>`. A scenario of this journey
+   that is there is mended in place, keeping its id and the ids of the flows that are still true.
 2. **Find where the journey starts**: who or what starts it, a person, a clock or a message,
    over which connection, with which Data, at which part. Find that part's code by what it
    is: its entry point, its route or its command.

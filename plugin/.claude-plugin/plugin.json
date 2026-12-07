@@ -1,6 +1,20 @@
 {
   "name": "seefore",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "license": "Apache-2.0",
+  "author": {
+    "name": "seefore",
+    "url": "https://github.com/seefore"
+  },
+  "homepage": "https://seefore.dev",
+  "repository": "https://github.com/seefore/seefore",
+  "keywords": [
+    "architecture",
+    "c4-model",
+    "architecture-as-code",
+    "yaml",
+    "diagrams",
+    "claude-code"
+  ],
   "description": "Six skills that write and keep a seefore model of a system's architecture: its parts, its journeys, its context, and the changes to it with their reviews."
 }
