@@ -2,7 +2,7 @@
 // each record is named by; and what the page of a scenario draws and lights at each step.
 import { expect, test } from 'vitest';
 import type { ModelRecord } from '../src/model/answer.ts';
-import { addressOf, catalogueOf, triggerOf } from '../src/model/catalogue.ts';
+import { addressOf, catalogueOf, decidesOn, triggerOf } from '../src/model/catalogue.ts';
 import { arrowOf, scenarioView, stepLight } from '../src/model/view.ts';
 import type { View } from '../src/model/view.ts';
 import { goldenModel, read, recipe } from './golden.ts';
@@ -37,6 +37,27 @@ test('names stand without regard to case, a connection with no name after those 
   ]);
   expect(catalogue.software.map(({ record }) => record.id)).toEqual(['system-a', 'system-b', 'app-lost']);
   expect(catalogue.of('connections').map((record) => record.id)).toEqual(['connection-z', 'connection-a']);
+});
+
+test('what a flow that only decides is about: the Data its results test and the Data they set, each once, in the order of the file; none for a flow with a verb', () => {
+  const flows = goldenModel();
+  // `verify` has no verb: both its results set the status of the card, and neither tests a fact.
+  expect(decidesOn(flows['flow-verify'] as Record<string, unknown>)).toEqual({ tests: [], sets: ['data-card'] });
+  // `pass` sends, and `lock` updates: their `data`, or their connection's, says what passes.
+  expect(decidesOn(flows['flow-pass'] as Record<string, unknown>)).toBeUndefined();
+  expect(decidesOn(flows['flow-lock'] as Record<string, unknown>)).toBeUndefined();
+  // A `when` that is a list of state maps, any of which may hold: each Data of each map, once.
+  const sorts = {
+    name: 'Sort the sale',
+    at: 'app-engine',
+    outcomes: {
+      'ok-paid': { name: 'Paid', when: [{ 'data-payment': { status: 'approved' } }, { 'data-voucher': { status: 'burned' }, 'data-payment': { status: 'declined' } }], set: { 'data-card': { status: 'active' } } },
+      'ok-open': { name: 'Open', when: { 'data-voucher': { status: 'locked' } }, set: { 'data-voucher': { status: 'released' } } },
+    },
+  };
+  expect(decidesOn(sorts)).toEqual({ tests: ['data-payment', 'data-voucher'], sets: ['data-card', 'data-voucher'] });
+  // One with no result of its own tests and sets nothing.
+  expect(decidesOn({ name: 'Note the sale', at: 'app-engine' })).toEqual({ tests: [], sets: [] });
 });
 
 test('what a part, a connection, a flow, a feature and a Data are named by', () => {

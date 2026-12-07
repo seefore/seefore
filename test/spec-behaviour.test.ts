@@ -252,6 +252,9 @@ test('flow: a send beside an update; store verbs in two databases; a send to a t
 
 test('flow: `data` with no verb, or a Data the connection does not accept: flow-data', () => {
   flowsEach(['ERROR: flow-data'], { 'flow-x': { name: 'X', at: 'app-gateway', data: 'data-card' } }, { 'flow-x': { name: 'X', at: 'app-engine', update: 'connection-engine-vouchers', data: 'data-card' } });
+  // The mend says where what a deciding flow is about is said, since it may not be written.
+  const told = read({ ...goldenModel(), 'flow-x': { name: 'X', at: 'app-gateway', data: 'data-card' } }).problems.find((problem) => problem.rule === 'flow-data');
+  expect(told?.fix).toBe('Take `data` out, or give the flow its verb. What a flow that only decides tests and sets is read from its results: its page and `seefore list` say it.');
 });
 
 test('flow: `outcomes: {}`, or an outcome `Not OK` or `exhausted`: flow-outcomes; two outcomes captioned alike: outcome-name', () => {

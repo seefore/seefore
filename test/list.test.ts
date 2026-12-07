@@ -7,7 +7,7 @@ import type { ListAsked } from '../src/model/list.ts';
 import { changeMark } from '../src/model/mark.ts';
 import { readModel } from '../src/model/read.ts';
 import type { SourceFile } from '../src/model/read.ts';
-import { enteringModel, sources } from './golden.ts';
+import { enteringModel, goldenModel, recipe, sources } from './golden.ts';
 
 const file = (path: string, text: string): SourceFile => ({ path: `${path}.yaml`, text });
 
@@ -67,6 +67,23 @@ const error = (asked: ListAsked): string => {
   return 'error' in said ? said.error : `listed: ${said.lines.join(' | ')}`;
 };
 const markOf = (id: string) => changeMark(parse(changeText[id] as string));
+
+test('a flow that only decides says the Data its results test and set, where a flow with a verb says what it acts on', () => {
+  const flowsOf = (files: Parameters<typeof sources>[0]) => {
+    const said = listLines(readModel(sources(files)), { folders: ['flows'] });
+    return 'error' in said ? [said.error] : said.lines;
+  };
+  expect(flowsOf(goldenModel())).toEqual([
+    'flows/flow-burn  Burn the voucher  at app-engine  update connection-engine-vouchers',
+    'flows/flow-lock  Lock the voucher  at app-engine  update connection-engine-vouchers',
+    'flows/flow-pass  Pass both to the engine  at app-gateway  send connection-gateway-engine',
+    'flows/flow-pay  Pay  at app-engine  send connection-engine-payment',
+    'flows/flow-restore  Put the voucher back  at app-engine  update connection-engine-vouchers',
+    'flows/flow-verify  Verify the card  at app-gateway  sets data-card',
+  ]);
+  // One whose result stands under a `when` that is a list tests the Data of its maps, once.
+  expect(flowsOf(recipe('a-batch-tried-again-whole.md').records).find((line) => line.startsWith('flows/flow-see-what-waits'))).toBe('flows/flow-see-what-waits  See which endpoints still wait  at app-worker  tests data-message');
+});
 
 test('the model is as the tests take it: only the broken change is faulted, and every other is laid', () => {
   // What is said for information is no fault: an order with no states gives its ending nothing to ask, and the connection to the store lists no Data.
