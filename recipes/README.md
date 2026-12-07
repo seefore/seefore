@@ -20,10 +20,11 @@ Some recipes hold a second scenario that makes the mistake the recipe guards aga
 | [work-that-nobody-waits-for.md](work-that-nobody-waits-for.md) | Work that is started and not waited for, and what may lean on it |
 | [hold-across-an-outside-call.md](hold-across-an-outside-call.md) | A thing that is locked while an outside system is asked, and never left locked |
 | [a-lost-reply.md](a-lost-reply.md) | Trying again, and finding out what the first try did |
+| [work-done-and-the-answer-lost.md](work-done-and-the-answer-lost.md) | A call that the far part carried out, and whose answer never came |
 | [a-retry-that-runs-out.md](a-retry-that-runs-out.md) | Trying again until the tries are used up, and where the journey goes then |
 | [a-rollback-that-two-journeys-run.md](a-rollback-that-two-journeys-run.md) | Steps that two journeys share, written once and entered from each |
 | [a-thing-that-expires.md](a-thing-that-expires.md) | A thing that an outside system lets go by itself, found out when it is next used |
-| [a-crash-after-taking-a-job.md](a-crash-after-taking-a-job.md) | A worker that fails between taking a job and doing it |
+| [a-crash-after-taking-a-job.md](a-crash-after-taking-a-job.md) | A worker that fails between taking a job and doing it, and a queue that keeps the job until the work is done |
 | [a-fork-by-kind.md](a-fork-by-kind.md) | Two ways through a journey that meet again, and a journey that holds both kinds |
 | [save-together-deliver-later.md](save-together-deliver-later.md) | Two things saved at once, and a delivery that follows |
 | [many-of-one-kind.md](many-of-one-kind.md) | Several items handled alike, and "some worked, one failed" |
@@ -31,17 +32,36 @@ Some recipes hold a second scenario that makes the mistake the recipe guards aga
 | [a-batch-tried-again-whole.md](a-batch-tried-again-whole.md) | One item followed among many, and a task that posts again to what had already taken it |
 | [one-against-another.md](one-against-another.md) | Two of one kind that want the same thing, and what the one finds where the other was first |
 | [starting-in-the-middle.md](starting-in-the-middle.md) | A journey that begins from what an earlier one left |
+| [a-setting-that-switches-a-feature.md](a-setting-that-switches-a-feature.md) | A journey walked with a setting on and with it off |
 | [refused-and-nothing-changed.md](refused-and-nothing-changed.md) | A refusal that puts back what was begun |
 | [telling-the-caller.md](telling-the-caller.md) | A part that uses what another part found out |
 | [only-one-part-may-change-a-fact.md](only-one-part-may-change-a-fact.md) | A fact that belongs to one part or one table |
 | [an-answer-that-comes-later.md](an-answer-that-comes-later.md) | A call answered with "not yet", and the second call that fetches the result |
 | [two-tables-changed-together.md](two-tables-changed-together.md) | One transaction that writes two tables, and a reader that must look in the right one |
+| [a-store-and-its-cache.md](a-store-and-its-cache.md) | Two stores written one after the other, and the half that nobody handles |
 | [one-module-in-two-apps.md](one-module-in-two-apps.md) | A flow at a component that two apps hold, with the app named on each step |
 | [work-handed-over-through-a-store.md](work-handed-over-through-a-store.md) | One app saves a piece of work, and another picks it up from the store |
 | [only-one-app-reaches-the-database.md](only-one-app-reaches-the-database.md) | Rules about the picture alone: what every way must pass, and who may write where |
 | [a-code-sent-back.md](a-code-sent-back.md) | A journey that waits for a person to act, who may never come back |
 | [a-change-on-their-side.md](a-change-on-their-side.md) | An outside system that changes a thing on its side and calls back, and the shop that asks it when the call back is lost |
 | [the-client-is-an-app.md](the-client-is-an-app.md) | A page or a phone app that calls the server and uploads straight into a store |
+
+## Said to be impossible, and how it is said
+
+Much of what looks like a lack of the format is a way of writing that was not found. Each of these was reported as impossible by a capable writer with the guides at hand, and each can be written:
+
+| Said to be impossible | How it is said | Recipe |
+| :--- | :--- | :--- |
+| A task is acknowledged only after the work | A `read` to take it, and a `delete` at the end | [a-crash-after-taking-a-job.md](a-crash-after-taking-a-job.md) |
+| A client that uploads and calls again | The client is an app, and each call a step | [the-client-is-an-app.md](the-client-is-an-app.md) |
+| State kept in the server's memory | A store inside the app | |
+| A branch that depends on a setting | A starting case for each value of the setting | [a-setting-that-switches-a-feature.md](a-setting-that-switches-a-feature.md) |
+| A row that wants any combination of copies | A list of starting cases | [starting-in-the-middle.md](starting-in-the-middle.md) |
+| A row marked as deleted, not removed | An `update` that sets a tag | |
+| A task left hanging passes as an ending | A rule of end catches it | [hold-across-an-outside-call.md](hold-across-an-outside-call.md) |
+| Each status of a payment provider | One result for each status | [a-change-on-their-side.md](a-change-on-their-side.md) |
+| The far part did the work, and its answer was lost | A result of its own, which sets what the far part did and not what the caller knows | [work-done-and-the-answer-lost.md](work-done-and-the-answer-lost.md) |
+| A store and its cache, written in one request | Two flows, and an ending for the half that nobody handles | [a-store-and-its-cache.md](a-store-and-its-cache.md) |
 
 ## What seefore leaves out
 
@@ -93,3 +113,25 @@ What stays unsaid:
 - **The tie between a group fact and an item that is followed beside it.** It is the author's, and an ending's `require` holds it.
 - **A second post to one of the others.** A rule looks at the followed item alone.
 - **A third thing of the kind** that turns up while the journey runs.
+
+### Time, numbers and what a part knows
+
+**A journey has no clock, no number and one value of each fact.** What the spec names as out of scope beside the two parts above is written so:
+
+| The case | Written as | Recipe |
+| :--- | :--- | :--- |
+| A thing that ends by itself after a while | A state such as `expired`, and a result for it on the step that next uses the thing | [a-thing-that-expires.md](a-thing-that-expires.md) |
+| Tries that are counted | `retry`, and `exhausted` for where the journey goes once they are used up | [a-retry-that-runs-out.md](a-retry-that-runs-out.md) |
+| A limit, a size or another number | Words in a description | [a-setting-that-switches-a-feature.md](a-setting-that-switches-a-feature.md) |
+| Going back to an earlier step | A `retry` of the same step. Steps that run again are a scenario, entered again. | [a-rollback-that-two-journeys-run.md](a-rollback-that-two-journeys-run.md) |
+| A fact put back to "nothing known" | A tag of its own for the start, given in `init` and set again by the step that puts it back | [refused-and-nothing-changed.md](refused-and-nothing-changed.md) |
+| A crash | A result of the step that was cut short | [a-crash-after-taking-a-job.md](a-crash-after-taking-a-job.md) |
+| Someone outside who acts in the middle, or never does | A flow at them, with a result for when they do not act | [a-code-sent-back.md](a-code-sent-back.md), [a-change-on-their-side.md](a-change-on-their-side.md) |
+| What one part knows and another does not | A fact of its own for what a part has learned, set by its own call | [telling-the-caller.md](telling-the-caller.md), [an-answer-that-comes-later.md](an-answer-that-comes-later.md), [work-done-and-the-answer-lost.md](work-done-and-the-answer-lost.md) |
+| Values handed into a scenario that is entered | It takes the facts as the journey has them | [a-rollback-that-two-journeys-run.md](a-rollback-that-two-journeys-run.md) |
+
+What stays unsaid:
+
+- **How long, and how often.** A wait, a deadline and the number of tries are words.
+- **That a part acts on an old value.** A fact has one value for every part that has its Data. Only a fact of the part's own keeps what it learned apart.
+- **A journey that returns to an earlier step** other than by trying one step again.

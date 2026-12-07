@@ -50,7 +50,7 @@ test('no route for `exhausted`: scenario-incomplete, the tries at `lock` are use
   expect(walked(m)?.review).toEqual(['flow-lock.exhausted']);
   expect(read(m).problems.find((problem) => problem.rule === 'scenario-incomplete')).toMatchObject({
     message: 'A journey ends at `review`: the tries at the step `flow-lock` are used up, and nothing says what follows.',
-    fix: 'Give the step an `exhausted`: an ending, or `next`.',
+    fix: 'Give the step an `exhausted`: an ending, or `next`. `seefore guide a-retry-that-runs-out` shows it.',
   });
 });
 
