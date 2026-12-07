@@ -28,13 +28,12 @@ to write, and stop.
      its app in `in`. Of a part with no code here, write only what its config here shows.
    - Where no file shows the next hop, the journey ends there, at an ending that says only
      what is true at that point; your last message says where the trail ended.
-2. **A flow is one act of one part, on records of the model.** `at` is the app or component
-   that acts. `send` names the connection it calls on; `create`, `read`, `update` and `delete`
-   name its connection to the store, all in one store, and several only where they are one
-   transaction. A compare with a stored value is a `read`; taking a job off a queue is a
-   `delete`. With no verb, the part only decides. A part that reads, then writes is two
-   flows: the read, whose results decide, and the write. Read the model before the code, and
-   at each hop ask what it holds:
+2. **A flow is one act of one part, on records of the model.** `at` is the app or component that
+   acts. `send` names the connection it calls on; `create`, `read`, `update` and `delete` name its
+   connection to the store, all in one store, and several only where they are one transaction. A
+   compare with a stored value is a `read`; taking a job off a queue is a `delete`. With no verb,
+   the part only decides. A part that reads, then writes is two flows: the read, whose results
+   decide, and the write. Read the model before the code, and at each hop ask what it holds:
    - the connection for this act: the flow is on it, by any name;
    - both parts, and no such connection: write it too, as `seefore guide connections` says;
    - a part the model lacks: write **no flow on it**. Your last message asks.
@@ -83,9 +82,10 @@ to write, and stop.
    Name the folder of the code in every search. Open at most 40 files. Keep, for each flow and
    each result, the file and line that shows it.
 4. **Read the recipes that fit**: `seefore guide recipes` lists them; open each whose situation
-   the journey has, as `seefore guide <recipe>`: a lost reply, a lock across an outside call,
-   a job taken then lost, work handed over through a store, a fork that meets again. Write the
-   situation as its recipe does.
+   the journey has, as `seefore guide <recipe>`: a lost reply, a lock across an outside call, a
+   job taken then lost, work handed over through a store, a fork that meets again, steps started
+   together (`Promise.all`, a wait group, `parallelize`), work not awaited. Of the last two ask:
+   when this step fails, may the others already have happened? Write each as its recipe does.
 5. **Write the records** with the file tool, all in one message: the feature, the Data, the
    connections the model lacked, the flows, the scenario. Run `seefore guide flows` once for
    their keys. Use a feature, a Data or a flow that is there before you write one. No record

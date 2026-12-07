@@ -149,7 +149,7 @@ Run `seefore --help` for all commands (`init`, `check`, `list`, `guide`, `apply`
 
 - **[seefore.dev](https://seefore.dev)** — overview, workflow walkthrough, and [live interactive demo](https://seefore.dev/demo/)
 - **[`examples/`](examples/README.md)** — the `city-rides` example model and what to look at inside it
-- **[`recipes/`](recipes/README.md)** — common architecture patterns (locks across outside calls, lost replies, queues, transactions)
+- **[`recipes/`](recipes/README.md)** — common architecture patterns (locks across outside calls, lost replies, queues, transactions), and what seefore leaves out on purpose
 - **[`spec/`](spec/00-overview.md)** — complete format specification and deterministic checker rules
 
 ## License

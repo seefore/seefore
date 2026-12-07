@@ -17,6 +17,7 @@ Some recipes hold a second scenario that makes the mistake the recipe guards aga
 | Recipe | Shows |
 | :--- | :--- |
 | [start-three-then-wait.md](start-three-then-wait.md) | Work that is started side by side and joined, and what is undone when part of it fails |
+| [work-that-nobody-waits-for.md](work-that-nobody-waits-for.md) | Work that is started and not waited for, and what may lean on it |
 | [hold-across-an-outside-call.md](hold-across-an-outside-call.md) | A thing that is locked while an outside system is asked, and never left locked |
 | [a-lost-reply.md](a-lost-reply.md) | Trying again, and finding out what the first try did |
 | [a-retry-that-runs-out.md](a-retry-that-runs-out.md) | Trying again until the tries are used up, and where the journey goes then |
@@ -39,3 +40,27 @@ Some recipes hold a second scenario that makes the mistake the recipe guards aga
 | [a-code-sent-back.md](a-code-sent-back.md) | A journey that waits for a person to act, who may never come back |
 | [a-change-on-their-side.md](a-change-on-their-side.md) | An outside system that changes a thing on its side and calls back, and the shop that asks it when the call back is lost |
 | [the-client-is-an-app.md](the-client-is-an-app.md) | A page or a phone app that calls the server and uploads straight into a store |
+
+## What seefore leaves out
+
+**seefore never walks interleavings.** A journey is walked step after step, in the order written: not in the orders in which steps that are started together may end, and not two journeys at once.
+
+- **A scenario is a business journey.** It says what happens, where data goes, how a failure is handled, and whether the rules of the team hold.
+- **How an app runs its steps is the app's choice.** One app may run them in a row and another side by side, and both fulfil the same scenario. So a scenario is written to be true of both.
+- **One thing differs for a customer:** what may already have happened when a step fails. That can be written, and it is the question to ask.
+
+| The case | Written as | Recipe |
+| :--- | :--- | :--- |
+| Steps started together, none with an effect: reads and checks | In a row, in any order | |
+| Steps started together, where one has an effect | In a row. Ask of each: when this step fails, may the others already have happened? Yes, or not sure: its failure goes to `next`. No, and it is meant: a failure ends the journey, and a rule of state says the order. | [start-three-then-wait.md](start-three-then-wait.md) |
+| One act that nobody waits for | A step in the row, with a result that sets nothing and goes on | [work-that-nobody-waits-for.md](work-that-nobody-waits-for.md) |
+| Work that goes on after the answer | Its steps follow the request's in the same scenario. Two other ways, and when to take them, are in the recipe above. | [work-handed-over-through-a-store.md](work-handed-over-through-a-store.md), [save-together-deliver-later.md](save-together-deliver-later.md) |
+| An ask that is answered "not yet" while a worker works | The ask, the worker's steps, the ask again | [an-answer-that-comes-later.md](an-answer-that-comes-later.md) |
+| One journey twice at once | The other one is a result of the step, as `busy` | [one-module-in-two-apps.md](one-module-in-two-apps.md) |
+
+What stays unsaid:
+
+- **The order between two steps.** The walk always takes A before B. What leans on A having worked shows on the journey where A fails: a rule of state breaks there, and a Data that A brought is absent. What leans only on A having come first, whatever its result, does not show. An order that matters is another scenario.
+- **A change between two tries of a step.** A try finds what the try before it found.
+- **That steps run side by side.** A reader sees steps in a row.
+- **Races between threads.** They are the app's.

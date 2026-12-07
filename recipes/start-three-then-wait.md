@@ -3,10 +3,12 @@
 An app starts three pieces of work side by side and waits for all of them: three goroutines and a wait group, a task group, a chord. Each can fail by itself, so some may have worked when one fails. What has worked must then be undone.
 
 **The way to write it**
-- Each piece of work is a flow that sets a fact of its own, and whose failure is routed to `next`, so it does not stop the others.
+- Ask of each piece of work: when this step fails, may the others already have happened? Started together they may, whichever fails first: a failure does not stop the others.
+- **Yes, or not sure:** each piece of work is a flow that sets a fact of its own, and whose failure is routed to `next`, so it does not stop the others.
 - The join is a flow with no verb. Its outcomes are guarded by those facts.
 - Each undo is a step under `when`: it applies only to what worked.
 - A last step with no condition names the ending, since any of the undo steps may be skipped. It stores nothing, and its name says so.
+- **No, and it is meant:** the steps stand in a row, a failure ends the journey, and a rule of state says the order, such as "a card is charged only once the stock is reserved": `change` the payment, `to: charged`, `must` the stock be `reserved`. The check then holds every journey to that order.
 
 ```yaml
 feature-ordering:
@@ -196,6 +198,32 @@ scenario-stop-at-the-first-failure:
     undone:
       name: The order is not placed, and nothing that worked is left standing.
       require: {data-order: {stock: [unset, refused, released], payment: [unset, declined, refunded], courier: [unset, refused, cancelled]}}
+
+scenario-in-a-row-with-a-stop:
+  name: Place an order, in a row with a stop
+  feature: feature-ordering
+  description: What the check cannot notice. A failure ends the journey, once what worked before it is undone. That is true of an app that asks one after the other, and not of one that starts the three together.
+  steps:
+    - flow: flow-reserve-stock
+      on: {failed: undone}
+    - flow: flow-charge-card
+      on: {failed: next}
+    - flow: flow-release-stock
+      when: {data-order: {payment: declined}}
+      on: {ok: undone}
+    - flow: flow-book-courier
+      on: {ok: placed, failed: next}
+    - flow-refund-card
+    - flow: flow-release-stock
+      id: release-stock-again
+      on: {ok: undone}
+  ends:
+    placed:
+      name: All three worked and the order is placed.
+      require: {data-order: {stock: reserved, payment: charged, courier: booked}}
+    undone:
+      name: The order is not placed, and nothing that worked is left standing.
+      require: {data-order: {stock: [unset, refused, released], payment: [unset, declined, refunded], courier: [unset, refused, cancelled]}}
 ```
 
 ## What it must give
@@ -211,13 +239,19 @@ expect:
     ends: {placed: 1, undone: 3}
     review: []
     issues: [run-ending]
+  scenario-in-a-row-with-a-stop:
+    ends: {placed: 1, undone: 3}
+    review: []
+    issues: []
 ```
 
 - **All eight combinations are walked** in the first scenario: one ends at `placed`, the other seven at `undone`, each with what worked put back.
 - **The second scenario fails `run-ending`:** a declined card ends the journey while the stock is still reserved.
+- **The third raises nothing, and may still be wrong.** It undoes what the second left standing, and holds that the card was never tried when the stock is refused. An app that starts the three together may have charged it by then.
 
 ## What it cannot show
 
 - **The order of the three.** They are walked in the order written. If one reads what another writes, the model does not show the race.
 - **That they run side by side.** A reader sees three steps in a row.
 - **Stopping the others on the first failure.** That would be an outcome of its own, such as `cancelled`.
+- **That steps written in a row with a stop were started together.** The third scenario passes. Only the question at the top tells the two ways apart, and the check cannot ask it.

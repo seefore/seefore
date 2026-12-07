@@ -1,7 +1,7 @@
 // Every recipe of recipes/ reads as its `expect` block says: the faults of its records; for each
 // scenario the journeys that reach each ending, why each journey that ends at `review` ends there,
 // and what the walk finds, a rule a journey breaks as `rules/<id>`; and the state of each rule.
-import { readdirSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { RECIPES, WALK_RULES, judged, read, recipe } from './golden.ts';
 
@@ -11,6 +11,23 @@ type Journeys = { ends: Record<string, number>; review: string[]; issues: string
 
 test('there are recipes to read', () => {
   expect(recipes.length).toBeGreaterThan(10);
+});
+
+test('the list of the recipes holds each recipe once, leads only to recipes that are there, and says what seefore leaves out', () => {
+  const list = readFileSync(`${RECIPES}README.md`, 'utf8');
+  // A row of the list is what `seefore guide recipes` and the website read: the recipe first, then what it shows.
+  const rows = [...list.matchAll(/^\| \[([a-z0-9-]+\.md)\]\(\1\) \| .+? \|$/gm)].map((row) => row[1] as string);
+  expect(rows.sort()).toEqual(recipes);
+  for (const [, to] of list.matchAll(/\]\(([^)]+)\)/g)) expect(recipes, to).toContain(to);
+  expect(list).toContain('**seefore never walks interleavings.**');
+});
+
+test('the rule of state that the recipe start-three-then-wait names holds in a row with a stop, and breaks where the three are started together', () => {
+  const { records } = recipe('start-three-then-wait.md');
+  const rule = { kind: 'state', name: 'A card is charged only once the stock is reserved', change: { 'data-order': 'payment' }, to: 'charged', must: { 'data-order': { stock: 'reserved' } } };
+  const model = read({ ...records, 'rule-charge-only-reserved': rule });
+  expect(model.walks?.['scenario-in-a-row-with-a-stop']?.broken).toEqual([]);
+  expect(model.walks?.['scenario-place-order']?.broken).toEqual(['rule-charge-only-reserved']);
 });
 
 test.each(recipes)('the recipe %s reads with the faults it expects', (name) => {

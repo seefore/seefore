@@ -148,6 +148,22 @@ test('the flows skill writes steps that two journeys share once, as a hidden sce
   expect((await readFile(root('plugin/skills/change/SKILL.md'), 'utf8')).replace(/\s+/g, ' ')).toContain('the scenarios that run those flows, those that enter such a scenario,');
 });
 
+/** What is asked of steps that an app may start together, or not wait for: in the same words wherever it is asked. */
+const QUESTION = 'when this step fails, may the others already have happened?';
+
+test('the flows skill and the reader failure ask what may already have happened when a step fails, and the recipes that answer it are there', async () => {
+  const flows = (await readFile(root('plugin/skills/flows/SKILL.md'), 'utf8')).replace(/\s+/g, ' ');
+  // The signs in the code that the flows skill looks for, and the question it then asks.
+  expect(flows).toContain('steps started together (`Promise.all`, a wait group, `parallelize`), work not awaited.');
+  expect(flows).toContain(`Of the last two ask: ${QUESTION}`);
+  // A reader with a lens reads no code, so it asks of the steps as they are written.
+  expect((await readFile(root('plugin/agents/failure.md'), 'utf8')).replace(/\s+/g, ' ')).toContain(`At steps in a row that each send or write: ${QUESTION}`);
+  // The recipes lead with the same question, and their list says it where it says what seefore leaves out.
+  expect(await readFile(root('recipes/start-three-then-wait.md'), 'utf8')).toContain(QUESTION);
+  expect(await readFile(root('recipes/README.md'), 'utf8')).toContain(QUESTION);
+  await readFile(root('recipes/work-that-nobody-waits-for.md'), 'utf8');
+});
+
 /** The number of the skills in words, as the plugin and the marketplace say it. */
 const COUNT = ['None', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
 

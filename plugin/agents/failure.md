@@ -18,6 +18,11 @@ that the change adds or moves, step by step, and each result of each flow it run
   comes twice. Is that a result of the flow, and where does the scenario route it? A
   journey whose ending the person asked for and that one lost message silently defeats, or
   that ends at an ending whose `require` does not say what its sentence claims, is a block.
+- **At steps in a row that each send or write: when this step fails, may the others already
+  have happened?** Where its failure ends the journey, the scenario holds that the later
+  steps never ran. A part that starts them together does not stop the rest, and one of them
+  may have gone through. Where no rule of state says the order, and no record says how the
+  part runs them, that is a question for the person.
 - **At the moment something is sent, shown, released or answered: what must be true, and is
   it still?** Between the step that decided and the step that acts, a person, an order or a
   record may have changed, been withdrawn or gone to somebody else. Does a step look again?
