@@ -2,7 +2,7 @@
   "name": "seefore",
   "owner": { "name": "seefore" },
   "metadata": {
-    "description": "The plugin of seefore, from a checkout of its repository."
+    "description": "The plugin of seefore, from its own repository: the skills that write and keep a model, for Claude Code."
   },
   "plugins": [
     {

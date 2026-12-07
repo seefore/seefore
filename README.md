@@ -144,6 +144,15 @@ The YAML format, `seefore check`, and the local UI work completely standalone wi
 /plugin install seefore@seefore
 ```
 
+The skills run the command `seefore`, so install it first (step 1). A skill that does not find it says so, and stops.
+
+A newer version of the skills does not arrive by itself. To get it, then restart Claude Code:
+
+```sh
+claude plugin marketplace update seefore
+claude plugin update seefore@seefore
+```
+
 Run `seefore --help` for all commands (`init`, `check`, `list`, `guide`, `apply`, `rename`, `remove`, `--server`).
 
 ## Good to know

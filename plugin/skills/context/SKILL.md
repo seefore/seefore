@@ -59,11 +59,12 @@ coming that they have a part in.
 
 ## The steps
 
-1. Run `seefore list`. If it says "is not a model" or "No records yet.", tell the person to run
-   `/seefore:model` first, and stop. The shell is for `seefore` alone, one command a call. The
-   records lie in `architecture/`, or here when this folder holds `seefore.yaml`. Where the
-   shell cuts the list off and saves it to a file, read that file. Read every record of
-   `context/` and `rules/`. Find the records on both sides of the change, with
+1. Run `seefore list`. If the shell finds no `seefore`, tell the person to run
+   `npm install -g seefore`, and stop. If it says "is not a model" or "No records yet.", tell
+   them to run `/seefore:model` first, and stop. The shell is for `seefore` alone, one command a
+   call. The records lie in `architecture/`, or here when this folder holds `seefore.yaml`.
+   Where the shell cuts the list off and saves it to a file, read that file. Read every record
+   of `context/` and `rules/`. Find the records on both sides of the change, with
    `seefore list --near=<id>`, and read them: the parts, their flows, the scenarios that run
    those, their Data. Read no code; read a document only if the person names it.
 2. **Choose what to ask.** Where you do not know the person's team and their part in this, ask

@@ -31,6 +31,38 @@ test('the plugin and the marketplace name the plugin seefore', async () => {
   expect(market.plugins).toEqual([expect.objectContaining({ name: 'seefore', source: './plugin' })]);
 });
 
+test('the plugin says who made it, where it lives and under which licence, as the package does; the marketplace no longer speaks of a checkout', async () => {
+  const plugin = await json('plugin/.claude-plugin/plugin.json');
+  const pkg = await json('package.json');
+  expect(plugin.author).toEqual({ name: 'seefore', url: 'https://github.com/seefore' });
+  expect(plugin.license).toBe(pkg.license);
+  expect(plugin.homepage).toBe(pkg.homepage);
+  expect(plugin.keywords).toEqual(pkg.keywords);
+  // The package names its repository as npm does, the plugin by its plain address.
+  expect((pkg.repository as { url: string }).url).toBe(`git+${String(plugin.repository)}.git`);
+  expect(JSON.stringify((await json('.claude-plugin/marketplace.json')).metadata)).not.toMatch(/checkout/);
+});
+
+// A plugin cannot say that it needs a command, so each skill says what to do where the command is missing.
+const MISSING = 'If the shell finds no `seefore`, tell the person to run `npm install -g seefore`, and stop.';
+
+test.each(SKILLS)('the skill %s says, where it first runs the command, what to do when the shell finds none: the line that installs it, and stop', async (skill) => {
+  const text = (await readFile(root(`plugin/skills/${skill}/SKILL.md`), 'utf8')).replace(/\s+/g, ' ');
+  expect(text).toContain(MISSING);
+  // It stands with the skill's first run of the command, before any other.
+  const first = text.search(/Run `seefore list/);
+  expect(first).toBeGreaterThan(-1);
+  expect(text.indexOf(MISSING)).toBeGreaterThan(first);
+  expect(text.indexOf(MISSING) - first).toBeLessThan(200);
+});
+
+test('the readme says that the skills need the command, and how a newer version of them is fetched', async () => {
+  const readme = await readFile(root('README.md'), 'utf8');
+  expect(readme).toContain('The skills run the command `seefore`, so install it first');
+  expect(readme).toContain('claude plugin marketplace update seefore\nclaude plugin update seefore@seefore');
+  expect(readme).toContain('npm install -g seefore');
+});
+
 test('the plugin holds the six skills and no other', async () => {
   const folders = (await readdir(root('plugin/skills'), { withFileTypes: true })).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
   expect(folders.sort()).toEqual([...SKILLS].sort());

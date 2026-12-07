@@ -68,10 +68,11 @@ rests on an "if" that no record states. Lower no block and raise no note for a c
 
 ## The steps
 
-1. Run `seefore list changes`. The line of the change ends with its mark, eight characters.
-   A line that ends with `applied` or `rejected` is of a decided change: say so, and stop.
-   The shell is for `seefore` alone, one command a call. The records lie in `architecture/`,
-   or here when this folder holds `seefore.yaml`.
+1. Run `seefore list changes`. If the shell finds no `seefore`, tell the person to run
+   `npm install -g seefore`, and stop. The line of the change ends with its mark, eight
+   characters. A line that ends with `applied` or `rejected` is of a decided change: say so, and
+   stop. The shell is for `seefore` alone, one command a call. The records lie in
+   `architecture/`, or here when this folder holds `seefore.yaml`.
 2. Run `seefore list --change=<id>`, and keep the lines it marks: `+` adds, `~` updates, `-`
    removes. Where the shell cuts the list off and saves it to a file, read that file.
    - **The code in reach**, where `plain` is to be started, and for it alone. The repository

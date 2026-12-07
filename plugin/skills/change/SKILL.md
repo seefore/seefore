@@ -69,8 +69,9 @@ typed, ask what they want changed, and end your turn.
 
 ## The steps
 
-1. Run `seefore list`. If it says "is not a model" or "No records yet.", tell the person to
-   run `/seefore:model` first, and stop. The shell is for `seefore` alone, one command a
+1. Run `seefore list`. If the shell finds no `seefore`, tell the person to run
+   `npm install -g seefore`, and stop. If it says "is not a model" or "No records yet.", tell
+   them to run `/seefore:model` first, and stop. The shell is for `seefore` alone, one command a
    call. The records lie in `architecture/`, or here when this folder holds `seefore.yaml`.
    Where the shell cuts the list off and saves it to a file, read that file.
 2. **Read what binds**: every record of `context/` and `rules/`, and `seefore list changes`.
