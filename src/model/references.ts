@@ -95,7 +95,7 @@ export function referencesOf(folder: string, fields: Readonly<Record<string, unk
       if (isMap(fields.outcomes))
         for (const [outcome, value] of Object.entries(fields.outcomes)) {
           if (!isMap(value)) continue;
-          stateMap(['outcomes', outcome, 'when'], value.when);
+          stateMaps(['outcomes', outcome, 'when'], value.when);
           stateMap(['outcomes', outcome, 'set'], value.set);
         }
       break;
@@ -117,7 +117,7 @@ export function referencesOf(folder: string, fields: Readonly<Record<string, unk
             ids(['steps', index, 'flow'], step.flow, ['flows']);
             ids(['steps', index, 'scenario'], step.scenario, ['scenarios']);
             ids(['steps', index, 'in'], step.in, ['apps']);
-            stateMap(['steps', index, 'when'], step.when);
+            stateMaps(['steps', index, 'when'], step.when);
           }
         });
       if (isMap(fields.ends))

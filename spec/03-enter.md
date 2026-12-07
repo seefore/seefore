@@ -11,7 +11,7 @@ A step of a scenario of `types/scenario.md` that enters another scenario, and a 
 hidden: true          # optional: only entered from other scenarios, and walked only inside their journeys
 steps:
   - scenario: id      # required here: existing scenario-* record, entered at this step; `id`, left out, is the scenario's id
-    when: map         # optional: state map, as on a step of a flow; tested where the first flow reached inside is
+    when: map | list  # optional: state map or a list of them, as on a step of a flow; tested where the first flow reached inside is
     on: map           # optional: ending id of that scenario → an ending id of this one, `next` or `review`; with none, `review`
 ```
 
@@ -62,3 +62,4 @@ Given `roll-back`, `hidden`, whose one step `release` releases a `reserved` orde
 | `undone` with `require` a list, the hold `freed` or the order `shipped`; then the hold `held` or the order `shipped` | `PASS`; `ERROR: run-ending`: a list is held at `leave` as at an end |
 | `outer` enters `middle`, which begins by entering `roll-back`, under a `when` that names a Data not at the part of `release` | `ERROR: run-absent`, at the step of `outer` |
 | `release` at a person, under a `when` on the calling step that names a Data of ours | `PASS`: it is not asked where the Data is |
+| The step that enters `roll-back` under `when` a list, the order `reserved` or the hold `freed`; then the order `shipped` or the hold `freed` | `PASS`, it is entered; `WARN: step-never-entered`, `ending-unreached`: no map holds there, and it is skipped |

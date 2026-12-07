@@ -318,6 +318,12 @@ function stateRef(model: Model, entry: Entry, path: string, map: unknown, exact:
   }
 }
 
+/** `state-ref` of a `when` or a `require`: its one state map, or each map of a list, any of which may hold, held to the model by itself at its place there. */
+function stateRefs(model: Model, entry: Entry, path: string, value: unknown, said?: string): void {
+  if (Array.isArray(value)) value.forEach((map, index) => stateRef(model, entry, `${path}[${index}]`, map, false, said));
+  else stateRef(model, entry, path, value, false, said);
+}
+
 /** Every act of a flow: one send, or store verbs that commit together, each on its own connection, with the Data that pass on it. */
 type Act = { verb: string; connection: string; fields: Record<string, unknown> | undefined; data: string[] };
 
@@ -417,7 +423,7 @@ function flow(model: Model, entry: Entry): void {
     const first = captions.get(caption);
     if (first !== undefined) model.fault('outcome-name', entry, `outcomes.${id}.name`, `The outcomes ${quote(first)} and ${quote(id)} have one caption.`, 'Give each outcome its own caption.');
     else captions.set(caption, id);
-    stateRef(model, entry, `outcomes.${id}.when`, outcome['when'], false);
+    stateRefs(model, entry, `outcomes.${id}.when`, outcome['when']);
     stateRef(model, entry, `outcomes.${id}.set`, outcome['set'], true);
   }
   // `flow-always-acts`: someone outside may always not act, and a flow of theirs says what follows then.
@@ -514,7 +520,7 @@ function enterStep(model: Model, entry: Entry, step: Record<string, unknown>, at
     model.fault('step-form', entry, `${at}.scenario`, `${capital(theStep)} enters ${quote(entered)}, but ${model.kindOf(entered) === undefined ? model.missing(entered) : `it is ${NOUN[model.kindOf(entered) as string]}`}.`, form);
     return;
   }
-  stateRef(model, entry, `${at}.when`, step['when'], false, `\`when\` of ${theStep}`);
+  stateRefs(model, entry, `${at}.when`, step['when'], `\`when\` of ${theStep}`);
   const endings = Object.keys(isMap(model.fields(entered)['ends']) ? (model.fields(entered)['ends'] as object) : {});
   const its = endings.length === 0 ? 'It declares none' : `Its endings are ${list(endings)}`;
   const outcomeFix = 'Name its endings. A step inside may be tried again.';
@@ -583,7 +589,7 @@ function scenario(model: Model, entry: Entry): void {
       );
     else if (typeof host === 'string' && actsOf(model, f).some((act) => act.fields !== undefined && !endAt(model, act.fields['from'], f['at'], host)))
       model.fault('step-host', entry, `${at}.in`, `At ${theStep}, a connection of ${quote(String(flowId))} does not start in ${quote(host)}.`, 'Name the app whose connection the flow uses there.');
-    stateRef(model, entry, `${at}.when`, step['when'], false, `\`when\` of ${theStep}`);
+    stateRefs(model, entry, `${at}.when`, step['when'], `\`when\` of ${theStep}`);
     const outcomes = outcomesOf(f);
     const on = isMap(step['on']) ? step['on'] : {};
     // `exhausted` is the way out of a step whose result is tried again, once the tries are used up.
@@ -606,8 +612,7 @@ function scenario(model: Model, entry: Entry): void {
         if (model.kindOf(data) !== 'data' || !isMap(model.fields(data)['states']))
           model.fault('ending-form', entry, `ends.${id}.unchanged`, `\`unchanged\` names ${quote(data)}, which is no Data with \`states\`.`, 'Name Data with states that must be as they were at the start.');
       });
-      // A `require` that is a list holds where any of its maps does: each is held to the model by itself.
-      for (const [index, map] of (Array.isArray(ending['require']) ? ending['require'] : [ending['require']]).entries()) stateRef(model, entry, Array.isArray(ending['require']) ? `ends.${id}.require[${index}]` : `ends.${id}.require`, map, false);
+      stateRefs(model, entry, `ends.${id}.require`, ending['require']);
     }
     if (!routed.has(id)) model.fault('ending-unused', entry, `ends.${id}`, `No route names the ending ${quote(id)}.`, 'Route an outcome to it, or remove it.');
   }

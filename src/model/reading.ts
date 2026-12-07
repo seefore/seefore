@@ -1,7 +1,7 @@
 import type { Asked, DataFacts, Entered, Facts, Item, Journey, Lead, Look, ModelRecord, Path, PathEnd, Problem, StartCase } from './answer.ts';
 import { problemsOf } from './catalogue.ts';
 import type { Catalogue } from './catalogue.ts';
-import { EXHAUSTED, EXHAUSTED_NAME, requireHolds } from './course.ts';
+import { EXHAUSTED, EXHAUSTED_NAME, isMet } from './course.ts';
 import type { Course, Step } from './course.ts';
 import { STORE_VERBS, VERBS } from './folders.ts';
 import { factsOf, follow, looksOf, menuOrder } from './follow.ts';
@@ -42,12 +42,23 @@ const factWord = (catalogue: Catalogue, fact: string): Word => ({ id: fact.split
 /** A tag as it reads: `unset` is "not set". */
 const tagWords = (tag: string): string => (tag === 'unset' ? 'not set' : tag);
 
-/** What a condition needs and what holds now, for each fact of it that does not hold: "Order link to be created; it is existing". */
+/**
+ * What a condition needs and what holds now, for each fact of it that does not hold: "Order link
+ * to be created; it is existing". Of a list of state maps, any of which may hold, each map says
+ * so for itself, with "or" between them: "Card to be expired; it is active, or Voucher to be
+ * released; it is not set".
+ */
 export function needWords(catalogue: Catalogue, asks: readonly Asked[]): string {
-  return asks
-    .filter((each) => !each.holds)
-    .map((each) => `${factWords(catalogue, each.fact)} to be ${each.wants.map(tagWords).join(' or ')}; it is ${tagWords(each.is)}`)
-    .join('; ');
+  const ways = [...new Set(asks.map((each) => each.way))];
+  return ways
+    .map((way) =>
+      asks
+        .filter((each) => each.way === way && !each.holds)
+        .map((each) => `${factWords(catalogue, each.fact)} to be ${each.wants.map(tagWords).join(' or ')}; it is ${tagWords(each.is)}`)
+        .join('; '),
+    )
+    .filter((said) => said !== '')
+    .join(', or ');
 }
 
 /** The sentence of an ending, as the scenario names it; `review`, the ending nobody wrote, is "Review". */
@@ -124,14 +135,14 @@ export function afterWords(c: Course, catalogue: Catalogue, path: Path): string 
  * it was where the path entered it, not at the start.
  */
 export function endLists(catalogue: Catalogue, end: { require: readonly Asked[]; unchanged: readonly { data: string; holds: boolean }[] }, left = false): { require: EndRow[]; unchanged: EndRow[] } {
-  const met = requireHolds(end.require);
+  const whole = isMet(end.require);
   return {
     require: end.require.map((each) => ({
       name: factWord(catalogue, each.fact),
       value: each.wants.map(tagWords).join(' or '),
       holds: each.holds,
       ...(each.way !== undefined ? { way: each.way } : {}),
-      ...(each.way !== undefined && !each.holds && met ? { spare: true as const } : {}),
+      ...(each.way !== undefined && !each.holds && whole ? { spare: true as const } : {}),
     })),
     unchanged: end.unchanged.map((each) => ({ name: named(catalogue, each.data), value: left ? 'as when entered' : 'as at the start', holds: each.holds })),
   };
@@ -712,9 +723,9 @@ function factStepWords(c: Course, catalogue: Catalogue, index: number, data: str
       bag.set(group, [...new Set([...(bag.get(group) ?? []), ...tags])]);
     }
   };
-  put(tests, step.when);
+  for (const map of Array.isArray(step.when) ? step.when : [step.when]) put(tests, map);
   for (const [, outcome] of step.outcomes) {
-    put(tests, outcome['when']);
+    for (const map of Array.isArray(outcome['when']) ? outcome['when'] : [outcome['when']]) put(tests, map);
     put(sets, outcome['set']);
   }
   const words = (verb: string, bag: Map<string, string[]>) => [...bag].map(([group, tags]) => `${verb} ${many ? `${group} ` : ''}${tags.map(tagWords).join(' or ')}`);

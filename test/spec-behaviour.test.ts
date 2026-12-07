@@ -396,6 +396,31 @@ test('scenario: a `when` or an `init` with a group the Data has not: state-ref',
   scenarioEach(['ERROR: state-ref'], SCENARIO({ steps: [{ flow: 'flow-verify', when: { 'data-card': { kind: 'frozen' } } }] }), SCENARIO({ init: { 'data-card': { kind: 'frozen' } }, steps: ['flow-verify'] }));
 });
 
+test('scenario: a step whose `when` is a list of state maps, any of which may hold: PASS; a group the Data has not in one of them: state-ref, at that map; one map twice, or an item that is no map: list-unique; state-ref', () => {
+  const under = (when: unknown) => SCENARIO({ steps: ['flow-verify', { flow: 'flow-lock', when, on: { duplicate: 'stopped', timeout: 'stopped' } }], ends: { stopped: { name: 'Stopped.' } } });
+  const active = { 'data-card': { status: 'active' } };
+  const unset = { 'data-voucher': { status: 'unset' } };
+  scenarioEach(['PASS'], under([active, unset]), under([active]));
+  const frozen = read(under([active, { 'data-card': { kind: 'frozen' } }])).problems.filter((problem) => problem.severity === 'error');
+  expect(frozen.map((problem) => `${problem.rule}: ${problem.message}`)).toEqual(['state-ref: `when` of the step `flow-lock`: `data-card` has no group `kind`. Its groups are `status`.']);
+  // It is told at the map at fault: further down the file where that map is the second of the list than where it is the first.
+  const lineOf = (when: unknown) => read(under(when)).problems.find((problem) => problem.rule === 'state-ref')?.line ?? 0;
+  expect(lineOf([active, { 'data-card': { kind: 'frozen' } }])).toBeGreaterThan(lineOf([{ 'data-card': { kind: 'frozen' } }, active]));
+  const said = (when: unknown) => read(under(when)).problems.filter((problem) => problem.severity === 'error').map((problem) => `${problem.rule}: ${problem.message}`);
+  expect(said([active, active])).toEqual(['list-unique: The second state map in `when` of the second step is the same as an item before it. Keep one.']);
+  expect(said([active, 'data-card'])).toEqual(['state-ref: The second state map in `when` of the second step must be a mapping, but this is text.']);
+});
+
+test('flow: an outcome whose `when` is a list of state maps: PASS; a group the Data has not in one of them: state-ref, at that map; one map twice: list-unique', () => {
+  const classify = (when: unknown) => ({ ...goldenModel(), 'flow-classify': { name: 'Classify the card', at: 'app-gateway', outcomes: { 'ok-known': { name: 'A card we know', when }, 'ok-new': { name: 'A new card' } } } });
+  const active = { 'data-card': { status: 'active' } };
+  const locked = { 'data-voucher': { status: 'locked' } };
+  expect(verdictBut(classify([active, locked]), ['WARN: flow-unused'])).toEqual(['PASS']);
+  const said = (when: unknown) => read(classify(when)).problems.filter((problem) => problem.severity === 'error').map((problem) => `${problem.rule} ${problem.field}: ${problem.message}`);
+  expect(said([active, { 'data-card': { kind: 'frozen' } }])).toEqual(['state-ref outcomes: `outcomes.ok-known.when[1]`: `data-card` has no group `kind`. Its groups are `status`.']);
+  expect(said([active, active])).toEqual(['list-unique outcomes: The second state map in `outcomes.ok-known.when` is the same as an item before it. Keep one.']);
+});
+
 test('scenario: an ending whose `require` is a list of state maps, any of which may hold: PASS; a group the Data has not in one of them: state-ref, at that map; one map twice: list-unique', () => {
   const ending = (require: unknown) => SCENARIO({ steps: [{ flow: 'flow-verify', on: { ok: 'stopped', expired: 'stopped' } }], ends: { stopped: { name: 'Stopped.', require } } });
   const active = { 'data-card': { status: 'active' } };

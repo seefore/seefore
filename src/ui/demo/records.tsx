@@ -100,6 +100,9 @@ export function RecordPartsPage() {
         <Example name="a flow with no outcomes: its name is its one outcome" wide>
           <Outcomes outcomes={[{ id: 'ok', name: String(record('flow-ask-ride').fields.name) }]} />
         </Example>
+        <Example name="an outcome offered under a list of state maps, any of which may hold, made up since no flow of the sample has one" wide>
+          <Outcomes outcomes={[{ id: 'waits', name: 'The ride still waits', when: <StateWords map={[{ 'data-ride': { status: 'requested' } }, { 'data-driver': { status: 'free' }, 'data-hold': { status: ['held', 'release-due'] } }]} catalogue={catalogue} /> }]} />
+        </Example>
         <Example name="made up, since the sample's fuller change writes no flow anew: the flow with the longest name given two outcomes, so the one it had is changed, and one is added" wide>
           <Outcomes outcomes={markedOutcomes(LONG_WITH_OUTCOMES, record(LONG).fields)} />
         </Example>

@@ -150,7 +150,7 @@ export type Journey = {
 
 /**
  * One fact a state map asks: the tags it wants, the tag the fact has now, and whether that is one
- * of them. `way`: of an ending's `require` that is a list of two maps or more, any of which may
+ * of them. `way`: of a `when` or a `require` that is a list of two maps or more, any of which may
  * hold, the map the fact stands in, by its place there from 0; none where it is one map, or a
  * list of one.
  */

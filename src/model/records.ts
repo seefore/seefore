@@ -270,7 +270,7 @@ export const DataSchema = z
 const Outcome = z
   .strictObject({
     name: line('name', NAME_MAX, { rule: 'outcome-name', description: 'The caption of the result.' }),
-    when: stateMap(false).optional(),
+    when: stateMaps('When the result is offered: a state map, or a list of them, any of which may hold.').optional(),
     set: stateMap(true).optional(),
   })
   .meta({ description: 'One result of a flow: its caption, when it is offered, and what it sets.' });
@@ -312,7 +312,7 @@ const Step = z
     ).optional(),
     id: tag('step-id', 'Its own id, needed where one flow is in two steps; left out, the id of its flow.').optional(),
     in: ref('step-host', 'The id of the app that runs a flow at a component of several apps.').optional(),
-    when: stateMap(false).optional(),
+    when: stateMaps('The condition of the step: a state map, or a list of them, any of which may hold. The step is skipped unless it holds.').optional(),
     on: nonEmpty(z.record(tag('route-outcome'), z.string().meta({ rule: 'route-target' })), 'list-unique')
       .meta({
         rule: 'route-target',

@@ -98,6 +98,75 @@ test("the same test in the step's `when`: the same", () => {
   expect(walkVerdict(tell(true, false))).toEqual(['ERROR: run-absent']);
 });
 
+/** A last step at the gateway under a `when`, in the step or in its result, where the connection to the engine does not accept the payment unless `accepts`. */
+const tellUnder = (when: unknown, inStep: boolean, accepts = false) =>
+  changed((m) => {
+    if (accepts) (m['connection-gateway-engine']['data'] as string[]).push('data-payment');
+    m['flow-tell'] = { name: 'Tell the shopper', at: 'app-gateway', outcomes: { ok: { name: 'The shopper is told', ...(inStep ? {} : { when }) } } };
+    unroute(st(m, 'flow-burn'));
+    steps(m).push({ flow: 'flow-tell', ...(inStep ? { when } : {}), on: { ok: 'paid' } });
+  });
+
+test('a last step at the gateway under `when` a list, the card active or the payment approved, where the connection to the engine does not accept the payment: run-absent, whichever map stands first and whichever holds; PASS where it accepts it', () => {
+  const card = { 'data-card': { status: 'active' } };
+  const payment = { 'data-payment': { status: 'approved' } };
+  for (const inStep of [true, false]) {
+    // The card is active there, so the first map holds: the payment the second names is looked at all the same.
+    expect(walkVerdict(tellUnder([card, payment], inStep)), String(inStep)).toEqual(['ERROR: run-absent']);
+    expect(walkVerdict(tellUnder([payment, card], inStep)), String(inStep)).toEqual(['ERROR: run-absent']);
+    expect(walkVerdict(tellUnder([card, payment], inStep, true)), String(inStep)).toEqual(['PASS']);
+  }
+  // A Data that two maps name is told once.
+  const twice = read(tellUnder([payment, { 'data-payment': { status: 'declined' }, 'data-card': { status: 'active' } }], true)).problems.filter((problem) => problem.rule === 'run-absent');
+  expect(twice.map((problem) => problem.message)).toHaveLength(1);
+});
+
+test('the same list on a first step at the gateway, before any step used the payment: PASS, a Data that is nowhere yet is not asked for', () => {
+  const m = changed((m) => {
+    m['flow-greet'] = { name: 'Greet', at: 'app-gateway' };
+    steps(m).unshift({ flow: 'flow-greet', when: [{ 'data-card': { status: 'unset' } }, { 'data-payment': { status: 'approved' } }] });
+  });
+  // The card is not set yet, so the first map holds and the step is entered.
+  expect(walkVerdict(m)).toEqual(['PASS']);
+  expect(read(m).problems.filter((problem) => problem.rule === 'run-absent')).toEqual([]);
+});
+
+test('`restore` under `when` a list, the payment declined or the card expired: PASS, the same journeys; the payment approved or the card expired: no map holds where it is reached, so it is skipped', () => {
+  const under = (when: unknown) => changed((m) => (st(m, 'flow-restore').when = when));
+  const expired = { 'data-card': { status: 'expired' } };
+  const either = under([{ 'data-payment': { status: 'declined' } }, expired]);
+  expect(walkVerdict(either)).toEqual(['PASS']);
+  expect(read(either).walks?.['scenario-pay']?.endings).toEqual(read(goldenModel()).walks?.['scenario-pay']?.endings);
+  expect(walkVerdict(under([{ 'data-payment': { status: 'approved' } }, expired]))).toEqual(['INFO: scenario-incomplete', 'WARN: step-never-entered']);
+});
+
+test('a result of `lock` under `when` a list, the voucher unset or released: PASS; every result of `lock` under a list of locked or burned: run-no-outcome', () => {
+  const lock = (m: Model) => m['flow-lock']['outcomes'] as Record<string, Record<string, unknown>>;
+  const offered = changed((m) => ((lock(m)['ok'] as Record<string, unknown>)['when'] = [{ 'data-voucher': { status: 'unset' } }, { 'data-voucher': { status: 'released' } }]));
+  expect(walkVerdict(offered)).toEqual(['PASS']);
+  expect(read(offered).walks?.['scenario-pay']?.endings).toEqual(read(goldenModel()).walks?.['scenario-pay']?.endings);
+  const never = changed((m) => {
+    for (const result of Object.values(lock(m))) result['when'] = [{ 'data-voucher': { status: 'locked' } }, { 'data-voucher': { status: 'burned' } }];
+  });
+  expect(walkVerdict(never)).toContain('ERROR: run-no-outcome');
+});
+
+test('a step skipped under a list, and a result not offered under one, say each fact the list asks with the map it stands in', () => {
+  const when = [{ 'data-payment': { status: 'approved' } }, { 'data-card': { status: 'expired' }, 'data-voucher': { status: 'released' } }];
+  const skipped = follow(courseIn(read(changed((m) => (st(m, 'flow-restore').when = when))), 'scenario-pay'), 0, ['ok', 'ok', 'ok', 'declined']);
+  expect(skipped.stops.flatMap((stop) => ('skipped' in stop ? [stop.skipped] : [])).at(-1)).toEqual([
+    { fact: 'data-payment.status', wants: ['approved'], is: 'declined', holds: false, way: 0 },
+    { fact: 'data-card.status', wants: ['expired'], is: 'active', holds: false, way: 1 },
+    { fact: 'data-voucher.status', wants: ['released'], is: 'locked', holds: false, way: 1 },
+  ]);
+  // A list of one map is that map: its facts say no `way`.
+  const one = follow(courseIn(read(changed((m) => (st(m, 'flow-restore').when = [{ 'data-payment': { status: 'approved' } }]))), 'scenario-pay'), 0, ['ok', 'ok', 'ok', 'declined']);
+  expect(one.stops.flatMap((stop) => ('skipped' in stop ? [stop.skipped] : [])).at(-1)).toEqual([{ fact: 'data-payment.status', wants: ['approved'], is: 'declined', holds: false }]);
+  const offered = changed((m) => (((m['flow-lock']['outcomes'] as Record<string, Record<string, unknown>>)['duplicate'] as Record<string, unknown>)['when'] = when));
+  const at = follow(courseIn(read(offered), 'scenario-pay'), 0, ['ok', 'ok']).stops.at(-1);
+  expect(at !== undefined && 'choices' in at ? at.choices.find((choice) => choice.id === 'duplicate') : undefined).toMatchObject({ offered: false, asks: [{ fact: 'data-payment.status', way: 0 }, { fact: 'data-card.status', way: 1 }, { fact: 'data-voucher.status', way: 1 }] });
+});
+
 test('a first step at the gateway under `when` the payment is approved, before any step used the payment: skipped, and no run-absent later', () => {
   const m = changed((m) => {
     m['flow-greet'] = { name: 'Greet', at: 'app-gateway' };
@@ -673,6 +742,17 @@ test('an ending of `roll-back` whose `require` is a list is held where the journ
   const shipped = { 'data-order': { status: 'shipped' } };
   expect(walkVerdict(undone([{ 'data-hold': { status: 'freed' } }, shipped]))).toEqual(['PASS']);
   expect(walkVerdict(undone([{ 'data-hold': { status: 'held' } }, shipped]))).toEqual(['ERROR: run-ending']);
+});
+
+test('the step that enters `roll-back` under `when` a list, the order reserved or the hold freed: PASS, it is entered; the order shipped or the hold freed: no map holds there, and it is never entered', () => {
+  const under = (when: unknown) => entering((m) => ((stepsOf(m, 'scenario-refund')[1] as Record<string, unknown>)['when'] = when));
+  const freed = { 'data-hold': { status: 'freed' } };
+  const entered = under([{ 'data-order': { status: 'reserved' } }, freed]);
+  expect(walkVerdict(entered)).toEqual(['PASS']);
+  expect(read(entered).walks?.['scenario-refund']?.endings).toEqual(read(entering()).walks?.['scenario-refund']?.endings);
+  const skipped = under([{ 'data-order': { status: 'shipped' } }, freed]);
+  expect(walkVerdict(skipped)).toEqual(['WARN: ending-unreached', 'WARN: step-never-entered']);
+  expect(read(skipped).walks?.['scenario-refund']?.endings).toEqual({ refunded: 1 });
 });
 
 test('a second scenario `cancel` enters `roll-back` too: PASS; a fault put into `roll-back` is told once, at its file, with both journeys', () => {
