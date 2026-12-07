@@ -148,8 +148,13 @@ export type Journey = {
 // A path the reader follows through a scenario, by choosing an outcome at each step: what
 // `follow.ts` gives, said as the walk of `spec/02-run.md` would say it along that path.
 
-/** One fact a state map asks: the tags it wants, the tag the fact has now, and whether that is one of them. */
-export type Asked = { fact: string; wants: string[]; is: string; holds: boolean };
+/**
+ * One fact a state map asks: the tags it wants, the tag the fact has now, and whether that is one
+ * of them. `way`: of an ending's `require` that is a list of two maps or more, any of which may
+ * hold, the map the fact stands in, by its place there from 0; none where it is one map, or a
+ * list of one.
+ */
+export type Asked = { fact: string; wants: string[]; is: string; holds: boolean; way?: number };
 
 /**
  * One starting case of a scenario, as `spec/02-run.md` says them: each trigger of a trigger list,
@@ -255,7 +260,7 @@ export type PathEnd = {
   ending: string;
   /** The result that led there, as a journey's `why`: `pay.declined`, or `after skipping restore, past the last step`. */
   why: string;
-  /** Each fact of the ending's `require`; none at `review`. One that does not hold is `run-ending` on this path. */
+  /** Each fact of the ending's `require`; none at `review`. One that does not hold is `run-ending` on this path; of a list, where no map of it holds whole. */
   require: Asked[];
   /** Each Data of the ending's `unchanged`, and whether each fact of it is as it was at the start; none at `review`. One that does not hold is `run-changed` on this path. */
   unchanged: { data: string; holds: boolean }[];

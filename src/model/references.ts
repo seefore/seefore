@@ -123,7 +123,7 @@ export function referencesOf(folder: string, fields: Readonly<Record<string, unk
       if (isMap(fields.ends))
         for (const [ending, value] of Object.entries(fields.ends)) {
           if (!isMap(value)) continue;
-          stateMap(['ends', ending, 'require'], value.require);
+          stateMaps(['ends', ending, 'require'], value.require);
           ids(['ends', ending, 'unchanged'], value.unchanged, ['data']);
         }
       break;

@@ -507,6 +507,41 @@ test("burn's `ok` routed to `stopped`, where `stopped` requires the voucher unse
   expect(walkVerdict(m)).toEqual(['ERROR: run-ending', 'WARN: ending-unreached', 'WARN: ending-unused']);
 });
 
+test('`stopped` with `require` a list, the voucher unset or released: PASS, each way there holds one of the two; with one map of the two: run-ending, after `restore`', () => {
+  const stopped = (require: unknown) => changed((m) => ((ends(m)['stopped'] as Record<string, unknown>)['require'] = require));
+  const unset = { 'data-voucher': { status: 'unset' } };
+  const either = stopped([unset, { 'data-voucher': { status: 'released' } }]);
+  expect(walkVerdict(either)).toEqual(['PASS']);
+  expect(read(either).walks?.['scenario-pay']?.endings).toEqual(read(goldenModel()).walks?.['scenario-pay']?.endings);
+  expect(walkVerdict(stopped([unset]))).toEqual(['ERROR: run-ending']);
+  expect(toldOf(stopped([unset]), 'run-ending')).toEqual(['scenarios/scenario-pay.yaml ends: A journey reaches the ending `stopped` after `flow-restore.ok`, and its `require` does not hold there.']);
+});
+
+test('the two maps of the list name different facts, the card expired or the voucher not locked: PASS; a map holds only whole, so the card active with the voucher released, or the card expired: run-ending, after `lock.duplicate`', () => {
+  const stopped = (require: unknown) => changed((m) => ((ends(m)['stopped'] as Record<string, unknown>)['require'] = require));
+  const expired = { 'data-card': { status: 'expired' } };
+  expect(walkVerdict(stopped([expired, { 'data-voucher': { status: ['unset', 'released'] } }]))).toEqual(['PASS']);
+  // After `duplicate` the card is active and the voucher unset: one fact of the first map holds, and not the map.
+  const whole = stopped([{ 'data-card': { status: 'active' }, 'data-voucher': { status: 'released' } }, expired]);
+  expect(walkVerdict(whole)).toEqual(['ERROR: run-ending']);
+  expect(toldOf(whole, 'run-ending').map((told) => /after `([^`]+)`/.exec(told)?.[1]).sort()).toEqual(['flow-lock.duplicate', 'flow-lock.exhausted']);
+});
+
+test('the path to `stopped` says each fact the list asks, with the map it stands in', () => {
+  const m = changed((m) => ((ends(m)['stopped'] as Record<string, unknown>)['require'] = [{ 'data-voucher': { status: 'unset' } }, { 'data-voucher': { status: 'released' }, 'data-payment': { status: 'declined' } }]));
+  expect(follow(courseIn(read(m), 'scenario-pay'), 0, ['expired']).end?.require).toEqual([
+    { fact: 'data-voucher.status', wants: ['unset'], is: 'unset', holds: true, way: 0 },
+    { fact: 'data-voucher.status', wants: ['released'], is: 'unset', holds: false, way: 1 },
+    { fact: 'data-payment.status', wants: ['declined'], is: 'unset', holds: false, way: 1 },
+  ]);
+  // One state map says no `way`, and neither does a list of one: it is that map, and the page says "Requires", not "Requires any of".
+  const burned = [{ fact: 'data-voucher.status', wants: ['burned'], is: 'burned', holds: true }];
+  expect(follow(courseIn(read(goldenModel()), 'scenario-pay'), 0, ['ok', 'ok', 'ok', 'ok', 'ok']).end?.require).toEqual(burned);
+  const one = changed((m) => ((ends(m)['paid'] as Record<string, unknown>)['require'] = [{ 'data-voucher': { status: 'burned' } }]));
+  expect(walkVerdict(one)).toEqual(['PASS']);
+  expect(follow(courseIn(read(one), 'scenario-pay'), 0, ['ok', 'ok', 'ok', 'ok', 'ok']).end?.require).toEqual(burned);
+});
+
 test('`stopped` with `unchanged` the voucher: run-changed, reached after `restore`', () => {
   expect(walkVerdict(changed((m) => ((ends(m)['stopped'] as Record<string, unknown>)['unchanged'] = 'data-voucher')))).toEqual(['ERROR: run-changed']);
 });
@@ -631,6 +666,13 @@ test('`refund` enters `roll-back`, which is hidden: PASS; its journeys hold the 
   expect(walk?.journeys.map((journey) => `${journey.ending} <- ${journey.why}`)).toEqual(['refunded <- flow-pay-back.ok', 'refund-stuck <- scenario-roll-back.stuck']);
   // `roll-back` has no walk of its own, and `check` counts only the scenario that is walked by itself.
   expect(Object.keys(read(entering()).walks ?? {})).toEqual(['scenario-refund']);
+});
+
+test('an ending of `roll-back` whose `require` is a list is held where the journey leaves there: the hold freed or the order shipped: PASS; the hold held or the order shipped: run-ending', () => {
+  const undone = (require: unknown) => entering((m) => ((m['scenario-roll-back']['ends'] as Record<string, Record<string, unknown>>)['undone'] = { name: 'Released.', require }));
+  const shipped = { 'data-order': { status: 'shipped' } };
+  expect(walkVerdict(undone([{ 'data-hold': { status: 'freed' } }, shipped]))).toEqual(['PASS']);
+  expect(walkVerdict(undone([{ 'data-hold': { status: 'held' } }, shipped]))).toEqual(['ERROR: run-ending']);
 });
 
 test('a second scenario `cancel` enters `roll-back` too: PASS; a fault put into `roll-back` is told once, at its file, with both journeys', () => {

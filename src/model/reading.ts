@@ -1,7 +1,7 @@
 import type { Asked, DataFacts, Entered, Facts, Item, Journey, Lead, Look, ModelRecord, Path, PathEnd, Problem, StartCase } from './answer.ts';
 import { problemsOf } from './catalogue.ts';
 import type { Catalogue } from './catalogue.ts';
-import { EXHAUSTED, EXHAUSTED_NAME } from './course.ts';
+import { EXHAUSTED, EXHAUSTED_NAME, requireHolds } from './course.ts';
 import type { Course, Step } from './course.ts';
 import { STORE_VERBS, VERBS } from './folders.ts';
 import { factsOf, follow, looksOf, menuOrder } from './follow.ts';
@@ -116,14 +116,27 @@ export function afterWords(c: Course, catalogue: Catalogue, path: Path): string 
   return `${whyWords(c, catalogue, end.why)}.`;
 }
 
-/** What an ending asks, as two lists: each fact of its `require` with the tags it asks, and each Data of its `unchanged`; each with whether it holds. So too an ending of a scenario entered, `left`: what it keeps is as it was where the path entered it, not at the start. */
+/**
+ * What an ending asks, as two lists: each fact of its `require` with the tags it asks, and each
+ * Data of its `unchanged`; each with whether it holds. Of a `require` that is a list, each fact
+ * says the map it stands in, `way`; and one that does not hold while another map holds whole is
+ * `spare`: it breaks nothing. So too an ending of a scenario entered, `left`: what it keeps is as
+ * it was where the path entered it, not at the start.
+ */
 export function endLists(catalogue: Catalogue, end: { require: readonly Asked[]; unchanged: readonly { data: string; holds: boolean }[] }, left = false): { require: EndRow[]; unchanged: EndRow[] } {
+  const met = requireHolds(end.require);
   return {
-    require: end.require.map((each) => ({ name: factWord(catalogue, each.fact), value: each.wants.map(tagWords).join(' or '), holds: each.holds })),
+    require: end.require.map((each) => ({
+      name: factWord(catalogue, each.fact),
+      value: each.wants.map(tagWords).join(' or '),
+      holds: each.holds,
+      ...(each.way !== undefined ? { way: each.way } : {}),
+      ...(each.way !== undefined && !each.holds && met ? { spare: true as const } : {}),
+    })),
     unchanged: end.unchanged.map((each) => ({ name: named(catalogue, each.data), value: left ? 'as when entered' : 'as at the start', holds: each.holds })),
   };
 }
-export type EndRow = { name: Word; value: string; holds: boolean };
+export type EndRow = { name: Word; value: string; holds: boolean; way?: number; spare?: true };
 
 /**
  * Step 0 in sentences: who starts it and over what, what it brings and to where, and what it

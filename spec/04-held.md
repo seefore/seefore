@@ -28,7 +28,7 @@ Each count falls short by the lines told of it, so a person finds what a count n
 
 | ID | Sev | Rule | Fix |
 | :--- | :--- | :--- | :--- |
-| `ending-asks-nothing` | info | **WHERE** every file reads, **IF** an ending that a route names has neither `require` nor `unchanged`, **REPORT** it. | Say in `require` what must hold there, or in `unchanged` what must be as it was at the start. None, where its sentence says "either of two": one state map cannot. |
+| `ending-asks-nothing` | info | **WHERE** every file reads, **IF** an ending that a route names has neither `require` nor `unchanged`, **REPORT** it. | Say in `require` what must hold there, or in `unchanged` what must be as it was at the start. Where its sentence says "either of two", `require` is a list, any of whose maps may hold. |
 | `flow-does-nothing` | info | **WHERE** every file reads, **IF** a flow of ours that a scenario names has no verb, no result of it sets or tests a fact, each result of it goes on, and no step routes one elsewhere than `next`, **REPORT** it: no journey differs for it. | Give it its verb, or the fact it sets. Where it is an answer, take the step out: an answer is the outcome of the call. |
 | `connection-accepts-any` | info | **WHERE** every file reads, **IF** a connection in use lists no `data`, **REPORT** it. | List in `data` what it carries. |
 
@@ -48,7 +48,7 @@ Given the model of `02-run.md`: `scenario-pay` with the endings `paid`, which re
 | `connection-gateway-engine` with no `data`; `connection-shopper-gateway`, which only the trigger names, with none | `INFO: connection-accepts-any`, each; connections 3 of 4 |
 | A fifth connection with no `data`, that no flow and no trigger names | Nothing is told of it; connections 4 of 4 |
 | `pass` with a key it has not, on `connection-gateway-engine` with no `data` | `INFO: connection-accepts-any` all the same: it is in use; flows 5 of 5 |
-| `pass` under `when: {data-card: {status: active}}`; `paid` that requires the card `active` too; `stopped` with `unchanged: data-card`; a rule of state with `change: {data-card: status}` | facts 3 of 3, each |
+| `pass` under `when: {data-card: {status: active}}`; `paid` that requires the card `active` too; `stopped` with `require` a list, one map of which names the card; `stopped` with `unchanged: data-card`; a rule of state with `change: {data-card: status}` | facts 3 of 3, each |
 | `init: {data-card: {status: active}}` | facts 2 of 3 still: `init` sets, and asks nothing |
 | A rule of state with a key it has not, and `change: {data-card: status}` | facts 3 of 3: it is read as it asks |
 | `verify` sets `data-card: {level: active}`, a group the card has not | `ERROR: state-ref`; `not` holds no `data-card.level` |

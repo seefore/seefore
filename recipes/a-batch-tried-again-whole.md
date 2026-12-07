@@ -8,6 +8,7 @@ A task posts one message to each endpoint of an application. One endpoint fails,
 - A rule of place says that the followed endpoint gets the message only while its delivery is `pending`. A rule of state would not see a second post: setting `delivered` again is no change.
 - Trying again is a step of its own for each place, under `when` its fact is still `pending`: only what still waits is posted to again.
 - A last step with no verb names the ending, since either step of trying again may be skipped. A step that only decides gives one result for one state: where both still wait, one result says so, not two.
+- The ending that gives up says "an endpoint still waits", either of two. Its `require` is a list of two state maps, any of which may hold.
 
 ```yaml
 feature-webhook-delivery:
@@ -110,6 +111,9 @@ scenario-deliver-a-message:
       require: {data-message: {followed: delivered, others: delivered}}
     gave-up:
       name: The tries are used up, and an endpoint still waits.
+      require:
+        - data-message: {followed: pending}
+        - data-message: {others: pending}
 
 scenario-try-the-whole-task-again:
   name: Deliver a message, and try the whole task again
@@ -138,6 +142,9 @@ scenario-try-the-whole-task-again:
       require: {data-message: {followed: delivered, others: delivered}}
     gave-up:
       name: The tries are used up, and an endpoint still waits.
+      require:
+        - data-message: {followed: pending}
+        - data-message: {others: pending}
 ```
 
 ```yaml

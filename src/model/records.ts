@@ -326,7 +326,7 @@ const Step = z
 const Ending = z
   .strictObject({
     name: line('name', SENTENCE_MAX, { rule: 'ending-form', description: 'The sentence shown at the ending.' }),
-    require: stateMap(false).optional(),
+    require: stateMaps('What must hold there: a state map, or a list of them, any of which may hold.').optional(),
     unchanged: refs('ending-form', 'The ids of the Data with states that must be as they were at the start.').optional(),
   })
   .meta({ description: 'One ending of a scenario: its sentence, and what must hold there.' });

@@ -284,7 +284,7 @@ export function courseOf(records: Records, scenarioId: string, rules: readonly s
   const unchangedOf = (endings: Record<string, unknown>): string[] =>
     Object.values(endings).flatMap((ending) => (isMap(ending) ? strings(ending['unchanged']).flatMap((data) => Object.keys(isMap(fields(data)['states']) ? (fields(data)['states'] as object) : {}).map((group) => `${data}.${group}`)) : []));
   for (const endings of [ends, ...blocks.map((block) => block.ends)]) {
-    for (const ending of Object.values(endings)) if (isMap(ending)) scan(ending['require']);
+    for (const ending of Object.values(endings)) if (isMap(ending)) for (const map of list(ending['require'])) scan(map);
     for (const fact of unchangedOf(endings)) tracked.add(fact);
   }
   for (const block of blocks) block.kept = [...new Set(unchangedOf(block.ends))].sort();
@@ -567,14 +567,25 @@ export function noteEnd(c: Course, ending: string, state: State, now: Memory, no
 }
 
 /**
- * What an ending asks of a journey that reaches it: each fact of its `require`, and for each Data of
- * its `unchanged` whether every fact of it is as it was at the start. `ends` are the endings it is
- * among: of a scenario entered, whose start is where the journey entered it.
+ * Whether what an ending requires holds: every fact of its one state map; or, where its `require`
+ * is a list, every fact of one of its maps. An ending that requires nothing asks nothing.
+ */
+export function requireHolds(asks: readonly Asked[]): boolean {
+  const ways = [...new Set(asks.map((each) => each.way))];
+  return ways.length === 0 || ways.some((way) => asks.filter((each) => each.way === way).every((each) => each.holds));
+}
+
+/**
+ * What an ending asks of a journey that reaches it: each fact of its `require`, of a list of two
+ * maps or more each with the map it stands in, and for each Data of its `unchanged` whether every
+ * fact of it is as it was at the start. A list of one map is that map. `ends` are the endings it
+ * is among: of a scenario entered, whose start is where the journey entered it.
  */
 export function endTests(c: Course, ending: string, state: State, start: State, ends: Record<string, unknown> = c.ends): { require: Asked[]; unchanged: { data: string; holds: boolean }[] } {
   const declared = isMap(ends[ending]) ? ends[ending] : {};
+  const maps = list(declared['require']);
   return {
-    require: asked(state, declared['require']),
+    require: maps.length > 1 ? maps.flatMap((map, way) => asked(state, map).map((each) => ({ ...each, way }))) : asked(state, maps[0]),
     unchanged: strings(declared['unchanged']).map((data) => ({ data, holds: !c.names.some((name) => name.split('.')[0] === data && state[name] !== start[name]) })),
   };
 }

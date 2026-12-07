@@ -177,6 +177,11 @@
   font-size: var(--fs-body);
   line-height: 19px;
 }
+.end-or {
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--text-quiet);
+}
 .end-name {
   color: var(--text-body);
   overflow-wrap: anywhere;

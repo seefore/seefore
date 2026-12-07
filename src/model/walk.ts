@@ -1,5 +1,5 @@
 import type { CourseStep, Journey, Move } from './answer.ts';
-import { EXHAUSTED, MOST_CONFIGURATIONS, OUTSIDE, applied, arrived, courseOf, endTests, factsAt, holds, into, keptAt, keptTo, leaveTests, noteChange, noteEnd, noteEntry, noteStored, optionsOf, owes, passed, placesAt, recall, routed, tested } from './course.ts';
+import { EXHAUSTED, MOST_CONFIGURATIONS, OUTSIDE, applied, arrived, courseOf, endTests, factsAt, holds, into, keptAt, keptTo, leaveTests, noteChange, noteEnd, noteEntry, noteStored, optionsOf, owes, requireHolds, passed, placesAt, recall, routed, tested } from './course.ts';
 import type { Block, Kept, Memory, Note, Onward, State, Step, Where } from './course.ts';
 import type { Noted, Records } from './judge.ts';
 
@@ -234,7 +234,7 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
     noting = `end#${witness}`;
     if (anew) noteEnd(c, ending, state, now, note);
     const asks = endTests(c, ending, state, starts[from]?.facts ?? {});
-    if (!asks.require.every((each) => each.holds)) find('run-ending', `ends.${ending}`, `A journey reaches the ending ${quote(ending)} after ${quote(why)}, and its \`require\` does not hold there.`, 'Route that outcome elsewhere, or add the missing step.');
+    if (!requireHolds(asks.require)) find('run-ending', `ends.${ending}`, `A journey reaches the ending ${quote(ending)} after ${quote(why)}, and its \`require\` does not hold there.`, 'Route that outcome elsewhere, or add the missing step.');
     for (const { data, holds: same } of asks.unchanged)
       if (!same) find('run-changed', `ends.${ending}`, `A journey reaches the ending ${quote(ending)} after ${quote(why)} with ${quote(data)} changed from the start.`, `Route that outcome to another ending, or undo the change first. ${recipe('refused-and-nothing-changed')} shows it.`);
   };
@@ -250,7 +250,7 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
       const scenario = (blocks[leave.block] as Block).scenario;
       const asks = leaveTests(c, at, leave, state, kept);
       const path = `ends.${leave.ending}`;
-      if (!asks.require.every((each) => each.holds)) find('run-ending', path, `A journey reaches the ending ${quote(leave.ending)} after ${quote(leave.why)}, and its \`require\` does not hold there.`, 'Route that outcome elsewhere, or add the missing step.', scenario);
+      if (!requireHolds(asks.require)) find('run-ending', path, `A journey reaches the ending ${quote(leave.ending)} after ${quote(leave.why)}, and its \`require\` does not hold there.`, 'Route that outcome elsewhere, or add the missing step.', scenario);
       for (const { data, holds: same } of asks.unchanged)
         if (!same) find('run-changed', path, `A journey reaches the ending ${quote(leave.ending)} after ${quote(leave.why)} with ${quote(data)} changed from the start.`, `Route that outcome to another ending, or undo the change first. ${recipe('refused-and-nothing-changed')} shows it.`, scenario);
     }

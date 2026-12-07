@@ -396,6 +396,20 @@ test('scenario: a `when` or an `init` with a group the Data has not: state-ref',
   scenarioEach(['ERROR: state-ref'], SCENARIO({ steps: [{ flow: 'flow-verify', when: { 'data-card': { kind: 'frozen' } } }] }), SCENARIO({ init: { 'data-card': { kind: 'frozen' } }, steps: ['flow-verify'] }));
 });
 
+test('scenario: an ending whose `require` is a list of state maps, any of which may hold: PASS; a group the Data has not in one of them: state-ref, at that map; one map twice: list-unique', () => {
+  const ending = (require: unknown) => SCENARIO({ steps: [{ flow: 'flow-verify', on: { ok: 'stopped', expired: 'stopped' } }], ends: { stopped: { name: 'Stopped.', require } } });
+  const active = { 'data-card': { status: 'active' } };
+  scenarioEach(['PASS'], ending([active, { 'data-card': { status: 'expired' } }]), ending([active]));
+  const frozen = ending([active, { 'data-card': { kind: 'frozen' } }]);
+  scenarioEach(['ERROR: state-ref'], frozen);
+  expect(read(frozen).problems.find((problem) => problem.rule === 'state-ref')?.message).toBe('`ends.stopped.require[1]`: `data-card` has no group `kind`. Its groups are `status`.');
+  scenarioEach(['ERROR: list-unique'], ending([active, active]));
+  // An item of the list is a state map, and is called one, in the ending it is of.
+  const said = (require: unknown) => read(ending(require)).problems.filter((problem) => problem.severity === 'error').map((problem) => `${problem.rule}: ${problem.message}`);
+  expect(said([active, active])).toEqual(['list-unique: The second state map in `ends.stopped.require` is the same as an item before it. Keep one.']);
+  expect(said([active, 'data-card'])).toEqual(['state-ref: The second state map in `ends.stopped.require` must be a mapping, but this is text.']);
+});
+
 // ---- 03-enter.md: a step that enters a scenario, and `hidden`
 
 /** A hidden scenario beside the golden model, which `scenario-x` may enter: the voucher is let go, or letting it go fails. */

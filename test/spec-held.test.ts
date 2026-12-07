@@ -79,6 +79,8 @@ test('a mend of this file that names a recipe names one that is there, by the co
   const m = changed((m) => ((m['flow-note'] = { ...NOTE }), after(m, 'flow-note')));
   const mends = read(m).problems.filter((problem) => HELD_RULES.has(problem.rule)).map((problem) => `${problem.rule}: ${/`seefore guide ([a-z0-9-]+)`/.exec(problem.fix)?.[1]}`);
   expect(mends).toEqual(['flow-does-nothing: telling-the-caller', 'ending-asks-nothing: refused-and-nothing-changed']);
+  // An ending that says "either of two" has its mend too: a list.
+  expect(read(m).problems.find((problem) => problem.rule === 'ending-asks-nothing')?.fix).toContain('Where its sentence says "either of two", `require` is a list of state maps, any of which may hold.');
   for (const mend of mends) expect(readdirSync(RECIPES)).toContain(`${mend.split(': ')[1]}.md`);
 });
 
@@ -151,6 +153,7 @@ test('the status of the card is asked by a `when` of a step, by a `require`, by 
   const cases: [string, (m: Model) => void][] = [
     ['a `when` of a step', (m) => (steps(m)[1] = { flow: 'flow-pass', when: { 'data-card': { status: 'active' } } })],
     ['a `require`', (m) => (ends(m)['paid'] = { name: 'Paid.', require: { 'data-voucher': { status: 'burned' }, 'data-card': { status: 'active' } } })],
+    ['a `require` that is a list, in one of its maps', (m) => Object.assign(ends(m)['stopped'] as object, { require: [{ 'data-card': { status: 'expired' } }, ASKED] })],
     ['`unchanged`', (m) => Object.assign(ends(m)['stopped'] as object, { unchanged: 'data-card' })],
     ['a rule of state', (m) => (m['rule-card-checked-once'] = { kind: 'state', name: 'A card is checked once', change: { 'data-card': 'status' }, must: { 'data-card': { status: 'unset' } } })],
   ];
@@ -217,7 +220,7 @@ test('each count falls short by the lines told of it, in the golden model, in th
   }
 });
 
-test('the recipes say of themselves only what cannot be mended there: an ending that says "either of two", the endings of a mistake shown on purpose, and a result that nothing reads', () => {
+test('the recipes say of themselves only what cannot be mended there: the endings of a mistake shown on purpose, and a result that nothing reads', () => {
   const said: Record<string, string[]> = {};
   for (const name of readdirSync(RECIPES).filter((each) => each.endsWith('.md') && each !== 'README.md')) {
     const model = read(recipe(name).records);
@@ -225,8 +228,6 @@ test('the recipes say of themselves only what cannot be mended there: an ending 
     if (lines.length > 0) said[name] = lines;
   }
   expect(said).toEqual({
-    'a-batch-tried-again-whole.md': ['ending-asks-nothing scenario-deliver-a-message#gave-up', 'ending-asks-nothing scenario-try-the-whole-task-again#gave-up'],
-    'a-fork-by-kind.md': ['ending-asks-nothing scenario-check-out-a-cart#part-refused'],
     'a-setting-that-switches-a-feature.md': ['nothing asks data-receipt.mail'],
     'hold-across-an-outside-call.md': ['ending-asks-nothing scenario-forget-the-restore#paid', 'ending-asks-nothing scenario-forget-the-restore#stopped'],
   });
