@@ -81,11 +81,12 @@ to write, and stop.
    arrives, each act the outcome hangs on, each result of it, and where the part sends it on.
    Name the folder of the code in every search. Open at most 40 files. Keep, for each flow and
    each result, the file and line that shows it.
-4. **Read the recipes that fit**: `seefore guide recipes` lists them; open each whose situation
-   the journey has, as `seefore guide <recipe>`: a lost reply, a lock across an outside call, a
-   job taken then lost, work handed over through a store, a fork that meets again, steps started
-   together (`Promise.all`, a wait group, `parallelize`), work not awaited. Of the last two ask:
-   when this step fails, may the others already have happened? Write each as its recipe does.
+4. **Read the recipes that fit**: `seefore guide recipes` lists them; open each that fits, as
+   `seefore guide <recipe>`: a lost reply, a lock across an outside call, a job taken then lost,
+   work handed over through a store, a fork that meets again, a loop over items or a fan-out (ask
+   which of the four ways in `many-of-one-kind` fits), steps started together (`Promise.all`, a
+   wait group, `parallelize`), work not awaited. Of the last two ask: when this step fails, may
+   the others already have happened? Write each as its recipe does.
 5. **Write the records** with the file tool, all in one message: the feature, the Data, the
    connections the model lacked, the flows, the scenario. Run `seefore guide flows` once for
    their keys. Use a feature, a Data or a flow that is there before you write one. No record
@@ -108,9 +109,8 @@ to write, and stop.
 8. End with a short message:
    - what you wrote: the feature, the scenario, each flow with its results, a line each with
      the file and line that shows it, the Data with their facts, each connection you added;
-   - **what the model lacks**, numbered: each part the journey passes and the model does not
-     hold, with what it is, the flow that waits for it, and the file that shows it. Then:
-     "Shall I add them?";
+   - **what the model lacks**, numbered: each part the journey passes and the model does not hold, with
+     what it is, the flow that waits for it, and the file that shows it. Then: "Shall I add them?";
    - what you did not find: a hop no file showed, a result nobody knows the route of, each
      act of someone outside, known only by the handler that takes it;
    - what in the model the code shows otherwise, at most five lines;
