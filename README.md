@@ -107,13 +107,20 @@ Requires **Node.js 24+**.
 ### 1. Install and open the example model
 
 ```sh
+npm install -g seefore
+```
+
+The example model is in the repository:
+
+```sh
 git clone https://github.com/seefore/seefore.git && cd seefore
-npm install && npm run build && npm link
 seefore check --workdir=examples/city-rides
 seefore --server --workdir=examples/city-rides
 ```
 
 Open `http://127.0.0.1:4400` to explore the example.
+
+To run seefore from the clone instead of the package: `npm install && npm run build && npm link`.
 
 ### 2. Start a model in your own repository
 

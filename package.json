@@ -3,7 +3,21 @@
   "version": "0.2.0",
   "private": true,
   "description": "Software architecture kept as YAML files, shown as a page on this machine.",
+  "keywords": [
+    "architecture",
+    "c4-model",
+    "architecture-as-code",
+    "yaml",
+    "diagrams",
+    "claude-code"
+  ],
   "license": "Apache-2.0",
+  "homepage": "https://seefore.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/seefore/seefore.git"
+  },
+  "bugs": "https://github.com/seefore/seefore/issues",
   "type": "module",
   "bin": {
     "seefore": "bin/seefore.js"
@@ -19,6 +33,7 @@
     "build:demo": "vite build --config vite.demo.config.ts",
     "live": "vite --config vite.live.config.ts --open",
     "build:live": "vite build --config vite.live.config.ts",
+    "package": "node scripts/package.ts",
     "check": "node scripts/check.ts",
     "schema": "node scripts/schema.ts",
     "notices": "node scripts/notices.ts",
