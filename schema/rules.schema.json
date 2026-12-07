@@ -900,9 +900,7 @@
                 "enum": [
                   "read",
                   "write",
-                  "read-write",
-                  "any",
-                  "none"
+                  "read-write"
                 ]
               }
             }
@@ -981,7 +979,6 @@
                 "components",
                 "stores",
                 "resources",
-                "connections",
                 "service",
                 "worker",
                 "proxy",
@@ -1018,7 +1015,6 @@
                   "components",
                   "stores",
                   "resources",
-                  "connections",
                   "service",
                   "worker",
                   "proxy",
@@ -1045,7 +1041,7 @@
               }
             }
           ],
-          "description": "A folder, as `apps` or `people`, or a thing's own kind, as `service` or `table`."
+          "description": "A folder of things, as `apps` or `people`, or a thing's own kind, as `service` or `table`."
         },
         "within": {
           "type": "string",

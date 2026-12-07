@@ -378,8 +378,13 @@ export const RepositorySchema = z
 
 export type RuleKind = (typeof RULE_KINDS)[number];
 
+/** The folders of things, and the kinds a thing gives itself. */
+const THING_FOLDERS = ['people', 'systems', 'apps', 'components', 'stores', 'resources'] as const;
+const OWN_KINDS = [...APP_KINDS, ...STORE_KINDS, ...RESOURCE_KINDS] as const;
 /** What a selector's `kind` names: a folder of things or of connections, or a record's own kind. */
-export const SELECTOR_KINDS = ['people', 'systems', 'apps', 'components', 'stores', 'resources', 'connections', ...APP_KINDS, ...STORE_KINDS, ...RESOURCE_KINDS] as const;
+export const SELECTOR_KINDS = [...THING_FOLDERS, 'connections', ...OWN_KINDS] as const;
+/** What a pick's `kind` names: the same but `connections`, since a way starts, ends and passes at things alone. */
+export const PICK_KINDS = [...THING_FOLDERS, ...OWN_KINDS] as const;
 
 /**
  * What a key of a rule holds: a selector of `rule-shape.md`; a pick of `rule-way.md`; `true`; ids
@@ -444,7 +449,21 @@ const someIds = (description: string) => z.union([z.string(), z.array(z.string()
 /** One of a few words, or a list of them, none twice. */
 const someOf = <const V extends readonly [string, ...string[]]>(values: V, description: string) =>
   z.union([z.enum(values), z.array(z.enum(values)).min(1).superRefine(unique())]).meta({ rule: 'rule-shape', description });
+/** `any` and `none` ask whether a record has the key at all. */
 const ANY_NONE = ['any', 'none'] as const;
+/** Each of the two words stands alone: in a list it would match nothing, so it is told at its place there. */
+function alone(list: readonly unknown[], context: { addIssue: (issue: { code: 'custom'; path: number[]; message: string; params: Record<string, string> }) => void }): void {
+  list.forEach((item, index) => {
+    if (item !== 'any' && item !== 'none') return;
+    const says = `is ${quote(item)}: \`any\` and \`none\` stand alone, never in a list.`;
+    context.addIssue({ code: 'custom', path: [index], message: says, params: { says, code: 'rule-shape' } });
+  });
+}
+/** One id or a list of ids, none twice; or `any` or `none`, alone. */
+const someIdsOrWord = (description: string) => z.union([z.string(), z.array(z.string()).min(1).superRefine(unique()).superRefine(alone)]).meta({ rule: 'rule-shape', description });
+/** One of a few words or a list of them, none twice; or `any` or `none`, alone. */
+const someOfOrWord = <const V extends readonly [string, ...string[]]>(values: V, description: string) =>
+  z.union([z.enum([...values, ...ANY_NONE]), z.array(z.enum(values)).min(1).superRefine(unique())]).meta({ rule: 'rule-shape', description });
 
 /**
  * A selector of `spec/types/rule-shape.md`: every key given must hold. `not`, `from` and `to` hold
@@ -459,8 +478,8 @@ export const SelectorSchema: z.ZodType = nonEmpty(
       return SelectorSchema.meta({ rule: 'rule-shape', description: 'What the selector given here does not choose.' }).optional();
     },
     external: z.boolean().meta({ rule: 'rule-shape', description: '`true`: an outside system, or a thing in one; `false`: a thing of ours.' }).optional(),
-    technology: someIds('A thing or a connection with one of these technologies; or `any`, `none`.').optional(),
-    access: someOf([...ACCESS, ...ANY_NONE], 'A connection with this access; or `any`, `none`.').optional(),
+    technology: someIdsOrWord('A thing or a connection with one of these technologies; or `any`, `none`.').optional(),
+    access: someOfOrWord(ACCESS, 'A connection with this access; or `any`, `none`.').optional(),
     get from(): z.ZodType {
       return SelectorSchema.meta({ rule: 'rule-shape', description: 'A connection whose `from` it chooses.' }).optional();
     },
@@ -470,7 +489,7 @@ export const SelectorSchema: z.ZodType = nonEmpty(
     get via(): z.ZodType {
       return z.union([z.enum(ANY_NONE), SelectorSchema]).meta({ rule: 'rule-shape', description: 'A connection with such a hop; or `any`, `none`.' }).optional();
     },
-    data: someIds('A connection that can carry this Data: it lists it, or lists none; or `any`, `none`.').optional(),
+    data: someIdsOrWord('A connection that can carry this Data: it lists it, or lists none; or `any`, `none`.').optional(),
     get connection(): z.ZodType {
       return z.union([z.enum(ANY_NONE), SelectorSchema]).meta({ rule: 'rule-shape', description: 'A thing at the open end of a connection it chooses; or `any`, `none`: a thing with a connection at it, or with none.' }).optional();
     },
@@ -482,7 +501,7 @@ export const SelectorSchema: z.ZodType = nonEmpty(
 export const PickSchema: z.ZodType = nonEmpty(
   z.strictObject({
     id: someIds('This thing, or one of these.').optional(),
-    kind: someOf(SELECTOR_KINDS, "A folder, as `apps` or `people`, or a thing's own kind, as `service` or `table`.").optional(),
+    kind: someOf(PICK_KINDS, "A folder of things, as `apps` or `people`, or a thing's own kind, as `service` or `table`.").optional(),
     within: anId('This thing, and everything in it at any depth.').optional(),
     get not(): z.ZodType {
       return PickSchema.meta({ rule: 'rule-shape', description: 'What the pick given here does not choose, and all that is in it.' }).optional();

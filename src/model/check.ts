@@ -703,11 +703,13 @@ function rule(model: Model, entry: Entry): void {
   const called = RULE_WORDS[kind] as string;
   const refs: string[] = [];
   const named: [string, string][] = [];
+  /** What the `data` and the `technology` of a selector name, each with its key. */
+  const carried: ['data' | 'technology', string][] = [];
   const selectorRefs = (s: unknown): void => {
     if (!isMap(s)) return;
     for (const [key, value] of Object.entries(s)) {
       if (key === 'id' || key === 'within') for (const id of strings(value)) (refs.push(id), named.push([key, id]));
-      else if (key === 'data' || key === 'technology') refs.push(...strings(value).filter((each) => each !== 'any' && each !== 'none'));
+      else if (key === 'data' || key === 'technology') for (const id of strings(value).filter((each) => each !== 'any' && each !== 'none')) (refs.push(id), carried.push([key, id]));
       else if (isMap(value)) selectorRefs(value);
     }
   };
@@ -761,6 +763,13 @@ function rule(model: Model, entry: Entry): void {
   // A selector names what its rule looks at: a rule of shape a thing or a connection, and only a thing holds; a rule of ways things alone.
   const wrongName = named.find(([key, id]) => !model.twice(id) && !(kind === 'shape' && key === 'id' ? [...THINGS, 'connections'] : THINGS).includes(model.kindOf(id) ?? ''));
   if (wrongName !== undefined) return shape(`${quote(wrongName[1])} is ${NOUN[model.kindOf(wrongName[1]) as string]}: ${called} looks at no such record.`);
+  // A selector's `data` names Data and its `technology` a technology: no record lists anything else there, so another id is in no listing it could match.
+  const wrongCarried = carried.find(([key, id]) => !model.twice(id) && model.kindOf(id) !== (key === 'data' ? 'data' : 'technologies'));
+  if (wrongCarried !== undefined) {
+    const [key, id] = wrongCarried;
+    const wanted = key === 'data' ? 'Data' : 'a technology';
+    return model.fault('rule-shape', entry, undefined, `\`${key}\` names ${quote(id)}, which is ${NOUN[model.kindOf(id) as string]}: it names ${wanted}.`, `Name ${wanted} there, or take \`${key}\` out.`);
+  }
   if (kind === 'place' || kind === 'state' || kind === 'end') {
     list_(r['must']).forEach((demand, index) => stateRef(model, entry, Array.isArray(r['must']) ? `must[${index}]` : 'must', demand, false));
     stateRef(model, entry, 'after', r['after'], false);

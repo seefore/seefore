@@ -450,6 +450,45 @@ test('rule of shape: `never: {via: potato}`, `{not: none}`, `{from: any}` or `{k
   expect(via?.message).toBe('`never.via` must be one of `any` and `none`, or a mapping, and this is `potato`.');
 });
 
+test('rule of shape: `never: {access: [read, any]}`, `{data: [data-card, none]}`, `{data: app-engine}` or `{technology: data-card}`: rule-shape; each word alone, a list of real values, a Data and a technology: PASS', () => {
+  const TECH = (rule: Record<string, unknown>) => ({ ...RULE(rule), 'tech-go': { name: 'Go' } });
+  const stores = { each: { to: { kind: 'resources' } } };
+  each(
+    ['ERROR: rule-shape'],
+    RULE({ kind: 'shape', never: { access: ['read', 'any'] } }),
+    RULE({ kind: 'shape', never: { access: ['none', 'write'] } }),
+    RULE({ kind: 'shape', never: { data: ['data-card', 'none'] } }),
+    RULE({ kind: 'shape', never: { kind: 'apps', technology: ['any', 'none'] } }),
+    RULE({ kind: 'shape', never: { from: { technology: ['tech-go', 'any'] } } }),
+    RULE({ kind: 'shape', never: { data: 'app-engine' } }),
+    RULE({ kind: 'shape', never: { data: ['data-card', 'app-engine'] } }),
+    RULE({ kind: 'shape', never: { technology: 'data-card' } }),
+    TECH({ kind: 'shape', never: { data: 'tech-go' } }),
+    RULE({ kind: 'shape', never: { to: { technology: 'app-engine' } } }),
+  );
+  // A word in a list is told at its place, and a record of another kind with what it is.
+  const word = read(RULE({ kind: 'shape', never: { data: ['data-card', 'none'] } })).problems.find((problem) => problem.rule === 'rule-shape');
+  expect(word).toMatchObject({ file: 'rules/rule-a.yaml', field: 'never', message: 'The second id in `never.data` is `none`: `any` and `none` stand alone, never in a list.' });
+  const access = read(RULE({ kind: 'shape', never: { access: ['read', 'any'] } })).problems.find((problem) => problem.rule === 'rule-shape');
+  expect(access?.message).toBe('The second id in `never.access` must be one of `read`, `write` and `read-write`.');
+  const app = read(RULE({ kind: 'shape', never: { data: 'app-engine' } })).problems.find((problem) => problem.rule === 'rule-shape');
+  expect(app).toMatchObject({ message: '`data` names `app-engine`, which is an app: it names Data.', fix: 'Name Data there, or take `data` out.' });
+  const data = read(RULE({ kind: 'shape', never: { technology: 'data-card' } })).problems.find((problem) => problem.rule === 'rule-shape');
+  expect(data).toMatchObject({ message: '`technology` names `data-card`, which is a Data: it names a technology.', fix: 'Name a technology there, or take `technology` out.' });
+  // An id that names no record stays `rule-ref`.
+  each(['ERROR: rule-ref'], RULE({ kind: 'shape', never: { data: 'data-no-such' } }), RULE({ kind: 'shape', never: { technology: 'tech-no-such' } }));
+  for (const alone of ['any', 'none']) {
+    each(['PASS'], RULE({ kind: 'shape', ...stores, must: { access: alone } }), RULE({ kind: 'shape', ...stores, must: { data: alone } }), RULE({ kind: 'shape', each: { kind: 'apps' }, must: { technology: alone } }));
+  }
+  each(
+    ['PASS'],
+    RULE({ kind: 'shape', ...stores, must: { access: ['write', 'read-write'] } }),
+    RULE({ kind: 'shape', ...stores, must: { data: ['data-voucher', 'data-card'] } }),
+    TECH({ kind: 'shape', each: { kind: 'apps' }, must: { technology: ['tech-go'] } }),
+    TECH({ kind: 'shape', never: { from: { technology: 'tech-go' }, data: 'data-payment' } }),
+  );
+});
+
 test('rule of shape: `never: {}`, `{kind: []}` or `{kind: [apps, apps]}`: list-unique', () => {
   each(['ERROR: list-unique'], RULE({ kind: 'shape', never: {} }), RULE({ kind: 'shape', never: { kind: [] } }), RULE({ kind: 'shape', never: { kind: ['apps', 'apps'] } }));
 });
@@ -458,7 +497,7 @@ test('rule of shape: `within: system-shopp`: rule-ref', () => {
   each(['ERROR: rule-ref'], RULE({ kind: 'shape', never: { within: 'system-shopp' } }));
 });
 
-test('rule of ways: `through` with no end, `through` beside `never`, a pick with `access` or a kind no record has, a pick of a connection, a flow or a Data: rule-shape; `to: app-no-such`: rule-ref', () => {
+test('rule of ways: `through` with no end, `through` beside `never`, a pick with `access`, a kind no record has or `kind: connections`, a pick of a connection, a flow or a Data: rule-shape; `to: app-no-such`: rule-ref', () => {
   const gate = { kind: 'way', from: { kind: 'people' }, to: 'app-engine', through: 'app-gateway' };
   each(
     ['ERROR: rule-shape'],
@@ -466,6 +505,10 @@ test('rule of ways: `through` with no end, `through` beside `never`, a pick with
     RULE({ ...gate, never: true }),
     RULE({ kind: 'way', from: { access: 'write' }, to: 'app-engine', never: true }),
     RULE({ kind: 'way', from: { kind: 'peopl' }, to: 'app-engine', never: true }),
+    // A way starts, ends and passes at things alone: `connections` is no kind of a pick, alone, in a list or under `not`.
+    RULE({ kind: 'way', from: { kind: 'connections' }, to: 'app-engine', never: true }),
+    RULE({ kind: 'way', from: { kind: ['people', 'connections'] }, to: 'app-engine', never: true }),
+    RULE({ ...gate, through: { kind: 'apps', not: { kind: 'connections' } } }),
     RULE({ ...gate, to: 'connection-gateway-engine' }),
     RULE({ ...gate, through: 'flow-pass' }),
     RULE({ ...gate, from: { within: 'data-card' } }),
