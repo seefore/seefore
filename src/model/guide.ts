@@ -97,6 +97,7 @@ export const EXAMPLES: Readonly<Record<string, { path: string; text: string }>> 
       '    require: {data-order: {status: placed}}',
       '  refused:',
       '    name: The customer is asked to come back later.',
+      '    require: {data-order: {status: refused}}',
     ].join('\n'),
   },
   rules: {

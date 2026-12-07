@@ -7,6 +7,7 @@ A change and the record of a message about it are saved in one write. The user i
 - The delivery is a later step, with its failure marked `retry`. Once the tries are used up, `exhausted` ends the journey with the record still `pending`.
 - A rule of place says the order that matters: a delivery leaves only once its record is saved.
 - A refusal says that nothing changed, with `unchanged` on its ending.
+- Telling the user is no step here: it is the answer of their request, once the save is done. Where it matters that they were answered, that is a fact a flow sets and an ending requires, as in `telling-the-caller.md`.
 
 ```yaml
 feature-document-changes:
@@ -61,10 +62,6 @@ flow-save-change:
     failed:
       name: Neither is saved
 
-flow-tell-user:
-  name: Tell the user the change is saved
-  at: app-api
-
 flow-deliver-message:
   name: Deliver the message
   at: app-api
@@ -84,7 +81,6 @@ scenario-change-a-document:
   steps:
     - flow: flow-save-change
       on: {failed: refused}
-    - flow-tell-user
     - flow: flow-deliver-message
       on: {ok: delivered, failed: retry, exhausted: undelivered}
   ends:
@@ -120,7 +116,7 @@ expect:
   rule-deliver-only-what-is-saved: holds
 ```
 
-- **The scenario is complete.** The user is told before the delivery, and a delivery that fails is tried again. When the tries are used up, the record says the message still waits.
+- **The scenario is complete.** The user has their answer once the save is done, before the delivery, and a delivery that fails is tried again. When the tries are used up, the record says the message still waits.
 - **The rule holds.** Put the delivery before the save and it breaks: the record is still `unset`.
 
 ## What it cannot show

@@ -265,10 +265,11 @@ test.skipIf(!HAS_CHROME).concurrent(
       expect(read).toMatchObject({ title: 'Ends The journey stops.', says: ['After step 2, Ask the payment service: Payment is declined.'], results: [], lit: null, search: '?case=1&took=ok.declined' });
       // The rule the ending breaks, and the check's problem there, each label of the kind of an
       // error: its mark, which a screen reader does not hear, and its red; what follows in the ink
-      // of a text.
+      // of a text. Then what the check says of the ending for information: it asks nothing.
       expect(read.lines).toEqual([
         'Breaks: No journey ends with a locked voucher, unless a person has the case',
         'Error: A journey of scenario-forget-the-restore that ends at stopped breaks the rule rule-no-voucher-left-locked, “No journey ends with a locked voucher, unless a person has the case”.',
+        'Note: The ending stopped asks nothing: it has neither require nor unchanged, so any journey may end there.',
       ]);
       expect(await waitFor(send, `[...document.querySelectorAll('.journey-label > .severity-error > svg[aria-hidden="true"]')].length`)).toBe(2);
       expect(await waitFor(send, `[...document.querySelectorAll('.journey-value')].every((value) => getComputedStyle(value).color === getComputedStyle(document.querySelector('.bar-text')).color)`)).toBe(true);

@@ -107,7 +107,7 @@ scenario-lock-a-voucher:
   ends:
     locked:
       name: The voucher is locked for this sale.
-      require: {data-voucher: {lock: ours}}
+      require: {data-voucher: {known: found, lock: ours}}
     stopped:
       name: The sale goes on without the voucher.
       require: {data-voucher: {lock: [unset, theirs, free]}}

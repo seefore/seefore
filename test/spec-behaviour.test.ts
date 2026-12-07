@@ -1,7 +1,7 @@
 // The golden rows of spec/types/ that are held on the records alone, without the walk: connection,
 // data and its state maps, flow and scenario, and those of spec/03-enter.md, each a test.
 import { expect, test } from 'vitest';
-import { goldenModel, read, told, verdict, verdictBut } from './golden.ts';
+import { goldenModel, notHeld, read, told, verdict, verdictBut } from './golden.ts';
 import type { Files } from './golden.ts';
 
 const SHOP = { 'system-shop': { name: 'Shop' } };
@@ -443,7 +443,7 @@ test('scenario: a step of wrong form whose id is alike only by what it names wro
   };
   for (const step of [{ scenario: 'flow-pay' }, { flow: 'flow-pay', scenario: 'scenario-pay' }, { flow: 'flow-pay', scenario: 'flow-pay' }]) {
     expect(verdict(pay(step)), JSON.stringify(step)).toEqual(['ERROR: step-form']);
-    expect(read(pay(step)).problems.filter((problem) => problem.file === 'scenarios/scenario-pay.yaml').map((problem) => problem.rule)).toEqual(['step-form']);
+    expect(read(pay(step)).problems.filter(notHeld).filter((problem) => problem.file === 'scenarios/scenario-pay.yaml').map((problem) => problem.rule)).toEqual(['step-form']);
   }
 });
 
@@ -476,13 +476,13 @@ test('scenario: `hidden: false`; a hidden scenario with a `trigger`, with a `fea
 test('scenario: a hidden scenario with a `trigger` whose `over` names no connection, or with an `init` that names a fact the Data has not: hidden-form alone', () => {
   const rollBack = (fields: Record<string, unknown>) => ENTERS({}, { 'scenario-roll-back': { ...ROLL_BACK['scenario-roll-back'], ...fields } });
   for (const [key, model] of Object.entries({ trigger: rollBack({ trigger: { name: 'A shopper rolls back', over: 'connection-no-such' } }), init: rollBack({ init: { 'data-card': { kind: 'frozen' } } }) }))
-    expect(read(model).problems.filter((problem) => problem.file === 'scenarios/scenario-roll-back.yaml').map((problem) => problem.rule), key).toEqual(['hidden-form']);
+    expect(read(model).problems.filter(notHeld).filter((problem) => problem.file === 'scenarios/scenario-roll-back.yaml').map((problem) => problem.rule), key).toEqual(['hidden-form']);
 });
 
 test('scenario: a hidden scenario that nothing enters: hidden-unused, and nothing of its steps or endings', () => {
   const m = { ...goldenModel(), ...ROLL_BACK };
   expect(verdict(m)).toEqual(['WARN: hidden-unused']);
-  expect(read(m).problems.filter((problem) => problem.file === 'scenarios/scenario-roll-back.yaml').map((problem) => problem.rule)).toEqual(['hidden-unused']);
+  expect(read(m).problems.filter(notHeld).filter((problem) => problem.file === 'scenarios/scenario-roll-back.yaml').map((problem) => problem.rule)).toEqual(['hidden-unused']);
 });
 
 test('scenario: a hidden scenario that only a hidden scenario nothing enters enters: hidden-unused for each, and nothing of their steps or endings', () => {
@@ -490,7 +490,7 @@ test('scenario: a hidden scenario that only a hidden scenario nothing enters ent
   const m = { ...goldenModel(), ...ROLL_BACK, 'scenario-outer-hidden': outer };
   expect(verdict(m)).toEqual(['WARN: hidden-unused']);
   const files = ['scenarios/scenario-outer-hidden.yaml', 'scenarios/scenario-roll-back.yaml'];
-  expect(read(m).problems.filter((problem) => files.includes(problem.file)).map((problem) => `${problem.file} ${problem.rule}: ${problem.message}`).sort()).toEqual([
+  expect(read(m).problems.filter(notHeld).filter((problem) => files.includes(problem.file)).map((problem) => `${problem.file} ${problem.rule}: ${problem.message}`).sort()).toEqual([
     'scenarios/scenario-outer-hidden.yaml hidden-unused: No scenario enters `scenario-outer-hidden`, and it is hidden: nothing walks it.',
     'scenarios/scenario-roll-back.yaml hidden-unused: `scenario-roll-back` is entered only from `scenario-outer-hidden`, which nothing walks, and it is hidden: nothing walks it.',
   ]);

@@ -7,7 +7,7 @@ import { courseIn, follow } from '../src/model/follow.ts';
 import { problemsToCompare } from '../src/model/read.ts';
 import { scenarioView } from '../src/model/view.ts';
 import { walk } from '../src/model/walk.ts';
-import { CANCEL, DIRTY, changed, enteringModel, goldenModel, read, sources, st, steps, unroute, walkVerdict } from './golden.ts';
+import { CANCEL, DIRTY, changed, enteringModel, goldenModel, notHeld, read, sources, st, steps, unroute, walkVerdict } from './golden.ts';
 import type { Model, Step } from './golden.ts';
 
 const outcomes = (m: Model, flow: string) => m[flow]['outcomes'] as Record<string, Record<string, unknown>>;
@@ -812,7 +812,7 @@ test('a problem a walk found in a scenario that another enters names, beside its
   // `dirty` ships the order, and no result of `release` is possible; `refund` reserves it first.
   const dirty = { ...entering(), ...DIRTY };
   expect(shown(dirty)).toEqual(['run-no-outcome scenarios/scenario-roll-back.yaml: scenario-dirty']);
-  expect(read(dirty).problems.filter((problem) => problem.file === 'scenarios/scenario-dirty.yaml').map((problem) => problem.rule)).toEqual(['run-no-exit', 'run-no-exit', 'ending-unreached']);
+  expect(read(dirty).problems.filter(notHeld).filter((problem) => problem.file === 'scenarios/scenario-dirty.yaml').map((problem) => problem.rule)).toEqual(['run-no-exit', 'run-no-exit', 'ending-unreached']);
   // The sentence of the message stays as it is.
   expect(toldOf(dirty, 'run-no-outcome')).toEqual(['scenarios/scenario-roll-back.yaml steps: At the step `flow-release` no outcome of `flow-release` can happen: the `when` of each fails. It shows in the journeys of `scenario-dirty`.']);
   // `roll-back` not hidden, entered twice by `refund`: its own walk shows the fault too.
@@ -827,7 +827,7 @@ test('a problem a walk found in a scenario that another enters names, beside its
   expect(shown(entering((m) => (calling(m)['when'] = { 'data-order': { status: 'shipped' } })))).toEqual([]);
   // A model with no step that enters a scenario: its walks find faults, and none names a scenario so.
   const unpaid = changed((m) => ((ends(m)['paid'] as Record<string, unknown>)['require'] = { 'data-voucher': { status: 'released' } }));
-  expect(read(unpaid).problems.map((problem) => problem.rule)).toEqual(['run-ending']);
+  expect(read(unpaid).problems.filter(notHeld).map((problem) => problem.rule)).toEqual(['run-ending']);
   expect(read(unpaid).problems.filter((problem) => 'shownIn' in problem)).toEqual([]);
 });
 

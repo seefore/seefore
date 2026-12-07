@@ -100,6 +100,7 @@ scenario-charge-for-an-order:
       require: {data-payment: {charge: unset, known: not-charged}}
     by-hand:
       name: Orders could not find out, and a person looks.
+      require: {data-payment: {known: unset}}
 
 scenario-charge-again-without-asking:
   name: Charge for an order, and charge again after silence
@@ -117,6 +118,7 @@ scenario-charge-again-without-asking:
       require: {data-payment: {charge: refused, known: refused}}
     by-hand:
       name: Orders could not find out, and a person looks.
+      require: {data-payment: {known: unset}}
 ```
 
 ```yaml

@@ -157,6 +157,11 @@ ends:
         status: queued
   hold-left:
     name: The ride is cancelled, but the hold stays on the card.
+    require:
+      data-ride:
+        status: cancelled
+      data-hold:
+        status: held
 `,
   // The review of the fuller change: the example's ten points, six of them answered, so that one
   // stands in each status, with the comments each needs. Two blocks and two notes are still open.
