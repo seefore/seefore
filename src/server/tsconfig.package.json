@@ -1,0 +1,14 @@
+{
+  // `npm run package`: the command and the model, written as JavaScript into the package. Node
+  // runs TypeScript directly in a clone and refuses to under `node_modules`, so what is installed
+  // runs these files. They stand as deep as their sources do, in `lib/` for `src/`, so each path
+  // the command reads from its own place is the same in both.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "rewriteRelativeImportExtensions": true,
+    "rootDir": "..",
+    "outDir": "../../dist/package/lib"
+  },
+  "include": ["main.ts"]
+}
