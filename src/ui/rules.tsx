@@ -155,7 +155,11 @@ function BrokenOn({ rule, answer, catalogue }: { rule: ModelRecord; answer: Mode
   const places = Object.entries(answer.walks ?? {}).flatMap(([scenario, walk]): Place[] => {
     for (const journey of walk.journeys) {
       const move = journey.moves.findIndex((each) => each.broken.includes(rule.id));
-      if (move >= 0) return [{ scenario, to: journeyAddress(scenario, journey, move + 1), where: catalogue.nameOf(steps(catalogue.record(scenario))[journey.moves[move]?.step ?? 0] ?? '') }];
+      if (move >= 0) {
+        // A move names its step by its place among the steps the walk lays out, where a step enters a scenario; else among the file's.
+        const step = journey.moves[move]?.step ?? 0;
+        return [{ scenario, to: journeyAddress(scenario, journey, move + 1), where: catalogue.nameOf((walk.steps !== undefined ? walk.steps[step]?.flow : steps(catalogue.record(scenario))[step]) ?? '') }];
+      }
       if (journey.broken.includes(rule.id)) return [{ scenario, to: journeyAddress(scenario, journey), where: `at its ending ${journey.ending}` }];
     }
     return [];

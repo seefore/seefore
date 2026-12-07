@@ -14,11 +14,16 @@
       "maxLength": 2000,
       "description": "What it is, in 1 to 2,000 characters. Its first sentence says what the thing is."
     },
+    "hidden": {
+      "type": "boolean",
+      "const": true,
+      "description": "`true` for a scenario that is only entered from other scenarios: it has no start of its own, so no `feature`, `trigger` or `init`, and is walked only inside the journeys that enter it."
+    },
     "feature": {
       "type": "string",
       "maxLength": 80,
       "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-      "description": "The id of the feature the journey is for."
+      "description": "The id of the feature the journey is for; needed, but not with `hidden`."
     },
     "trigger": {
       "anyOf": [
@@ -207,7 +212,13 @@
                 "type": "string",
                 "maxLength": 80,
                 "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-                "description": "The id of the flow of the step."
+                "description": "The id of the flow of the step. A step names one flow, or one scenario in its place."
+              },
+              "scenario": {
+                "type": "string",
+                "maxLength": 80,
+                "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+                "description": "In place of `flow`: the id of a scenario the step enters. Its steps are walked here, with the facts as they are, and each of its endings comes back to this step, which routes it in `on`. A step with no `id` takes the scenario's."
               },
               "id": {
                 "type": "string",
@@ -258,14 +269,42 @@
                 "additionalProperties": {
                   "type": "string"
                 },
-                "description": "Outcome to an ending, `next`, `retry` or `review`; and beside a `retry`, `exhausted`, where the step goes once the tries are used up: an ending, `next` or `review`."
+                "description": "Outcome to an ending, `next`, `retry` or `review`; and beside a `retry`, `exhausted`, where the step goes once the tries are used up: an ending, `next` or `review`. At a step that enters a scenario: each ending of that scenario to an ending, `next` or `review`."
               }
             },
-            "required": [
-              "flow"
-            ],
             "additionalProperties": false,
-            "description": "One step of a scenario: its flow, and the condition and routes of it here."
+            "description": "One step of a scenario: its flow, or the scenario it enters, and the condition and routes of it here.",
+            "oneOf": [
+              {
+                "required": [
+                  "flow"
+                ],
+                "not": {
+                  "required": [
+                    "scenario"
+                  ]
+                }
+              },
+              {
+                "required": [
+                  "scenario"
+                ],
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "flow"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "in"
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
           }
         ]
       },
@@ -347,9 +386,39 @@
   },
   "required": [
     "name",
-    "feature",
     "steps"
   ],
   "additionalProperties": false,
-  "description": "One journey: what starts it, flows in order, each under a condition, and how it ends."
+  "description": "One journey: what starts it, flows in order, each under a condition, and how it ends.",
+  "if": {
+    "required": [
+      "hidden"
+    ]
+  },
+  "then": {
+    "not": {
+      "anyOf": [
+        {
+          "required": [
+            "feature"
+          ]
+        },
+        {
+          "required": [
+            "trigger"
+          ]
+        },
+        {
+          "required": [
+            "init"
+          ]
+        }
+      ]
+    }
+  },
+  "else": {
+    "required": [
+      "feature"
+    ]
+  }
 }

@@ -10,7 +10,7 @@ import { readModel } from '../src/model/read.ts';
 import type { SourceFile } from '../src/model/read.ts';
 import { readRenames, renameRecords } from '../src/model/rename.ts';
 import type { Rename, Renamed } from '../src/model/rename.ts';
-import { RECIPES, goldenModel, recipe, sources } from './golden.ts';
+import { RECIPES, enteringModel, goldenModel, recipe, sources } from './golden.ts';
 
 const MARKER: SourceFile = { path: 'seefore.yaml', text: 'format: 2\nname: Shop\n' };
 const file = (path: string, text: string): SourceFile => ({ path: `${path}.yaml`, text });
@@ -330,3 +330,22 @@ test.each(MODELS)('every record of %s, renamed alone, leaves the model saying wh
     expect(say(done.files), record.id).toEqual(say(files));
   }
 }, 60_000);
+
+test("a scenario that a step enters is renamed there; the step's id that is the scenario's follows it, and so does a review's address of the step", () => {
+  const model = sources({
+    ...enteringModel(),
+    'change-pay-more': { name: 'Pay more back', prompt: 'Pay all the money back.', update: { 'flows/flow-pay-back': { name: 'Pay all the money back' } } },
+    'review-pay-more': { read: '00000000', points: { first: { name: 'The roll back comes first', severity: 'note', about: ['scenarios/scenario-refund#scenario-roll-back', 'scenarios/scenario-roll-back#undone'], finding: 'The money waits for the order.' } } },
+  });
+  // A step with no id of its own is named by the scenario it enters, as one is by its flow.
+  expect(problems(model).filter((each) => each.includes('review-about'))).toEqual([]);
+  const done = renamed(model, 'scenario-roll-back scenario-undo');
+  expect(textAt(done.files, 'scenarios/scenario-refund.yaml')).toContain('  - scenario: scenario-undo\n');
+  expect(problems(done.files).filter((each) => each.includes('review-about'))).toEqual([]);
+  expect(textAt(done.files, 'reviews/review-pay-more.yaml')).toContain('      - scenarios/scenario-refund#scenario-undo\n      - scenarios/scenario-undo#undone\n');
+  expect(naming(done.files, 'scenario-roll-back')).toEqual([]);
+  // A second step that enters it under the new id would share it: refused, as for a flow.
+  const twice = sources({ ...enteringModel(), 'scenario-refund': { ...enteringModel()['scenario-refund'], steps: ['flow-hold', { scenario: 'scenario-roll-back', id: 'scenario-undo', on: { stuck: 'refund-stuck' } }, { scenario: 'scenario-roll-back', on: { undone: 'next', stuck: 'refund-stuck' } }, { flow: 'flow-pay-back', on: { ok: 'refunded' } }] } });
+  expect(problems(twice).filter((each) => each.includes('error'))).toEqual([]);
+  expect(refused(twice, 'scenario-roll-back scenario-undo')).toEqual(["`scenarios/scenario-refund` would have two steps with the id `scenario-undo`: a step with no `id` of its own takes the scenario's it enters. Give one of them an `id` of its own first, or give the scenario another new id."]);
+});

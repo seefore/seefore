@@ -12,6 +12,7 @@ import { asBeforeWords, asItWouldBe, changeWrites, entriesBetween, keyWritten, l
 import { readModel } from '../src/model/read.ts';
 import type { SourceFile } from '../src/model/read.ts';
 import { SAMPLE, SAMPLE_FILES } from '../src/ui/demo/sample.ts';
+import { enteringModel, sources } from './golden.ts';
 
 /** A record's file, a line an argument. */
 const file = (path: string, ...lines: string[]): SourceFile => ({ path: `${path}.yaml`, text: `${lines.join('\n')}\n` });
@@ -68,6 +69,14 @@ test('of a list, only the entries that differ are shown, with one entry as befor
   expect(entriesBetween('steps', ['flow-a', 'flow-b'], ['flow-a', { flow: 'flow-b', in: 'app-x' }])).toEqual([{ same: '- flow-a' }, { changed: [{ was: '- flow-b' }, { now: '- flow: flow-b' }, { now: '  in: app-x' }] }]);
   // Nothing differs: every entry is as before.
   expect(entriesBetween('steps', ['flow-a', 'flow-b'], ['flow-a', 'flow-b'])).toEqual([{ asBefore: '2 steps as before' }]);
+});
+
+test('a step that enters a scenario is known by that scenario: with a step put in before it and its route changed, it shows the lines that changed, as a step of a flow does', () => {
+  const step = (key: string, id: string, route: string) => ({ [key]: id, on: { done: route } });
+  const between = (key: string, id: string) => entriesBetween('steps', ['flow-hold', step(key, id, 'next')], ['flow-hold', 'flow-mark', step(key, id, 'stuck')]);
+  const changed = (key: string, id: string) => [{ same: '- flow-hold' }, { changed: [{ same: `- ${key}: ${id}` }, { same: '  on:' }, { was: '    done: next' }, { now: '    done: stuck' }] }, { put: '- flow-mark' }];
+  expect(between('flow', 'flow-release')).toEqual(changed('flow', 'flow-release'));
+  expect(between('scenario', 'scenario-roll-back')).toEqual(changed('scenario', 'scenario-roll-back'));
 });
 
 test('of a map of entries, each entry is known by its key: one renamed, one put in and one gone, the rest as before', () => {
@@ -242,4 +251,24 @@ test('the outcomes of a flow as a change would make it: each with what the chang
   expect(outcomesWritten({ name: 'Ask for a ride', at: 'app-b' }, { name: 'Ask for a ride', at: 'app-a' })).toEqual([{ id: 'ok', fields: { name: 'Ask for a ride' } }]);
   // A flow the change adds has none before: each of its outcomes is added.
   expect(outcomesWritten(hold, undefined).map((each) => each.verb)).toEqual(['add', 'add', 'add']);
+});
+
+test('a change that updates a scenario touches each scenario that enters it, straight or through another; so does one that updates a flow of it', () => {
+  const m = enteringModel();
+  m['scenario-middle'] = { name: 'Roll back, then tell', hidden: true, steps: [{ scenario: 'scenario-roll-back', on: { undone: 'told', stuck: 'told' } }], ends: { told: { name: 'Told.' } } };
+  m['scenario-outer'] = { name: 'Outer', feature: 'feature-refund', steps: [{ scenario: 'scenario-middle', on: { told: 'done' } }], ends: { done: { name: 'Done.' } } };
+  const touched = (update: string, keys: Record<string, unknown>) => {
+    const files = [...sources({ ...m, 'change-x': { name: 'X', prompt: 'Change it.', update: { [update]: keys } } })];
+    const model = { ...readModel(files), folder: 'shop' };
+    const after = asItWouldBe(model, 'change-x');
+    return after === undefined ? undefined : scenariosTouched(catalogueOf(model.records).record('change-x') as ModelRecord, catalogueOf(after.records));
+  };
+  expect(touched('scenarios/scenario-roll-back', { name: 'Roll the order back' })).toEqual([
+    { id: 'scenario-roll-back', verb: 'update' },
+    { id: 'scenario-outer', verb: 'update' },
+    { id: 'scenario-refund', verb: 'update' },
+    { id: 'scenario-middle', verb: 'update' },
+  ]);
+  expect(touched('flows/flow-release', { name: 'Free the order' })?.map((each) => each.id)).toEqual(['scenario-outer', 'scenario-refund', 'scenario-roll-back', 'scenario-middle']);
+  expect(touched('flows/flow-pay-back', { name: 'Pay back' })).toEqual([{ id: 'scenario-refund', verb: 'update' }]);
 });

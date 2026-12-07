@@ -3,7 +3,7 @@
 // would say with it. The states a rule is judged to be in are in spec-rules.test.ts.
 import { expect, test } from 'vitest';
 import { changeMark } from '../src/model/mark.ts';
-import { goldenModel, read, told, verdict, verdictBut } from './golden.ts';
+import { enteringModel, goldenModel, read, told, verdict, verdictBut } from './golden.ts';
 import type { Files } from './golden.ts';
 
 const each = (expected: string[], ...models: Files[]) => {
@@ -503,4 +503,15 @@ test('rule of state: `change` that is no map or names no group, a tag the group 
 test('rule of end: `debt: flow-pay`, or `never: true`: rule-shape', () => {
   const end = { kind: 'end', must: { 'data-voucher': { status: ['unset', 'burned', 'released'] } } };
   each(['ERROR: rule-shape'], RULE({ ...end, debt: 'flow-pay' }), RULE({ kind: 'end', never: true }));
+});
+
+test('rule of end: `debt: scenario-roll-back`, a hidden scenario: rule-shape, and the rule is not judged', () => {
+  const m = { ...enteringModel(), 'rule-a': { kind: 'end', name: 'A rule', must: { 'data-hold': { status: ['unset', 'freed'] } }, debt: 'scenario-roll-back' } };
+  expect(verdict(m)).toEqual(['ERROR: rule-shape']);
+  expect(read(m).problems.find((problem) => problem.rule === 'rule-shape')).toMatchObject({
+    file: 'rules/rule-a.yaml',
+    message: '`debt` names `scenario-roll-back`, a hidden scenario: no journey ends in it, so it can break no rule of end.',
+    fix: 'Name the scenario whose journey ends there.',
+  });
+  expect(read(m).rulings?.['rule-a']?.state).toBe('not-judged');
 });

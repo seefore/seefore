@@ -28,6 +28,12 @@ export type Found = Place & {
   fix: string;
   /** The second place, where two records clash. */
   second?: Place;
+  /**
+   * Of what a walk found in a scenario that another enters: the scenarios whose journeys show it,
+   * sorted, that scenario among them where its own walk shows it. None where no walk found it, and
+   * for a scenario that no other enters.
+   */
+  shownIn?: string[];
 };
 
 /** One record: its kind (the folder it is in), its id (its file's name), its file and its fields. */
@@ -65,8 +71,28 @@ export type Laid = { change: string; records: ModelRecord[]; problems: Problem[]
  * What the walk of one scenario came to: how many journeys reach each ending, why each that ends
  * at `review` ends there, the rules a journey breaks, and the journeys to follow: one for each
  * way to each ending, the shortest, and one through each break of a rule that none of those passes.
+ * Where a step of it enters another scenario, `steps` gives the steps its journeys take, those of
+ * each scenario entered laid in after the step that enters it: a move names a step by its place there.
  */
-export type Walk = { endings: Record<string, number>; review: string[]; broken: string[]; journeys: Journey[] };
+export type Walk = { endings: Record<string, number>; review: string[]; broken: string[]; journeys: Journey[]; steps?: CourseStep[] };
+
+/**
+ * One step a scenario's journeys take, where a step of it enters another scenario: a step of its
+ * own, or of a scenario entered. The steps of a scenario entered follow the step that enters it.
+ */
+export type CourseStep = {
+  /** Its id for a journey: its own id, after the id of each step that entered a scenario it is inside, as `roll-back/release`. */
+  id: string;
+  /** The flow it runs; none where it enters a scenario. */
+  flow?: string;
+  /** The scenario it enters, in place of a flow. */
+  scenario?: string;
+  /** The scenario whose file it is written in, and its place among that file's steps, from 0. */
+  home: string;
+  at: number;
+  /** The steps that entered the scenarios it is inside, by their places in these steps, the outermost first. */
+  inside: number[];
+};
 
 /** The facts the walk tracks, each as `data.group`, with its tag: `unset` where nothing set it. */
 export type Facts = Record<string, string>;
@@ -76,12 +102,16 @@ export type Places = Record<string, string[]>;
 
 /** One move of a journey: a step skipped, or entered with the result it gave; and what holds after it. */
 export type Move = {
-  /** The step, by its place in the scenario's steps, from 0. */
+  /** The step, by its place in the scenario's steps, from 0; where a step enters another scenario, by its place in `Walk.steps`. */
   step: number;
-  /** The outcome of the step's flow; none where the step's `when` did not hold and it was skipped. */
+  /** The outcome of the step's flow; none where the step's `when` did not hold and it was skipped, or where it enters a scenario. */
   outcome?: string;
   /** Whether a retry entered the step again. */
   again?: true;
+  /** At a step that enters a scenario: its `when` held, and the journey goes on at that scenario's first step. */
+  entered?: true;
+  /** Each scenario entered that the move leaves, the innermost first: the step that entered it, by its place, and the ending of it reached. */
+  left?: { step: number; ending: string }[];
   facts: Facts;
   where: Places;
   /** The rules of the team this move breaks, by id. */
@@ -129,8 +159,12 @@ export type StartCase = {
   where: Places;
 };
 
-/** Where an outcome leads: the next step entered, those skipped passed over, or the same step again by a retry; or an ending, `review` among them, with the result that led there as a journey's `why` says it. */
-export type Lead = { step: number; again?: true } | { ending: string; why: string };
+/**
+ * Where an outcome leads: the next step entered, those skipped passed over, or the same step again
+ * by a retry; or an ending, `review` among them, with the result that led there as a journey's
+ * `why` says it. `left` is each scenario entered that the outcome leaves, as `Move.left`.
+ */
+export type Lead = ({ step: number; again?: true } | { ending: string; why: string }) & { left?: { step: number; ending: string }[] };
 
 /** One outcome of an entered step's flow, or `exhausted` where a retry entered it again, as the reader meets it there. */
 export type Choice = {
@@ -158,6 +192,18 @@ export type Skipped = {
   where: Places;
 };
 
+/** A step that enters a scenario, where its `when` holds: the path goes on at that scenario's first step, with what holds as it was. */
+export type Into = {
+  /** The step, by its place in the course's steps, from 0. */
+  step: number;
+  /** The scenario it enters. */
+  into: string;
+  /** Each Data its `when` names while it is at another part or store, and not at the part of the first flow of that scenario: `run-absent` on this path. */
+  absent: string[];
+  facts: Facts;
+  where: Places;
+};
+
 /** A step the path enters: what holds there, its flow's outcomes, and the one taken, where the reader took one. */
 export type Entered = {
   /** The step, by its place in the scenario's steps, from 0. */
@@ -177,8 +223,19 @@ export type Entered = {
   taken?: Taken;
 };
 
-/** An outcome taken at a step: what holds after it, and the rules of the team the move breaks, as `Move.broken` has them (those broken on entry among them). */
-export type Taken = { outcome: string; facts: Facts; where: Places; broken: string[] };
+/**
+ * An outcome taken at a step: what holds after it, and the rules of the team the move breaks, as
+ * `Move.broken` has them (those broken on entry among them); and each scenario entered that it
+ * leaves, the innermost first.
+ */
+export type Taken = { outcome: string; facts: Facts; where: Places; broken: string[]; left?: Left[] };
+
+/**
+ * A scenario entered that a path leaves: the step that entered it, by its place in the course's
+ * steps; the ending of it reached; and what that ending asks there, as `PathEnd` says it, its
+ * `unchanged` against where the path entered it. No rule of end binds the path there.
+ */
+export type Left = { step: number; ending: string; require: Asked[]; unchanged: { data: string; holds: boolean }[] };
 
 /** Where a path ends: the ending, `review` among them, and what the ending asks there. */
 export type PathEnd = {
@@ -210,7 +267,7 @@ export type Cannot = { why: 'no-case' | 'no-walk' | 'unknown' | 'not-offered' | 
 export type Path = {
   /** The starting case; none where the case asked is none of the scenario's. */
   start?: StartCase;
-  stops: (Skipped | Entered)[];
+  stops: (Skipped | Entered | Into)[];
   end?: PathEnd;
   cannot?: Cannot;
 };

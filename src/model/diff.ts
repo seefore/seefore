@@ -171,9 +171,9 @@ export function linesBetween(before: string, after: string): Line[] {
   return compare(before.split('\n'), after.split('\n'), (one, other) => one === other).map((step): Line => ('same' in step ? { same: step.same } : 'gone' in step ? { was: step.gone } : 'put' in step ? { now: step.put } : { now: step.changed[1] }));
 }
 
-/** An entry of a list: as the list writes it, and known by itself where it is a string, else by its `id`, its `flow` or its `name`. */
+/** An entry of a list: as the list writes it, and known by itself where it is a string, else by its `id`, its `flow`, its `scenario` or its `name`. */
 function listEntry(value: unknown): Entry {
-  const by = typeof value === 'string' ? value : isMap(value) ? [value['id'], value['flow'], value['name']].find((each): each is string => typeof each === 'string') : undefined;
+  const by = typeof value === 'string' ? value : isMap(value) ? [value['id'], value['flow'], value['scenario'], value['name']].find((each): each is string => typeof each === 'string') : undefined;
   return { text: yamlOf([value]), same: JSON.stringify(value), ...(by !== undefined ? { by } : {}), whole: isMap(value) || Array.isArray(value) };
 }
 
@@ -311,13 +311,16 @@ export type Verb = 'add' | 'update' | 'remove';
 
 /**
  * The scenarios a change touches, for its page: each it adds, updates or removes, in the order of
- * its body; then, by name, each with a step that runs a flow the change writes, which it changes
- * with that flow though it does not write the scenario itself. `after` is the model as it would be.
+ * its body; then, by name, each with a step that runs a flow the change writes, and each that
+ * enters a scenario so touched, straight or through others, which it changes with that flow or
+ * that scenario though it does not write the scenario itself. `after` is the model as it would be.
  */
 export function scenariosTouched(change: ModelRecord, after: Catalogue): { id: string; verb: Verb }[] {
   const written = writtenBy(change.fields);
   const own = written.filter((each) => each.folder === 'scenarios').map((each) => ({ id: each.id, verb: each.verb }));
-  const runs = new Set(written.filter((each) => each.folder === 'flows').flatMap((each) => after.stepsOf(each.id).map((step) => step.scenario.id)));
+  const runs = new Set([...own.map((each) => each.id), ...written.filter((each) => each.folder === 'flows').flatMap((each) => after.stepsOf(each.id).map((step) => step.scenario.id))]);
+  // A scenario that enters a scenario the change touches is touched with it: its journeys walk the steps of that one.
+  for (const id of runs) for (const step of after.stepsOf(id)) runs.add(step.scenario.id);
   const through = after.of('scenarios').filter((scenario) => runs.has(scenario.id) && !own.some((each) => each.id === scenario.id));
   return [...own, ...through.map((scenario) => ({ id: scenario.id, verb: 'update' as const }))];
 }

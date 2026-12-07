@@ -115,6 +115,7 @@ export function referencesOf(folder: string, fields: Readonly<Record<string, unk
           if (typeof step === 'string') out.push({ path: ['steps', index], id: step, kinds: ['flows'] });
           else if (isMap(step)) {
             ids(['steps', index, 'flow'], step.flow, ['flows']);
+            ids(['steps', index, 'scenario'], step.scenario, ['scenarios']);
             ids(['steps', index, 'in'], step.in, ['apps']);
             stateMap(['steps', index, 'when'], step.when);
           }

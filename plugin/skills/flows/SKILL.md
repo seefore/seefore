@@ -36,8 +36,7 @@ to write, and stop.
    flows: the read, whose results decide, and the write. Read the model before the code, and
    at each hop ask what it holds:
    - the connection for this act: the flow is on it, by any name;
-   - both parts, and no such connection: write the connection too, as `seefore guide
-     connections` says;
+   - both parts, and no such connection: write it too, as `seefore guide connections` says;
    - a part the model lacks: write **no flow on it**. Your last message asks.
    Through a queue or a topic the thing takes two flows: the writer's, then the reader's.
    Where the journey waits for a person or an outside system and then goes on (a code sent
@@ -45,12 +44,11 @@ to write, and stop.
    when they do not act, as `never`, routed. No file shows their act; the handler that takes
    what they send does: keep its line. The recipe `a-code-sent-back` shows one.
 3. **Every result the code shows is an outcome**, named by its caption: the answer of the call,
-   a refusal, an error, no answer, a thing that is there already or not found. `ok` lets the
-   journey go on; every other result is routed in the step's `on`: to an ending, to `next`
-   where the journey goes on all the same, or to `retry`. A step with a `retry` also says
-   where the journey goes once the tries are used up, as `exhausted`: an ending, or `next`.
-   A result left unrouted ends at `review`, and the check says so: route it, or say in your
-   last message why nobody knows.
+   a refusal, an error, no answer, a thing that is there already or not found. `ok` goes on;
+   every other result is routed in the step's `on`: to an ending, to `next` where the journey
+   goes on all the same, or to `retry`. A step with a `retry` also says where it goes once the
+   tries are used up, as `exhausted`: an ending, or `next`. A result left unrouted ends at
+   `review`, and the check says so: route it, or say in your last message why nobody knows.
 4. **A fact is what the journey confirms**: a Data's `states`, one group a fact (`status`
    where it is the only one), each tag a value the code gives it. A result `set`s the facts it
    confirms, and nothing else does; a later step or result that turns on one says `when`.
@@ -97,7 +95,9 @@ to write, and stop.
      flow with one result leaves `outcomes` out: that result is `ok`.
    - **The scenario**: `trigger` with `by`, `over` and `data`, or its sentence alone before a
      flow of someone outside; its `steps` in order, each with its `on`; a step under a
-     condition, `when`; its `ends`, each with its `require`.
+     condition, `when`; its `ends`, each with its `require`. Steps two journeys share stand
+     once, in a scenario with `hidden: true` that each enters in a step `scenario: <id>`, as
+     the recipe `a-rollback-that-two-journeys-run` does.
 6. **Hold every flow, result and fact against rule 1 once more**, before the check, by what you
    kept. One with no file and line that a Read or a search of this session showed you goes,
    and the routes and facts that lean on it with it.

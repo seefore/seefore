@@ -31,6 +31,7 @@ import {
 import type { Button as Choice, FactEntry, Panel, Place, Scene, Stand, Words } from '../../model/reading.ts';
 import { scenarioView, thingsOf, withRows } from '../../model/view.ts';
 import { RecordLink } from '../common.tsx';
+import { answerOf } from '../example.ts';
 import { recordKind, SidePanel } from '../panel.tsx';
 import { BarQuiet, BarText, EndList, EndLists, JourneyBar, Line, Lines, NotWalked, ProblemLines, Results } from '../parts/bar.tsx';
 import { CanvasEmpty } from '../parts/field.tsx';
@@ -40,7 +41,7 @@ import { NameLink, Said } from '../parts/links.tsx';
 import { FactsList, Tag } from '../parts/sidepanel.tsx';
 import { BreakDot, PanelStep, RowDot, StepsList } from '../parts/steps.tsx';
 import { Example, Gallery, Group } from './gallery.tsx';
-import { SAMPLE } from './sample.ts';
+import { SAMPLE, SAMPLE_FILES } from './sample.ts';
 
 const catalogue = catalogueOf(SAMPLE.records);
 const things = thingsOf(SAMPLE.records);
@@ -150,6 +151,87 @@ function Steps({ place, under }: { place: At; under?: boolean }) {
   );
 }
 
+/** The steps of Cancel a ride that release the hold, as the sample writes them. */
+const RELEASE = `  - flow-ask-release
+  - flow-find-hold
+  - flow: flow-release-hold
+    on:
+      expired: next
+      no-answer: retry
+      exhausted: hold-left
+  - flow-update-hold
+`;
+
+/** Those steps written once, as a hidden scenario: so the release of a hold is written where two journeys share it. */
+const RELEASE_ONCE = `name: Release the hold
+hidden: true
+steps:
+  - flow-ask-release
+  - flow-find-hold
+  - flow: flow-release-hold
+    on:
+      expired: next
+      no-answer: retry
+      exhausted: left
+  - flow: flow-update-hold
+    on:
+      ok: released
+ends:
+  released:
+    name: The hold is released or has expired.
+    require:
+      data-hold:
+        status:
+          - released
+          - expired
+  left:
+    name: The hold stays on the card.
+`;
+
+/**
+ * Cancel a ride where a step enters that scenario in place of those steps: made here, as the sample
+ * has no step that enters a scenario. The reader stands where the journey in which all goes well
+ * has come out of it. Made once, when it is first drawn.
+ */
+let entering: { catalogue: ReturnType<typeof catalogueOf>; place: At } | undefined;
+function enteringOnce(): { catalogue: ReturnType<typeof catalogueOf>; place: At } {
+  if (entering !== undefined) return entering;
+  const files = SAMPLE_FILES.map((file) => {
+    if (file.path !== 'scenarios/scenario-cancel-a-ride.yaml') return file;
+    if (!file.text.includes(RELEASE)) throw new Error('Cancel a ride releases the hold otherwise now: write RELEASE anew.');
+    return { ...file, text: file.text.replace(RELEASE, '  - scenario: scenario-release-the-hold\n    on:\n      released: next\n      left: hold-left\n') };
+  });
+  const model = answerOf([...files, { path: 'scenarios/scenario-release-the-hold.yaml', text: RELEASE_ONCE }]);
+  const id = 'scenario-cancel-a-ride';
+  const course = courseIn(model, id);
+  const view = withRows(scenarioView(model.records, id), itemsOf(course));
+  const journeys = model.walks?.[id]?.journeys ?? [];
+  const walked: Walked = { id, scenario: catalogueOf(model.records).record(id) as ModelRecord, course, view, journeys, problems: [] };
+  const cancelled = journeys.find((journey) => journey.ending === 'cancelled') as Journey;
+  // The first move after the one that leaves the scenario entered.
+  const out = cancelled.moves.findIndex((move) => move.left !== undefined) + 2;
+  entering = { catalogue: catalogueOf(model.records), place: at(walked, journeyPlace(cancelled, out)) };
+  return entering;
+}
+
+/** The steps of Cancel a ride, with the step that enters the release of the hold: its steps set in under it, and under it the ending the journey left at. */
+function EnteringSteps() {
+  const { catalogue: entered, place } = enteringOnce();
+  const { walked, path, stand } = place;
+  return (
+    <StepsList
+      name={entered.nameOf(walked.id)}
+      trigger={place.shown?.trigger?.name ?? entered.nameOf(walked.id)}
+      stand={stand}
+      steps={stepRows(walked.course, entered, path, stand)}
+      ending={undefined}
+      onZero={nothing}
+      onStep={nothing}
+      onEnd={nothing}
+    />
+  );
+}
+
 /** The steps of the sidebar at step 0, for the place the frame keeps for them: those of Start the ride, the shortest scenario of the sample, so that they fit the room the demo gives them. */
 const START_ZERO = at(walkOf('scenario-start-the-ride'), { taken: [] });
 export const StepsAtZero = () => <Steps place={START_ZERO} />;
@@ -175,6 +257,9 @@ export function StepsPage() {
         </Example>
         <Example name="under a change: a quiet line under the name says what the change does to the scenario, and the way back stands at the foot">
           <Steps place={CANCELLING} under />
+        </Example>
+        <Example name="with a step that enters a scenario: named by it, a link to its page, its steps set in under it, and under it the ending the journey left at">
+          <EnteringSteps />
         </Example>
       </Group>
       <Group title="PanelStep">

@@ -1,7 +1,7 @@
 # Scenario
 > Status: `trial` | Folder: `scenarios/` | Out of scope: loops and jumps, steps side by side, two items of one Data, two scenarios at once
 
-One journey: what starts it, flows in order, each under a condition, and how it ends. How it is walked is in `02-run.md`.
+One journey: what starts it, flows in order, each under a condition, and how it ends. How it is walked is in `02-run.md`; a step that enters another scenario, and `hidden`, in `03-enter.md`.
 
 - **`trigger` starts.** It is the one thing in a scenario that we do not do: who or what comes, and with what. Only its sentence is required. What it brings is at the part of the first step. A start that may itself be lost is a first step at someone outside (`flow.md`), and the trigger is then its sentence alone.
 - **`when` branches.** A step is skipped unless its state map holds. Two steps with opposite conditions are a fork, and the step after them is where the paths meet.
@@ -16,14 +16,14 @@ One journey: what starts it, flows in order, each under a condition, and how it 
 ```yaml
 name: string          # required: single line, 1..100 chars
 description: string   # optional: 1..2000 chars
-feature: id           # required: existing feature-* record, what this journey is for
-trigger:              # optional: what starts it; or a list of such maps, any of which starts it
+feature: id           # required, but not with `hidden: true`: existing feature-* record, what this journey is for
+trigger:              # optional, not with `hidden`: what starts it; or a list of such maps, any of which starts it
   name: string        # required: the start as one sentence, single line, 1..200 chars
   by: id              # optional: existing person-*, app-* or system-*: who or what starts it; left out with `over`, the one it starts at
   over: id            # optional: existing connection-* from `by` to the part of the first step
   data: id | list     # optional: the data-* it brings; left out, all that `over` lists, none with no `over` or if it lists none
-init: map | list      # optional: state map of facts already set at the start, or a list of them, each a starting case; a list of tags offers each
-steps:                # required: in order; each item is a flow id or this mapping
+init: map | list      # optional, not with `hidden`: state map of facts set at the start, or a list of them, each a starting case; a list of tags offers each
+steps:                # required: in order; each item is a flow id or this mapping; with `scenario: id` in place of `flow` and `in`, it enters a scenario
   - flow: id          # required: existing flow-* record; it may stand in more than one step
     id: tag           # optional: the step's own id in this scenario; left out, it is the flow's id
     in: id            # only for a flow at a component in several apps: the app-* that runs it here
@@ -41,13 +41,13 @@ ends:                 # optional: ending id → ending; `review` is never declar
 | :--- | :--- | :--- | :--- |
 | `scenario-id` | error | **WHERE** a file is in `scenarios/`, its `id` **MUST** match `^scenario-[a-z0-9]+(?:-[a-z0-9]+)*$` (≤ 80 chars). | Rename to `scenario-<name>.yaml`. |
 | `scenario-name` | error | **IF** `name` is missing on a Scenario, **REJECT**. | Add `name: <string>`. |
-| `scenario-feature` | error | **IF** `feature` is missing or is not an existing `feature-*` record, **REJECT**. | Name the feature the journey belongs to; write the feature first if it is not there. |
-| `scenario-steps` | error | **IF** `steps` is missing or empty, or a step names no existing `flow-*` record, **REJECT**. | List at least one existing flow. |
-| `trigger-form` | error | **IF** a trigger has no `name`, or `by` is not an existing `person-*`, `app-*` or `system-*`, or `over` is not an existing `connection-*` that starts at `by` (with no `by`: at a person, an app or a system) and ends at the part of the first step, or `data` names no existing `data-*` or one that `over` does not accept, or the first step is at someone outside and the trigger names `by`, `over` or `data`, **REJECT**. | Keep the sentence; name only what is known. |
+| `scenario-feature` | error | **IF** `feature` is missing on a scenario that is not `hidden`, or is not an existing `feature-*` record, **REJECT**. | Name the feature the journey belongs to; write the feature first if it is not there. |
+| `scenario-steps` | error | **IF** `steps` is missing or empty, or a step written as an id, or its `flow`, names no existing `flow-*` record, **REJECT**. | List at least one existing flow. |
+| `trigger-form` | error | **IF** a trigger has no `name`, or `by` is not an existing `person-*`, `app-*` or `system-*`, or `over` is not an existing `connection-*` that starts at `by` (with no `by`: at a person, an app or a system) and ends at the part of the first step, or `data` names no existing `data-*` or one that `over` does not accept, or the first step is at someone outside and the trigger names `by`, `over` or `data`, **REJECT**. Where the first step enters a scenario, the first flow reached inside stands for it. | Keep the sentence; name only what is known. |
 | `step-host` | error | **IF** a step's flow is at a component in more than one app and the step has no `in`, or `in` is not one of those apps, or the flow's connection does not start in that app; or the flow's part is in one app, or is someone outside, and the step has `in`, **REJECT**. | Name the app that runs the shared component in this journey, and only there. |
 | `step-id` | error | **IF** two steps of a scenario have one id, or a step's `id` is not a `tag` or is the id of an ending, **REJECT**. | Give the second step of one flow an `id` of its own. |
-| `route-outcome` | error | **IF** a key of `on` is not an outcome of the step's flow, or is `exhausted` where no result of the step routes to `retry`, **REJECT**. | Use an outcome id of that flow; `exhausted` only beside a `retry`. |
-| `route-target` | error | **IF** a route is not an ending in `ends`, `next`, `retry` or `review`, or `exhausted` routes to `retry`, **REJECT**. | Name a declared ending; once the tries are used up, not `retry`. |
+| `route-outcome` | error | **IF** a key of `on` is not an outcome of the step's flow, or is `exhausted` where no result of the step routes to `retry`; or, at a step that enters a scenario, is no ending of that scenario, `exhausted` among them, **REJECT**. | Use an outcome id of that flow; `exhausted` only beside a `retry`. Of a scenario entered, its endings: a step inside may be tried again. |
+| `route-target` | error | **IF** a route is not an ending in `ends`, `next`, `retry` or `review`, or `exhausted` routes to `retry`, or a route at a step that enters a scenario is `retry`, **REJECT**. | Name a declared ending; once the tries are used up, not `retry`. An ending of a scenario entered goes to an ending, `next` or `review`. |
 | `ending-form` | error | **IF** an ending is named `review`, `next`, `retry` or `exhausted`, or is not a `tag`, or has no `name`, or its `unchanged` names no existing `data-*`, or one with no `states`, **REJECT**. | Give it a name of its own and the sentence shown there. |
 | `ending-unused` | warn | **IF** no route names a declared ending, **WARN**. | Route an outcome to it, or remove it. |
 
@@ -59,7 +59,7 @@ ends:                 # optional: ending id → ending; `review` is never declar
 | `{flow: flow-acquire-lease, in: app-server}` in one scenario and `in: app-worker` in another, for a flow at a component that is in both | `PASS` (one flow, two hosts) |
 | The same step with no `in`; with `in` an app the component is not in; or `in` on a step whose flow is at an app, or at `person-shopper` | `ERROR: step-host` |
 | A scenario with no `name`, or with `steps: []`, or a step `flow-no-such` | `ERROR: scenario-name`; `scenario-steps`; `scenario-steps` |
-| A scenario with no `feature`, or with `feature: feature-no-such`, or `feature: flow-verify-card` | `ERROR: scenario-feature` |
+| A scenario that is not `hidden` with no `feature`, or with `feature: feature-no-such`, or `feature: flow-verify-card` | `ERROR: scenario-feature` |
 | `trigger: {name: Every ten seconds the sync wakes up, by: app-engine}`, or a list of two triggers | `PASS` |
 | A trigger with `over` and no `by`; with `by` and `data` and no `over`; with `over` and no `data`; a sentence alone, or none, before a first step at `person-shopper` | `PASS` |
 | `over` a connection that ends at a component in two apps, one of them the app of the first step | `PASS` (what it brings is at that app) |

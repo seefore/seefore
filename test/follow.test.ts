@@ -4,10 +4,10 @@
 // ending and its breaks; and the rows here say what a path tells the page beside them.
 import { readdirSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import type { Entered, Journey, Move, Path, Skipped } from '../src/model/answer.ts';
+import type { Entered, Journey, Move, Path } from '../src/model/answer.ts';
 import type { Course } from '../src/model/course.ts';
 import { courseIn, factsOf, follow, itemsOf, looksOf, menuOrder } from '../src/model/follow.ts';
-import { RECIPES, changed, goldenModel, read, recipe, st, steps, unroute } from './golden.ts';
+import { CANCEL, RECIPES, changed, enteringModel, goldenModel, read, recipe, st, steps, unroute } from './golden.ts';
 import type { Files, Model } from './golden.ts';
 
 const course = (files: Files, id = 'scenario-pay'): Course => courseIn(read(files), id);
@@ -22,16 +22,26 @@ test('a scenario with more starting cases than a walk takes has none to follow: 
 });
 /** The outcomes a journey takes, in order. */
 const outcomes = (journey: Journey): string[] => journey.moves.flatMap((move) => (move.outcome !== undefined ? [move.outcome] : []));
-const entered = (stop: Skipped | Entered | undefined): Entered => {
+const entered = (stop: Path['stops'][number] | undefined): Entered => {
   if (stop === undefined || !('choices' in stop)) throw new Error('not an entered step');
   return stop;
 };
-/** A path's moves, as a journey has them: a step skipped, or entered with the outcome taken; and what holds after it. A step's `again` is said, as by the walk, wherever a retry entered it. */
+/** A path's moves, as a journey has them: a step skipped, entered with the outcome taken, or entered into the scenario it names; and what holds after it. A step's `again` is said, as by the walk, wherever a retry entered it; and each scenario entered that the outcome leaves. */
 const movesOf = (c: Course, path: Path): Move[] =>
   path.stops.map((stop) =>
     'skipped' in stop
       ? { step: stop.step, facts: stop.facts, where: stop.where, broken: [] }
-      : { step: stop.step, ...(stop.taken !== undefined ? { outcome: stop.taken.outcome } : {}), ...(stop.again ? { again: true as const } : {}), facts: stop.taken?.facts ?? stop.facts, where: stop.taken?.where ?? stop.where, broken: stop.taken?.broken ?? stop.broken },
+      : 'into' in stop
+        ? { step: stop.step, entered: true as const, facts: stop.facts, where: stop.where, broken: [] }
+        : {
+            step: stop.step,
+            ...(stop.taken !== undefined ? { outcome: stop.taken.outcome } : {}),
+            ...(stop.again ? { again: true as const } : {}),
+            ...(stop.taken?.left !== undefined ? { left: stop.taken.left.map(({ step, ending }) => ({ step, ending })) } : {}),
+            facts: stop.taken?.facts ?? stop.facts,
+            where: stop.taken?.where ?? stop.where,
+            broken: stop.taken?.broken ?? stop.broken,
+          },
   );
 
 /** The models to hold the guarantee on: each recipe, and the golden model with rules and faults that reach every part of a move. */
@@ -142,7 +152,7 @@ test('every journey the walk returns, followed from its starting case by its out
         for (let k = 0; k <= taken.length; k++) {
           const part = follow(c, journey.case, taken.slice(0, k));
           const last = part.stops.at(-1);
-          const where = last === undefined ? {} : 'skipped' in last ? last.where : (last.taken?.where ?? last.where);
+          const where = last === undefined ? {} : 'skipped' in last || 'into' in last ? last.where : (last.taken?.where ?? last.where);
           for (const look of looksOf(c, part)) expect(look.look === 'stored', `${said}, after ${k}: ${look.data} at ${look.resource ?? look.store}`).toBe((where[look.data] ?? []).includes(look.resource ?? look.store));
         }
       }
@@ -150,6 +160,48 @@ test('every journey the walk returns, followed from its starting case by its out
   }
   expect(scenarios).toBeGreaterThan(20);
   expect(journeys).toBeGreaterThan(80);
+});
+
+/** Models whose scenarios enter others: the entering model, with a second scenario; a scenario entered inside an entered one, its endings left open; and an ending that keeps a fact unchanged. */
+function enteringModels(): [string, Files][] {
+  const m = enteringModel();
+  const nested = enteringModel();
+  nested['scenario-middle'] = { name: 'Roll back, then tell', hidden: true, steps: ['flow-hold', { scenario: 'scenario-roll-back', id: 'inner', on: { undone: 'told' } }], ends: { told: { name: 'Told.' } } };
+  nested['scenario-refund']['steps'] = [{ scenario: 'scenario-middle', id: 'outer', on: { told: 'next' } }, { flow: 'flow-pay-back', on: { ok: 'refunded' } }];
+  delete (nested['scenario-refund']['ends'] as Record<string, unknown>)['refund-stuck'];
+  const kept = enteringModel();
+  (kept['scenario-roll-back']['ends'] as Record<string, Record<string, unknown>>)['undone'] = { name: 'The order is released.', unchanged: 'data-order' };
+  return [
+    ['a scenario entered by two', { ...m, ...CANCEL }],
+    ['a scenario entered inside an entered one, an ending left with no route', nested],
+    ['an ending of a scenario entered that keeps a fact unchanged', kept],
+  ];
+}
+
+test('every journey through a scenario entered, followed by its outcomes, gives its moves, the scenarios it enters and leaves, its ending and its breaks; and a leave says what its ending asks', () => {
+  for (const [name, files] of enteringModels()) {
+    const model = read(files);
+    for (const [id, walk] of Object.entries(model.walks ?? {})) {
+      const c = courseIn(model, id);
+      for (const journey of walk.journeys) {
+        const path = follow(c, journey.case, outcomes(journey));
+        const said = `${name}: ${id}, ${journey.ending} <- ${journey.why}`;
+        expect(path.cannot, said).toBeUndefined();
+        expect(movesOf(c, path), said).toEqual(journey.moves);
+        expect(path.end && { ending: path.end.ending, why: path.end.why, broken: path.end.broken }, said).toEqual({ ending: journey.ending, why: journey.why, broken: journey.broken });
+      }
+    }
+  }
+  // At a step that enters a scenario the path asks for no outcome: it goes on into it. The outcome that leaves it says what the ending asks, against where the path entered.
+  const [, kept] = enteringModels()[2] as [string, Files];
+  const c = course(kept, 'scenario-refund');
+  const path = follow(c, 0, ['ok', 'ok']);
+  expect(path.stops.map((stop) => ('into' in stop ? `${stop.step} into ${stop.into}` : `${stop.step}`))).toEqual(['0', '1 into scenario-roll-back', '2', '3']);
+  expect(entered(path.stops[2]).taken?.left).toEqual([{ step: 1, ending: 'undone', require: [], unchanged: [{ data: 'data-order', holds: false }] }]);
+  expect(entered(follow(c, 0, ['ok']).stops.at(-1)).choices.map((choice) => [choice.id, choice.leads])).toEqual([
+    ['ok', { step: 3, left: [{ step: 1, ending: 'undone' }] }],
+    ['failed', { ending: 'refund-stuck', why: 'scenario-roll-back.stuck', left: [{ step: 1, ending: 'stuck' }] }],
+  ]);
 });
 
 test('the starting cases: each trigger of a list, each case of an `init` list, and each combination of the tags a case lists; a trigger with no `by` is by where its `over` starts', () => {

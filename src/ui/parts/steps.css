@@ -35,7 +35,8 @@
   color: var(--text-body);
   scroll-margin-block: 10px;
 }
-.journey-row:hover:not(:disabled) {
+/* A row that takes a click; that of a step which enters a scenario takes none: its name is a link. */
+button.journey-row:hover:not(:disabled) {
   background: var(--surface-hover);
 }
 /* The ring of the focus goes round a step inside it: the list it stands in scrolls, and cuts off

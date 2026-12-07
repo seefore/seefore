@@ -14,8 +14,8 @@ import { parseText } from './yaml.ts';
  * record is found by `referencesOf`, which knows every key of the v1 format that holds an id, and
  * by the paths of changes and the addresses of reviews; there only the id's own characters
  * change. A file is never written anew from its parsed form, so its comments, quotes, order and
- * layout stay. A flow's id is the id of each step that runs it and has none of its own, so a
- * review's address of such a step follows the flow. A review whose `read` was the mark of its
+ * layout stay. A flow's id is the id of each step that runs it and has none of its own, and a
+ * scenario's of each step that enters it, so a review's address of such a step follows the record. A review whose `read` was the mark of its
  * change takes the change's new mark. Pure: files in, files out.
  */
 
@@ -224,13 +224,13 @@ export function renameRecords(files: readonly SourceFile[], renames: readonly Re
   }
   if (refusals.length > 0) return { refusals };
 
-  // ---- the steps whose id is their flow's: by scenario, the flows its steps run with no id of their own, today or as a change writes it
+  // ---- the steps whose id is their flow's, or the scenario's they enter: by scenario, the flows its steps run and the scenarios they enter with no id of their own, today or as a change writes it
   const defaulted = new Map<string, Set<string>>();
   const stepsWithNoId = (scenario: string, steps: unknown) => {
     if (!isSeq(steps)) return;
     for (const step of steps.items) {
-      const flow = isScalar(step) ? step.value : isMap(step) && !step.has('id') ? step.get('flow') : undefined;
-      if (typeof flow === 'string') defaulted.set(scenario, (defaulted.get(scenario) ?? new Set()).add(flow));
+      const named = isScalar(step) ? step.value : isMap(step) && !step.has('id') ? (step.get('flow') ?? step.get('scenario')) : undefined;
+      if (typeof named === 'string') defaulted.set(scenario, (defaulted.get(scenario) ?? new Set()).add(named));
     }
   };
   for (const file of known) {
@@ -272,13 +272,13 @@ export function renameRecords(files: readonly SourceFile[], renames: readonly Re
     if (fit.length === 1) return byPath.get(pathOf((fit[0] as Claim).folder, id));
     return all.some((each) => byPath.has(pathOf(each.folder, id))) ? 'unsure' : undefined;
   };
-  /** An address or a path with the record renamed, and a step whose id was its flow's with the flow's new id; none where nothing changes. */
+  /** An address or a path with the record renamed, and a step whose id was its flow's, or its scenario's, with that record's new id; none where nothing changes. */
   const renamedPath = (path: string): string | undefined => {
     const [record, part] = path.split('#') as [string, string | undefined];
     const parts = splitPath(record);
     if (parts === undefined) return undefined;
     const target = byPath.get(pathOf(parts.folder, parts.id));
-    const flow = parts.folder === 'scenarios' && part !== undefined && defaulted.get(parts.id)?.has(part) === true ? byPath.get(pathOf('flows', part)) : undefined;
+    const flow = parts.folder === 'scenarios' && part !== undefined && defaulted.get(parts.id)?.has(part) === true ? (byPath.get(pathOf('flows', part)) ?? byPath.get(pathOf('scenarios', part))) : undefined;
     if (target === undefined && flow === undefined) return undefined;
     const head = target !== undefined ? pathOf(target.newFolder, target.new) : record;
     return `${head}${part !== undefined ? `#${flow !== undefined ? flow.new : part}` : ''}`;
@@ -348,14 +348,18 @@ export function renameRecords(files: readonly SourceFile[], renames: readonly Re
     const first = done.findIndex((each) => each.to === file.to);
     if (first !== index) refusals.push(`${quote((done[first] as { from: string }).from)} and ${quote(file.from)} would both be written to ${quote(file.to)}. Give each its own id.`);
   }
-  // A step with no `id` of its own takes its flow's: a renamed flow must not give it the id of another step of its scenario.
+  // A step with no `id` of its own takes its flow's, or the scenario's it enters: a renamed record must not give it the id of another step of its scenario.
   for (const file of done) {
     const before = docs.get(file.from);
     const was = before === undefined ? [] : twiceIn(before, file.from);
     // A rename moves no scenario within its file, so the scenarios before and after stand in one order.
     twiceIn(parseText(out.find((each) => each.path === file.to)?.text ?? ''), file.to).forEach(({ said, ids }, index) => {
       for (const id of ids.filter((each) => !(was[index]?.ids ?? []).includes(each)))
-        refusals.push(`${said} would have two steps with the id ${quote(id)}: a step with no \`id\` of its own takes its flow's. Give one of them an \`id\` of its own first, or give the flow another new id.`);
+        refusals.push(
+          folderOfId(id) === 'scenarios'
+            ? `${said} would have two steps with the id ${quote(id)}: a step with no \`id\` of its own takes the scenario's it enters. Give one of them an \`id\` of its own first, or give the scenario another new id.`
+            : `${said} would have two steps with the id ${quote(id)}: a step with no \`id\` of its own takes its flow's. Give one of them an \`id\` of its own first, or give the flow another new id.`,
+        );
     });
   }
   if (refusals.length > 0) return { refusals };
@@ -404,7 +408,7 @@ export function renameRecords(files: readonly SourceFile[], renames: readonly Re
 /**
  * The ids two steps of one scenario share, for each scenario of a file in order: the scenario of a
  * file of `scenarios/`, and each a change adds or whose steps it updates, with how a message names
- * it. A step's id is its own `id`, else its flow's.
+ * it. A step's id is its own `id`, else its flow's, or the scenario's it enters.
  */
 function twiceIn(doc: Document, path: string): { said: string; ids: string[] }[] {
   const out: { said: string; ids: string[] }[] = [];
@@ -412,7 +416,8 @@ function twiceIn(doc: Document, path: string): { said: string; ids: string[] }[]
     const seen = new Set<string>();
     const twice = new Set<string>();
     for (const step of Array.isArray(steps) ? steps : []) {
-      const id: unknown = typeof step === 'string' ? step : typeof step === 'object' && step !== null ? ((step as Record<string, unknown>)['id'] ?? (step as Record<string, unknown>)['flow']) : undefined;
+      const fields = typeof step === 'object' && step !== null ? (step as Record<string, unknown>) : undefined;
+      const id: unknown = typeof step === 'string' ? step : fields !== undefined ? (fields['id'] ?? fields['flow'] ?? fields['scenario']) : undefined;
       if (typeof id !== 'string') continue;
       if (seen.has(id)) twice.add(id);
       seen.add(id);

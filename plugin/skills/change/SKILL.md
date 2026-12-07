@@ -77,8 +77,8 @@ typed, ask what they want changed, and end your turn.
    Another open change that names the same records is said in your last message.
 3. **Read what the prompt touches**: find its parts in the list by their names, then
    `seefore list --near=<id>` for each, and read those records, the flows at them, the
-   scenarios that run those flows and the Data they move. Read both sides of every connection
-   you would move.
+   scenarios that run those flows, those that enter such a scenario, and the Data they move.
+   Read both sides of every connection you would move.
 4. **Sketch, look, then ask** (rules 2 and 3). Look at the code as "The code in reach" says,
    below; with none, read no code. Ask nothing it answered. End your turn after the questions;
    with none to ask, go on to step 5.

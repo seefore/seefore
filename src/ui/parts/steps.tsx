@@ -2,9 +2,10 @@
 // path ends; a step as a side panel lists it; the red dot where a move breaks a rule; and the red
 // dot on a row of a list where a journey breaks one.
 import { useEffect, useRef } from 'react';
+import type { CSSProperties } from 'react';
 import { CornerDownRight } from 'lucide-react';
 import { SideBack } from './frame.tsx';
-import { Said } from './links.tsx';
+import { NameLink, Said } from './links.tsx';
 import type { Word } from './links.tsx';
 
 /** Where the reader stands: at step 0, at the k-th step the path entered, or at its end. */
@@ -13,8 +14,32 @@ export type Stand = { kind: 'zero' } | { kind: 'stop'; k: number } | { kind: 'en
 /** Where a path is at a step: the reader stands there, the path entered it, passed it, or has not come to it. */
 export type StepState = 'current' | 'reached' | 'skipped' | 'off';
 
-/** A step as the sidebar lists it: its place on the path, `k`, where the path entered it; the result taken, or why it was skipped; whether its move breaks a rule. */
-export type ListedStep = { step: number; name: string; state: StepState; k?: number; result?: string; why?: string; breaks: boolean };
+/**
+ * A step as the sidebar lists it: its place on the path, `k`, where the path entered it; the result
+ * taken, or why it was skipped; whether its move breaks a rule. A step inside a scenario entered
+ * is set in, `depth`, once for each scenario it is inside. A step that enters a scenario, `enters`,
+ * is named by it and leads to its page, `to`; its result is the ending of it the path left at.
+ */
+export type ListedStep = { step: number; name: string; state: StepState; k?: number; result?: string; why?: string; breaks: boolean; depth?: number; enters?: true; to?: string };
+
+/** How far a step is set in: by the indent of a level of a list, once for each scenario entered that it is inside. */
+const setIn = (depth: number | undefined): CSSProperties | undefined =>
+  depth === undefined || depth === 0 ? undefined : { marginLeft: `calc(${depth} * var(--indent-level))`, width: `calc(100% - ${depth} * var(--indent-level))` };
+
+/** Under a step's name: the result taken, after a small corner arrow, or why it was skipped. */
+function StepUnder({ row }: { row: ListedStep }) {
+  return (
+    <>
+      {row.result !== undefined && (
+        <span className="journey-step-result">
+          <CornerDownRight aria-hidden="true" />
+          <span>{row.result}</span>
+        </span>
+      )}
+      {row.why !== undefined && <span className="journey-step-why">{row.why}</span>}
+    </>
+  );
+}
 
 /** The red dot where a move breaks a rule. */
 export function BreakDot() {
@@ -33,6 +58,8 @@ export function RowDot() {
  * has ended, Ends. Where a move breaks a rule, a red dot. The current row is lit, and kept in sight.
  * Under a change the scenario is read on the model as it would be: a quiet line under its name
  * says so, once, and the way back to the change stands at the foot, as on the change's own sidebar.
+ * A step that enters a scenario is no place to stand: its row names that scenario as a link to its
+ * page, and the steps of that scenario stand under it, set in.
  */
 export function StepsList({
   name,
@@ -74,29 +101,37 @@ export function StepsList({
             <span className="journey-step-flow">{trigger}</span>
           </span>
         </button>
-        {steps.map((row) => (
-          <button
-            key={row.step}
-            type="button"
-            className={`journey-row journey-step${row.state === 'off' ? ' journey-step-off' : row.state === 'skipped' ? ' journey-step-skipped' : ''}`}
-            aria-current={row.state === 'current' ? 'step' : undefined}
-            disabled={row.k === undefined}
-            onClick={() => row.k !== undefined && onStep(row.k)}
-          >
-            <span className="journey-step-number">{row.step + 1}</span>
-            <span className="journey-step-words">
-              <span className="journey-step-flow">{row.name}</span>
-              {row.result !== undefined && (
-                <span className="journey-step-result">
-                  <CornerDownRight aria-hidden="true" />
-                  <span>{row.result}</span>
+        {steps.map((row) => {
+          const look = `journey-row journey-step${row.state === 'off' ? ' journey-step-off' : row.state === 'skipped' ? ' journey-step-skipped' : ''}`;
+          return row.enters === true ? (
+            <div key={row.step} className={look} style={setIn(row.depth)}>
+              <span className="journey-step-number">{row.step + 1}</span>
+              <span className="journey-step-words">
+                <span className="journey-step-flow">
+                  <NameLink to={row.to}>{row.name}</NameLink>
                 </span>
-              )}
-              {row.why !== undefined && <span className="journey-step-why">{row.why}</span>}
-            </span>
-            {row.breaks && <BreakDot />}
-          </button>
-        ))}
+                <StepUnder row={row} />
+              </span>
+            </div>
+          ) : (
+            <button
+              key={row.step}
+              type="button"
+              className={look}
+              style={setIn(row.depth)}
+              aria-current={row.state === 'current' ? 'step' : undefined}
+              disabled={row.k === undefined}
+              onClick={() => row.k !== undefined && onStep(row.k)}
+            >
+              <span className="journey-step-number">{row.step + 1}</span>
+              <span className="journey-step-words">
+                <span className="journey-step-flow">{row.name}</span>
+                <StepUnder row={row} />
+              </span>
+              {row.breaks && <BreakDot />}
+            </button>
+          );
+        })}
         {ending !== undefined && (
           <button type="button" className="journey-row journey-end journey-ends" aria-current={stand.kind === 'end' ? 'step' : undefined} onClick={onEnd}>
             <span className="journey-end-label">Ends</span>

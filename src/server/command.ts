@@ -606,8 +606,8 @@ function check(model: ModelAnswer, json: boolean, failOn: Options['failOn'], io:
   const failed = errors > 0 || (failOn === 'warning' && warnings > 0) ? 1 : 0;
   if (json) {
     const { folder, name, records, problems, walks, rulings } = model;
-    // The journeys are for the page to follow: the check says what each walk came to without them.
-    const ended = walks === undefined ? undefined : Object.fromEntries(Object.entries(walks).map(([id, { journeys: _journeys, ...walk }]) => [id, walk]));
+    // The journeys, and the steps they take through the scenarios entered, are for the page to follow: the check says what each walk came to without them.
+    const ended = walks === undefined ? undefined : Object.fromEntries(Object.entries(walks).map(([id, { journeys: _journeys, steps: _steps, ...walk }]) => [id, walk]));
     io.out(JSON.stringify({ folder, name, records: records.length, errors, warnings, infos, problems, ...(ended !== undefined ? { review: atReview(model), walks: ended } : {}), ...(rulings !== undefined ? { rulings } : {}) }));
     return failed;
   }
@@ -618,8 +618,8 @@ function check(model: ModelAnswer, json: boolean, failOn: Options['failOn'], io:
   const open = model.records.filter((record) => record.kind === 'changes' && record.fields.status === undefined).length;
   const laid = model.laid?.length ?? 0;
   if (open > 0) io.out(laid === open ? `Open changes: ${open}, each laid over the model alone and held with it.` : `Open changes: ${open}. ${laid} laid over the model, each alone, and held with it; ${open - laid} not laid, for the errors above.`);
-  // A scenario that is not walked says nothing of itself: say why, so that silence is not taken for a clean walk.
-  const scenarios = model.records.filter((record) => record.kind === 'scenarios').length;
+  // A scenario that is not walked says nothing of itself: say why, so that silence is not taken for a clean walk. A hidden one is walked only inside the scenarios that enter it.
+  const scenarios = model.records.filter((record) => record.kind === 'scenarios' && record.fields.hidden !== true).length;
   // One that is too large to walk has no walk, and its error says why.
   const walked = Object.keys(model.walks ?? {}).length;
   // A clean check that says nothing of the journeys that end at `review` reads as a model with nothing left to decide.

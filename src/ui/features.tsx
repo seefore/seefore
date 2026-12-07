@@ -12,7 +12,7 @@ import { Crumbs, LargeTitle, TitleRow, useTitle } from './parts/titles.tsx';
 const COLS = 'minmax(0, 1fr) 200px';
 const LIST = { to: '/features', title: 'Features' };
 
-/** The list of features, `/features`: each feature with its scenarios under it, then the scenarios of no feature that is there. */
+/** The list of features, `/features`: each feature with its scenarios under it, then the scenarios of no feature that is there, a hidden one among them. */
 export function FeaturesList() {
   useTitle('Features');
   const { answer, catalogue, line } = useModel();
@@ -41,11 +41,17 @@ export function FeaturesList() {
   );
 }
 
-/** A scenario's row: its name, how many journeys it has, and a red dot where one breaks a rule. */
+/** How many scenarios enter a hidden one, in words: it has no journeys of its own. */
+function enteredWords(catalogue: Catalogue, scenario: ModelRecord): string {
+  const count = new Set(catalogue.stepsOf(scenario.id).map((step) => step.scenario.id)).size;
+  return count === 0 ? 'Entered from none' : `Entered from ${count} ${count === 1 ? 'scenario' : 'scenarios'}`;
+}
+
+/** A scenario's row: its name, how many journeys it has, or for a hidden one how many scenarios enter it, and a red dot where a journey breaks a rule. */
 function ScenarioRow({ scenario, catalogue, walks, depth }: { scenario: ModelRecord; catalogue: Catalogue; walks: ModelAnswer['walks']; depth: number }) {
   const walk = walks?.[scenario.id];
   const count = walk?.journeys.length ?? 0;
-  const words = walk === undefined ? 'Not walked' : count === 0 ? 'No journeys' : `${count} ${count === 1 ? 'journey' : 'journeys'}`;
+  const words = scenario.fields.hidden === true && walk === undefined ? enteredWords(catalogue, scenario) : walk === undefined ? 'Not walked' : count === 0 ? 'No journeys' : `${count} ${count === 1 ? 'journey' : 'journeys'}`;
   const breaks = (walk?.broken.length ?? 0) > 0;
   return <RecordRow record={scenario} catalogue={catalogue} cols={COLS} depth={depth} marks={breaks ? <RowDot /> : undefined} cells={[words]} />;
 }

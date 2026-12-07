@@ -6,9 +6,11 @@ import { canonical, changeMark } from './mark.ts';
 import { START, capital, error, info, list, nearest, quote, warning } from './problem.ts';
 import type { Position } from './problem.ts';
 import { VERBS } from './records.ts';
+import { label } from './shape.ts';
 import { goesOn, judge } from './judge.ts';
 import type { Noted } from './judge.ts';
 import { walk } from './walk.ts';
+import type { Finding, Reach } from './walk.ts';
 
 /**
  * One file of the model as the static rules see it: its id, its folder, its file, what it holds
@@ -30,7 +32,7 @@ export type Entry = {
 };
 
 /** The rules whose fault is a warning, and those whose fault is said as information. */
-const WARNINGS = new Set(['connection-via-end', 'connection-dup', 'flow-unused', 'flow-always-acts', 'ending-unused', 'context-many', 'change-rule', 'change-no-effect', 'change-same-key', 'review-many', 'review-thread', 'review-behind', 'ending-unreached', 'step-never-entered', 'rule-looks-at-nothing', 'rule-debt-paid']);
+const WARNINGS = new Set(['connection-via-end', 'connection-dup', 'flow-unused', 'flow-always-acts', 'ending-unused', 'hidden-unused', 'context-many', 'change-rule', 'change-no-effect', 'change-same-key', 'review-many', 'review-thread', 'review-behind', 'ending-unreached', 'step-never-entered', 'rule-looks-at-nothing', 'rule-debt-paid']);
 const INFOS = new Set(['record-unused', 'part-alone', 'scenario-assumes', 'scenario-incomplete', 'rule-not-judged']);
 
 /** The most context lines a model holds before the check warns. */
@@ -170,6 +172,7 @@ export function checkModel(entries: readonly Entry[], allRead: boolean): Problem
   }
   twins(model);
   unusedFlows(model);
+  unusedHidden(model);
   contextLines(model);
   sameKeys(model);
   if (allRead) unused(model);
@@ -434,24 +437,123 @@ function outcomesOf(flow: Record<string, unknown>): string[] {
 
 /** A step of a scenario as a mapping, whether it is written as a flow's id or whole. */
 const stepOf = (step: unknown): Record<string, unknown> => (typeof step === 'string' ? { flow: step } : isMap(step) ? step : {});
-/** The id of a step: its own, or its flow's. */
-const stepId = (step: Record<string, unknown>): unknown => step['id'] ?? step['flow'];
+/** The id of a step: its own, or its flow's, or the scenario's it enters. */
+const stepId = (step: Record<string, unknown>): unknown => step['id'] ?? step['flow'] ?? step['scenario'];
+/** The scenario a step enters: the one it names in place of a flow. */
+const entersOf = (step: Record<string, unknown>): unknown => (step['flow'] === undefined ? step['scenario'] : undefined);
+
+/**
+ * The scenarios a journey passes from a scenario that a step enters back to the scenario `home`,
+ * the shortest way, `home` last: none where it does not come back. Each scenario is looked into once.
+ */
+function circle(model: Model, entered: string, home: string): string[] | undefined {
+  const came = new Map<string, string | undefined>([[entered, undefined]]);
+  for (const queue = [entered]; queue.length > 0; ) {
+    const at = queue.shift() as string;
+    if (at === home) {
+      const way: string[] = [];
+      for (let each: string | undefined = at; each !== undefined; each = came.get(each)) way.unshift(each);
+      return way;
+    }
+    if (model.kindOf(at) !== 'scenarios' || model.twice(at)) continue;
+    for (const step of list_(model.fields(at)['steps']).map(stepOf)) {
+      const next = entersOf(step);
+      if (typeof next !== 'string' || came.has(next)) continue;
+      came.set(next, at);
+      queue.push(next);
+    }
+  }
+  return undefined;
+}
+
+/** `hidden-unused`: a hidden scenario that no scenario that is not hidden enters, straight or through others, is never walked. */
+function unusedHidden(model: Model): void {
+  const scenarios = model.entries.filter((entry) => entry.folder === 'scenarios');
+  // The scenarios each scenario's steps enter, but itself.
+  const enters = new Map<string, string[]>();
+  for (const entry of scenarios) enters.set(entry.id, [...(enters.get(entry.id) ?? []), ...list_(entry.fields['steps']).map(stepOf).flatMap((step) => (typeof step['scenario'] === 'string' && step['scenario'] !== entry.id ? [step['scenario']] : []))]);
+  // The scenarios walked: each that is not hidden, and each it enters, straight or through others; each looked into once.
+  const walked = new Set(scenarios.filter((entry) => entry.fields['hidden'] !== true).map((entry) => entry.id));
+  for (const id of walked) for (const entered of enters.get(id) ?? []) walked.add(entered);
+  for (const entry of model.sound('scenarios')) {
+    if (entry.fields['hidden'] !== true || walked.has(entry.id)) continue;
+    // Each scenario that enters it is hidden, and walked by nothing.
+    const by = [...enters].flatMap(([id, entered]) => (entered.includes(entry.id) ? [id] : [])).sort();
+    const message = by.length === 0 ? `No scenario enters ${quote(entry.id)}, and it is hidden: nothing walks it.` : `${quote(entry.id)} is entered only from ${list(by)}, which nothing walks, and it is hidden: nothing walks it.`;
+    model.fault('hidden-unused', entry, 'hidden', message, 'Enter it from a scenario, or remove it.');
+  }
+}
+
+/**
+ * Whether `step-form` faults a step: it names a flow and a scenario, or neither; or it enters a
+ * scenario with `in` beside it, or names in `scenario` a record that is no scenario.
+ */
+function misformed(model: Model, step: Record<string, unknown>): boolean {
+  if ((step['flow'] === undefined) === (step['scenario'] === undefined)) return true;
+  if (step['flow'] !== undefined) return false;
+  const entered = step['scenario'];
+  return step['in'] !== undefined || (!model.twice(entered) && !model.faulty(entered) && model.kindOf(entered) !== 'scenarios');
+}
+
+/**
+ * A step that enters a scenario: `step-form` of what stands beside it, the scenario it names, and
+ * its routes, each from an ending of that scenario to an ending, `next` or `review`.
+ */
+function enterStep(model: Model, entry: Entry, step: Record<string, unknown>, at: string, theStep: string, ends: Record<string, unknown>): void {
+  const entered = step['scenario'] as string;
+  const form = 'Name one flow, or one scenario.';
+  if (step['in'] !== undefined) model.fault('step-form', entry, `${at}.in`, `${capital(theStep)} enters a scenario, and names an app in \`in\`: the steps of that scenario say where their flows run.`, 'Take `in` out.');
+  if (model.twice(entered) || model.faulty(entered)) return;
+  if (model.kindOf(entered) !== 'scenarios') {
+    model.fault('step-form', entry, `${at}.scenario`, `${capital(theStep)} enters ${quote(entered)}, but ${model.kindOf(entered) === undefined ? model.missing(entered) : `it is ${NOUN[model.kindOf(entered) as string]}`}.`, form);
+    return;
+  }
+  stateRef(model, entry, `${at}.when`, step['when'], false, `\`when\` of ${theStep}`);
+  const endings = Object.keys(isMap(model.fields(entered)['ends']) ? (model.fields(entered)['ends'] as object) : {});
+  const its = endings.length === 0 ? 'It declares none' : `Its endings are ${list(endings)}`;
+  const outcomeFix = 'Name its endings. A step inside may be tried again.';
+  const targetFix = 'Lead each ending to an ending, `next` or `review`.';
+  for (const [ending, target] of Object.entries(isMap(step['on']) ? step['on'] : {})) {
+    if (ending === EXHAUSTED) model.fault('route-outcome', entry, `${at}.on.${ending}`, `At ${theStep}, \`exhausted\` is no ending of ${quote(entered)}: a step that enters a scenario is not tried again.`, outcomeFix);
+    else if (!endings.includes(ending)) model.fault('route-outcome', entry, `${at}.on.${ending}`, `At ${theStep}, ${quote(ending)} is no ending of ${quote(entered)}. ${its}.`, outcomeFix);
+    else if (target === 'retry') model.fault('route-target', entry, `${at}.on.${ending}`, `At ${theStep}, ${quote(ending)} is routed to \`retry\`: a step that enters a scenario is not tried again.`, targetFix);
+    else if (!(target === 'next' || target === 'review' || (typeof target === 'string' && Object.hasOwn(ends, target))))
+      model.fault('route-target', entry, `${at}.on.${ending}`, `At ${theStep}, ${quote(String(target))} is no ending of the scenario, nor \`next\` or \`review\`.`, targetFix);
+  }
+}
 
 function scenario(model: Model, entry: Entry): void {
   const s = entry.fields;
-  refer(model, entry, 'feature', ['features'], 'scenario-feature', 'Name the feature the journey is for; write the feature first if it is not there.');
+  // A hidden scenario is entered from others, and has no start of its own.
+  if (s['hidden'] === true) {
+    for (const key of ['feature', 'trigger', 'init'])
+      if (s[key] !== undefined) model.fault('hidden-form', entry, key, `The scenario is hidden and holds \`${key}\`: it is entered from other scenarios, and has no start of its own.`, 'Leave it out: it is entered, not started.');
+  } else refer(model, entry, 'feature', ['features'], 'scenario-feature', 'Name the feature the journey is for; write the feature first if it is not there.');
   const steps = Array.isArray(s['steps']) ? s['steps'].map(stepOf) : [];
   const ends = isMap(s['ends']) ? s['ends'] : {};
   const ids = new Map<unknown, number>();
   steps.forEach((step, index) => {
     const at = `steps[${index}]`;
     const id = stepId(step);
-    if (ids.has(id)) model.fault('step-id', entry, at, `The steps ${ids.get(id) as number + 1} and ${index + 1} have one id, ${quote(String(id))}.`, 'Give the second step of one flow an `id` of its own.');
-    else ids.set(id, index);
-    if (typeof id === 'string' && Object.hasOwn(ends, id)) model.fault('step-id', entry, at, `${quote(id)} is the id of a step and of an ending.`, 'Give the step another `id`.');
+    // A step whose form `step-form` faults takes no part in `step-id`: what it names wrongly stands in for its id.
+    if (!misformed(model, step)) {
+      if (id !== undefined && ids.has(id)) model.fault('step-id', entry, at, `The steps ${ids.get(id) as number + 1} and ${index + 1} have one id, ${quote(String(id))}.`, 'Give the second step of one flow an `id` of its own.');
+      else ids.set(id, index);
+      if (typeof id === 'string' && Object.hasOwn(ends, id)) model.fault('step-id', entry, at, `${quote(id)} is the id of a step and of an ending.`, 'Give the step another `id`.');
+    }
     const flowId = step['flow'];
     // A fault at a step names the step by its id, so that one that moves to another step of the same flow is another fault.
     const theStep = `the step ${quote(String(id))}`;
+    // A step runs one flow, or enters one scenario.
+    if (flowId !== undefined && step['scenario'] !== undefined) {
+      model.fault('step-form', entry, `${at}.scenario`, `${capital(theStep)} names a flow and a scenario. A step runs one flow, or enters one scenario.`, 'Name one flow, or one scenario.');
+      return;
+    }
+    if (flowId === undefined && step['scenario'] === undefined) {
+      model.fault('step-form', entry, at, `${capital(id === undefined ? label(['steps', index]) : theStep)} names neither a flow nor a scenario.`, 'Name one flow, or one scenario.');
+      return;
+    }
+    if (flowId === undefined) return enterStep(model, entry, step, at, theStep, ends);
     if (model.twice(flowId) || model.faulty(flowId)) return;
     if (model.kindOf(flowId) !== 'flows') {
       model.fault('scenario-steps', entry, at, `${capital(theStep)} names ${quote(String(flowId))}, but ${model.kindOf(flowId) === undefined ? model.missing(String(flowId)) : `it is ${NOUN[model.kindOf(flowId) as string]}`}.`, 'Name an existing flow.');
@@ -502,15 +604,43 @@ function scenario(model: Model, entry: Entry): void {
     }
     if (!routed.has(id)) model.fault('ending-unused', entry, `ends.${id}`, `No route names the ending ${quote(id)}.`, 'Route an outcome to it, or remove it.');
   }
-  for (const [index, init] of (Array.isArray(s['init']) ? s['init'] : [s['init']]).entries()) stateRef(model, entry, Array.isArray(s['init']) ? `init[${index}]` : 'init', init, false);
-  // A trigger: who or what starts it, over which connection to the first step, and with what.
-  const first = steps[0];
+  // A hidden scenario has no start: `hidden-form` alone tells of an `init` it holds.
+  if (s['hidden'] !== true) for (const [index, init] of (Array.isArray(s['init']) ? s['init'] : [s['init']]).entries()) stateRef(model, entry, Array.isArray(s['init']) ? `init[${index}]` : 'init', init, false);
+  // `step-circle`: no scenario reaches itself through the scenarios its steps enter.
+  steps.forEach((step, index) => {
+    const entered = entersOf(step);
+    if (typeof entered !== 'string' || model.twice(entered) || model.kindOf(entered) !== 'scenarios') return;
+    const way = circle(model, entered, entry.id);
+    if (way !== undefined)
+      model.fault(
+        'step-circle',
+        entry,
+        `steps[${index}].scenario`,
+        `The step ${quote(String(stepId(step)))} makes a circle: ${quote(entry.id)} enters ${way.map(quote).join(', which enters ')}. No scenario may reach itself.`,
+        'Take one of the steps out.',
+      );
+  });
+  // A trigger: who or what starts it, over which connection to the first step, and with what. Where the first step enters a scenario, the first flow reached inside, through a first step that enters one in turn.
+  let first: Record<string, unknown> | undefined = steps[0];
+  const through: string[] = [];
+  for (let entered = first === undefined ? undefined : entersOf(first); typeof entered === 'string'; entered = first === undefined ? undefined : entersOf(first)) {
+    if (entered === entry.id || through.includes(entered) || model.kindOf(entered) !== 'scenarios' || model.twice(entered) || model.faulty(entered)) {
+      first = undefined;
+      break;
+    }
+    through.push(entered);
+    const inner = list_(model.fields(entered)['steps']);
+    first = inner.length > 0 ? stepOf(inner[0]) : undefined;
+  }
+  // How a message names that step: the first step, or the first flow reached, with the scenario it is in.
+  const firstSaid = through.length === 0 ? 'the first step' : `the first flow reached, ${quote(String(first === undefined ? '' : stepId(first)))} of ${quote(through.at(-1) as string)}`;
   const firstAt = first !== undefined ? model.fields(first['flow'])['at'] : undefined;
   // Where the first step names no flow, or one with a fault of its own, its part is not known: that is told of the step, and the trigger is not held against it.
   const firstKnown = first !== undefined && model.kindOf(first['flow']) === 'flows' && !model.twice(first['flow']) && !model.faulty(first['flow']);
   // Where someone outside acts in the first step, that step says who acts and what they send: the trigger is its sentence alone.
   const firstOutside = firstKnown && outsider(model, firstAt);
-  const triggers = s['trigger'] === undefined ? [] : Array.isArray(s['trigger']) ? s['trigger'] : [s['trigger']];
+  // A hidden scenario has no start: `hidden-form` alone tells of a trigger it holds.
+  const triggers = s['trigger'] === undefined || s['hidden'] === true ? [] : Array.isArray(s['trigger']) ? s['trigger'] : [s['trigger']];
   triggers.forEach((trigger, index) => {
     if (!isMap(trigger)) return;
     const at = Array.isArray(s['trigger']) ? `trigger[${index}]` : 'trigger';
@@ -521,7 +651,7 @@ function scenario(model: Model, entry: Entry): void {
         'trigger-form',
         entry,
         `${at}.${named[0] as string}`,
-        `The first step, ${quote(String(stepId(first as Record<string, unknown>)))}, is a flow of someone outside, ${quote(String(firstAt))}: it says who acts and what they send. The trigger is then its sentence alone, and this one names ${list(named)} too.`,
+        `${through.length === 0 ? `The first step, ${quote(String(stepId(first as Record<string, unknown>)))},` : `${capital(firstSaid)},`} is a flow of someone outside, ${quote(String(firstAt))}: it says who acts and what they send. The trigger is then its sentence alone, and this one names ${list(named)} too.`,
         'Take `by`, `over` and `data` out of the trigger, and keep its sentence.',
       );
     if (model.faulty(over) || model.faulty(by)) return;
@@ -533,7 +663,7 @@ function scenario(model: Model, entry: Entry): void {
       const reaches = c !== undefined && endAt(model, c['to'], firstAt, typeof first?.['in'] === 'string' ? first['in'] : undefined);
       if (c === undefined) model.fault('trigger-form', entry, `${at}.over`, `\`over\` names ${quote(String(over))}, which is no connection.`, fix);
       else if (!starts) model.fault('trigger-form', entry, `${at}.over`, `${quote(String(over))} does not start at ${by === undefined ? 'a person, an app or a system' : quote(String(by))}.`, fix);
-      else if (!reaches && firstKnown) model.fault('trigger-form', entry, `${at}.over`, `${quote(String(over))} ends away from the part of the first step.`, fix);
+      else if (!reaches && firstKnown) model.fault('trigger-form', entry, `${at}.over`, `${quote(String(over))} ends away from the part of ${firstSaid}.`, fix);
     }
     strings(data).forEach((each) => {
       if (model.twice(each)) return;
@@ -625,6 +755,9 @@ function rule(model: Model, entry: Entry): void {
   const debtKinds = DEBT_KINDS[kind] as string[];
   const wrongDebt = strings(r['debt']).find((id) => !model.twice(id) && !debtKinds.includes(model.kindOf(id) ?? ''));
   if (wrongDebt !== undefined) return shape(`\`debt\` names ${quote(wrongDebt)}, which cannot break ${called}: \`debt\` names ${kinds(debtKinds)}.`);
+  // No journey ends in a hidden scenario: the journeys that enter it end in theirs.
+  const hiddenDebt = kind === 'end' ? strings(r['debt']).find((id) => !model.twice(id) && model.kindOf(id) === 'scenarios' && model.fields(id)['hidden'] === true) : undefined;
+  if (hiddenDebt !== undefined) return model.fault('rule-shape', entry, undefined, `\`debt\` names ${quote(hiddenDebt)}, a hidden scenario: no journey ends in it, so it can break no rule of end.`, 'Name the scenario whose journey ends there.');
   // A selector names what its rule looks at: a rule of shape a thing or a connection, and only a thing holds; a rule of ways things alone.
   const wrongName = named.find(([key, id]) => !model.twice(id) && !(kind === 'shape' && key === 'id' ? [...THINGS, 'connections'] : THINGS).includes(model.kindOf(id) ?? ''));
   if (wrongName !== undefined) return shape(`${quote(wrongName[1])} is ${NOUN[model.kindOf(wrongName[1]) as string]}: ${called} looks at no such record.`);
@@ -850,11 +983,30 @@ function attempt<T>(make: () => T): T | undefined {
 /** The rules of the walk whose fault cuts a walk short, so that a rule that needs a journey is not judged where it found no break. */
 const CUTS = new Set(['run-absent', 'run-no-outcome', 'run-no-exit', 'run-too-large']);
 
+/** The scenarios a scenario's steps enter, straight or through others, by the fields of each as given; each once, and none past a circle. */
+function enteredBy(records: ReadonlyMap<string, Readonly<Record<string, unknown>>>, id: string): Set<string> {
+  const found = new Set<string>();
+  const from = (scenario: string): void => {
+    for (const step of list_(records.get(scenario)?.['steps'])) {
+      const entered = isMap(step) && step['flow'] === undefined ? step['scenario'] : undefined;
+      if (typeof entered !== 'string' || found.has(entered)) continue;
+      found.add(entered);
+      from(entered);
+    }
+  };
+  from(id);
+  return found;
+}
+
 /**
  * Walks every scenario of a model, as `spec/02-run.md` says, and judges every rule of the team,
  * as `spec/types/rule*.md` say, while no record of the model has an error: a fault of a rule, a
  * context line, a change or a review stops neither. A rule whose file has an error is not
- * judged, and was told so. Gives the problems found, what each walk came to, and each rule's state.
+ * judged, and was told so. A hidden scenario is not walked by itself: it is walked inside each
+ * scenario that enters it. What a walk finds is told once, at the file of the scenario it is in,
+ * with the scenarios whose journeys show it where another than that scenario's own does; and a
+ * step or an ending is unreached where no walk reaches it, but where a walk that would have was
+ * not whole. Gives the problems found, what each walk came to, and each rule's state.
  * `force`: walk and judge with nothing withheld, though a record has an error or a walk is cut,
  * for what today's model would say all along, to be held against what a change makes. `withheld`
  * says whether anything was held back, so that a reading by force would say more.
@@ -870,17 +1022,64 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
   const noted: Record<string, Noted>[] = [];
   let cut = false;
   if (!blocked) {
-    for (const entry of entries.filter((each) => each.folder === 'scenarios' && each.sound)) {
+    // Each finding once, by its rule, the scenario it is in, its place there and what it says, with the scenarios whose walks show it.
+    const found = new Map<string, { finding: Finding; shown: Set<string> }>();
+    // What every walk reached of each scenario it laid in; and the scenarios a walk that was not whole would have laid in.
+    const reached = new Map<string, { steps: { own: string; entered: boolean }[]; ends: Record<string, boolean> }>();
+    const unsure = new Set<string>();
+    const join = (reach: Reach) => {
+      for (const [home, { steps, ends }] of Object.entries(reach)) {
+        const all = reached.get(home) ?? { steps: [], ends: {} };
+        steps.forEach((step, at) => (all.steps[at] = { own: step.own, entered: all.steps[at]?.entered === true || step.entered }));
+        for (const [ending, is] of Object.entries(ends)) all.ends[ending] = all.ends[ending] === true || is;
+        reached.set(home, all);
+      }
+    };
+    // What the scenarios enter is read from their fields as their files write them, those of a scenario whose form has a fault among them.
+    const written = new Map(entries.filter((entry) => entry.folder === 'scenarios').map((entry) => [entry.id, entry.fields]));
+    // A hidden scenario has no start of its own: it is walked only inside the scenarios that enter it.
+    for (const entry of entries.filter((each) => each.folder === 'scenarios' && each.fields['hidden'] !== true)) {
+      // One whose form has a fault is not walked, as a walk that is not whole: nothing is told of the reach of what it enters.
+      if (!entry.sound) {
+        for (const id of enteredBy(written, entry.id)) unsure.add(id);
+        continue;
+      }
       const walked = force ? attempt(() => walk(records, entry.id, rules)) : walk(records, entry.id, rules);
+      const whole = walked !== undefined && walked.tooLarge !== true;
+      if (!whole) for (const id of [entry.id, ...enteredBy(written, entry.id)]) unsure.add(id);
       if (walked === undefined) continue;
       for (const finding of walked.findings) {
-        model.fault(finding.rule, entry, finding.path, finding.message, finding.fix);
+        const key = `${finding.rule}\n${finding.home}\n${finding.path}\n${finding.message}`;
+        (found.get(key) ?? found.set(key, { finding, shown: new Set() }).get(key))?.shown.add(entry.id);
         if (CUTS.has(finding.rule)) cut = true;
       }
       // A scenario too large to walk has no walk: it is told so, and no rule noted a thing in it.
       if (walked.tooLarge) continue;
-      walks[entry.id] = { endings: walked.endings, review: walked.review, broken: walked.broken, journeys: walked.journeys };
+      join(walked.reach);
+      const course = walked.steps;
+      walks[entry.id] = { endings: walked.endings, review: walked.review, broken: walked.broken, journeys: walked.journeys, ...(course !== undefined ? { steps: course } : {}) };
       noted.push(walked.noted);
+    }
+    // The scenarios that a step of another enters.
+    const entered = new Set(entries.filter((entry) => entry.folder === 'scenarios').flatMap((entry) => list_(entry.fields['steps']).map((step) => entersOf(stepOf(step))).filter((id): id is string => typeof id === 'string' && id !== entry.id)));
+    for (const { finding, shown } of found.values()) {
+      const at = model.one(finding.home);
+      if (at === undefined) continue;
+      // Where a walk other than the scenario's own shows it, the scenarios whose journeys show it are said.
+      const others = [...shown].filter((id) => id !== finding.home);
+      const whose = others.length > 0 ? ` It shows in the journeys of ${list([...shown].sort())}.` : '';
+      model.fault(finding.rule, at, finding.path, `${finding.message}${whose}`, finding.fix);
+      // In a scenario that another enters, they are named beside the message too, its own walk among them, so that a page that walks through it from one of them shows only what its journeys show.
+      if (entered.has(finding.home)) (model.problems.at(-1) as Problem).shownIn = [...shown].sort();
+    }
+    // A step or an ending is unreached where no walk reaches it; nothing is told where a walk that would have was not whole.
+    for (const [home, { steps, ends }] of reached) {
+      const at = model.one(home);
+      if (at === undefined || unsure.has(home)) continue;
+      steps.forEach((step, index) => {
+        if (!step.entered) model.fault('step-never-entered', at, `steps[${index}]`, `The step ${quote(step.own)} is skipped in every journey that reaches it, or none reaches it.`, 'Mend its `when`, or the steps before it.');
+      });
+      for (const [ending, is] of Object.entries(ends)) if (!is) model.fault('ending-unreached', at, `ends.${ending}`, `No journey reaches the ending ${quote(ending)}.`, 'Mend the conditions before it, or remove it.');
     }
   }
   // Every rule has a state, in the order of the files: one whose own file has an error is not judged, and its error says why.

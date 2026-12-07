@@ -39,6 +39,22 @@ function withBody(schema: { properties: Record<string, Record<string, unknown>> 
 }
 
 /**
+ * The scenario in JSON Schema: one that is not hidden needs its `feature`, and a hidden one holds
+ * no `feature`, `trigger` or `init`; a step written whole runs one flow or enters one scenario,
+ * and one that enters a scenario names no `in`. The check says each of these in its own words.
+ */
+function withScenario(schema: { properties: Record<string, Record<string, unknown>> } & Record<string, unknown>): void {
+  Object.assign(schema, {
+    if: { required: ['hidden'] },
+    then: { not: { anyOf: [{ required: ['feature'] }, { required: ['trigger'] }, { required: ['init'] }] } },
+    else: { required: ['feature'] },
+  });
+  const forms = (schema.properties['steps']?.['items'] as { anyOf?: Record<string, unknown>[] } | undefined)?.anyOf ?? [];
+  const step = forms.find((form) => form['type'] === 'object');
+  if (step !== undefined) step['oneOf'] = [{ required: ['flow'], not: { required: ['scenario'] } }, { required: ['scenario'], not: { anyOf: [{ required: ['flow'] }, { required: ['in'] }] } }];
+}
+
+/**
  * The JSON Schema of each folder and of the marker, written from the `zod` shapes: a file name,
  * such as `apps.schema.json`, and its text. `npm run schema` writes them into `schema/`.
  */
@@ -47,6 +63,7 @@ export function schemas(): Record<string, string> {
   const write = (name: string, shape: z.ZodType): void => {
     const schema = cleaned(z.toJSONSchema(shape, { target: 'draft-7', io: 'input', unrepresentable: 'any' })) as { properties: Record<string, Record<string, unknown>> };
     if (name === 'changes') withBody(schema);
+    if (name === 'scenarios') withScenario(schema);
     files[`${name}.schema.json`] = JSON.stringify(schema, null, 2) + '\n';
   };
   for (const { folder } of FOLDERS) write(folder, SHAPES[folder] as z.ZodType);
