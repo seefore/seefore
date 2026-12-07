@@ -32,7 +32,7 @@ steps:                # required: in order; each item is a flow id or this mappi
 ends:                 # optional: ending id → ending; `review` is never declared
   paid:
     name: string      # required: the sentence shown at the ending, single line, 1..200 chars
-    require: map      # optional: state map that must hold there
+    require: map | list  # optional: state map that must hold there; a list of them means any of
     unchanged: id | list  # optional: data-* with `states` that must be as they were at the start
 ```
 
@@ -66,5 +66,5 @@ ends:                 # optional: ending id → ending; `review` is never declar
 | A trigger with no `name`; `by: store-shop-db`; `over` with no `by` that starts at a store; `over` a connection that ends away from the first step; `data` the connection does not accept; `by`, `over` or `data` before a first step at `person-shopper` | `ERROR: trigger-form` |
 | `on: {refused: stopped}`, where the flow has no `refused`, or `on: {exhausted: stopped}` with no `retry`; `on: {expired: stoped}`, `on: {expired: flow-lock-voucher}` or `on: {timeout: retry, exhausted: retry}` | `ERROR: route-outcome`; `route-target` |
 | `ends: {review: {name: Later}}` or `ends: {exhausted: …}`, or `ends: {paid: {}}`, or `unchanged: data-no-such`, or `unchanged` a Data with no `states` | `ERROR: ending-form` |
-| An ending `refunded` that no route names | `WARN: ending-unused` |
-| `when: {data-card: {kind: frozen}}`, or `init: {data-card: {kind: frozen}}` | `ERROR: state-ref` |
+| An ending `refunded` that no route names; an ending with `require: [{data-card: {status: active}}, {data-card: {status: expired}}]` | `WARN: ending-unused`; `PASS` (either may hold there) |
+| `when: {data-card: {kind: frozen}}`, or `init: {data-card: {kind: frozen}}`, or that map as one of a list in `require` | `ERROR: state-ref` |

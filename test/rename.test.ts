@@ -74,7 +74,7 @@ const SHOP: SourceFile[] = [
       'ends:',
       '  paid:',
       '    name: Paid.',
-      '    require: {data-order: {status: paid}}',
+      '    require: [{data-order: {status: paid}}, {data-order: {status: saved}}]',
       '    unchanged: []',
     ).replace('    unchanged: []\n', ''),
   ),

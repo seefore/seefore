@@ -342,6 +342,9 @@ const endOf = (place: At) => endLists(catalogue, (place.stand as Extract<Stand, 
 const REQUIRED = endOf(MATCHED_END).require;
 const UNHELD = REQUIRED.map((row) => ({ ...row, holds: false }));
 const UNCHANGED = endOf(TOO_LATE_END).unchanged;
+/** A `require` that is a list, made up since no end of the sample has one: two maps, the first of two facts. Where the first holds, the fact of the second that does not is spare; and where neither holds. */
+const EITHER = REQUIRED.slice(0, 3).map((row, index) => (index < 2 ? { ...row, way: 0 } : { ...row, holds: false, way: 1, spare: true as const }));
+const NEITHER = REQUIRED.slice(0, 3).map((row, index) => ({ ...row, holds: false, way: index < 2 ? 0 : 1 }));
 
 /** The bar at step 0, at a step, also where the steps are out of sight, and at an end; what it says of a scenario not walked; its sentences, lines, results and the lists of an ending. */
 export function BarPage() {
@@ -425,6 +428,12 @@ export function BarPage() {
         </Example>
         <Example name="Requires, not held, made up since every end of the sample holds what it requires; and Unchanged" wide>
           <EndLists require={UNHELD} unchanged={UNCHANGED} said={saidIn(CANCEL)} />
+        </Example>
+        <Example name="Requires any of, a list: the first map holds, so the fact of the second that does not breaks nothing" wide>
+          <EndLists require={EITHER} unchanged={[]} said={said} />
+        </Example>
+        <Example name="Requires any of, where no map holds" wide>
+          <EndLists require={NEITHER} unchanged={[]} said={said} />
         </Example>
         <Example name="neither: nothing" wide>
           <EndLists require={[]} unchanged={[]} said={said} />

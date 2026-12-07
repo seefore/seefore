@@ -248,6 +248,9 @@ scenario-check-out-a-cart:
       require: {data-cart: {physical: [unset, reserved], digital: [unset, granted]}}
     part-refused:
       name: A part of the cart was refused.
+      require:
+        - data-cart: {physical: refused}
+        - data-cart: {digital: refused}
 ```
 
 ```yaml

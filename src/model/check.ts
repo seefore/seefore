@@ -606,7 +606,8 @@ function scenario(model: Model, entry: Entry): void {
         if (model.kindOf(data) !== 'data' || !isMap(model.fields(data)['states']))
           model.fault('ending-form', entry, `ends.${id}.unchanged`, `\`unchanged\` names ${quote(data)}, which is no Data with \`states\`.`, 'Name Data with states that must be as they were at the start.');
       });
-      stateRef(model, entry, `ends.${id}.require`, ending['require'], false);
+      // A `require` that is a list holds where any of its maps does: each is held to the model by itself.
+      for (const [index, map] of (Array.isArray(ending['require']) ? ending['require'] : [ending['require']]).entries()) stateRef(model, entry, Array.isArray(ending['require']) ? `ends.${id}.require[${index}]` : `ends.${id}.require`, map, false);
     }
     if (!routed.has(id)) model.fault('ending-unused', entry, `ends.${id}`, `No route names the ending ${quote(id)}.`, 'Route an outcome to it, or remove it.');
   }
@@ -1043,7 +1044,7 @@ function heldTo(model: Model): Held {
           entry,
           `ends.${id}`,
           `The ending ${quote(id)} asks nothing: it has neither \`require\` nor \`unchanged\`, so any journey may end there.`,
-          'Say in `require` what must hold there, or in `unchanged` what must be as it was at the start: `seefore guide refused-and-nothing-changed` shows both. None, where its sentence says "either of two": one state map cannot.',
+          'Say in `require` what must hold there, or in `unchanged` what must be as it was at the start: `seefore guide refused-and-nothing-changed` shows both. Where its sentence says "either of two", `require` is a list of state maps, any of which may hold.',
         );
     }
   }

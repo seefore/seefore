@@ -71,7 +71,7 @@ A component is in its app or apps, an app in its system, a resource in its store
 | `name: " Stripe "` or `name: "Line 1\nLine 2"` or `description: "   "` | `ERROR: string-format` |
 | `name: "Line 1\u2028Line 2"` or `name: "Line 1\u0085Line 2"` | `ERROR: string-format` (each breaks a line) |
 | `add: {}` or `update: {apps/app-api: {}}` in a change; `points: {}` in a review | `ERROR: list-unique` (an empty map) |
-| `to: [burned, burned]` or `by: [read, read]` in a rule; a `trigger` or an `init` list that holds one item twice; `{data-voucher: {status: [burned, burned]}}` in a state map | `ERROR: list-unique` (an item twice; an empty list of tags is `state-ref`) |
+| `to: [burned, burned]` or `by: [read, read]` in a rule; a `trigger`, an `init` or a `require` list that holds one item twice; `{data-voucher: {status: [burned, burned]}}` in a state map | `ERROR: list-unique` (an item twice; an empty list of tags is `state-ref`) |
 | Two files resolving to the same `id` | `ERROR: id-unique` |
 | `apps/app-api.yaml` beside `rules/app-api.yaml`, and a connection to `app-api` | `ERROR: id-unique` at both files, and `rule-id`; the connection is not faulted, and every rule is `not-judged` |
 | `stores/store-bad.yaml` that does not read, and a connection to `store-bad` | `ERROR: yaml-strict` alone: the file still holds its id |

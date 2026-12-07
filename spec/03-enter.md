@@ -59,5 +59,6 @@ Given `roll-back`, `hidden`, whose one step `release` releases a `reserved` orde
 | `refund` enters `roll-back` twice, under two ids, and `release` has a fault; `roll-back` is not `hidden`, and its own walk shows the fault too | the fault is told once |
 | `refund` can only leave at `undone`, and `cancel` only at `stuck`, each with no route for the other; then an ending of `roll-back` that neither reaches | `PASS`: an ending no journey leaves at needs no route; `WARN: ending-unreached`, once |
 | An ending of `roll-back` with `unchanged: data-order`, reached after `release` changes the order | `ERROR: run-changed` |
+| `undone` with `require` a list, the hold `freed` or the order `shipped`; then the hold `held` or the order `shipped` | `PASS`; `ERROR: run-ending`: a list is held at `leave` as at an end |
 | `outer` enters `middle`, which begins by entering `roll-back`, under a `when` that names a Data not at the part of `release` | `ERROR: run-absent`, at the step of `outer` |
 | `release` at a person, under a `when` on the calling step that names a Data of ours | `PASS`: it is not asked where the Data is |

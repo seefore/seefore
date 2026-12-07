@@ -213,7 +213,8 @@ export function factsOf(c: Course): DataFacts[] {
       add(outcome['set']);
     }
   }
-  for (const ends of [c.ends, ...c.blocks.map((block) => block.ends)]) for (const ending of Object.values(ends)) if (isMap(ending)) add(ending['require']);
+  for (const ends of [c.ends, ...c.blocks.map((block) => block.ends)])
+    for (const ending of Object.values(ends)) if (isMap(ending)) for (const map of Array.isArray(ending['require']) ? ending['require'] : [ending['require']]) add(map);
   return [...found].map(([data, groups]) => ({ data, groups }));
 }
 

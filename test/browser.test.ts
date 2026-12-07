@@ -535,6 +535,26 @@ test.skipIf(!HAS_CHROME).concurrent(
   45_000,
 );
 
+/** What the lists of an ending say on the page: each caption, each row, and the "or" between the maps of a list. */
+const END_LISTS = `[...document.querySelectorAll('.end-list')].map((list) => [...list.querySelectorAll('.bar-caption, .end-row, .end-or')].map((row) => [...row.children].map((each) => each.textContent).join(' ') || row.textContent).join(' | ')).join(' || ')`;
+
+test.skipIf(!HAS_CHROME).concurrent(
+  HAS_CHROME ? 'an ending whose `require` is a list says "Requires any of", with "or" between its maps; a fact that does not hold is marked as a break only where no map holds' : `skipped: there is no Chrome at ${CHROME}`,
+  () =>
+    inChrome(
+      async (send, address) => {
+        // The followed endpoint never takes the message: the first map of the list holds, and the second, of the other endpoints, does not.
+        await send('Page.navigate', { url: `${address}/scenarios/scenario-deliver-a-message?case=1&took=failed.ok.failed.exhausted.followed-waits` });
+        const read = await page(send, (each) => each.title.startsWith('Ends'));
+        expect(read.title).toBe('Ends The tries are used up, and an endpoint still waits.');
+        expect(await waitFor(send, END_LISTS)).toBe('Requires any of | Message followed pending holds | or | Message others pending does not hold');
+        expect(await waitFor(send, `document.querySelectorAll('.end-verdict.is-broken').length`)).toBe(0);
+      },
+      { records: recipe('a-batch-tried-again-whole.md').records, name: 'a-batch-tried-again-whole' },
+    ),
+  45_000,
+);
+
 /** The golden model of the spec with a till that starts the scenario too, over the far half of a line both ways; and a change whose block is fixed. */
 function tillModel(): { records: Files; name: string } {
   const records: Files = goldenModel();

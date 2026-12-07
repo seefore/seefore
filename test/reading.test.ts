@@ -3,7 +3,7 @@
 // panels, the menu of journeys, and the address that keeps the place. On the golden model of
 // spec/02-run.md and on recipes.
 import { expect, test } from 'vitest';
-import type { ModelRead, ModelRecord } from '../src/model/answer.ts';
+import type { ModelRead, ModelRecord, Path } from '../src/model/answer.ts';
 import { catalogueOf } from '../src/model/catalogue.ts';
 import type { Catalogue } from '../src/model/catalogue.ts';
 import type { Course } from '../src/model/course.ts';
@@ -179,6 +179,19 @@ test('the end says what led there in a sentence, and what its ending requires an
   const shared = open(recipe('one-module-in-two-apps.md').records, 'scenario-check-out');
   const refused = follow(shared.c, 0, ['busy']);
   expect(endLists(shared.catalogue, refused.end as NonNullable<typeof refused.end>).unchanged.map((row) => `${row.name.toString() === row.name ? row.name : (row.name as { name: string }).name} ${row.value} ${row.holds}`)).toEqual(['Cart as at the start true', 'Lock on a cart as at the start true']);
+  // A `require` that is a list: each fact says the map it stands in; one that does not hold is spare where another map holds whole, and breaks the ending where none does.
+  const either = (first: string) => golden((m) => ((m['scenario-pay']['ends'] as Record<string, Record<string, unknown>>)['stopped'] = { name: 'Stopped.', require: [{ 'data-voucher': { status: first } }, { 'data-voucher': { status: 'released' } }] }));
+  const voucher = { id: 'data-voucher', name: 'Voucher' };
+  const held = either('unset');
+  expect(endLists(held.catalogue, follow(held.c, 0, ['expired']).end as NonNullable<Path['end']>).require).toEqual([
+    { name: voucher, value: 'not set', holds: true, way: 0 },
+    { name: voucher, value: 'released', holds: false, way: 1, spare: true },
+  ]);
+  const broken = either('locked');
+  expect(endLists(broken.catalogue, follow(broken.c, 0, ['expired']).end as NonNullable<Path['end']>).require).toEqual([
+    { name: voucher, value: 'locked', holds: false, way: 0 },
+    { name: voucher, value: 'released', holds: false, way: 1 },
+  ]);
   // Past the last step the journey's own words say why.
   const unrouted = golden((m) => {
     const burn = (m['scenario-pay']['steps'] as Record<string, unknown>[])[4] as { on?: unknown };

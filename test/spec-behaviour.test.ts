@@ -396,6 +396,16 @@ test('scenario: a `when` or an `init` with a group the Data has not: state-ref',
   scenarioEach(['ERROR: state-ref'], SCENARIO({ steps: [{ flow: 'flow-verify', when: { 'data-card': { kind: 'frozen' } } }] }), SCENARIO({ init: { 'data-card': { kind: 'frozen' } }, steps: ['flow-verify'] }));
 });
 
+test('scenario: an ending whose `require` is a list of state maps, any of which may hold: PASS; a group the Data has not in one of them: state-ref, at that map; one map twice: list-unique', () => {
+  const ending = (require: unknown) => SCENARIO({ steps: [{ flow: 'flow-verify', on: { ok: 'stopped', expired: 'stopped' } }], ends: { stopped: { name: 'Stopped.', require } } });
+  const active = { 'data-card': { status: 'active' } };
+  scenarioEach(['PASS'], ending([active, { 'data-card': { status: 'expired' } }]), ending([active]));
+  const frozen = ending([active, { 'data-card': { kind: 'frozen' } }]);
+  scenarioEach(['ERROR: state-ref'], frozen);
+  expect(read(frozen).problems.find((problem) => problem.rule === 'state-ref')?.message).toBe('`ends.stopped.require[1]`: `data-card` has no group `kind`. Its groups are `status`.');
+  scenarioEach(['ERROR: list-unique'], ending([active, active]));
+});
+
 // ---- 03-enter.md: a step that enters a scenario, and `hidden`
 
 /** A hidden scenario beside the golden model, which `scenario-x` may enter: the voucher is let go, or letting it go fails. */

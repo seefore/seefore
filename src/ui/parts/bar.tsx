@@ -3,7 +3,7 @@
 // they are out of sight; a plain sentence and a quiet one, the lines of the rules
 // broken and of the problems told there, the results to take, the lists of what an ending
 // requires and keeps unchanged, and what it says of a scenario that was not walked.
-import { useRef } from 'react';
+import { Fragment, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { Check } from 'lucide-react';
 import { useFocusKept } from './focus.ts';
@@ -107,20 +107,27 @@ export function Results({ choices, onTake }: { choices: readonly Choice[]; onTak
   );
 }
 
-/** A row of a list of an ending: a Data, the tag asked, and whether it holds. */
-export type EndRow = { name: Word; value: string; holds: boolean };
+/**
+ * A row of a list of an ending: a Data, the tag asked, and whether it holds. `way`: of a `require`
+ * that is a list, any of which may hold, the map the row stands in. `spare`: it does not hold, and
+ * breaks nothing, since another map holds whole.
+ */
+export type EndRow = { name: Word; value: string; holds: boolean; way?: number; spare?: true };
 
-/** One list of an ending: its caption, and each Data with the tag asked and whether it holds. */
+/** One list of an ending: its caption, and each Data with the tag asked and whether it holds; between the maps of a list, "or". */
 export function EndList({ caption, rows, said }: { caption: string; rows: readonly EndRow[]; said: (words: Word[]) => ReactNode }) {
   return (
     <div className="end-list" role="group" aria-label={caption}>
       <h3 className="bar-caption">{caption}</h3>
       {rows.map((row, index) => (
-        <div key={index} className="end-row">
-          <span className="end-name">{said([row.name])}</span>
-          <span className="end-value">{row.value}</span>
-          <span className={`end-verdict${row.holds ? '' : ' is-broken'}`}>{row.holds ? 'holds' : 'does not hold'}</span>
-        </div>
+        <Fragment key={index}>
+          {index > 0 && row.way !== rows[index - 1]?.way && <div className="end-or">or</div>}
+          <div className="end-row">
+            <span className="end-name">{said([row.name])}</span>
+            <span className="end-value">{row.value}</span>
+            <span className={`end-verdict${row.holds || row.spare ? '' : ' is-broken'}`}>{row.holds ? 'holds' : 'does not hold'}</span>
+          </div>
+        </Fragment>
       ))}
     </div>
   );
@@ -131,7 +138,7 @@ export function EndLists({ require, unchanged, said }: { require: readonly EndRo
   if (require.length + unchanged.length === 0) return null;
   return (
     <div className="end-lists">
-      {require.length > 0 && <EndList caption="Requires" rows={require} said={said} />}
+      {require.length > 0 && <EndList caption={require.some((row) => row.way !== undefined) ? 'Requires any of' : 'Requires'} rows={require} said={said} />}
       {unchanged.length > 0 && <EndList caption="Unchanged" rows={unchanged} said={said} />}
     </div>
   );
