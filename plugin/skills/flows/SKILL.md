@@ -12,9 +12,8 @@ along that journey**, at once, and ask nothing first. The check walks what you w
 result of every step, and says where a journey goes wrong. The parts themselves are the work of
 `/seefore:model`; context, a rule or a change is another skill's.
 
-The journey the person typed: "$ARGUMENTS". One journey a call: of two, take the first and say
-so. With none typed, run `seefore list scenarios`, say which journeys are written, ask which one
-to write, and stop.
+The journey the person typed: "$ARGUMENTS". One journey a call: of two, take the first and say so.
+With none typed, run `seefore list scenarios`, say which are written, ask which to write, and stop.
 
 ## The rules that matter most
 
@@ -31,9 +30,10 @@ to write, and stop.
 2. **A flow is one act of one part, on records of the model.** `at` is the app or component that
    acts. `send` names the connection it calls on; `create`, `read`, `update` and `delete` name its
    connection to the store, all in one store, and several only where they are one transaction. A
-   compare with a stored value is a `read`; taking a job off a queue is a `delete`. With no verb,
-   the part only decides. A part that reads, then writes is two flows: the read, whose results
-   decide, and the write. Read the model before the code, and at each hop ask what it holds:
+   compare with a stored value is a `read`; taking a job off a queue is a `delete`, or a `read`
+   where the queue keeps it until a `delete` after the work. With no verb, the part only decides. A
+   part that reads, then writes is two flows: the read, whose results decide, and the write. Read
+   the model before the code, and at each hop ask what it holds:
    - the connection for this act: the flow is on it, by any name;
    - both parts, and no such connection: write it too, as `seefore guide connections` says;
    - a part the model lacks: write **no flow on it**. Your last message asks.

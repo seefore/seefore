@@ -3,6 +3,8 @@
 // and what the walk finds, a rule a journey breaks as `rules/<id>`; and the state of each rule.
 import { readFileSync, readdirSync } from 'node:fs';
 import { expect, test } from 'vitest';
+import { PREFIX } from '../src/model/folders.ts';
+import { RECIPES_OF, guideText } from '../src/model/guide.ts';
 import { RECIPES, WALK_RULES, judged, read, recipe } from './golden.ts';
 
 const recipes = readdirSync(RECIPES).filter((name) => name.endsWith('.md') && name !== 'README.md').sort();
@@ -21,6 +23,47 @@ test('the list of the recipes holds each recipe once, leads only to recipes that
   for (const [, to] of list.matchAll(/\]\(([^)]+)\)/g)) expect(recipes, to).toContain(to);
   expect(list).toContain('**seefore never walks interleavings.**');
   expect(list).toContain('**A journey holds one of each Data.**');
+  expect(list).toContain('**A journey has no clock, no number and one value of each fact.**');
+  expect(list).toContain('## Said to be impossible, and how it is said');
+});
+
+test('the guide of a folder ends with the recipes that show it in use: each is there and holds a record of that folder, and every recipe stands under a folder', () => {
+  const names = recipes.map((name) => name.slice(0, -'.md'.length));
+  for (const [folder, shown] of Object.entries(RECIPES_OF)) {
+    for (const name of shown) {
+      expect(names, `${folder}: ${name}`).toContain(name);
+      expect(Object.keys(recipe(`${name}.md`).records).some((id) => id.startsWith(`${PREFIX[folder]}-`)), `${name} holds no record of ${folder}`).toBe(true);
+    }
+    // The guide of the folder, or of the skill that shares its name and holds the folder's guide.
+    const guide = guideText(folder);
+    const text = ('text' in guide ? guide.text : '').replace(/\s+/g, ' ');
+    const listed = shown.length === 1 ? shown[0] : `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}`;
+    expect(text, folder).toContain(`Recipes that show it in use, each printed whole by \`seefore guide <its name>\`: ${listed}.`);
+  }
+  expect([...new Set(Object.values(RECIPES_OF).flat())].sort()).toEqual([...names].sort());
+  // A folder that no recipe shows says nothing of recipes.
+  const none = guideText('technologies');
+  expect('text' in none && none.text).not.toContain('Recipes that show it in use');
+});
+
+test('a mend that names a recipe names one that is there, by the command that prints it', () => {
+  const walk = readFileSync(new URL('../src/model/walk.ts', import.meta.url), 'utf8');
+  const named = [...walk.matchAll(/recipe\('([a-z0-9-]+)'\)/g)].map((found) => found[1] as string);
+  expect(named.length).toBeGreaterThan(4);
+  for (const name of named) expect(recipes, name).toContain(`${name}.md`);
+  // What a person reads: the recipe of starting in the middle is named where a journey assumes its start.
+  const assumed = read(recipe('starting-in-the-middle.md').records).problems.find((problem) => problem.rule === 'scenario-assumes');
+  expect(assumed?.fix).toBe("None, where the journey starts in the middle of a thing's life. `seefore guide starting-in-the-middle` shows it.");
+  // And the recipe of work handed over through a store, where a thing is not where a step uses it.
+  const absent = read(recipe('work-handed-over-through-a-store.md').records).problems.find((problem) => problem.rule === 'run-absent');
+  expect(absent?.fix).toContain('`seefore guide work-handed-over-through-a-store` and `seefore guide telling-the-caller` show the last two.');
+});
+
+test('the recipe of a job taken off a queue shows both ways: a delete that takes it at once, and a read with the delete after the work', () => {
+  const { records } = recipe('a-crash-after-taking-a-job.md');
+  const verbs = (id: string) => ((records[id]?.['steps'] ?? []) as (string | { flow: string })[]).map((step) => (typeof step === 'string' ? step : step.flow)).map((flow) => ['read', 'delete'].find((verb) => records[flow]?.[verb] !== undefined) ?? 'work');
+  expect(verbs('scenario-take-then-work')).toEqual(['delete', 'work']);
+  expect(verbs('scenario-work-then-take')).toEqual(['read', 'work', 'delete']);
 });
 
 test('every recipe that a recipe names is there', () => {

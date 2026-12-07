@@ -22,6 +22,9 @@ import type { Noted, Records } from './judge.ts';
  */
 export type Finding = { rule: string; home: string; path: string; message: string; fix: string };
 
+/** How a mend names the recipe that shows it: by the command that prints the recipe. A test holds each name to a recipe that is there. */
+const recipe = (name: string): string => `\`seefore guide ${name}\``;
+
 /** What a walk reached of each scenario it laid in, its own among them, by id: whether it entered each of its steps, by their places, and whether it reached each of its declared endings. */
 export type Reach = Record<string, { steps: { own: string; entered: boolean }[]; ends: Record<string, boolean> }>;
 
@@ -80,7 +83,7 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
         message: laid
           ? `With the steps of the scenarios it enters laid in, the scenario has more than ${counted(MOST_CONFIGURATIONS)} steps: more than a walk takes. It is not walked.`
           : `The scenario has more than ${counted(MOST_CONFIGURATIONS)} configurations${path === 'init' ? ' in its starting cases alone: each combination of the tags `init` lists is one' : ': each starting case at each step, with each combination of facts it can have there'}. It is not walked.`,
-        fix: laid ? 'Enter fewer scenarios, or split the scenario in two.' : 'Let `init` list fewer tags for a fact, or split the scenario in two.',
+        fix: laid ? 'Enter fewer scenarios, or split the scenario in two.' : `Let \`init\` list fewer tags for a fact, or split the scenario in two. ${recipe('starting-in-the-middle')} lists whole cases.`,
       },
     ],
     configurations,
@@ -233,7 +236,7 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
     const asks = endTests(c, ending, state, starts[from]?.facts ?? {});
     if (!asks.require.every((each) => each.holds)) find('run-ending', `ends.${ending}`, `A journey reaches the ending ${quote(ending)} after ${quote(why)}, and its \`require\` does not hold there.`, 'Route that outcome elsewhere, or add the missing step.');
     for (const { data, holds: same } of asks.unchanged)
-      if (!same) find('run-changed', `ends.${ending}`, `A journey reaches the ending ${quote(ending)} after ${quote(why)} with ${quote(data)} changed from the start.`, 'Route that outcome to another ending, or undo the change first.');
+      if (!same) find('run-changed', `ends.${ending}`, `A journey reaches the ending ${quote(ending)} after ${quote(why)} with ${quote(data)} changed from the start.`, `Route that outcome to another ending, or undo the change first. ${recipe('refused-and-nothing-changed')} shows it.`);
   };
   /**
    * Goes on where a move made at the step `at` leads: into a configuration, or to an ending; and on
@@ -249,7 +252,7 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
       const path = `ends.${leave.ending}`;
       if (!asks.require.every((each) => each.holds)) find('run-ending', path, `A journey reaches the ending ${quote(leave.ending)} after ${quote(leave.why)}, and its \`require\` does not hold there.`, 'Route that outcome elsewhere, or add the missing step.', scenario);
       for (const { data, holds: same } of asks.unchanged)
-        if (!same) find('run-changed', path, `A journey reaches the ending ${quote(leave.ending)} after ${quote(leave.why)} with ${quote(data)} changed from the start.`, 'Route that outcome to another ending, or undo the change first.', scenario);
+        if (!same) find('run-changed', path, `A journey reaches the ending ${quote(leave.ending)} after ${quote(leave.why)} with ${quote(data)} changed from the start.`, `Route that outcome to another ending, or undo the change first. ${recipe('refused-and-nothing-changed')} shows it.`, scenario);
     }
     if ('ending' in onward) end(onward.ending, state, from, onward.why, mem, where, exit, anew, onward.cause);
     else visit(onward.step, state, from, where, mem, onward.again, keptTo(c, kept, onward.step));
@@ -275,7 +278,7 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
         'run-absent',
         index,
         `The step ${quote(step.own)} uses ${quote(data)} at ${quote(step.part)}, and it is ${said}: not at that part, nor in the store of its verb.`,
-        'Send it there first, store it where this part fetches it, or let the connection that was sent on accept it, where the far part has it.',
+        `Send it there first, store it where this part fetches it, or let the connection that was sent on accept it, where the far part has it. ${recipe('work-handed-over-through-a-store')} and ${recipe('telling-the-caller')} show the last two.`,
       );
     };
     const test = tested(c, index, state, where, again);
@@ -381,10 +384,10 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
     const step = steps[at] as Step;
     // The tries at a step are used up, and its `on` names no `exhausted`.
     if (said === `${step.own}.${EXHAUSTED}` && !Object.hasOwn(step.on, EXHAUSTED))
-      findAt('scenario-incomplete', at, `A journey ends at \`review\`: the tries at the step ${quote(step.own)} are used up, and nothing says what follows.`, 'Give the step an `exhausted`: an ending, or `next`.');
+      findAt('scenario-incomplete', at, `A journey ends at \`review\`: the tries at the step ${quote(step.own)} are used up, and nothing says what follows.`, `Give the step an \`exhausted\`: an ending, or \`next\`. ${recipe('a-retry-that-runs-out')} shows it.`);
     else findAt('scenario-incomplete', at, `A journey ends at \`review\`: ${said}.`, 'Decide what happens there: an ending, or `next`.');
   }
-  if (c.scenario['init'] !== undefined) find('scenario-assumes', 'init', 'The journey starts with facts that `init` sets: they are assumed, not confirmed by a flow.', 'None, where the journey starts in the middle of a thing\'s life.');
+  if (c.scenario['init'] !== undefined) find('scenario-assumes', 'init', 'The journey starts with facts that `init` sets: they are assumed, not confirmed by a flow.', `None, where the journey starts in the middle of a thing's life. ${recipe('starting-in-the-middle')} shows it.`);
   // What the walk reached of each scenario it laid in: a step of one that is entered twice is reached where either is entered.
   const reach: Reach = { [scenarioId]: { steps: [], ends: Object.fromEntries(Object.keys(ends).map((ending) => [ending, endings.has(ending)])) } };
   blocks.forEach((block, index) => {

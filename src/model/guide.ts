@@ -21,6 +21,25 @@ const SKILLS: Readonly<Record<string, readonly string[]>> = {
   review: ['reviews'],
 };
 
+/**
+ * The recipes that show a folder in use: situations in which a record of that folder carries the
+ * point. The guide of a folder ends with them. A test holds each name to a recipe that is there and
+ * holds a record of the folder, and each recipe to a folder.
+ */
+export const RECIPES_OF: Readonly<Record<string, readonly string[]>> = {
+  people: ['a-code-sent-back'],
+  systems: ['a-change-on-their-side', 'a-batch-tried-again-whole'],
+  apps: ['the-client-is-an-app'],
+  components: ['one-module-in-two-apps'],
+  stores: ['work-handed-over-through-a-store', 'a-crash-after-taking-a-job', 'a-store-and-its-cache'],
+  resources: ['two-tables-changed-together', 'a-store-and-its-cache'],
+  connections: ['telling-the-caller', 'only-one-app-reaches-the-database'],
+  data: ['many-of-one-kind', 'two-roles-of-one-kind', 'a-fork-by-kind', 'a-thing-that-expires', 'an-answer-that-comes-later', 'a-setting-that-switches-a-feature'],
+  flows: ['a-lost-reply', 'work-done-and-the-answer-lost', 'work-that-nobody-waits-for', 'one-against-another', 'save-together-deliver-later'],
+  scenarios: ['start-three-then-wait', 'a-retry-that-runs-out', 'a-rollback-that-two-journeys-run', 'starting-in-the-middle', 'refused-and-nothing-changed', 'hold-across-an-outside-call'],
+  rules: ['only-one-part-may-change-a-fact', 'only-one-app-reaches-the-database', 'a-batch-tried-again-whole', 'a-fork-by-kind'],
+};
+
 /** The topics: the seventeen folders, then the six skills. A skill shares its name with a folder twice, `flows` and `context`: its guide holds that folder's. */
 export const TOPICS: readonly string[] = [...FOLDER_NAMES, ...Object.keys(SKILLS)];
 
@@ -268,7 +287,7 @@ function ruleLines(told: Told): string[] {
   return lines;
 }
 
-/** The guide of one folder: what a record is, its id, its keys and one example file. In the guide of a skill `shared` holds the keys the folders before it told, each told once. */
+/** The guide of one folder: what a record is, its id, its keys, one example file, and the recipes that show it in use. In the guide of a skill `shared` holds the keys the folders before it told, each told once. */
 function folderGuide(folder: string, shared?: Map<string, string>): string {
   const shape = SHAPES[folder];
   const example = EXAMPLES[folder];
@@ -277,6 +296,8 @@ function folderGuide(folder: string, shared?: Map<string, string>): string {
   const one = (NOUN[folder] ?? folder).replace(/^an? /, '');
   const lines = [`# ${folder}: one ${one} a file`, '', ...wrap(described(shape) ?? '', 0), '', ...wrap(idLine(folder, shared === undefined), 0), '', ...keys];
   if (example !== undefined) lines.push('', `Example, ${example.path}:`, ...example.text.split('\n').map((line) => `  ${line}`));
+  const recipes = RECIPES_OF[folder];
+  if (recipes !== undefined) lines.push('', ...wrap(`Recipes that show it in use, each printed whole by \`seefore guide <its name>\`: ${joined(recipes)}.`, 0));
   return lines.join('\n');
 }
 

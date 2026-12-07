@@ -170,6 +170,12 @@ test('the flows skill asks of a loop over items or a fan-out which of the four w
   expect(await readFile(root('recipes/many-of-one-kind.md'), 'utf8')).toContain('written in one of four ways, by what the rule is about');
 });
 
+test('the flows skill says both ways to take a job off a queue, as the recipe shows them', async () => {
+  const flows = (await readFile(root('plugin/skills/flows/SKILL.md'), 'utf8')).replace(/\s+/g, ' ');
+  expect(flows).toContain('taking a job off a queue is a `delete`, or a `read` where the queue keeps it until a `delete` after the work.');
+  expect(await readFile(root('recipes/a-crash-after-taking-a-job.md'), 'utf8')).toContain('takes the job with a `read`, does the work, and only then takes it off with a `delete`');
+});
+
 /** The number of the skills in words, as the plugin and the marketplace say it. */
 const COUNT = ['None', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine'];
 

@@ -3,10 +3,10 @@
 A worker takes a job off a queue and then does the work. If it crashes in between, the job is gone from the queue and the work is not done.
 
 **The way to write it**
-- Taking a job off a queue is a `delete`: the job is gone for every other worker.
+- Where the job is gone as soon as a worker has it, taking it off the queue is a `delete`: it is gone for every other worker.
 - A crash is an outcome, as any other result.
 - Leave the crash with no route at first. It ends at `review`, which shows the gap.
-- The usual cure is the other order: do the work, then take the job off.
+- The usual cure is a queue that keeps the job until the work is done, which is the common setting. The worker takes the job with a `read`, does the work, and only then takes it off with a `delete`: its acknowledgement.
 
 ```yaml
 feature-background-jobs:
@@ -48,6 +48,11 @@ flow-take-job:
       name: The job is taken
       set: {data-job: {queue: taken}}
 
+flow-read-job:
+  name: Read the job, which the queue keeps
+  at: app-worker
+  read: connection-worker-queue
+
 flow-run-job:
   name: Do the work
   at: app-worker
@@ -75,10 +80,11 @@ scenario-take-then-work:
       require: {data-job: {queue: taken, work: done}}
 
 scenario-work-then-take:
-  name: Do the work, then take the job
+  name: Read the job, do the work, then take it off
   feature: feature-background-jobs
   init: {data-job: {queue: waiting}}
   steps:
+    - flow-read-job
     - flow: flow-run-job
       on: {crashed: left-waiting}
     - flow: flow-take-job
@@ -108,10 +114,11 @@ expect:
 ```
 
 - **The first scenario is not complete:** `flow-run-job.crashed` ends at `review`, with the job taken and the work not done.
-- **The second is complete.** A crash leaves the job waiting.
+- **The second is complete.** The queue keeps the job while the worker has it, so a crash leaves it waiting.
 - Both report `scenario-assumes`, because the job is on the queue before the journey starts.
 
 ## What it cannot show
 
-- **The work done twice.** In the second order a crash after the work and before the take lets another worker do it again. Nothing counts.
+- **The work done twice.** In the second scenario a crash after the work and before the `delete` lets another worker do it again. Nothing counts.
+- **How long the queue keeps a job for one worker** before it hands it to the next. There is no time.
 - **The second worker itself.** It is another journey, which starts from the job still waiting.
