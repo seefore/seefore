@@ -1,4 +1,5 @@
-import type { Asked, DataFacts, Entered, Facts, Item, Journey, Lead, Look, ModelRecord, Path, PathEnd, StartCase } from './answer.ts';
+import type { Asked, DataFacts, Entered, Facts, Item, Journey, Lead, Look, ModelRecord, Path, PathEnd, Problem, StartCase } from './answer.ts';
+import { problemsOf } from './catalogue.ts';
 import type { Catalogue } from './catalogue.ts';
 import { EXHAUSTED, EXHAUSTED_NAME } from './course.ts';
 import type { Course, Step } from './course.ts';
@@ -167,8 +168,8 @@ export function caseWords(c: Course, catalogue: Catalogue): string[] {
 /** The verb of each act, as a sentence says it. */
 const VERB_WORDS: Record<string, string> = { send: 'sends to', create: 'creates in', read: 'reads from', update: 'updates in', delete: 'deletes from' };
 
-/** The part a step acts at: its `in`, else its flow's `at`. */
-export const partOf = (step: Step): string => step.in ?? String(step.fields['at']);
+/** The part a step acts at: its `in`, else its flow's `at`; none, the empty text, for a step that enters a scenario. */
+export const partOf = (step: Step): string => step.in ?? (step.enters !== undefined ? '' : String(step.fields['at']));
 
 /** The far end of an act: its connection's `to`. */
 const toOf = (act: Step['acts'][number]): string => (typeof act.fields['to'] === 'string' ? act.fields['to'] : act.connection);
@@ -508,6 +509,18 @@ export function leftAt(c: Course, catalogue: Catalogue, path: Path | undefined, 
 
 /** The rules the move where the reader stands breaks: those broken on entry, and where the reader went back to a step taken, those of the result taken. */
 export const brokenAt = (stand: Stand): string[] => (stand.kind === 'stop' ? (stand.stop.taken?.broken ?? stand.stop.broken) : stand.kind === 'end' ? stand.end.broken : []);
+
+/**
+ * The problems the bar shows at a step the reader stands on, on the page of `scenario`: each of
+ * the file of the step's own scenario, at its steps, whose message names the step by its own id
+ * there. At a step inside a scenario entered, one that a walk found is shown only where the
+ * journeys of `scenario` show it.
+ */
+export function problemsAt(problems: readonly Problem[], catalogue: Catalogue, scenario: string, step: Pick<Step, 'home' | 'own'>): Problem[] {
+  return problemsOf(problems, catalogue.record(step.home)?.file ?? '').filter(
+    (problem) => problem.field === 'steps' && problem.message.includes(`\`${step.own}\``) && (step.home === scenario || problem.shownIn === undefined || problem.shownIn.includes(scenario)),
+  );
+}
 
 // The side panel.
 

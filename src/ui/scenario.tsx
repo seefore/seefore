@@ -26,6 +26,7 @@ import {
   momentsOf,
   opens,
   placeFrom,
+  problemsAt,
   resultButtons,
   searchOf,
   settle,
@@ -275,8 +276,8 @@ function ScenarioBody({
   const trigger = shown?.trigger?.name !== undefined && shown.trigger.name !== '' ? shown.trigger.name : catalogue.nameOf(scenario.id);
   const said = (words: Words) => <Said words={words} opens={opener} onOpen={onOpen} />;
   const step = stand.kind === 'stop' ? course.steps[stand.stop.step] : undefined;
-  // A step inside a scenario entered is told of at that scenario's file, by its own id there.
-  const stepProblems = step === undefined ? [] : (step.home === scenario.id ? problems : problemsOf(answer.problems, catalogue.record(step.home)?.file ?? '')).filter((problem) => problem.field === 'steps' && problem.message.includes(`\`${step.own}\``));
+  // A step inside a scenario entered is told of at that scenario's file, by its own id there, with what the journeys of this scenario show.
+  const stepProblems = step === undefined ? [] : problemsAt(answer.problems, catalogue, scenario.id, step);
   // Where the steps are out of sight, the bar says at which the reader stands; at an ending its "Ends" says it.
   const stepAt = folded && walk !== undefined && course.steps.length > 0 && stand.kind !== 'end' ? { at: stand.kind === 'stop' ? stand.stop.step + 1 : 0, of: course.steps.length } : undefined;
 

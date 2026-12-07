@@ -604,7 +604,8 @@ function scenario(model: Model, entry: Entry): void {
     }
     if (!routed.has(id)) model.fault('ending-unused', entry, `ends.${id}`, `No route names the ending ${quote(id)}.`, 'Route an outcome to it, or remove it.');
   }
-  for (const [index, init] of (Array.isArray(s['init']) ? s['init'] : [s['init']]).entries()) stateRef(model, entry, Array.isArray(s['init']) ? `init[${index}]` : 'init', init, false);
+  // A hidden scenario has no start: `hidden-form` alone tells of an `init` it holds.
+  if (s['hidden'] !== true) for (const [index, init] of (Array.isArray(s['init']) ? s['init'] : [s['init']]).entries()) stateRef(model, entry, Array.isArray(s['init']) ? `init[${index}]` : 'init', init, false);
   // `step-circle`: no scenario reaches itself through the scenarios its steps enter.
   steps.forEach((step, index) => {
     const entered = entersOf(step);
@@ -638,7 +639,8 @@ function scenario(model: Model, entry: Entry): void {
   const firstKnown = first !== undefined && model.kindOf(first['flow']) === 'flows' && !model.twice(first['flow']) && !model.faulty(first['flow']);
   // Where someone outside acts in the first step, that step says who acts and what they send: the trigger is its sentence alone.
   const firstOutside = firstKnown && outsider(model, firstAt);
-  const triggers = s['trigger'] === undefined ? [] : Array.isArray(s['trigger']) ? s['trigger'] : [s['trigger']];
+  // A hidden scenario has no start: `hidden-form` alone tells of a trigger it holds.
+  const triggers = s['trigger'] === undefined || s['hidden'] === true ? [] : Array.isArray(s['trigger']) ? s['trigger'] : [s['trigger']];
   triggers.forEach((trigger, index) => {
     if (!isMap(trigger)) return;
     const at = Array.isArray(s['trigger']) ? `trigger[${index}]` : 'trigger';
@@ -981,7 +983,7 @@ function attempt<T>(make: () => T): T | undefined {
 /** The rules of the walk whose fault cuts a walk short, so that a rule that needs a journey is not judged where it found no break. */
 const CUTS = new Set(['run-absent', 'run-no-outcome', 'run-no-exit', 'run-too-large']);
 
-/** The scenarios a scenario's steps enter, straight or through others, by the records; each once, and none past a circle. */
+/** The scenarios a scenario's steps enter, straight or through others, by the fields of each as given; each once, and none past a circle. */
 function enteredBy(records: ReadonlyMap<string, Readonly<Record<string, unknown>>>, id: string): Set<string> {
   const found = new Set<string>();
   const from = (scenario: string): void => {
@@ -1033,11 +1035,18 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
         reached.set(home, all);
       }
     };
+    // What the scenarios enter is read from their fields as their files write them, those of a scenario whose form has a fault among them.
+    const written = new Map(entries.filter((entry) => entry.folder === 'scenarios').map((entry) => [entry.id, entry.fields]));
     // A hidden scenario has no start of its own: it is walked only inside the scenarios that enter it.
-    for (const entry of entries.filter((each) => each.folder === 'scenarios' && each.sound && each.fields['hidden'] !== true)) {
+    for (const entry of entries.filter((each) => each.folder === 'scenarios' && each.fields['hidden'] !== true)) {
+      // One whose form has a fault is not walked, as a walk that is not whole: nothing is told of the reach of what it enters.
+      if (!entry.sound) {
+        for (const id of enteredBy(written, entry.id)) unsure.add(id);
+        continue;
+      }
       const walked = force ? attempt(() => walk(records, entry.id, rules)) : walk(records, entry.id, rules);
       const whole = walked !== undefined && walked.tooLarge !== true;
-      if (!whole) for (const id of [entry.id, ...enteredBy(records, entry.id)]) unsure.add(id);
+      if (!whole) for (const id of [entry.id, ...enteredBy(written, entry.id)]) unsure.add(id);
       if (walked === undefined) continue;
       for (const finding of walked.findings) {
         const key = `${finding.rule}\n${finding.home}\n${finding.path}\n${finding.message}`;
@@ -1051,6 +1060,8 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
       walks[entry.id] = { endings: walked.endings, review: walked.review, broken: walked.broken, journeys: walked.journeys, ...(course !== undefined ? { steps: course } : {}) };
       noted.push(walked.noted);
     }
+    // The scenarios that a step of another enters.
+    const entered = new Set(entries.filter((entry) => entry.folder === 'scenarios').flatMap((entry) => list_(entry.fields['steps']).map((step) => entersOf(stepOf(step))).filter((id): id is string => typeof id === 'string' && id !== entry.id)));
     for (const { finding, shown } of found.values()) {
       const at = model.one(finding.home);
       if (at === undefined) continue;
@@ -1058,6 +1069,8 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
       const others = [...shown].filter((id) => id !== finding.home);
       const whose = others.length > 0 ? ` It shows in the journeys of ${list([...shown].sort())}.` : '';
       model.fault(finding.rule, at, finding.path, `${finding.message}${whose}`, finding.fix);
+      // In a scenario that another enters, they are named beside the message too, its own walk among them, so that a page that walks through it from one of them shows only what its journeys show.
+      if (entered.has(finding.home)) (model.problems.at(-1) as Problem).shownIn = [...shown].sort();
     }
     // A step or an ending is unreached where no walk reaches it; nothing is told where a walk that would have was not whole.
     for (const [home, { steps, ends }] of reached) {

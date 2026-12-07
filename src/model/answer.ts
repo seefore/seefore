@@ -28,6 +28,12 @@ export type Found = Place & {
   fix: string;
   /** The second place, where two records clash. */
   second?: Place;
+  /**
+   * Of what a walk found in a scenario that another enters: the scenarios whose journeys show it,
+   * sorted, that scenario among them where its own walk shows it. None where no walk found it, and
+   * for a scenario that no other enters.
+   */
+  shownIn?: string[];
 };
 
 /** One record: its kind (the folder it is in), its id (its file's name), its file and its fields. */

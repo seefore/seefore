@@ -98,7 +98,7 @@ export type Course = {
   tooMany?: true;
   /** Whether its steps, with those of the scenarios it enters laid in, are more than a walk has configurations: then no more are laid, no starting case is made, and the scenario is not walked. */
   tooLong?: true;
-  /** The first step that names no flow, or enters no scenario or one that is being laid in already, by its id: then the scenario cannot be walked. */
+  /** The first step that names no flow, or enters no scenario, one with no step, or one that is being laid in already, by its id: then the scenario cannot be walked. */
   missing?: string;
   /** For each step, the rules of place its flow brings a thing to, with the moments it does. */
   placed: [string, Readonly<Record<string, unknown>>, Set<string>][][];
@@ -224,8 +224,9 @@ export function courseOf(records: Records, scenarioId: string, rules: readonly s
         const index = steps.length;
         const enter: Step = { ...placed, flow: '', enters: entered, own, id: [...path, own].join('/'), part: '', outside: false, fields: {}, outcomes: [], acts: [], stored: [], uses: new Set(), touched: new Set() };
         steps.push(enter);
-        // A scenario that is no record, or that is being laid in already, cannot be walked: the course stops at it.
-        if (!records.has(entered) || laying.includes(entered)) {
+        // A scenario that is no record, that has no step, or that is being laid in already, cannot be walked: the course stops at it.
+        const inner = records.get(entered)?.['steps'];
+        if (!records.has(entered) || !Array.isArray(inner) || inner.length === 0 || laying.includes(entered)) {
           missing ??= enter.id;
           return;
         }

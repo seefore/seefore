@@ -473,6 +473,12 @@ test('scenario: `hidden: false`; a hidden scenario with a `trigger`, with a `fea
   });
 });
 
+test('scenario: a hidden scenario with a `trigger` whose `over` names no connection, or with an `init` that names a fact the Data has not: hidden-form alone', () => {
+  const rollBack = (fields: Record<string, unknown>) => ENTERS({}, { 'scenario-roll-back': { ...ROLL_BACK['scenario-roll-back'], ...fields } });
+  for (const [key, model] of Object.entries({ trigger: rollBack({ trigger: { name: 'A shopper rolls back', over: 'connection-no-such' } }), init: rollBack({ init: { 'data-card': { kind: 'frozen' } } }) }))
+    expect(read(model).problems.filter((problem) => problem.file === 'scenarios/scenario-roll-back.yaml').map((problem) => problem.rule), key).toEqual(['hidden-form']);
+});
+
 test('scenario: a hidden scenario that nothing enters: hidden-unused, and nothing of its steps or endings', () => {
   const m = { ...goldenModel(), ...ROLL_BACK };
   expect(verdict(m)).toEqual(['WARN: hidden-unused']);

@@ -171,9 +171,9 @@ export function linesBetween(before: string, after: string): Line[] {
   return compare(before.split('\n'), after.split('\n'), (one, other) => one === other).map((step): Line => ('same' in step ? { same: step.same } : 'gone' in step ? { was: step.gone } : 'put' in step ? { now: step.put } : { now: step.changed[1] }));
 }
 
-/** An entry of a list: as the list writes it, and known by itself where it is a string, else by its `id`, its `flow` or its `name`. */
+/** An entry of a list: as the list writes it, and known by itself where it is a string, else by its `id`, its `flow`, its `scenario` or its `name`. */
 function listEntry(value: unknown): Entry {
-  const by = typeof value === 'string' ? value : isMap(value) ? [value['id'], value['flow'], value['name']].find((each): each is string => typeof each === 'string') : undefined;
+  const by = typeof value === 'string' ? value : isMap(value) ? [value['id'], value['flow'], value['scenario'], value['name']].find((each): each is string => typeof each === 'string') : undefined;
   return { text: yamlOf([value]), same: JSON.stringify(value), ...(by !== undefined ? { by } : {}), whole: isMap(value) || Array.isArray(value) };
 }
 

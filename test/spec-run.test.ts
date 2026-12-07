@@ -4,9 +4,10 @@
 import { expect, test } from 'vitest';
 import { MOST_CONFIGURATIONS, courseOf } from '../src/model/course.ts';
 import { courseIn, follow } from '../src/model/follow.ts';
+import { problemsToCompare } from '../src/model/read.ts';
 import { scenarioView } from '../src/model/view.ts';
 import { walk } from '../src/model/walk.ts';
-import { CANCEL, changed, enteringModel, goldenModel, read, st, steps, unroute, walkVerdict } from './golden.ts';
+import { CANCEL, DIRTY, changed, enteringModel, goldenModel, read, sources, st, steps, unroute, walkVerdict } from './golden.ts';
 import type { Model, Step } from './golden.ts';
 
 const outcomes = (m: Model, flow: string) => m[flow]['outcomes'] as Record<string, Record<string, unknown>>;
@@ -647,6 +648,26 @@ test('the order `shipped` at the step, where no result of `release` is possible:
   expect(read(m).problems.find((problem) => problem.rule === 'run-no-outcome')).toMatchObject({ file: 'scenarios/scenario-roll-back.yaml', record: 'scenario-roll-back' });
 });
 
+test('run-no-exit at the step that enters `roll-back`, where `release` is always stuck: no way through `roll-back` reaches one of its endings, and the fix names `release`; where each way out of it comes to a step that is stuck, that is said; before a step of a flow, as before', () => {
+  const said = (m: Model) => read(m).problems.filter((problem) => problem.rule === 'run-no-exit' && problem.file === 'scenarios/scenario-refund.yaml').map((problem) => `${problem.message} ${problem.fix}`);
+  const before = "From the step `flow-hold` a journey can reach no ending: what is possible there comes back to it. Route the step's `exhausted` to an ending or `next`, or give it a result that is possible there and goes on or ends.";
+  const shipped = entering((m) => ((m['flow-hold']['outcomes'] as Record<string, Record<string, unknown>>)['ok'] = { name: 'The order is shipped', set: { 'data-order': { status: 'shipped' } } }));
+  expect(said(shipped)).toEqual([
+    before,
+    'From the step `scenario-roll-back` a journey can reach no ending: no way through `scenario-roll-back` reaches one of its endings. Mend the step `flow-release` of `scenario-roll-back`, where the journey is stuck: give it a result that is possible there and goes on or ends.',
+  ]);
+  // Both endings of `roll-back` lead on to `pay-back`, which no result of its flow can leave.
+  const past = entering((m) => {
+    m['flow-pay-back']['outcomes'] = { ok: { name: 'The money is paid back', when: { 'data-order': { status: 'shipped' } } } };
+    calling(m)['on'] = { undone: 'next', stuck: 'next' };
+    delete (m['scenario-refund']['ends'] as Record<string, unknown>)['refund-stuck'];
+  });
+  expect(said(past)).toEqual([
+    before,
+    'From the step `scenario-roll-back` a journey can reach no ending: past `scenario-roll-back`, each way comes to a step where it is stuck. Mend the step `flow-pay-back` of `scenario-refund`, where the journey is stuck: give it a result that is possible there and goes on or ends.',
+  ]);
+});
+
 test('a rule of state that `release` would break from a start with nothing set: PASS, `roll-back` is not walked by itself', () => {
   const m = entering((m) => {
     for (const outcome of Object.values(releaseOutcomes(m))) delete outcome['when'];
@@ -691,6 +712,29 @@ test('`refund` can only leave at `undone`, and `cancel` only at `stuck`, each wi
   });
   expect(walkVerdict(never)).toEqual(['WARN: ending-unreached']);
   expect(toldOf(never, 'ending-unreached')).toEqual(['scenarios/scenario-roll-back.yaml ends: No journey reaches the ending `gone`.']);
+});
+
+test('read by force, `cancel`, which alone leaves `roll-back` at `stuck`, with no name: it is not walked, and nothing is told of the reach of `roll-back`; nor with its name; with `cancel` gone, `stuck` is unreached', () => {
+  const ship = { 'flow-ship': { name: 'Ship the order', at: 'app-shop', outcomes: { ok: { name: 'The order is shipped', set: { 'data-order': { status: 'shipped' } } } } } };
+  const cancel = { name: 'Cancel an order', feature: 'feature-refund', steps: ['flow-ship', { scenario: 'scenario-roll-back', on: { stuck: 'cancel-stuck' } }], ends: { 'cancel-stuck': { name: 'The cancel waits.' } } };
+  const m = (scenario?: Record<string, unknown>) =>
+    entering((m) => {
+      releaseOutcomes(m)['failed'] = { name: 'The release fails', when: { 'data-order': { status: 'shipped' } } };
+      calling(m)['on'] = { undone: 'next' };
+      delete (m['scenario-refund']['ends'] as Record<string, unknown>)['refund-stuck'];
+      Object.assign(m, ship, scenario !== undefined ? { 'scenario-cancel': scenario } : {});
+    });
+  // What today's model says with nothing withheld, as a change is held against it, each once: of the reach of `roll-back`.
+  const reach = (m: Model) => [...new Set(problemsToCompare(sources(m)).filter((problem) => problem.file === 'scenarios/scenario-roll-back.yaml' && ['ending-unreached', 'step-never-entered'].includes(problem.rule)).map((problem) => `${problem.rule}: ${problem.message}`))];
+  const { name: _, ...nameless } = cancel;
+  expect(reach(m(nameless))).toEqual([]);
+  // The search for what it enters stops at a circle.
+  expect(reach(m({ ...nameless, steps: [...nameless.steps, { scenario: 'scenario-cancel', id: 'again' }] }))).toEqual([]);
+  // So where `cancel` has its name, and enters `roll-back` through a hidden scenario with none: its walk cannot be made.
+  const middle = { hidden: true, steps: [{ scenario: 'scenario-roll-back', on: { stuck: 'held' } }], ends: { held: { name: 'Held.' } } };
+  expect(reach({ ...m({ ...cancel, steps: ['flow-ship', { scenario: 'scenario-middle', on: { held: 'cancel-stuck' } }] }), 'scenario-middle': middle })).toEqual([]);
+  expect(reach(m(cancel))).toEqual([]);
+  expect(reach(m())).toEqual(['ending-unreached: No journey reaches the ending `stuck`.']);
 });
 
 test('`refund` too large to walk, and `cancel` reaches only `stuck`: run-too-large for `refund`, and no ending-unreached for `undone`', () => {
@@ -761,6 +805,30 @@ test('`refund` enters `roll-back` twice, under two ids, and `release` has a faul
   // Entered again, the order is released: no result of `release` is possible. Walked by itself, nothing is reserved either.
   expect(toldOf(m, 'run-no-outcome')).toEqual(['scenarios/scenario-roll-back.yaml steps: At the step `flow-release` no outcome of `flow-release` can happen: the `when` of each fails. It shows in the journeys of `scenario-refund` and `scenario-roll-back`.']);
   expect(read(m).walks?.['scenario-refund']?.steps?.map((step) => step.id)).toContain('roll-back-again/flow-release');
+});
+
+test('a problem a walk found in a scenario that another enters names, beside its message, the scenarios whose journeys show it, its own among them; a problem of a scenario no other enters, or one no walk found, names none', () => {
+  const shown = (m: Model) => read(m).problems.flatMap((problem) => (problem.shownIn !== undefined ? [`${problem.rule} ${problem.file}: ${problem.shownIn.join(', ')}`] : []));
+  // `dirty` ships the order, and no result of `release` is possible; `refund` reserves it first.
+  const dirty = { ...entering(), ...DIRTY };
+  expect(shown(dirty)).toEqual(['run-no-outcome scenarios/scenario-roll-back.yaml: scenario-dirty']);
+  expect(read(dirty).problems.filter((problem) => problem.file === 'scenarios/scenario-dirty.yaml').map((problem) => problem.rule)).toEqual(['run-no-exit', 'run-no-exit', 'ending-unreached']);
+  // The sentence of the message stays as it is.
+  expect(toldOf(dirty, 'run-no-outcome')).toEqual(['scenarios/scenario-roll-back.yaml steps: At the step `flow-release` no outcome of `flow-release` can happen: the `when` of each fails. It shows in the journeys of `scenario-dirty`.']);
+  // `roll-back` not hidden, entered twice by `refund`: its own walk shows the fault too.
+  const twice = entering((m) => {
+    delete m['scenario-roll-back']['hidden'];
+    m['scenario-roll-back']['feature'] = 'feature-refund';
+    stepsOf(m, 'scenario-refund').splice(2, 0, { scenario: 'scenario-roll-back', id: 'roll-back-again', on: { undone: 'next', stuck: 'refund-stuck' } });
+  });
+  expect(shown(twice)).toEqual(['run-no-outcome scenarios/scenario-roll-back.yaml: scenario-refund, scenario-roll-back']);
+  // A fault of form, and a step or an ending no journey reaches, are found by no walk.
+  expect(shown(entering((m) => (m['scenario-roll-back']['trigger'] = { name: 'A clerk rolls back' })))).toEqual([]);
+  expect(shown(entering((m) => (calling(m)['when'] = { 'data-order': { status: 'shipped' } })))).toEqual([]);
+  // A model with no step that enters a scenario: its walks find faults, and none names a scenario so.
+  const unpaid = changed((m) => ((ends(m)['paid'] as Record<string, unknown>)['require'] = { 'data-voucher': { status: 'released' } }));
+  expect(read(unpaid).problems.map((problem) => problem.rule)).toEqual(['run-ending']);
+  expect(read(unpaid).problems.filter((problem) => 'shownIn' in problem)).toEqual([]);
 });
 
 test('an ending of `roll-back` with `unchanged: data-order`, reached after `release` changes the order: run-changed', () => {
@@ -857,6 +925,22 @@ test('a circle read by force: the course stops at a scenario that is being laid 
   // Each open change is laid over the model and walked by force: the circle is not walked, and nothing hangs.
   const laid = read({ ...m, 'change-pay': { name: 'Pay more', prompt: 'Pay more back.', update: { 'flows/flow-pay-back': { name: 'Pay all the money back' } } } });
   expect(laid.laid?.map((each) => Object.keys(each.walks))).toEqual([[]]);
+});
+
+test('called on records where `roll-back` has no step, which no reading gives: the step that enters it stops the course, as a step that names no flow, in the middle and at the end', () => {
+  const cannot = 'The step `scenario-roll-back` names no flow it can run, nor a scenario it can enter, so the scenario `scenario-refund` cannot be walked.';
+  for (const last of [false, true]) {
+    const records = new Map(
+      Object.entries(
+        entering((m) => {
+          m['scenario-roll-back']['steps'] = [];
+          if (last) m['scenario-refund']['steps'] = ['flow-hold', { scenario: 'scenario-roll-back', on: { undone: 'refunded', stuck: 'refund-stuck' } }];
+        }),
+      ),
+    );
+    expect(courseOf(records, 'scenario-refund').missing, String(last)).toBe('scenario-roll-back');
+    expect(() => walk(records, 'scenario-refund'), String(last)).toThrow(cannot);
+  }
 });
 
 test('a calling step whose `when` never holds: step-never-entered, told at the calling step; nothing reaches the steps and endings of the scenario it enters', () => {

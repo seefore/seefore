@@ -42,7 +42,7 @@ Beside the steps of the walk of `02-run.md`, a journey takes these, in order.
 | `on` of that step names `done`, no ending of `roll-back`; or `exhausted`; or routes `undone: retry` | `ERROR: route-outcome`; `route-outcome`; `route-target` |
 | A step with `flow` and `scenario`; with neither; with `scenario: flow-verify-card`; with `in` beside `scenario` | `ERROR: step-form` |
 | `a` enters `b`, and `b` enters `a`; `a` enters `a` | `ERROR: step-circle` |
-| `hidden: false`; a `hidden` scenario with a `trigger`, with a `feature`, or with an `init` | `ERROR: hidden-form` |
+| `hidden: false`; a `hidden` scenario with a `trigger`, with a `feature`, or with an `init`; with a `trigger` or an `init` that has a fault of its own | `ERROR: hidden-form`; `hidden-form` alone |
 | A `hidden` scenario that nothing enters; a `hidden` one that only such a one enters | `WARN: hidden-unused`, for each, and nothing of their steps or endings |
 | A first step that enters `roll-back`, under a trigger whose `over` ends away from the part of `roll-back`'s first flow; then at it | `ERROR: trigger-form`; `PASS` |
 

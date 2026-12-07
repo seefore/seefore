@@ -154,6 +154,21 @@ export const CANCEL: Record<string, Record<string, unknown>> = {
   },
 };
 
+/**
+ * A scenario that ships the order, then enters `roll-back` of `enteringModel`: no result of
+ * `release` is possible for a shipped order, a fault inside that its journeys show, and those of
+ * `refund`, which reserves the order first, do not.
+ */
+export const DIRTY: Record<string, Record<string, unknown>> = {
+  'flow-ship': { name: 'Ship the order', at: 'app-shop', outcomes: { ok: { name: 'The order is shipped', set: { 'data-order': { status: 'shipped' } } } } },
+  'scenario-dirty': {
+    name: 'Ship, then roll back',
+    feature: 'feature-refund',
+    steps: ['flow-ship', { scenario: 'scenario-roll-back', on: { undone: 'back', stuck: 'back' } }],
+    ends: { back: { name: 'The order is back.' } },
+  },
+};
+
 /** The verdict of a model, leaving out the rules a row does not speak of. */
 export function verdictBut(files: Files, but: readonly string[]): string[] {
   const said = verdict(files).filter((each) => !but.includes(each));

@@ -26,7 +26,9 @@ import {
   momentsOf,
   needWords,
   opens,
+  partOf,
   placeFrom,
+  problemsAt,
   resultButtons,
   searchOf,
   settle,
@@ -41,7 +43,7 @@ import {
 } from '../src/model/reading.ts';
 import type { Panel, Place, Scene, Words } from '../src/model/reading.ts';
 import { litBy, scenarioView, stepLight, thingsOf, withRows } from '../src/model/view.ts';
-import { changed, enteringModel, goldenModel, read, recipe, steps } from './golden.ts';
+import { DIRTY, changed, enteringModel, goldenModel, read, recipe, steps } from './golden.ts';
 import type { Files } from './golden.ts';
 
 /** A model read, its catalogue and the course of one of its scenarios. */
@@ -505,4 +507,20 @@ test('a panel names a step that enters a scenario by it; a hidden scenario lists
   ]);
   const hidden = open(m, 'scenario-roll-back');
   expect(stepRows(hidden.c, hidden.catalogue, undefined, { kind: 'zero' }).map((row) => `${row.step + 1} ${row.name} ${row.state}`)).toEqual(['1 Release the order off']);
+});
+
+test('at a step inside a scenario entered, the bar shows a problem a walk found there only where the journeys of the scenario of the page show it; at a step of its own, each', () => {
+  const m = { ...enteringModel(), ...DIRTY };
+  /** The rules of the problems the bar shows on the page of a scenario, at the step of an id there. */
+  const at = (scenario: string, id: string) => {
+    const { model, catalogue, c } = open(m, scenario);
+    return problemsAt(model.problems, catalogue, scenario, c.steps.find((step) => step.id === id) as Course['steps'][number]).map((problem) => problem.rule);
+  };
+  expect(at('scenario-refund', 'scenario-roll-back/flow-release')).toEqual([]);
+  expect(at('scenario-dirty', 'scenario-roll-back/flow-release')).toEqual(['run-no-outcome']);
+  expect(at('scenario-dirty', 'flow-ship')).toEqual(['run-no-exit']);
+});
+
+test('a step that enters a scenario acts at no part of its own: its part is the empty text', () => {
+  expect(open(enteringModel(), 'scenario-refund').c.steps.map(partOf)).toEqual(['app-shop', '', 'app-shop', 'app-shop']);
 });

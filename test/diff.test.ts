@@ -71,6 +71,14 @@ test('of a list, only the entries that differ are shown, with one entry as befor
   expect(entriesBetween('steps', ['flow-a', 'flow-b'], ['flow-a', 'flow-b'])).toEqual([{ asBefore: '2 steps as before' }]);
 });
 
+test('a step that enters a scenario is known by that scenario: with a step put in before it and its route changed, it shows the lines that changed, as a step of a flow does', () => {
+  const step = (key: string, id: string, route: string) => ({ [key]: id, on: { done: route } });
+  const between = (key: string, id: string) => entriesBetween('steps', ['flow-hold', step(key, id, 'next')], ['flow-hold', 'flow-mark', step(key, id, 'stuck')]);
+  const changed = (key: string, id: string) => [{ same: '- flow-hold' }, { changed: [{ same: `- ${key}: ${id}` }, { same: '  on:' }, { was: '    done: next' }, { now: '    done: stuck' }] }, { put: '- flow-mark' }];
+  expect(between('flow', 'flow-release')).toEqual(changed('flow', 'flow-release'));
+  expect(between('scenario', 'scenario-roll-back')).toEqual(changed('scenario', 'scenario-roll-back'));
+});
+
 test('of a map of entries, each entry is known by its key: one renamed, one put in and one gone, the rest as before', () => {
   const before = { ok: { name: 'Saved' }, full: { name: 'The store is full' }, slow: { name: 'No answer', set: { 'data-order': { status: 'late' } } }, lost: { name: 'Lost' } };
   const after = { ok: { name: 'Saved' }, full: { name: 'The store is full' }, slow: { name: 'No answer in time', set: { 'data-order': { status: 'late' } } }, kept: { name: 'Kept for later' } };

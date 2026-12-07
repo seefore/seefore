@@ -334,9 +334,47 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
         grew = true;
       }
   }
+  /**
+   * Where the journeys from a step that enters a scenario reach no ending: the nearest step where
+   * one is stuck, as no result is possible there or none leads to another step; and whether a way
+   * gets past the scenario it enters, out at one of its endings or by passing the step by.
+   */
+  const stuckAfter = (index: number): { stuck: number; past: boolean } => {
+    const block = (steps[index] as Step).block;
+    const after = block === undefined ? steps.length : (blocks[block] as Block).after;
+    const queue = [...seen].filter(([key, node]) => node.step === index && !canEnd.has(key)).map(([key]) => key);
+    const done = new Set(queue);
+    let stuck: number | undefined;
+    let past = false;
+    for (let head = 0; head < queue.length; head++) {
+      const node = seen.get(queue[head] as string) as NonNullable<ReturnType<typeof seen.get>>;
+      if (node.step >= after) past = true;
+      if (stuck === undefined && (node.dead || node.edges.every((edge) => (seen.get(edge)?.step ?? node.step) === node.step))) stuck = node.step;
+      for (const edge of node.edges)
+        if (seen.has(edge) && !done.has(edge)) {
+          done.add(edge);
+          queue.push(edge);
+        }
+    }
+    return { stuck: stuck ?? index, past };
+  };
+  const stuckAt = new Map<number, ReturnType<typeof stuckAfter>>();
   for (const [key, node] of seen) {
     if (canEnd.has(key) || node.dead) continue;
     const step = steps[node.step] as Step;
+    // A step that enters a scenario has no result, no `retry` and no `exhausted` of its own: the step where the journey is stuck is named.
+    if (step.enters !== undefined) {
+      const { stuck, past } = stuckAt.get(node.step) ?? stuckAfter(node.step);
+      stuckAt.set(node.step, { stuck, past });
+      const at = steps[stuck] as Step;
+      findAt(
+        'run-no-exit',
+        node.step,
+        past ? `From the step ${quote(step.own)} a journey can reach no ending: past ${quote(step.enters)}, each way comes to a step where it is stuck.` : `From the step ${quote(step.own)} a journey can reach no ending: no way through ${quote(step.enters)} reaches one of its endings.`,
+        `Mend the step ${quote(at.own)} of ${quote(at.home)}, where the journey is stuck: give it a result that is possible there and goes on or ends.`,
+      );
+      continue;
+    }
     findAt('run-no-exit', node.step, `From the step ${quote(step.own)} a journey can reach no ending: what is possible there comes back to it.`, 'Route the step\'s `exhausted` to an ending or `next`, or give it a result that is possible there and goes on or ends.');
   }
   for (const { step: at, said } of causes.values()) {
