@@ -138,9 +138,12 @@ function keyNotText(key: unknown): [message: string, fix?: string] {
   const value: unknown = isScalar(key) ? key.value : undefined;
   const taken = typeof value === 'boolean' ? String(value) : value === null ? 'nothing' : typeof value === 'number' ? 'a number' : undefined;
   if (!isScalar(key) || taken === undefined) return ['A key must be plain text.'];
-  const written = typeof key.source === 'string' && key.source !== '' ? key.source : String(value);
-  const message = `YAML reads the key ${quote(written)} as ${taken}, not as text. A key must be plain text.`;
-  return typeof value === 'number' ? [message] : [message, 'Pick another name for the key. Where a name is wanted, the word is refused in quotes too.'];
+  // A colon with nothing before it is an empty key, which YAML reads as nothing too: no word was written, and none is said.
+  if (typeof key.source !== 'string' || key.source === '') return ['This key is empty. A key must be plain text.'];
+  const message = `YAML reads the key ${quote(key.source)} as ${taken}, not as text. A key must be plain text.`;
+  if (typeof value === 'number') return [message];
+  // `~` is no word that quotes would make a name of.
+  return [message, /^[A-Za-z]+$/.test(key.source) ? 'Pick another name for the key. Where a name is wanted, the word is refused in quotes too.' : 'Pick a name for the key.'];
 }
 
 /** The place of a key in a mapping, or of the mapping itself when the key is not there. */

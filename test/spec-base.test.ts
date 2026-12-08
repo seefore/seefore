@@ -240,6 +240,8 @@ test('a key of another form than its mapping takes: said by the word written, wi
   // Too long and of the wrong form: its length is said, once.
   const long = `A${'a'.repeat(40)}`;
   expect(faults(withResult(long))).toEqual([{ rule: 'flow-outcomes', at: 'flows/flow-switch.yaml:6:3', message: `\`${long}\` has 41 characters. A key of \`outcomes\` may have at most 40.`, fix: 'Shorten it to the limit the message gives.' }]);
+  // A key written as `""` is said as an empty name, not as a pair of marks with nothing between them.
+  expect(faults(withResult('""')).map(({ message }) => message)).toEqual(['An empty name is no tag: lowercase words of letters and digits joined by hyphens, a letter first.']);
   // A point's id may begin with a digit, so it is not held to the form of a tag.
   const input = { name: 'A change', prompt: 'Change it.' };
   const review = (id: string) => ({ ...goldenModel(), 'change-x': input, 'review-x': { read: changeMark(input), points: { [id]: { name: 'A point', severity: 'note', about: ['need'], finding: 'Something is not right.' } } } });
@@ -256,6 +258,10 @@ test('a reserved word and a name of another form as a value, a tag of a fact or 
   expect(said((m) => (m['data-card']['states'] = { status: ['active', 'off'] }))).toEqual([`data-states: \`off\` is a word that a YAML reader may take for false, not for text: it cannot be a name. / ${OTHER_NAME}`]);
   expect(said((m) => ((m['scenario-pay']['steps'] as unknown[])[1] = { flow: 'flow-pass', id: 'null' }))).toEqual([`step-id: \`null\` is a word that a YAML reader may take for nothing, not for text: it cannot be a name. / ${OTHER_NAME}`]);
   expect(said((m) => (m['data-card']['states'] = { status: ['active', 'Not OK'] }))).toEqual([`data-states: The second id in \`states.status\` is no tag: lowercase words of letters and digits joined by hyphens, a letter first. / ${AS_A_TAG}`]);
+  // A field that takes one tag or a list of them mends the one as it mends an item of the list.
+  const to = (value: unknown) => said((m) => (m['rule-a'] = { kind: 'state', name: 'A rule', change: { 'data-voucher': 'status' }, to: value, must: { 'data-voucher': { status: 'locked' } } }));
+  expect(to('Not OK')).toEqual([`rule-shape: \`to\` is no tag: lowercase words of letters and digits joined by hyphens, a letter first. / ${AS_A_TAG}`]);
+  expect(to(['Not OK'])).toEqual([`rule-shape: The first id in \`to\` is no tag: lowercase words of letters and digits joined by hyphens, a letter first. / ${AS_A_TAG}`]);
 });
 
 test('a key `true` or `null` with no quotes, which YAML reads as a value before any name is asked for: yaml-strict, naming the word and what it is read as; a number says so too', () => {
@@ -265,4 +271,7 @@ test('a key `true` or `null` with no quotes, which YAML reads as a value before 
   expect(key('null')).toEqual([`yaml-strict flows/flow-switch.yaml:6:3: YAML reads the key \`null\` as nothing, not as text. A key must be plain text. / ${other}`]);
   expect(key('False')).toEqual([`yaml-strict flows/flow-switch.yaml:6:3: YAML reads the key \`False\` as false, not as text. A key must be plain text. / ${other}`]);
   expect(key('12')).toEqual(['yaml-strict flows/flow-switch.yaml:6:3: YAML reads the key `12` as a number, not as text. A key must be plain text. / Write each key as plain text, such as `name`.']);
+  // `~` is nothing too, and no word that quotes would make a name of. A colon with no key before it names no word at all: none is made up for it.
+  expect(key('~')).toEqual(['yaml-strict flows/flow-switch.yaml:6:3: YAML reads the key `~` as nothing, not as text. A key must be plain text. / Pick a name for the key.']);
+  expect(key('')).toEqual(['yaml-strict flows/flow-switch.yaml:6:1: This key is empty. A key must be plain text. / Write each key as plain text, such as `name`.']);
 });

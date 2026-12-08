@@ -53,17 +53,20 @@ const LINE_BREAK = /[\n\r\u0085\u2028\u2029]/;
 
 /**
  * The value a message is about, in words that start a sentence: "`name`", or "`name` of the third
- * step". The key of a mapping has no path of its own: it is said by the word that was written.
+ * step". The key of a mapping has no path of its own: it is said by the word that was written,
+ * and one written as `""` as an empty name.
  */
 const subject = (path: readonly PropertyKey[] | undefined, field: string, written?: unknown): string =>
-  capital(path !== undefined && path.length > 0 ? label(path) : typeof written === 'string' ? quote(written) : quote(field));
+  capital(path !== undefined && path.length > 0 ? label(path) : typeof written !== 'string' ? quote(field) : written === '' ? 'an empty name' : quote(written));
 
 /** What a YAML reader may take each reserved word for; `unset` is seefore's own word, and no YAML reader's. */
 const TAKEN_FOR: Readonly<Record<string, string>> = { true: 'true', yes: 'true', on: 'true', y: 'true', false: 'false', no: 'false', off: 'false', n: 'false', null: 'nothing' };
 
 /** Why a reserved word is no name, by the word: "`off` is a word that a YAML reader may take for false, not for text: it cannot be a name." */
-export const reservedSays = (word: string): string =>
-  word === 'unset' ? '`unset` is the state of a fact that nothing has set yet: it cannot be a name.' : `${quote(word)} is a word that a YAML reader may take for ${TAKEN_FOR[word] ?? 'another value'}, not for text: it cannot be a name.`;
+const reservedSays = (word: string): string =>
+  word === 'unset'
+    ? '`unset` is the state of a fact that nothing has set yet: it cannot be a name.'
+    : `${quote(word)} is a word that a YAML reader may take for ${Object.hasOwn(TAKEN_FOR, word) ? (TAKEN_FOR[word] as string) : 'another value'}, not for text: it cannot be a name.`;
 
 /** How a reserved word is mended, and a name of another form than a tag's: said with the fault, where a key or a value has it. */
 const RESERVED_MEND = 'Pick another name. The word is refused in quotes too, so that the file reads the same with every YAML reader.';
