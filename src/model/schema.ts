@@ -3,8 +3,8 @@ import { ID } from './id.ts';
 import { FOLDERS, ofModel } from './folders.ts';
 import { MarkerSchema, SHAPES, keysOf } from './records.ts';
 
-/** The words of the metadata that say which rule a field breaks: the check's own, and no keyword of JSON Schema. */
-const CHECK_ONLY = new Set(['rule', 'text', 'covers', 'own', 'keys']);
+/** The words of the metadata that say which rule a field breaks, and how its fault is mended: the check's own, and no keyword of JSON Schema. */
+const CHECK_ONLY = new Set(['rule', 'text', 'covers', 'own', 'keys', 'mend']);
 
 /** A schema with the check's own words taken out, at every depth. */
 function cleaned(value: unknown): unknown {

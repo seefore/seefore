@@ -11,6 +11,10 @@ test('the files in schema/ are what the shapes write now', () => {
   for (const [name, text] of Object.entries(schemas())) expect(readFileSync(SCHEMA + name, 'utf8'), `${name}: run "npm run schema"`).toBe(text);
 });
 
+test('how the check mends a fault is its own word, and no keyword of JSON Schema: no schema holds it', () => {
+  for (const [name, text] of Object.entries(schemas())) expect(text, name).not.toContain('"mend"');
+});
+
 /** Whether the schema of a folder passes a record. The other schemas are at hand by their file names, as the schema of a change refers to them. */
 const passes = (folder: string, record: unknown): boolean => {
   const ajv = new Ajv({ strict: false });

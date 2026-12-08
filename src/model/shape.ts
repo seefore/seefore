@@ -95,6 +95,23 @@ export function checkShape<T>(file: string, yaml: YamlFile, schema: z.ZodType<T>
         }
         break;
       }
+      case 'invalid_key': {
+        // A key that is no name its mapping takes. Its own fault is said, the first where it has several, at the key and by the word written.
+        const owner = path.slice(0, -1);
+        const parent = nodeAt(doc, owner);
+        const key = String(path[path.length - 1]);
+        const where = isMap(parent) ? keyPosition(yaml, parent, key) : valuePosition(yaml, doc, path);
+        const [own] = issue.issues;
+        const mend = own?.code === 'custom' ? own.params?.['mend'] : own?.code === 'invalid_format' ? metaOf(keyOf(schemaAt(schema, owner)))?.mend : undefined;
+        const message =
+          own === undefined
+            ? `${quote(key)} is no key that ${label(owner)} takes.`
+            : own.code === 'too_big'
+              ? `${quote(key)} has ${characters(key)} characters. A key of ${label(owner)} may have at most ${String(own.maximum)}.`
+              : own.message;
+        problems.push(error(file, where, rule, message, own?.code === 'too_big' ? 'Shorten it to the limit the message gives.' : typeof mend === 'string' ? mend : 'Change the key as the message says.'));
+        break;
+      }
       case 'invalid_value':
       case 'invalid_type': {
         if (issue.code === 'invalid_value' && doc.hasIn(path)) {
@@ -150,7 +167,9 @@ export function checkShape<T>(file: string, yaml: YamlFile, schema: z.ZodType<T>
         const twice = params?.['twice'];
         const says = params?.['says'];
         const message = typeof twice === 'string' ? `${quote(twice)} is in ${label(path.slice(0, -1))} twice. Keep one.` : typeof says === 'string' ? `${capital(label(path))} ${says}` : issue.message;
-        problems.push(error(file, valuePosition(yaml, doc, path), rule, message, 'Change the value as the message says.'));
+        // A fault that has a mend of its own says it: a reserved word, by its fault; a name of another form than its field takes, by its field.
+        const mend = typeof params?.['mend'] === 'string' ? params['mend'] : issue.code === 'invalid_format' ? mendOf(schemaAt(schema, path)) : undefined;
+        problems.push(error(file, valuePosition(yaml, doc, path), rule, message, mend ?? 'Change the value as the message says.'));
       }
     }
     // The field at fault is the first key of the path; a key that is not known names itself.
@@ -212,6 +231,17 @@ function ruleOf(schema: z.ZodType, issue: z.core.$ZodIssue, missing = false): st
     default:
       return meta?.rule ?? (meta?.text === true ? 'string-format' : undefined) ?? above?.rule ?? 'string-format';
   }
+}
+
+/**
+ * How a fault of form is mended at a field: by the field's own word; or, where it takes one value
+ * or a list of them, by that of the one value, so that `to: Not OK` is mended as `to: [Not OK]` is.
+ */
+function mendOf(schema: unknown): string | undefined {
+  const own = metaOf(schema)?.mend;
+  if (own !== undefined) return own;
+  const def = defOf(unwrapped(schema)) as (Def & { options?: readonly unknown[] }) | undefined;
+  return def?.type === 'union' ? def.options?.map((option) => metaOf(option)?.mend).find((mend) => mend !== undefined) : undefined;
 }
 
 /** The schema of the keys of a record. */
