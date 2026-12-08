@@ -63,12 +63,12 @@ const counted = (count: number): string => String(count).replace(/\B(?=(\d{3})+$
 type Configuration = { step: number; state: State; from: number; where: Where; key: string; again: boolean; memory: Memory; kept: Kept };
 
 /**
- * Walks one scenario of a model whose records have no error, and notes on the way each rule of
+ * Walks one scenario whose records, all it needs, have no error, and notes on the way each rule of
  * place, of state and of end among `rules`, each sound in its form.
  */
 export function walk(records: Records, scenarioId: string, rules: readonly string[] = []): Walked {
   const c = courseOf(records, scenarioId, rules);
-  // A walk asks a model whose records have no error. Read by force, a model may have a step that names no flow, or enters no scenario or one it is inside already, which no walk can take.
+  // A walk asks that the records its scenario needs have no error. Read by force, a model may have a step that names no flow, or enters no scenario or one it is inside already, which no walk can take.
   if (c.missing !== undefined) throw new Error(`The step ${quote(c.missing)} names no flow it can run, nor a scenario it can enter, so the scenario ${quote(scenarioId)} cannot be walked.`);
   const { steps, blocks, ends, names, starts } = c;
   /** What is said of a scenario that is not walked, at the field that makes it so large; `laid`, where the steps of the scenarios it enters, laid in, are already more than a walk takes. */

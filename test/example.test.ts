@@ -5,11 +5,14 @@
 // stands alone: every part is reached by a connection, every connection is used, and every flow
 // is run.
 import { existsSync } from 'node:fs';
+import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { EXAMPLE } from '../scripts/example.ts';
 import type { ModelAnswer } from '../src/model/answer.ts';
 import { asItWouldBe } from '../src/model/diff.ts';
+import { run } from '../src/server/command.ts';
 import { readFolder } from '../src/server/files.ts';
 
 const faults = (answer: Pick<ModelAnswer, 'problems'>) => answer.problems.filter((problem) => problem.severity !== 'info').map((problem) => `${problem.file}: ${problem.rule}`);
@@ -82,4 +85,44 @@ test('its open change is laid and has a review of ten points, seven of which blo
   expect(faults(after)).toEqual([]);
   expect(Object.values(after.rulings ?? {}).map((ruling) => ruling.state)).toEqual(['holds', 'holds', 'holds', 'holds', 'holds']);
   expect(Object.keys(after.walks?.['scenario-cancel-a-ride']?.endings ?? {}).sort()).toEqual(['cancelled', 'cancelled-with-fee', 'fee-later', 'too-late', 'untold']);
+});
+
+test('one quote left open in the file of the Maps service, which one scenario of the four needs: that scenario is not walked and says why, the other three are walked as they were, no rule says that it holds, and the check ends with 1', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'seefore-rides-'));
+  try {
+    await cp(EXAMPLE, folder, { recursive: true });
+    await writeFile(join(folder, 'systems/system-maps.yaml'), 'name: "Maps service\nexternal: true\n');
+    const whole = await rides();
+    const answer = await readFolder(folder);
+    expect(faults(answer)).toEqual(['systems/system-maps.yaml: yaml-strict']);
+    expect(answer.notWalked).toEqual({ 'scenario-ask-for-a-ride': ['system-maps'] });
+    expect(answer.problems.find((problem) => problem.rule === 'scenario-not-walked')).toMatchObject({ file: 'scenarios/scenario-ask-for-a-ride.yaml', message: 'The scenario `scenario-ask-for-a-ride` is not walked: it needs `system-maps`, which has an error.', fix: 'Mend `systems/system-maps.yaml` first.' });
+    // The three that do not need it are walked to the same journeys, which the page follows.
+    const { 'scenario-ask-for-a-ride': _asked, ...others } = whole.walks ?? {};
+    expect(Object.keys(others)).toHaveLength(3);
+    expect(answer.walks).toEqual(others);
+    // Two rules need a journey, and found no break in the three scenarios walked; two look at every part, and wait for the one with the error.
+    const journeys = { records: [], scenarios: ['scenario-ask-for-a-ride'], walked: 3, of: 4 };
+    const picture = { records: ['system-maps'], scenarios: [] };
+    expect(answer.rulings).toEqual({
+      'rule-card-not-to-drivers': { state: 'not-judged', breaks: [], debt: [], waits: picture },
+      'rule-charge-only-held': { state: 'not-judged', looked: 1, breaks: [], debt: [], waits: journeys },
+      'rule-no-hold-left': { state: 'not-judged', looked: 18, breaks: [], debt: [], waits: journeys },
+      'rule-payment-through-billing': { state: 'not-judged', breaks: [], debt: [], waits: picture },
+    });
+    const out: string[] = [];
+    expect(await run(['check'], folder, { out: (line) => out.push(line), err: () => {} })).toBe(1);
+    expect(out.slice(-5)).toEqual([
+      '94 records read. 1 error, 0 warnings. 8 for information.',
+      'Open changes: 1, each laid over the model alone and held with it.',
+      '3 of 4 scenarios walked.',
+      'Not walked: `scenario-ask-for-a-ride`, which needs `system-maps`.',
+      '4 rules: 4 not judged. Of those not judged, 2 found no break in the scenarios that were walked.',
+    ]);
+    // The model with no error says what it said: no scenario kept back, and no rule that waits.
+    expect('notWalked' in whole).toBe(false);
+    expect(Object.values(whole.rulings ?? {}).every((ruling) => ruling.waits === undefined)).toBe(true);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
 });

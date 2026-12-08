@@ -20,11 +20,12 @@ export const MARKER_FILE = 'seefore.yaml';
 
 /**
  * Reads a model of the v1 format from the texts of its files, holds it to every rule of `spec/`
- * that its records alone can break, and, while no record has an error, walks each scenario and
- * judges each rule of the team. Each open change is laid over the model, and what the model would
- * say with it, that it does not say today, is told at the change. While the marker is missing or
- * faulty no record is read, so a model of the earlier format gets that one problem. A file that
- * does not read still holds its id, and the others are read all the same.
+ * that its records alone can break, walks each scenario and judges each rule of the team: a
+ * record's error stops only the walks and the rules that need that record. Each open change is
+ * laid over the model, and what the model would say with it, that it does not say today, is told
+ * at the change. While the marker is missing or faulty no record is read, so a model of the
+ * earlier format gets that one problem. A file that does not read still holds its id, and the
+ * others are read all the same.
  */
 export function readModel(files: readonly SourceFile[]): ModelRead {
   return readAll(files).model;
@@ -88,17 +89,22 @@ function readAll(files: readonly SourceFile[]): { model: ModelRead; compared: ()
   const { entries, problems, allRead } = readEntries(files, marked.problems, cache);
   const checked = checkModel(entries, allRead);
   problems.push(...checked.problems);
-  const walked = walkAndJudge(entries, problems);
+  // What the records alone say: the walk and the judging are held back by these, and by nothing they find themselves.
+  const alone = [...problems];
+  const walked = walkAndJudge(entries, alone);
   problems.push(...walked.problems);
   const before = [...problems];
   // What today's model says with nothing withheld: walked and judged again by force only where a record's error, or a cut walk, held something back.
   let forced: Problem[] | undefined;
-  const compared = (): Problem[] => (forced ??= walked.withheld ? [...before, ...walkAndJudge(entries, before, true).problems] : before);
+  const compared = (): Problem[] => (forced ??= walked.withheld ? [...before, ...walkAndJudge(entries, alone, true).problems] : before);
   const changes = layChanges(files, entries, before, compared, cache);
   problems.push(...changes.problems);
   const records: ModelRecord[] = entries.filter((entry) => entry.sound).map(({ folder, id, file, fields }) => ({ kind: folder, id, file, fields }));
-  return { model: { ...named, records, problems: problems.sort(compareProblems), ...(walked.walks !== undefined ? { walks: walked.walks } : {}), rulings: walked.rulings, laid: changes.laid, ...(checked.held !== undefined ? { held: checked.held } : {}) }, compared };
+  return { model: { ...named, records, problems: problems.sort(compareProblems), walks: walked.walks, ...waiting(walked.notWalked), rulings: walked.rulings, laid: changes.laid, ...(checked.held !== undefined ? { held: checked.held } : {}) }, compared };
 }
+
+/** The scenarios that were not walked, as an answer holds them: left out where there is none. */
+const waiting = (notWalked: Record<string, string[]>): { notWalked?: Record<string, string[]> } => (Object.keys(notWalked).length > 0 ? { notWalked } : {});
 
 /**
  * The entries of a model's files, past its marker, and the problems of their own form, `first`
@@ -193,13 +199,14 @@ const sameAs = (problem: Problem): string => `${problem.rule}\n${problem.file}\n
  * Each open change with no error of its own, laid over the model: the files the model would have
  * with it are read whole, checked, walked and judged, and what that reading says that today's
  * model does not is told at the change, at the line of the record in it, as "With this change,
- * `path`: …". Both sides are walked and judged by force: where a record's error keeps the walk and
- * the rules back, they are run all the same for this comparison, so that an error elsewhere hides
- * nothing a change brings. That a rule is not judged is not told again: what keeps it back is told
- * itself. A change is held alone, so two open changes may add one record. Each change laid keeps
- * the records it adds and updates as read there, and the problems, the walks and the rulings of
- * that reading. `today` gives what the model says today with nothing withheld; `cache` the files
- * read so far.
+ * `path`: …". Both sides are walked and judged by force for this comparison: where a record's error
+ * keeps a walk or a rule back, they are run all the same, so that an error elsewhere hides nothing
+ * a change brings, and a change that mends the error is not told what the walk it frees finds.
+ * That a rule is not judged, or a scenario not walked, is not told again: what keeps it back is
+ * told itself. A change is held alone, so two open changes may add one record. Each change laid
+ * keeps the records it adds and updates as read there, and the problems, the walks and the
+ * rulings of that model as the check reads it, with nothing forced. `today` gives what the model
+ * says today with nothing withheld; `cache` the files read so far.
  */
 function layChanges(files: readonly SourceFile[], entries: readonly Entry[], problems: readonly Problem[], today: () => readonly Problem[], cache: Cache): { problems: Problem[]; laid: Laid[] } {
   const faulty = new Set(problems.filter((problem) => problem.severity === 'error').map((problem) => problem.file));
@@ -218,8 +225,8 @@ function layChanges(files: readonly SourceFile[], entries: readonly Entry[], pro
     const gone = new Set(written.map((each) => `${each.path}.yaml`));
     const kept = written.filter((each) => each.verb !== 'remove');
     const read = readLaid([...model.filter((file) => !gone.has(file.path)), ...kept.map((each) => ({ path: `${each.path}.yaml`, text: stringify(after.get(each.id), { lineWidth: 0, aliasDuplicateObjects: false }) }))], cache);
-    for (const found of read.problems) {
-      if (found.rule === 'rule-not-judged' || said.has(sameAs(found))) continue;
+    for (const found of read.compared) {
+      if (found.rule === 'rule-not-judged' || found.rule === 'scenario-not-walked' || said.has(sameAs(found))) continue;
       // At the key at fault where the change writes it, else at the line that names the record in the change; what the change does not write is told at what it takes away, or at its body.
       const record = kept.find((each) => `${each.path}.yaml` === found.file);
       const key = record === undefined ? undefined : `${record.verb}.${record.path}`;
@@ -230,22 +237,26 @@ function layChanges(files: readonly SourceFile[], entries: readonly Entry[], pro
     }
     // What the change writes, as the check read it there, and what the check says of the model as it would be, for the pages under the change.
     const writes = new Set(kept.map((each) => `${each.path}.yaml`));
-    laid.push({ change: change.id, records: read.records.filter((each) => writes.has(each.file)), problems: read.problems, walks: read.walks, rulings: read.rulings });
+    laid.push({ change: change.id, records: read.records.filter((each) => writes.has(each.file)), problems: read.problems, walks: read.walks, ...waiting(read.notWalked), rulings: read.rulings });
   }
   return { problems: told, laid };
 }
 
 /**
- * The files of the model with a change laid over them, read, checked, walked and judged by force,
- * with no change and no review among them: its records, every problem it has, what the walk of
- * each scenario came to and what each rule comes to. Its marker read today, so it reads now.
+ * The files of the model with a change laid over them, read, checked, walked and judged, with no
+ * change and no review among them: its records, every problem it has, what the walk of each
+ * scenario came to, the scenarios not walked, and what each rule comes to, as the check reads a
+ * model. `compared`: its problems with nothing withheld, walked and judged again by force only
+ * where something was held back, for the comparison with today's model. Its marker read today,
+ * so it reads now.
  */
-function readLaid(files: readonly SourceFile[], cache: Cache): { records: ModelRecord[]; problems: Problem[]; walks: Record<string, Walk>; rulings: Record<string, Ruling> } {
+function readLaid(files: readonly SourceFile[], cache: Cache): { records: ModelRecord[]; problems: Problem[]; compared: Problem[]; walks: Record<string, Walk>; notWalked: Record<string, string[]>; rulings: Record<string, Ruling> } {
   const { entries, problems, allRead } = readEntries(files, [], cache);
   problems.push(...checkModel(entries, allRead).problems);
-  const walked = walkAndJudge(entries, problems, true);
+  const walked = walkAndJudge(entries, problems);
+  const compared = [...problems, ...(walked.withheld ? walkAndJudge(entries, problems, true) : walked).problems].sort(compareProblems);
   problems.push(...walked.problems);
-  return { records: entries.filter((entry) => entry.sound).map(({ folder, id, file, fields }) => ({ kind: folder, id, file, fields })), problems: problems.sort(compareProblems), walks: walked.walks ?? {}, rulings: walked.rulings };
+  return { records: entries.filter((entry) => entry.sound).map(({ folder, id, file, fields }) => ({ kind: folder, id, file, fields })), problems: problems.sort(compareProblems), compared, walks: walked.walks, notWalked: walked.notWalked, rulings: walked.rulings };
 }
 
 /**

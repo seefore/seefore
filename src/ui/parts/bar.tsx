@@ -146,17 +146,20 @@ export function EndLists({ require, unchanged, said }: { require: readonly EndRo
 
 /**
  * A scenario that was not walked: why, the problems given, and the feature it belongs to.
- * `alone`: the others were walked, and this one is too large.
+ * `waits`: the records with an error that it needs, as the page names them. `own`: the error is
+ * its own. With neither, it is too large to walk.
  */
-export function NotWalked({ alone, problems, feature }: { alone: boolean; problems: readonly Told[]; feature?: ReactNode }) {
+export function NotWalked({ waits, own = false, problems, feature }: { waits?: ReactNode; own?: boolean; problems: readonly Told[]; feature?: ReactNode }) {
   return (
     <>
-      {alone ? (
-        <BarText>Not walked: it is too large to walk.</BarText>
-      ) : (
+      {waits !== undefined ? (
         <BarText>
-          Not walked: no scenario is walked while a record of the model has an error. <code className="code">seefore check</code> lists them.
+          Not walked: it needs {waits}, where the check found an error. <code className="code">seefore check</code> says what to mend.
         </BarText>
+      ) : own ? (
+        <BarText>Not walked: it has an error of its own.</BarText>
+      ) : (
+        <BarText>Not walked: it is too large to walk.</BarText>
       )}
       <ProblemLines problems={problems} />
       {feature !== undefined && (

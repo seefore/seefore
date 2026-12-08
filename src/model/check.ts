@@ -8,7 +8,8 @@ import type { Position } from './problem.ts';
 import { VERBS } from './records.ts';
 import { label } from './shape.ts';
 import { goesOn, judge } from './judge.ts';
-import type { Noted } from './judge.ts';
+import type { Back, Judged, Noted } from './judge.ts';
+import { referencesOf } from './references.ts';
 import { walk } from './walk.ts';
 import type { Finding, Reach } from './walk.ts';
 
@@ -33,7 +34,7 @@ export type Entry = {
 
 /** The rules whose fault is a warning, and those whose fault is said as information. */
 const WARNINGS = new Set(['connection-via-end', 'connection-dup', 'flow-unused', 'flow-always-acts', 'ending-unused', 'hidden-unused', 'context-many', 'change-rule', 'change-no-effect', 'change-same-key', 'review-many', 'review-thread', 'review-behind', 'ending-unreached', 'step-never-entered', 'rule-looks-at-nothing', 'rule-debt-paid']);
-const INFOS = new Set(['record-unused', 'part-alone', 'scenario-assumes', 'scenario-incomplete', 'rule-not-judged', 'ending-asks-nothing', 'flow-does-nothing', 'connection-accepts-any']);
+const INFOS = new Set(['record-unused', 'part-alone', 'scenario-assumes', 'scenario-incomplete', 'scenario-not-walked', 'rule-not-judged', 'ending-asks-nothing', 'flow-does-nothing', 'connection-accepts-any']);
 
 /** The most context lines a model holds before the check warns. */
 const CONTEXT_MOST = 12;
@@ -1105,12 +1106,48 @@ function heldTo(model: Model): Held {
 /** The folders whose errors leave the scenarios walked and the rules judged: a rule, a context line, a change and a review are no part of the walk. */
 const APART = new Set(['rules', 'context', 'changes', 'reviews']);
 
+/** The folders of the picture: the parts and the connections, all of which a rule of shape or of ways looks at. */
+const PICTURE = new Set([...THINGS, 'connections']);
+
+/** The folders whose records no walk reads: what names one of them does not need it. */
+const UNREAD = new Set(['features', 'technologies', 'repositories']);
+
 /** What `make` gives, or nothing where it throws: a walk of a model read by force may find a step it cannot take. */
 function attempt<T>(make: () => T): T | undefined {
   try {
     return make();
   } catch {
     return undefined;
+  }
+}
+
+/** What is thrown where a walk asks for a record that has an error. */
+export class Barred extends Error {
+  readonly id: string;
+  constructor(id: string) {
+    super(`A walk asked for ${quote(id)}, which has an error.`);
+    this.id = id;
+  }
+}
+
+/**
+ * The records a walk may read: those with no error, and no other. Asked for one that has an
+ * error, it throws, so that no walk goes through such a record, whatever a walk comes to ask:
+ * a record that is missing would read as an empty one, and the walk would say nothing of it.
+ */
+export class Guarded extends Map<string, Readonly<Record<string, unknown>>> {
+  private readonly barred: ReadonlySet<string>;
+  constructor(records: Iterable<readonly [string, Readonly<Record<string, unknown>>]>, barred: ReadonlySet<string>) {
+    super(records);
+    this.barred = barred;
+  }
+  override get(id: string): Readonly<Record<string, unknown>> | undefined {
+    if (this.barred.has(id)) throw new Barred(id);
+    return super.get(id);
+  }
+  override has(id: string): boolean {
+    if (this.barred.has(id)) throw new Barred(id);
+    return super.has(id);
   }
 }
 
@@ -1133,99 +1170,202 @@ function enteredBy(records: ReadonlyMap<string, Readonly<Record<string, unknown>
 }
 
 /**
- * Walks every scenario of a model, as `spec/02-run.md` says, and judges every rule of the team,
- * as `spec/types/rule*.md` say, while no record of the model has an error: a fault of a rule, a
- * context line, a change or a review stops neither. A rule whose file has an error is not
- * judged, and was told so. A hidden scenario is not walked by itself: it is walked inside each
- * scenario that enters it. What a walk finds is told once, at the file of the scenario it is in,
- * with the scenarios whose journeys show it where another than that scenario's own does; and a
- * step or an ending is unreached where no walk reaches it, but where a walk that would have was
- * not whole. Gives the problems found, what each walk came to, and each rule's state.
- * `force`: walk and judge with nothing withheld, though a record has an error or a walk is cut,
- * for what today's model would say all along, to be held against what a change makes. `withheld`
- * says whether anything was held back, so that a reading by force would say more.
+ * The records a record needs, as `spec/05-reach.md` says: itself, those it names, and those the
+ * records it names name in turn, as `references.ts` lists what a record names. `records` holds
+ * each record as its file writes it, by id. A record in `atFault` is not read for what it names:
+ * nothing is needed past a record that has an error. What no walk reads is left out: a feature,
+ * a technology and a repository, and of a rule its `debt`, which is held against ids alone.
  */
-export function walkAndJudge(entries: readonly Entry[], problems: readonly Problem[], force = false): { problems: Problem[]; walks?: Record<string, Walk>; rulings: Record<string, Ruling>; withheld: boolean } {
-  const blocked = !force && problems.some((problem) => problem.severity === 'error' && !APART.has(problem.file.split('/')[0] as string));
+export function neededBy(records: ReadonlyMap<string, { folder: string; fields: Readonly<Record<string, unknown>> }>, start: string, atFault: ReadonlySet<string> = new Set()): Set<string> {
+  const needed = new Set<string>();
+  const queue = [start];
+  while (queue.length > 0) {
+    const id = queue.pop() as string;
+    if (needed.has(id)) continue;
+    const record = records.get(id);
+    if (record !== undefined && UNREAD.has(record.folder)) continue;
+    needed.add(id);
+    if (record === undefined || atFault.has(id)) continue;
+    for (const named of referencesOf(record.folder, record.fields)) if (record.folder !== 'rules' || named.path[0] !== 'debt') queue.push(named.id);
+  }
+  return needed;
+}
+
+/** Ids as a message names them: the first three, and how many more there are. */
+function some(ids: readonly string[]): string {
+  const more = ids.length - 3;
+  return more > 0 ? `${ids.slice(0, 3).map(quote).join(', ')} and ${more} more` : list(ids);
+}
+
+/**
+ * Walks every scenario of a model, as `spec/02-run.md` says, and judges every rule of the team,
+ * as `spec/types/rule*.md` say. A record's error stops only what needs that record, as
+ * `spec/05-reach.md` says: a scenario that needs a record with an error is not walked, and is
+ * told which; a rule that names one is not judged, nor is a rule of the whole picture while a
+ * part or a connection has an error; and a rule that needs a journey says neither `holds` nor
+ * `nothing` while a scenario was not walked whole. A fault of a rule, a context line, a change
+ * or a review stops nothing but that rule. A hidden scenario is not walked by itself: it is
+ * walked inside each scenario that enters it. What a walk finds is told once, at the file of the
+ * scenario it is in, with the scenarios whose journeys show it where another than that
+ * scenario's own does; and a step or an ending is unreached where no walk reaches it, but where
+ * a walk that would have was not whole. Gives the problems found, what each walk came to, the
+ * scenarios that were not walked with the records they wait for, and each rule's state.
+ * `problems`: what the records alone say, before any walk. `force`: walk and judge with nothing
+ * withheld, though a record has an error or a walk is cut, for what today's model would say all
+ * along, to be held against what a change makes. `withheld` says whether anything was held
+ * back, so that a reading by force would say more.
+ */
+export function walkAndJudge(entries: readonly Entry[], problems: readonly Problem[], force = false): { problems: Problem[]; walks: Record<string, Walk>; notWalked: Record<string, string[]>; rulings: Record<string, Ruling>; withheld: boolean } {
   const model = new Model(entries);
-  const records = new Map(entries.filter((entry) => entry.sound && ofModel(entry.folder)).map((entry) => [entry.id, entry.fields]));
+  const sound = entries.filter((entry) => entry.sound && ofModel(entry.folder));
+  const records = new Map(sound.map((entry) => [entry.id, entry.fields]));
   // A rule is judged when its own file has no error: a fault of its form, its id or its text leaves it unjudged, and was told.
   const faulty = new Set(problems.filter((problem) => problem.severity === 'error').map((problem) => problem.file));
-  const rules = entries.filter((entry) => entry.folder === 'rules' && entry.sound && !faulty.has(entry.file) && model.one(entry.id) !== undefined).map((entry) => entry.id);
+  const own = entries.filter((entry) => entry.folder === 'rules' && entry.sound && !faulty.has(entry.file) && model.one(entry.id) !== undefined).map((entry) => entry.id);
+  // The records with an error, by id: a file whose form has a fault, one a rule of the records faults, and an id that two files hold. By force, none is held back.
+  const atFault = new Set(force ? [] : entries.filter((entry) => !APART.has(entry.folder) && (!entry.sound || faulty.has(entry.file) || model.twice(entry.id))).map((entry) => entry.id));
+  // Each record as its file writes it, by id, one whose form has a fault among them: what a record needs is read from what it names.
+  const written = new Map(entries.filter((entry) => ofModel(entry.folder)).map((entry) => [entry.id, entry]));
+  // A record as a mend names it: by its file; a file that lies where no record does is its own path.
+  const fileOf = (id: string): string => written.get(id)?.file ?? id;
+  /** The records with an error that a record needs, sorted: itself among them, where the error is its own. */
+  const waitsFor = (start: string): string[] => [...neededBy(written, start, atFault)].filter((id) => atFault.has(id)).sort();
+  // A rule that names a record with an error is not judged, and no walk notes it.
+  const waiting = new Map(own.map((id): [string, string[]] => [id, atFault.size > 0 ? waitsFor(id) : []]).filter(([, lacking]) => lacking.length > 0));
+  const rules = own.filter((id) => !waiting.has(id));
+  const guarded = new Guarded([...records].filter(([id]) => !atFault.has(id)), atFault);
   const walks: Record<string, Walk> = {};
+  const notWalked: Record<string, string[]> = {};
   const noted: Record<string, Noted>[] = [];
-  let cut = false;
-  if (!blocked) {
-    // Each finding once, by its rule, the scenario it is in, its place there and what it says, with the scenarios whose walks show it.
-    const found = new Map<string, { finding: Finding; shown: Set<string> }>();
-    // What every walk reached of each scenario it laid in; and the scenarios a walk that was not whole would have laid in.
-    const reached = new Map<string, { steps: { own: string; entered: boolean }[]; ends: Record<string, boolean> }>();
-    const unsure = new Set<string>();
-    const join = (reach: Reach) => {
-      for (const [home, { steps, ends }] of Object.entries(reach)) {
-        const all = reached.get(home) ?? { steps: [], ends: {} };
-        steps.forEach((step, at) => (all.steps[at] = { own: step.own, entered: all.steps[at]?.entered === true || step.entered }));
-        for (const [ending, is] of Object.entries(ends)) all.ends[ending] = all.ends[ending] === true || is;
-        reached.set(home, all);
-      }
-    };
-    // What the scenarios enter is read from their fields as their files write them, those of a scenario whose form has a fault among them.
-    const written = new Map(entries.filter((entry) => entry.folder === 'scenarios').map((entry) => [entry.id, entry.fields]));
-    // A hidden scenario has no start of its own: it is walked only inside the scenarios that enter it.
-    for (const entry of entries.filter((each) => each.folder === 'scenarios' && each.fields['hidden'] !== true)) {
-      // One whose form has a fault is not walked, as a walk that is not whole: nothing is told of the reach of what it enters.
-      if (!entry.sound) {
-        for (const id of enteredBy(written, entry.id)) unsure.add(id);
-        continue;
-      }
-      const walked = force ? attempt(() => walk(records, entry.id, rules)) : walk(records, entry.id, rules);
-      const whole = walked !== undefined && walked.tooLarge !== true;
-      if (!whole) for (const id of [entry.id, ...enteredBy(written, entry.id)]) unsure.add(id);
-      if (walked === undefined) continue;
-      for (const finding of walked.findings) {
-        const key = `${finding.rule}\n${finding.home}\n${finding.path}\n${finding.message}`;
-        (found.get(key) ?? found.set(key, { finding, shown: new Set() }).get(key))?.shown.add(entry.id);
-        if (CUTS.has(finding.rule)) cut = true;
-      }
-      // A scenario too large to walk has no walk: it is told so, and no rule noted a thing in it.
-      if (walked.tooLarge) continue;
-      join(walked.reach);
-      const course = walked.steps;
-      walks[entry.id] = { endings: walked.endings, review: walked.review, broken: walked.broken, journeys: walked.journeys, ...(course !== undefined ? { steps: course } : {}) };
-      noted.push(walked.noted);
+  // The scenarios whose walk an error of their own cut short.
+  const cut = new Set<string>();
+  // Each finding once, by its rule, the scenario it is in, its place there and what it says, with the scenarios whose walks show it.
+  const found = new Map<string, { finding: Finding; shown: Set<string> }>();
+  // What every walk reached of each scenario it laid in; and the scenarios a walk that was not whole would have laid in.
+  const reached = new Map<string, { steps: { own: string; entered: boolean }[]; ends: Record<string, boolean> }>();
+  const unsure = new Set<string>();
+  const join = (reach: Reach) => {
+    for (const [home, { steps, ends }] of Object.entries(reach)) {
+      const all = reached.get(home) ?? { steps: [], ends: {} };
+      steps.forEach((step, at) => (all.steps[at] = { own: step.own, entered: all.steps[at]?.entered === true || step.entered }));
+      for (const [ending, is] of Object.entries(ends)) all.ends[ending] = all.ends[ending] === true || is;
+      reached.set(home, all);
     }
-    // The scenarios that a step of another enters.
-    const entered = new Set(entries.filter((entry) => entry.folder === 'scenarios').flatMap((entry) => list_(entry.fields['steps']).map((step) => entersOf(stepOf(step))).filter((id): id is string => typeof id === 'string' && id !== entry.id)));
-    for (const { finding, shown } of found.values()) {
-      const at = model.one(finding.home);
-      if (at === undefined) continue;
-      // Where a walk other than the scenario's own shows it, the scenarios whose journeys show it are said.
-      const others = [...shown].filter((id) => id !== finding.home);
-      const whose = others.length > 0 ? ` It shows in the journeys of ${list([...shown].sort())}.` : '';
-      model.fault(finding.rule, at, finding.path, `${finding.message}${whose}`, finding.fix);
-      // In a scenario that another enters, they are named beside the message too, its own walk among them, so that a page that walks through it from one of them shows only what its journeys show.
-      if (entered.has(finding.home)) (model.problems.at(-1) as Problem).shownIn = [...shown].sort();
+  };
+  // What the scenarios enter is read from their fields as their files write them, those of a scenario whose form has a fault among them.
+  const steps = new Map(entries.filter((entry) => entry.folder === 'scenarios').map((entry) => [entry.id, entry.fields]));
+  // A hidden scenario has no start of its own: it is walked only inside the scenarios that enter it.
+  const starting = entries.filter((each) => each.folder === 'scenarios' && each.fields['hidden'] !== true);
+  for (const entry of starting) {
+    // By force, one whose form has a fault is not walked, as a walk that is not whole: nothing is told of the reach of what it enters.
+    if (force && !entry.sound) {
+      for (const id of enteredBy(steps, entry.id)) unsure.add(id);
+      continue;
     }
-    // A step or an ending is unreached where no walk reaches it; nothing is told where a walk that would have was not whole.
-    for (const [home, { steps, ends }] of reached) {
-      const at = model.one(home);
-      if (at === undefined || unsure.has(home)) continue;
-      steps.forEach((step, index) => {
-        if (!step.entered) model.fault('step-never-entered', at, `steps[${index}]`, `The step ${quote(step.own)} is skipped in every journey that reaches it, or none reaches it.`, 'Mend its `when`, or the steps before it.');
-      });
-      for (const [ending, is] of Object.entries(ends)) if (!is) model.fault('ending-unreached', at, `ends.${ending}`, `No journey reaches the ending ${quote(ending)}.`, 'Mend the conditions before it, or remove it.');
+    // One that needs a record with an error is not walked, and is told which; the guard stops a walk that asks for one all the same.
+    const lacking = atFault.size > 0 ? waitsFor(entry.id) : [];
+    let walked: ReturnType<typeof walk> | undefined;
+    if (force) walked = attempt(() => walk(records, entry.id, rules));
+    else if (lacking.length === 0)
+      try {
+        walked = walk(guarded, entry.id, rules);
+      } catch (thrown) {
+        if (!(thrown instanceof Barred)) throw thrown;
+        lacking.push(thrown.id);
+      }
+    if (lacking.length > 0) {
+      notWalked[entry.id] = lacking;
+      for (const id of [entry.id, ...enteredBy(steps, entry.id)]) unsure.add(id);
+      // One whose error is its own is told that already, as a rule whose own file has an error: what is said here is the record it waits for.
+      const others = lacking.filter((id) => id !== entry.id);
+      if (others.length > 0) model.fault('scenario-not-walked', entry, undefined, `The scenario ${quote(entry.id)} is not walked: it needs ${some(others)}, which ${others.length === 1 ? 'has' : 'have'} an error.`, `Mend ${some(others.map(fileOf))} first.`, written.get(others[0] as string));
+      continue;
     }
+    const whole = walked !== undefined && walked.tooLarge !== true;
+    if (!whole) for (const id of [entry.id, ...enteredBy(steps, entry.id)]) unsure.add(id);
+    if (walked === undefined) continue;
+    for (const finding of walked.findings) {
+      const key = `${finding.rule}\n${finding.home}\n${finding.path}\n${finding.message}`;
+      (found.get(key) ?? found.set(key, { finding, shown: new Set() }).get(key))?.shown.add(entry.id);
+      if (CUTS.has(finding.rule)) cut.add(entry.id);
+    }
+    // A scenario too large to walk has no walk: it is told so, and no rule noted a thing in it.
+    if (walked.tooLarge) continue;
+    join(walked.reach);
+    const course = walked.steps;
+    walks[entry.id] = { endings: walked.endings, review: walked.review, broken: walked.broken, journeys: walked.journeys, ...(course !== undefined ? { steps: course } : {}) };
+    noted.push(walked.noted);
   }
+  // The scenarios that a step of another enters.
+  const entered = new Set(entries.filter((entry) => entry.folder === 'scenarios').flatMap((entry) => list_(entry.fields['steps']).map((step) => entersOf(stepOf(step))).filter((id): id is string => typeof id === 'string' && id !== entry.id)));
+  for (const { finding, shown } of found.values()) {
+    const at = model.one(finding.home);
+    if (at === undefined) continue;
+    // Where a walk other than the scenario's own shows it, the scenarios whose journeys show it are said.
+    const others = [...shown].filter((id) => id !== finding.home);
+    const whose = others.length > 0 ? ` It shows in the journeys of ${list([...shown].sort())}.` : '';
+    model.fault(finding.rule, at, finding.path, `${finding.message}${whose}`, finding.fix);
+    // In a scenario that another enters, they are named beside the message too, its own walk among them, so that a page that walks through it from one of them shows only what its journeys show.
+    if (entered.has(finding.home)) (model.problems.at(-1) as Problem).shownIn = [...shown].sort();
+  }
+  // A scenario whose file does not read enters nobody knows what: nothing is told then of what no walk reaches.
+  const blind = entries.some((entry) => entry.folder === 'scenarios' && !entry.read);
+  // A step or an ending is unreached where no walk reaches it; nothing is told where a walk that would have was not whole.
+  for (const [home, { steps: taken, ends }] of reached) {
+    const at = model.one(home);
+    if (at === undefined || unsure.has(home) || blind) continue;
+    taken.forEach((step, index) => {
+      if (!step.entered) model.fault('step-never-entered', at, `steps[${index}]`, `The step ${quote(step.own)} is skipped in every journey that reaches it, or none reaches it.`, 'Mend its `when`, or the steps before it.');
+    });
+    for (const [ending, is] of Object.entries(ends)) if (!is) model.fault('ending-unreached', at, `ends.${ending}`, `No journey reaches the ending ${quote(ending)}.`, 'Mend the conditions before it, or remove it.');
+  }
+  // What keeps the judging back: the parts and connections with an error, and the files that lie where no record does and may be one of them; the flows and scenarios with an error; and the scenarios not walked whole.
+  const faultIn = (folders: ReadonlySet<string>): string[] => [...new Set(entries.filter((entry) => atFault.has(entry.id) && folders.has(entry.folder)).map((entry) => entry.id))];
+  const stray = force ? [] : [...new Set(problems.filter((problem) => problem.rule === 'unknown-folder').map((problem) => problem.file))];
+  const short = force ? [] : [...new Set([...Object.keys(notWalked), ...cut])].sort();
+  const back: Back = { picture: [...faultIn(PICTURE), ...stray].sort(), acts: faultIn(new Set(['flows', 'scenarios'])).sort(), scenarios: short };
+  // How many scenarios were walked whole, and of how many: what a rule that waits for a scenario was judged in.
+  const count = { walked: Object.keys(walks).filter((id) => !cut.has(id)).length, of: starting.length };
   // Every rule has a state, in the order of the files: one whose own file has an error is not judged, and its error says why.
   const rulings: Record<string, Ruling> = {};
   for (const entry of entries) if (entry.folder === 'rules') rulings[entry.id] = { state: 'not-judged', breaks: [], debt: [] };
-  for (const [id, ruling] of Object.entries(judge(records, rules, noted, blocked, cut && !force))) {
+  const saidOf = (entry: Entry): string => `the rule ${quote(entry.id)}, “${String(entry.fields['name'])}”`;
+  for (const [id, lacking] of waiting) {
     const entry = model.one(id) as Entry;
-    const said = `the rule ${quote(id)}, “${String(entry.fields['name'])}”`;
-    rulings[id] = { state: ruling.state, ...(ruling.looked !== undefined ? { looked: ruling.looked } : {}), breaks: ruling.breaks, debt: ruling.owed };
-    if (ruling.state === 'not-judged') {
-      const why = ruling.why === 'cut' ? 'a scenario has an error that cuts its walk short, and the rule found no break' : 'a record of the model has an error';
-      model.fault('rule-not-judged', entry, undefined, `${capital(said)} is not judged: ${why}.`, 'Mend the model first.');
+    rulings[id] = { state: 'not-judged', breaks: [], debt: [], waits: { records: lacking, named: true, scenarios: [] } };
+    model.fault('rule-not-judged', entry, undefined, `${capital(saidOf(entry))} is not judged: it needs ${some(lacking)}, which ${lacking.length === 1 ? 'has' : 'have'} an error.`, `Mend ${some(lacking.map(fileOf))} first.`);
+  }
+  // Each rule is judged by itself, on the records with no error: one that asks for a record with an error all the same waits for it.
+  const judged: Record<string, Judged> = {};
+  for (const id of rules)
+    try {
+      Object.assign(judged, judge(guarded, [id], noted, back));
+    } catch (thrown) {
+      if (!(thrown instanceof Barred)) throw thrown;
+      judged[id] = { state: 'not-judged', breaks: [], owed: [], paid: [], waits: { records: [thrown.id], scenarios: [] } };
+    }
+  for (const [id, ruling] of Object.entries(judged)) {
+    const entry = model.one(id) as Entry;
+    const said = saidOf(entry);
+    const waits = ruling.waits === undefined ? undefined : { ...ruling.waits, ...(ruling.waits.scenarios.length > 0 ? count : {}) };
+    rulings[id] = { state: ruling.state, ...(ruling.looked !== undefined ? { looked: ruling.looked } : {}), breaks: ruling.breaks, debt: ruling.owed, ...(waits !== undefined ? { waits } : {}) };
+    if (ruling.state === 'not-judged' && waits !== undefined) {
+      const whys: string[] = [];
+      const unwalked = waits.scenarios.filter((each) => notWalked[each] !== undefined);
+      const shortened = waits.scenarios.filter((each) => notWalked[each] === undefined);
+      // A walk that was cut, and no scenario kept back: said as it was.
+      if (unwalked.length === 0 && shortened.length > 0) whys.push('a scenario has an error that cuts its walk short, and the rule found no break');
+      else if (unwalked.length > 0) {
+        const sofar = count.walked === 0 ? 'it needs a journey' : `${ruling.looked === undefined ? 'it looked at nothing' : 'it found no break'} in the ${count.walked} of ${count.of} scenarios that were walked${shortened.length > 0 ? ' whole' : ''}`;
+        const also = shortened.length > 0 ? `, and the walk of ${some(shortened)} was cut short` : '';
+        whys.push(`${sofar}, and ${some(unwalked)} ${unwalked.length === 1 ? 'was' : 'were'} not walked${also}`);
+      }
+      if (waits.records.length > 0) {
+        const reads = ['shape', 'way'].includes(String(entry.fields['kind'])) ? 'every part and connection' : 'every flow and connection';
+        whys.push(`it looks at ${reads}, and ${some(waits.records)} ${waits.records.length === 1 ? 'has' : 'have'} an error`);
+      }
+      const first = [...waits.records, ...unwalked.flatMap((each) => notWalked[each] ?? [])];
+      model.fault('rule-not-judged', entry, undefined, `${capital(said)} is not judged: ${whys.join('; ')}.`, first.length > 0 ? `Mend ${some([...new Set(first.map(fileOf))])} first.` : 'Mend the model first.');
       continue;
     }
     for (const who of ruling.breaks) {
@@ -1258,6 +1398,7 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
     if (ruling.state === 'nothing') model.fault('rule-looks-at-nothing', entry, undefined, `${capital(said)} looks at nothing: as written it cannot break.`, 'Mend what it chooses, or drop the rule.');
     for (const paid of ruling.paid) model.fault('rule-debt-paid', entry, 'debt', `${quote(paid)} is in \`debt\` of ${said}, and breaks it no more.`, 'Take it out of `debt`.');
   }
-  // What the force would have run that was held back: every walk and rule while a record has an error, the rules a cut walk keeps back.
-  return { problems: model.problems, ...(blocked ? {} : { walks }), rulings, withheld: blocked || (cut && !force) };
+  // What the force would have run that was held back: the scenarios that wait for a record, the rules that wait for one, and the rules a walk that is not whole keeps back.
+  const withheld = !force && (atFault.size > 0 || stray.length > 0 || cut.size > 0);
+  return { problems: model.problems, walks, notWalked, rulings, withheld };
 }

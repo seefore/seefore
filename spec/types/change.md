@@ -52,7 +52,7 @@ Given a model with `flow-save-order`, a scenario that ends with the order `saved
 | `remove: [flows/flow-save-order]`, which a scenario still names | `ERROR: scenario-steps`, on the change |
 | `update: {apps/app-api: {name: Orders API, description: null}}` | `PASS` |
 | An ending of the model that fails today, and a change that does not touch it; then a change that mends it | nothing is laid on either change |
-| A rule that is broken today but not judged, because a scenario has an error; a change that only mends the scenario | nothing is laid on the change: the break was there |
+| A rule of shape that is broken today but not judged, because a part has an error; a change that only mends the part | nothing is laid on the change: the break was there |
 | `flow-refund-order`, and a scenario that refunds with no save before it, whose step names `flow-refund-ordr`; a change that mends the step | `ERROR: rules/rule-refund-needs-a-saved-order`, on the change (the walk cannot take a step that names no flow, so today the break was not there) |
 | An ending that fails today, and a change that makes a second ending of the same scenario fail; a step of a flow at a shared component with no `in` today, and a change that gives it one and takes it from another step of that flow | `ERROR: run-ending`, on the change, for the second ending alone; `ERROR: step-host`, on the change, for the other step (a fault at a step names it by its id) |
 | A record with an error today, and a change elsewhere that adds a scenario whose ending fails, or a connection that breaks a rule | `ERROR: run-ending`; `ERROR: rules/<id>`; each on the change (the error withholds nothing of the comparison) |

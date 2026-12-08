@@ -28,7 +28,8 @@ function ruled(files: Files, id = 'rule-a') {
 const holds = (looked: number, debt: string[] = [], told: string[] = []) => ({ state: 'holds', looked, breaks: [], debt, told });
 const broken = (looked: number, breaks: string[], id = 'rule-a') => ({ state: 'broken', looked, breaks: [...breaks].sort(), debt: [], told: breaks.map((who) => `rules/${id} ${who.includes(' -> ') ? id : who.split(' at ')[0]}`).sort() });
 const NOTHING = { state: 'nothing', looked: 0, breaks: [], debt: [], told: ['WARN: rule-looks-at-nothing'] };
-const NOT_JUDGED = { state: 'not-judged', breaks: [], debt: [], told: ['INFO: rule-not-judged'] };
+/** Not judged, for the one scenario of the golden model, which was not walked whole. */
+const NOT_JUDGED = { state: 'not-judged', breaks: [], debt: [], waits: { records: [], scenarios: ['scenario-pay'], walked: 0, of: 1 }, told: ['INFO: rule-not-judged'] };
 
 const R = (kind: string, rest: Record<string, unknown>): Record<string, unknown> => ({ kind, name: 'A rule', ...rest });
 /** The golden model with `rule-a`, changed as a row says. */
@@ -77,7 +78,7 @@ test('`debt: flow-burn`, where nothing breaks: holds, rule-debt-paid', () => {
   expect(ruled(withRule({ ...BURN, debt: 'flow-burn' }))).toEqual(holds(1, [], ['WARN: rule-debt-paid']));
 });
 
-test('a flow `at` a store elsewhere in the model; or a scenario where no outcome is possible: not-judged (rule-not-judged)', () => {
+test('`flow-pay` at a store, so that `scenario-pay`, which needs it, is not walked; or a scenario where no outcome is possible: not-judged (rule-not-judged), it waits for `scenario-pay`, 0 of 1 walked whole', () => {
   expect(ruled(withRule(BURN, (m) => (m['flow-pay']['at'] = 'store-db')))).toEqual(NOT_JUDGED);
   expect(ruled(withRule(BURN, noOutcome))).toEqual(NOT_JUDGED);
 });
@@ -120,7 +121,7 @@ test('context: a model with a faulty context line and a sound rule: the rule is 
   expect(ruled(withRule(BURN, (m) => (m['context-a'] = { must: 'Nothing is deployed before a sale.', prefer: 'Deploy on Mondays.', why: 'A deploy once took the shop down.' })))).toEqual(holds(1));
 });
 
-test('context: a model with a faulty flow and that rule: the rule is not-judged (rule-not-judged)', () => {
+test('context: a model with a faulty flow that its one scenario needs, and that rule: the rule is not-judged (rule-not-judged)', () => {
   expect(ruled(withRule(BURN, (m) => (m['flow-pay']['at'] = 'store-db')))).toEqual(NOT_JUDGED);
 });
 

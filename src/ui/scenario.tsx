@@ -266,6 +266,9 @@ function ScenarioBody({
   }, [undo, back, offered, take, pick]);
 
   const problems = problemsOf(answer.problems, scenario.file);
+  // What keeps it from being walked: the records with an error that it needs, itself among them where the error is its own.
+  const kept = answer.notWalked?.[scenario.id];
+  const awaited = kept?.filter((each) => each !== scenario.id) ?? [];
   // What a hidden scenario is entered from: it has no start, nor journeys, of its own.
   const hidden = scenario.fields.hidden === true;
   const from = hidden ? [...new Set(catalogue.stepsOf(scenario.id).map((each) => each.scenario.id))] : [];
@@ -325,7 +328,8 @@ function ScenarioBody({
           </>
         ) : walk === undefined ? (
           <NotWalked
-            alone={answer.walks !== undefined}
+            waits={awaited.length > 0 ? <RecordLinks catalogue={catalogue} ids={awaited} /> : undefined}
+            own={kept !== undefined && awaited.length === 0}
             problems={problems.filter((problem) => problem.severity !== 'info')}
             feature={typeof scenario.fields.feature === 'string' ? <RecordLink catalogue={catalogue} id={scenario.fields.feature} /> : undefined}
           />

@@ -47,4 +47,4 @@ about: id | list    # optional: the existing records it concerns, so it is shown
 | `must` written over two lines, or of 301 chars | `ERROR: string-format` |
 | Twelve context lines; thirteen | `PASS`; `WARN: context-many` |
 | A model with a faulty context line and a sound rule | the rule is judged all the same |
-| A model with a faulty flow and that rule | the rule is `not-judged` (`rule-not-judged`) |
+| A model with a faulty flow that its one scenario needs, and that rule | the rule is `not-judged` (`rule-not-judged`) |

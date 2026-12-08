@@ -330,7 +330,7 @@ export function applyChange(files: readonly SourceFile[], asked: string): Applie
   const ownErrors = before.problems.filter((problem) => problem.severity === 'error' && !problem.file.startsWith('changes/') && !problem.file.startsWith('reviews/')).length;
   if (ownErrors > 0) {
     said.push(`The model has ${many(ownErrors, 'error')} of its own: \`seefore check\` lists ${ownErrors === 1 ? 'it' : 'them'}.`);
-    // While a record has an error, no rule is judged: as the check read the model with this change.
+    // A rule that waits for a record with an error, or for a scenario that needs one, is not judged: as the check read the model with this change.
     if (Object.values(after.rulings ?? {}).some((ruling) => ruling.state === 'not-judged')) said.push('With them, the rules of `rules/` are not all judged with this change.');
   }
   // A file that was there and that the library wrote is a larger diff than the change: say which, so that nobody takes it for a fault.

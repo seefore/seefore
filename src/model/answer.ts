@@ -51,9 +51,11 @@ export type ModelRead = {
   name?: string;
   records: ModelRecord[];
   problems: Problem[];
-  /** What the walk of each scenario came to, by its id; left out while a record has an error, since then no scenario is walked. */
+  /** What the walk of each scenario came to, by its id; left out where the marker does not read. A scenario that was not walked has none. */
   walks?: Record<string, Walk>;
-  /** What each rule of the team came to, by its id: every rule has a state, `not-judged` where its own file has an error. */
+  /** The scenarios that were not walked because a record they need has an error, as `spec/05-reach.md` says, by id: those records, sorted, the scenario itself where the error is its own. Left out where none is. */
+  notWalked?: Record<string, string[]>;
+  /** What each rule of the team came to, by its id: every rule has a state, `not-judged` where its own file has an error, or where it waits for something. */
   rulings?: Record<string, Ruling>;
   /** Each open change laid over the model, with the records it adds and updates as the check read them there, and what the check says there; a change with an error of its own is not laid. */
   laid?: Laid[];
@@ -75,10 +77,10 @@ export type Held = { endings: Count; flows: Count; connections: Count; facts: Co
 /**
  * One change laid over the model: its id; the records it adds and updates, as the check read them
  * in the model as it would be; and what the check says of that model: its problems, what the walk
- * of each scenario came to, and what each rule comes to. That model is walked and judged with
- * nothing held back, so it has its walks where a record has an error.
+ * of each scenario came to, the scenarios that were not walked, and what each rule comes to. That
+ * model is walked and judged as the model itself is: a record's error stops what needs it.
  */
-export type Laid = { change: string; records: ModelRecord[]; problems: Problem[]; walks: Record<string, Walk>; rulings: Record<string, Ruling> };
+export type Laid = { change: string; records: ModelRecord[]; problems: Problem[]; walks: Record<string, Walk>; notWalked?: Record<string, string[]>; rulings: Record<string, Ruling> };
 
 /**
  * What the walk of one scenario came to: how many journeys reach each ending, why each that ends
@@ -304,8 +306,25 @@ export type Look = Item & { look: 'untouched' | 'stored' | 'read' | 'taken-out';
 export type DataFacts = { data: string; groups: string[] };
 
 
-/** What one rule of the team came to: its state, how many things it looked at, what breaks it, and what stands in debt. */
-export type Ruling = { state: 'holds' | 'broken' | 'nothing' | 'not-judged'; looked?: number; breaks: string[]; debt: string[] };
+/**
+ * What one rule of the team came to: its state, how many things it looked at, what breaks it, and
+ * what stands in debt. `waits`: of a rule that is not judged though its own file has no error,
+ * what it waits for. A rule that waits for a scenario has `looked` where it looked at something
+ * in the scenarios that were walked.
+ */
+export type Ruling = { state: 'holds' | 'broken' | 'nothing' | 'not-judged'; looked?: number; breaks: string[]; debt: string[]; waits?: Waits };
+
+/**
+ * What keeps a rule from being judged, as `spec/05-reach.md` says it. `records`: the records
+ * with an error that it needs, by id, sorted: those it names, or, where it looks at the whole
+ * picture, each part and connection with an error, and for what a rule with `never` reads of
+ * every flow, each flow and scenario too; a file that lies where no record does is named by its
+ * path. `named`: the rule itself names those records, straight or through what they name, so
+ * no walk noted it. `scenarios`: the scenarios that were not walked whole, sorted, where it needs
+ * a journey and found no break. With one of those, `walked` is how many scenarios were walked
+ * whole, and `of` how many there are.
+ */
+export type Waits = { records: string[]; named?: true; scenarios: string[]; walked?: number; of?: number };
 
 /** The answer of `/api/model`. */
 export type ModelAnswer = ModelRead & {

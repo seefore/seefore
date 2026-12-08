@@ -587,7 +587,26 @@ function rulesLine(model: ModelRead): string | undefined {
     [of('not-judged'), 'not judged', 'not judged'],
   ];
   const said = words.filter(([n]) => n > 0).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
-  return `${states.length} ${states.length === 1 ? 'rule' : 'rules'}: ${said.join(', ')}.`;
+  // A rule that waits for a scenario was judged in the others: say how many found no break there, so that "not judged" is not read as "nothing is known".
+  const partly = Object.values(model.rulings ?? {}).filter((ruling) => ruling.state === 'not-judged' && ruling.looked !== undefined && (ruling.waits?.walked ?? 0) > 0).length;
+  const sofar = partly === 0 ? '' : ` Of those not judged, ${partly} found no break in the scenarios that were walked.`;
+  return `${states.length} ${states.length === 1 ? 'rule' : 'rules'}: ${said.join(', ')}.${sofar}`;
+}
+
+/**
+ * The line that names the scenarios not walked because a record they need has an error,
+ * `spec/05-reach.md`: the first three, each with the records it waits for. None where there is
+ * no such scenario.
+ */
+function notWalkedLine(model: ModelRead): string | undefined {
+  const kept = Object.entries(model.notWalked ?? {});
+  if (kept.length === 0) return undefined;
+  const one = ([id, lacking]: [string, string[]]): string => {
+    const others = lacking.filter((each) => each !== id);
+    return others.length === 0 ? `${quote(id)}, which has an error of its own` : `${quote(id)}, which needs ${named(others)}`;
+  };
+  const more = kept.length - 3;
+  return `Not walked: ${kept.slice(0, 3).map(one).join('; ')}${more > 0 ? `; and ${more} more` : ''}.`;
 }
 
 /**
@@ -629,10 +648,10 @@ function check(model: ModelAnswer, json: boolean, failOn: Options['failOn'], io:
   const { errors, warnings, infos } = counts(model);
   const failed = errors > 0 || (failOn === 'warning' && warnings > 0) ? 1 : 0;
   if (json) {
-    const { folder, name, records, problems, walks, rulings, held } = model;
+    const { folder, name, records, problems, walks, notWalked, rulings, held } = model;
     // The journeys, and the steps they take through the scenarios entered, are for the page to follow: the check says what each walk came to without them.
     const ended = walks === undefined ? undefined : Object.fromEntries(Object.entries(walks).map(([id, { journeys: _journeys, steps: _steps, ...walk }]) => [id, walk]));
-    io.out(JSON.stringify({ folder, name, records: records.length, errors, warnings, infos, problems, ...(ended !== undefined ? { review: atReview(model), walks: ended } : {}), ...(rulings !== undefined ? { rulings } : {}), ...(held !== undefined ? { held } : {}) }));
+    io.out(JSON.stringify({ folder, name, records: records.length, errors, warnings, infos, problems, ...(ended !== undefined ? { review: atReview(model), walks: ended } : {}), ...(notWalked !== undefined ? { notWalked } : {}), ...(rulings !== undefined ? { rulings } : {}), ...(held !== undefined ? { held } : {}) }));
     return failed;
   }
   for (const problem of model.problems) for (const line of problemLines(problem)) io.out(line);
@@ -642,15 +661,16 @@ function check(model: ModelAnswer, json: boolean, failOn: Options['failOn'], io:
   const open = model.records.filter((record) => record.kind === 'changes' && record.fields.status === undefined).length;
   const laid = model.laid?.length ?? 0;
   if (open > 0) io.out(laid === open ? `Open changes: ${open}, each laid over the model alone and held with it.` : `Open changes: ${open}. ${laid} laid over the model, each alone, and held with it; ${open - laid} not laid, for the errors above.`);
-  // A scenario that is not walked says nothing of itself: say why, so that silence is not taken for a clean walk. A hidden one is walked only inside the scenarios that enter it.
-  const scenarios = model.records.filter((record) => record.kind === 'scenarios' && record.fields.hidden !== true).length;
+  // A scenario that is not walked says nothing of itself: say which and why, so that silence is not taken for a clean walk. A hidden one is walked only inside the scenarios that enter it; one whose file does not read is no record, and is counted all the same.
+  const scenarios = new Set([...model.records.filter((record) => record.kind === 'scenarios' && record.fields.hidden !== true).map((record) => record.id), ...Object.keys(model.notWalked ?? {})]).size;
   // One that is too large to walk has no walk, and its error says why.
   const walked = Object.keys(model.walks ?? {}).length;
   // A clean check that says nothing of the journeys that end at `review` reads as a model with nothing left to decide.
   const review = atReview(model);
   const undecided = review === 0 ? '' : ` ${review} ${review === 1 ? 'journey ends' : 'journeys end'} at \`review\`: nothing is decided there yet.`;
   if (model.walks !== undefined && scenarios > 0) io.out(`${walked === scenarios ? `${scenarios} ${scenarios === 1 ? 'scenario' : 'scenarios'} walked.` : `${walked} of ${scenarios} scenarios walked.`}${undecided}`);
-  else if (model.walks === undefined && scenarios > 0) io.out('No scenario is walked while a record has an error.');
+  const kept = notWalkedLine(model);
+  if (kept !== undefined) io.out(kept);
   const rules = rulesLine(model);
   if (rules !== undefined) io.out(rules);
   // A clean check that says nothing of what asks nothing reads as a model that is held throughout.

@@ -178,7 +178,9 @@ test('every verb finds the model: the folder given, else this folder, else archi
   await rm(join(architecture, 'scenarios/scenario-take.yaml'));
   await writeFile(join(architecture, 'scenarios/scenario-order.yaml'), 'name: Order\nfeature: feature-ordering\nsteps: [flow-take]\n');
   await writeFile(join(architecture, 'apps/app-api.yaml'), 'name: API\nin: system-shop\n');
-  expect((await runIn(folder, ['check'])).out.slice(-3)).toEqual(['No scenario is walked while a record has an error.', '2 rules: 2 not judged.', 'Flows that do something: 0 of 1.']);
+  // A scenario that needs a record with an error is not walked, and the check says which and why.
+  expect((await runIn(folder, ['check'])).out.slice(-4)).toEqual(['0 of 1 scenarios walked.', 'Not walked: `scenario-order`, which needs `app-api`.', '2 rules: 2 not judged.', 'Flows that do something: 0 of 1.']);
+  expect(JSON.parse((await runIn(folder, ['check', '--json'])).out[0] as string)).toMatchObject({ walks: {}, notWalked: { 'scenario-order': ['app-api'] } });
   await rm(folder, { recursive: true, force: true });
 });
 

@@ -40,6 +40,7 @@ A component is in its app or apps, an app in its system, a resource in its store
 - **A type's own rule that covers a fault is reported in place of the base rule** (a repeated tag is `data-states`, not `list-unique`).
 - **A record whose id does not fit its folder is still read, and a file that does not read still holds its id:** what names either is not told as unknown, and the other files are read all the same.
 - **A file with a fault of YAML, of a key or of a value is not checked for the ids it names,** so one fault does not bring a second. They are checked once it is mended.
+- **An error stops only what needs its record:** every scenario and every rule that rests on no record with an error is walked and judged all the same (`05-reach.md`).
 
 | ID | Sev | Rule | Fix |
 | :--- | :--- | :--- | :--- |

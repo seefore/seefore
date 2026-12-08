@@ -127,6 +127,16 @@ function models(): [string, Files][] {
       m['rule-kind'] = { kind: 'end', name: 'A journey ends with the kind of card known or not', must: { 'data-card': { kind: ['unset', 'corporate', 'personal'] } } };
       m['rule-bad'] = { kind: 'end', name: 'A rule of end with a ban', never: true };
     })],
+    // A record with an error keeps back the scenario that needs it. The other is walked with the rules that wait for that scenario, and with none that names the record, which no walk noted.
+    ['a record with an error, a scenario kept back, a rule that waits for it and a rule that names the record', {
+      ...changed((m) => {
+        m['scenario-check'] = { name: 'Check a card', feature: 'feature-pay', steps: [{ flow: 'flow-verify', on: { ok: 'fine', expired: 'refused' } }], ends: { fine: { name: 'The card is fine.' }, refused: { name: 'The card is refused.' } } };
+        (m['data-card']['states'] as Record<string, unknown>)['kind'] = ['corporate', 'personal'];
+        m['rule-kind'] = { kind: 'end', name: 'A journey ends with the kind of card known or not', must: { 'data-card': { kind: ['unset', 'corporate', 'personal'] } } };
+        m['rule-approved'] = { kind: 'end', name: 'A journey ends with the payment known or not', must: { 'data-payment': { status: ['unset', 'approved', 'declined'] } } };
+      }),
+      'data-payment': 'name: "Left open\n',
+    }],
   ];
 }
 

@@ -695,10 +695,10 @@ test('a rule that needs a journey is not judged while a scenario is too large to
   expect(read(m).rulings).toMatchObject({ 'rule-burn': { state: 'not-judged' }, 'rule-named': { state: 'holds' } });
 });
 
-test('`set` that names `unset`: state-ref; a Data that lists `unset`: data-states; and no scenario is walked while they stand', () => {
+test('`set` that names `unset`: state-ref; a Data that lists `unset`: data-states; and the scenario that needs them is not walked while they stand', () => {
   const unsetSet = changed((m) => ((outcomes(m, 'flow-restore')['ok'] as Record<string, unknown>)['set'] = { 'data-voucher': { status: 'unset' } }));
   expect(walkVerdict(unsetSet)).toEqual(['ERROR: state-ref']);
-  expect(read(unsetSet).walks).toBeUndefined();
+  expect(read(unsetSet)).toMatchObject({ walks: {}, notWalked: { 'scenario-pay': ['flow-restore'] } });
   expect(walkVerdict(changed((m) => ((m['data-payment']['states'] as Record<string, string[]>)['status'] as string[]).push('unset')))).toEqual(['ERROR: data-states']);
 });
 
