@@ -128,6 +128,19 @@ test.each(READERS)('the reader %s reads and writes nothing: its front matter, at
   expect(matter.effort).toBe('medium');
 });
 
+test('the reader plain asks of the words a change writes whether its records hold them, and makes no point of wording alone', async () => {
+  const plain = await readFile(root('plugin/agents/plain.md'), 'utf8');
+  // A name, a caption or the sentence of an ending that claims more than its records hold is a point; so is one act written as several flows.
+  expect(plain).toContain('**Words that claim more than the records hold are a point**: a name, a caption, the sentence\n  of an ending.');
+  expect(plain).toContain('ask which step, `set` or `require` makes it true:\n  with none, the model says something false.');
+  expect(plain).toContain('So is one act of the code written as several flows.');
+  // It held no point of a name at all before: wording alone is still none.
+  expect(plain).not.toContain('of wording, of a name');
+  expect(plain).toContain('**No point** of wording alone,');
+  // The first reason of a block is what such words are: the model would say something false.
+  expect(plain).toContain('the model would say something false');
+});
+
 test('the reader plain alone reads the code, and the skills change and review say where it is in reach', async () => {
   const reader = (name: string): Promise<string> => readFile(root(`plugin/agents/${name}.md`), 'utf8');
   const skill = (name: string): Promise<string> => readFile(root(`plugin/skills/${name}/SKILL.md`), 'utf8');

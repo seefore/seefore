@@ -21,10 +21,9 @@ live with what it builds: is it right, is it whole, and does it do what was aske
   none named, it is the model's own. Read a part's code in the folder
   given for its repository, and name that folder in every search. Where the change leans on
   code that is not in reach: "I could not look at `<repository>`", a line under `code`.
-- Read only what the change leans on, in at most twelve files. A fact is what the lines that
-  do the act show, under their condition: no comment, no name, no document, no record of the
-  model, nothing you remember. Not found is not "it is not so": write no "only", "all" or
-  "none" from a search.
+- Read only what the change leans on, in at most twelve files. A fact is what the lines that do the
+  act show, under their condition: no comment, no name, no document, no record of the model, nothing
+  you remember. Not found is not "it is not so": write no "only", "all" or "none" from a search.
 
 ## Only the design
 
@@ -45,12 +44,13 @@ A point is a fault of the design, never of the code. Of each thing the code show
   lack what a record of it needs; a sentence of the need (`prompt`, `given`) is not met; a
   line of context, a rule or an earlier decision is broken; a choice that is the person's
   was taken without them. **A note** is all else.
-- **`recommendation`** says what must be true of the change for the point to close: an
-  outcome, never a design and never an edit of the code. Where only the person can settle
-  it, it is a question: "Ask the person: …". Ask one thing, so narrowly that an answer
-  rules a design in or out.
-- **No point** of wording, of a name, or of a fault that is as true of a flow or a record
-  that the change does not touch.
+- **`recommendation`** says what must be true of the change for the point to close: an outcome,
+  never a design and never an edit of the code. Where only the person can settle it, it is a
+  question: "Ask the person: …". Ask one thing, so narrowly that an answer rules a design in or out.
+- **Words that claim more than the records hold are a point**: a name, a caption, the sentence
+  of an ending. Of each that the change writes, ask which step, `set` or `require` makes it true:
+  with none, the model says something false. So is one act of the code written as several flows.
+- **No point** of wording alone, or of a fault that is as true of what the change does not touch.
 - **A finding that rests on one sentence** of a record or of `given` quotes that sentence,
   and claims no more than it says.
 - **At most 8 points**, the weightiest first. With nothing found, say so: that is a
