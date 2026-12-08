@@ -24,7 +24,7 @@ true:    boolean  # the YAML boolean literal, never a string; `true | false` whe
 tag:     string   # YAML string, ≤ 40 chars, ^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$; never true, false, null, yes, no, on, off, y, n, unset
 ```
 
-- **Reserved tag words:** other YAML readers turn them into booleans or null, so a model would not read the same everywhere. `unset` is the state of a fact that nothing has set yet (`02-run.md`).
+- **Reserved tag words:** other YAML readers turn them into booleans or null, so a model would not read the same everywhere. They are refused in quotes too. `unset` is the state of a fact that nothing has set yet (`02-run.md`).
 - **`id` and `tag` are checked by the rule of the type that uses them** (`<type>-id`, `data-states`, `flow-outcomes`, `ending-form`).
 
 ## Inside
@@ -72,6 +72,7 @@ A component is in its app or apps, an app in its system, a resource in its store
 | `name: "Line 1\u2028Line 2"` or `name: "Line 1\u0085Line 2"` | `ERROR: string-format` (each breaks a line) |
 | `add: {}` or `update: {apps/app-api: {}}` in a change; `points: {}` in a review | `ERROR: list-unique` (an empty map) |
 | `to: [burned, burned]` or `by: [read, read]` in a rule; a `trigger`, an `init`, a `when` or a `require` list that holds one item twice; `{data-voucher: {status: [burned, burned]}}` in a state map | `ERROR: list-unique` (an item twice; an empty list of tags is `state-ref`) |
+| A result of a flow, an ending, a group of states or a route named `off`, in quotes or not; one named `Not OK`; a key `true` with no quotes | The rule of its type (`flow-outcomes`, `ending-form`, `data-states`, `route-outcome`), at the key, naming the word and what a YAML reader may take it for; the same rule, naming the word; `ERROR: yaml-strict`, naming it too |
 | Two files resolving to the same `id` | `ERROR: id-unique` |
 | `apps/app-api.yaml` beside `rules/app-api.yaml`, and a connection to `app-api` | `ERROR: id-unique` at both files, and `rule-id`; the connection is not faulted, and every rule is `not-judged` |
 | `stores/store-bad.yaml` that does not read, and a connection to `store-bad` | `ERROR: yaml-strict` alone: the file still holds its id |

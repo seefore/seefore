@@ -47,12 +47,28 @@ export const isTag = (value: unknown): value is string => typeof value === 'stri
  * rule that a key it does not know, or a needed key it lacks, breaks, where that is not `unknown-key`
  * and the key's own rule.
  */
-export type FieldMeta = { rule?: string; text?: true; covers?: string; own?: true; keys?: string; description?: string };
+export type FieldMeta = { rule?: string; text?: true; covers?: string; own?: true; keys?: string; description?: string; mend?: string };
 
 const LINE_BREAK = /[\n\r\u0085\u2028\u2029]/;
 
-/** The value a message is about, in words that start a sentence: "`name`", or "`name` of the third step". */
-const subject = (path: readonly PropertyKey[] | undefined, field: string): string => capital(path !== undefined && path.length > 0 ? label(path) : quote(field));
+/**
+ * The value a message is about, in words that start a sentence: "`name`", or "`name` of the third
+ * step". The key of a mapping has no path of its own: it is said by the word that was written.
+ */
+const subject = (path: readonly PropertyKey[] | undefined, field: string, written?: unknown): string =>
+  capital(path !== undefined && path.length > 0 ? label(path) : typeof written === 'string' ? quote(written) : quote(field));
+
+/** What a YAML reader may take each reserved word for; `unset` is seefore's own word, and no YAML reader's. */
+const TAKEN_FOR: Readonly<Record<string, string>> = { true: 'true', yes: 'true', on: 'true', y: 'true', false: 'false', no: 'false', off: 'false', n: 'false', null: 'nothing' };
+
+/** Why a reserved word is no name, by the word: "`off` is a word that a YAML reader may take for false, not for text: it cannot be a name." */
+export const reservedSays = (word: string): string =>
+  word === 'unset' ? '`unset` is the state of a fact that nothing has set yet: it cannot be a name.' : `${quote(word)} is a word that a YAML reader may take for ${TAKEN_FOR[word] ?? 'another value'}, not for text: it cannot be a name.`;
+
+/** How a reserved word is mended, and a name of another form than a tag's: said with the fault, where a key or a value has it. */
+const RESERVED_MEND = 'Pick another name. The word is refused in quotes too, so that the file reads the same with every YAML reader.';
+const UNSET_MEND = 'Pick another name: `unset` is the word for a fact that nothing has set, in a condition.';
+const TAG_MEND = 'Rename it: lowercase words of letters and digits joined by hyphens, a letter first.';
 
 /**
  * Text with no space at either end and, where `oneLine`, no line break; 1 to `max` characters.
@@ -134,9 +150,10 @@ function tag(rule: string, description?: string) {
   return z
     .string()
     .max(TAG_MAX)
-    .regex(TAG, { error: (issue) => `${subject(issue.path, 'tag')} is no tag: lowercase words of letters and digits joined by hyphens, a letter first.` })
-    .refine((value) => !RESERVED.has(value), { error: (issue) => `${quote(String(issue.input))} is a word other YAML readers do not read as text, or \`unset\`: it cannot be a tag.` })
-    .meta({ rule, ...(description !== undefined ? { description } : {}) });
+    .regex(TAG, { error: (issue) => `${subject(issue.path, 'tag', issue.input)} is no tag: lowercase words of letters and digits joined by hyphens, a letter first.` })
+    .refine((value) => value !== 'unset', { error: (issue) => reservedSays(String(issue.input)), params: { mend: UNSET_MEND } })
+    .refine((value) => value === 'unset' || !RESERVED.has(value), { error: (issue) => reservedSays(String(issue.input)), params: { mend: RESERVED_MEND } })
+    .meta({ rule, mend: TAG_MEND, ...(description !== undefined ? { description } : {}) });
 }
 
 /** A mapping that holds one key at least. */
@@ -635,7 +652,17 @@ export const ReviewSchema = z
       .string()
       .regex(/^[0-9a-f]{8}$/, { error: '`read` is not eight characters of 0-9 and a-f.' })
       .meta({ rule: 'review-read', description: 'The mark of the change as it was read: eight characters 0-9 a-f, in quotes.' }),
-    points: nonEmpty(z.record(z.string().max(ID_MAX).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).meta({ rule: 'review-point' }), Point), 'list-unique')
+    points: nonEmpty(
+      z.record(
+        z
+          .string()
+          .max(ID_MAX)
+          .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, { error: (issue) => `${subject(issue.path, 'point', issue.input)} is no id of a point: lowercase words of letters and digits joined by hyphens.` })
+          .meta({ rule: 'review-point', mend: 'Rename it: lowercase words of letters and digits joined by hyphens.' }),
+        Point,
+      ),
+      'list-unique',
+    )
       .meta({ rule: 'review-point', description: 'Point id to point, the weightiest first.' })
       .optional(),
   })

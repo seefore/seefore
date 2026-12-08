@@ -112,9 +112,7 @@ export function readYaml(file: string, text: string, what: string, options: Read
 
   visit(doc, {
     Pair(_key, pair) {
-      if (!isScalar(pair.key) || typeof pair.key.value !== 'string') {
-        problems.push(error(file, at(pair.key), 'yaml-key-not-text', 'A key must be plain text.'));
-      }
+      if (!isScalar(pair.key) || typeof pair.key.value !== 'string') problems.push(error(file, at(pair.key), 'yaml-key-not-text', ...keyNotText(pair.key)));
     },
   });
   if (problems.length > 0) return broken();
@@ -129,6 +127,20 @@ export function readYaml(file: string, text: string, what: string, options: Read
  */
 export function parseText(text: string): Document.Parsed {
   return parseDocument(text.replace(/\r(?!\n)/g, '\n'), { uniqueKeys: true, prettyErrors: false, version: '1.2', schema: 'core' });
+}
+
+/**
+ * Why a key is no plain text, and how it is mended where the mend is its own: a word that YAML
+ * reads as true, false or nothing is said by the word written and by what it is read as, since
+ * "A key must be plain text" does not say which word, nor why.
+ */
+function keyNotText(key: unknown): [message: string, fix?: string] {
+  const value: unknown = isScalar(key) ? key.value : undefined;
+  const taken = typeof value === 'boolean' ? String(value) : value === null ? 'nothing' : typeof value === 'number' ? 'a number' : undefined;
+  if (!isScalar(key) || taken === undefined) return ['A key must be plain text.'];
+  const written = typeof key.source === 'string' && key.source !== '' ? key.source : String(value);
+  const message = `YAML reads the key ${quote(written)} as ${taken}, not as text. A key must be plain text.`;
+  return typeof value === 'number' ? [message] : [message, 'Pick another name for the key. Where a name is wanted, the word is refused in quotes too.'];
 }
 
 /** The place of a key in a mapping, or of the mapping itself when the key is not there. */
