@@ -22,10 +22,10 @@ export type Judged = {
   breaks: string[];
   /** What breaks it and stands in debt. */
   owed: string[];
-  /** What `debt` names and breaks it no more. */
+  /** What `debt` names and breaks it no more; none while something it would look at is kept back. */
   paid: string[];
-  /** Why it is not judged: a record has an error, or a walk was cut and nothing broke. */
-  why?: 'error' | 'cut';
+  /** Why it is not judged: the records with an error that it waits for, and the scenarios that were not walked whole. */
+  waits?: { records: string[]; scenarios: string[] };
   /** Of a rule of ways, each break with the connections of its shortest way, in order. */
   ways?: Record<string, string[]>;
   /** Of a rule of shape with `must`, each record that breaks it with the keys of `must` it does not match. */
@@ -242,11 +242,26 @@ function picked(m: Records, pick: unknown): string[] {
 }
 
 /**
- * Judges every rule given, each sound in its form, on the records and on what the walks of the
- * scenarios noted. `blocked`: a record has an error, so no rule is judged. `cut`: a walk was cut
- * by an error of its own, so a rule that needs a journey and found no break is not judged.
+ * What keeps a judging back, as `spec/05-reach.md` says it. `picture`: the parts and the
+ * connections with an error, and the files that lie where no record does. `acts`: the flows and
+ * the scenarios with an error. `scenarios`: the scenarios that were not walked whole.
  */
-export function judge(m: Records, rules: readonly string[], noted: readonly Record<string, Noted>[], blocked: boolean, cut: boolean): Record<string, Judged> {
+export type Back = { picture: readonly string[]; acts: readonly string[]; scenarios: readonly string[] };
+
+/** Nothing kept back: every record is read and every scenario walked whole. */
+export const ALL: Back = { picture: [], acts: [], scenarios: [] };
+
+/**
+ * Judges every rule given, each sound in its form, on the records and on what the walks of the
+ * scenarios noted. `m` holds no record that has an error, and `back` says what that keeps back.
+ * A rule of shape or of ways looks at the whole picture, so it is not judged while a part or a
+ * connection has an error: left out, such a record can hide a break, or make one. What a rule of
+ * place or of state with `never` reads of every flow waits for the flows and the scenarios too,
+ * whose steps say where a flow at a shared component runs. A rule that needs a journey and found
+ * no break is not judged while a scenario was not walked whole: neither `holds` nor `nothing`
+ * would be safe to say. A break that was found is told all the same.
+ */
+export function judge(m: Records, rules: readonly string[], noted: readonly Record<string, Noted>[], back: Back = ALL): Record<string, Judged> {
   const out: Record<string, Judged> = {};
   const flows = [...m.entries()].filter(([id]) => prefix(id) === 'flow');
   // The apps a flow at a shared component is run in, by the scenarios' steps; none said, any of them.
@@ -260,11 +275,14 @@ export function judge(m: Records, rules: readonly string[], noted: readonly Reco
     const r = m.get(id) ?? {};
     const kind = String(r['kind']);
     const debt = new Set(strings(r['debt']));
-    if (blocked) {
-      out[id] = { state: 'not-judged', breaks: [], owed: [], paid: [], why: 'error' };
+    if ((kind === 'shape' || kind === 'way') && back.picture.length > 0) {
+      out[id] = { state: 'not-judged', breaks: [], owed: [], paid: [], waits: { records: [...back.picture], scenarios: [] } };
       continue;
     }
     const walked = kind === 'end' || ((kind === 'place' || kind === 'state') && (r['never'] !== true || r['after'] !== undefined));
+    // What it reads of every flow, connection and step is read whole, or not at all.
+    const unread = [...back.picture, ...back.acts].sort();
+    let unsaid = false;
     let looked = 0;
     const breaks = new Set<string>();
     /** Of a rule of ways, the connections of the shortest way of each break; of a rule of shape with `must`, the lines of `must` each record that breaks it misses. */
@@ -407,7 +425,8 @@ export function judge(m: Records, rules: readonly string[], noted: readonly Reco
         for (const each of seen.breaks) breaks.add(each);
         for (const each of seen.owed) owed.add(each);
       }
-      if (kind === 'place' && r['never'] === true) {
+      if (kind === 'place' && r['never'] === true && unread.length > 0) unsaid = true;
+      else if (kind === 'place' && r['never'] === true) {
         looked = Math.max(looked, 1);
         for (const [flowId, flow] of flows) if (hosts(flowId).some((host) => arrival(m, flow, r, host).size > 0)) broke(flowId);
         // The connections say what they accept, with no flow needed; with `by`, only flows are judged.
@@ -426,8 +445,9 @@ export function judge(m: Records, rules: readonly string[], noted: readonly Reco
           }
         }
       }
-      if (kind === 'state' && r['never'] === true) {
-        if (r['after'] === undefined || (!cut && noted.some((walk) => walk[id]?.met === true))) looked = Math.max(looked, 1);
+      if (kind === 'state' && r['never'] === true && r['after'] === undefined && unread.length > 0) unsaid = true;
+      else if (kind === 'state' && r['never'] === true) {
+        if (r['after'] === undefined || noted.some((walk) => walk[id]?.met === true)) looked = Math.max(looked, 1);
         if (r['after'] === undefined)
           for (const [flowId, flow] of flows)
             // Each result is asked for itself: one that is not `ok` changes the fact in no store.
@@ -435,12 +455,16 @@ export function judge(m: Records, rules: readonly string[], noted: readonly Reco
               broke(flowId);
       }
     }
-    // A walk was cut, and nothing broke: `holds` would not be safe to say.
-    if (breaks.size === 0 && walked && cut) {
-      out[id] = { state: 'not-judged', breaks: [], owed: [], paid: [], why: 'cut' };
+    // What it waits for: the records it could not read every flow by, and the scenarios it needs a journey of.
+    const waits = { records: unsaid ? unread : [], scenarios: walked ? [...back.scenarios] : [] };
+    const whole = waits.records.length === 0 && waits.scenarios.length === 0;
+    // Something it would look at is kept back, and nothing broke: neither `holds` nor `nothing` would be safe to say.
+    if (breaks.size === 0 && !whole) {
+      out[id] = { state: 'not-judged', ...(looked > 0 ? { looked } : {}), breaks: [], owed: [], paid: [], waits };
       continue;
     }
-    const paid = [...debt].filter((each) => !owed.has(each) && !breaks.has(each));
+    // What stands in debt may break it only in what is kept back: it is told as paid only where all was looked at.
+    const paid = whole ? [...debt].filter((each) => !owed.has(each) && !breaks.has(each)) : [];
     out[id] = { state: breaks.size > 0 ? 'broken' : looked === 0 ? 'nothing' : 'holds', looked, breaks: [...breaks].sort(), owed: [...owed].sort(), paid, ...(kind === 'way' ? { ways } : {}), ...(kind === 'shape' && r['must'] !== undefined ? { misses } : {}) };
   }
   return out;

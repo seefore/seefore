@@ -303,7 +303,7 @@ export function asItWouldBe(answer: ModelAnswer, id: string): ModelAnswer | unde
   if (laid === undefined || change === undefined) return undefined;
   const written = new Set(writtenBy(change.fields).map((each) => `${each.path}.yaml`));
   const records = [...answer.records.filter((record) => !written.has(record.file)), ...laid.records].sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
-  return { ...(answer.name !== undefined ? { name: answer.name } : {}), folder: answer.folder, records, problems: laid.problems, walks: laid.walks, rulings: laid.rulings };
+  return { ...(answer.name !== undefined ? { name: answer.name } : {}), folder: answer.folder, records, problems: laid.problems, walks: laid.walks, ...(laid.notWalked !== undefined ? { notWalked: laid.notWalked } : {}), rulings: laid.rulings };
 }
 
 /** What a change does to a record or a part of one: adds it, changes it or takes it out. */

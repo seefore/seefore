@@ -41,8 +41,11 @@ export const HELD_RULES: ReadonlySet<string> = new Set(['ending-asks-nothing', '
 /** Whether a problem is none of what `spec/04-held.md` tells: a test of another rule that lists every problem of a file leaves those out. */
 export const notHeld = (problem: Problem): boolean => !HELD_RULES.has(problem.rule);
 
-/** Whether a problem is of a record's own rules: neither the walk's nor the judging's, nor what is held to little. */
-const own = (rule: string): boolean => !WALK_RULES.has(rule) && !judged(rule) && !HELD_RULES.has(rule);
+/** What `spec/05-reach.md` tells of a scenario that waits for a record with an error: a row of another file does not speak of it. */
+export const REACH_RULES: ReadonlySet<string> = new Set(['scenario-not-walked']);
+
+/** Whether a problem is of a record's own rules: neither the walk's nor the judging's, nor what is held to little, nor what a fault keeps back. */
+const own = (rule: string): boolean => !WALK_RULES.has(rule) && !judged(rule) && !HELD_RULES.has(rule) && !REACH_RULES.has(rule);
 
 /**
  * The verdict of a model as a golden row of a record's own rules says it: each rule that is
@@ -56,7 +59,7 @@ export function verdict(files: Files, infos = false, marker: string | null = MAR
 
 /** The verdict of a model as a golden row of `02-run.md` says it: every rule broken, the walk's among them, its information too; `PASS` when nothing is. */
 export function walkVerdict(files: Files): string[] {
-  const said = [...new Set(read(files).problems.filter((problem) => problem.rule !== 'record-unused' && problem.rule !== 'part-alone' && !judged(problem.rule) && !HELD_RULES.has(problem.rule)).map((problem) => `${WORD[problem.severity]}: ${problem.rule}`))].sort();
+  const said = [...new Set(read(files).problems.filter((problem) => problem.rule !== 'record-unused' && problem.rule !== 'part-alone' && !judged(problem.rule) && !HELD_RULES.has(problem.rule) && !REACH_RULES.has(problem.rule)).map((problem) => `${WORD[problem.severity]}: ${problem.rule}`))].sort();
   return said.length === 0 ? ['PASS'] : said;
 }
 

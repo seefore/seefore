@@ -195,14 +195,17 @@ test('change, laid: an ending of the model that fails today, and a change that d
   expect(atChange(withChanges({ 'change-refund': mend }, failing))).toEqual(['PASS']);
 });
 
-/** A rule broken today and not judged: one flow twice with no step id is an error, which keeps the rule back. */
+/** A rule of shape broken today and not judged: the app is in a system that is not there, an error, and a rule of shape waits for every part. */
 const hidden = (m: Record<string, Record<string, unknown>>) => {
   m['rule-api-only-creates'] = { kind: 'shape', name: 'The API has write access alone', each: { from: { id: 'app-api' }, to: { id: 'resource-orders' } }, must: { access: 'write' } };
-  m['scenario-order']['steps'] = ['flow-save-order', { flow: 'flow-save-order', on: { ok: 'placed' } }];
+  m['app-api']['in'] = 'system-no-such';
 };
-const IDS = { update: { 'scenarios/scenario-order': { steps: ['flow-save-order', { flow: 'flow-save-order', id: 'save-again', on: { ok: 'placed' } }] } } };
+const IDS = { update: { 'apps/app-api': { in: 'system-shop' } } };
 
-test('change, laid: a rule that is broken today but not judged, because a scenario has an error; a change that only mends the scenario: nothing is laid, the break was there', () => {
+test('change, laid: a rule of shape that is broken today but not judged, because a part has an error; a change that only mends the part: nothing is laid, the break was there', () => {
+  const today = read(withChanges({ 'change-refund': IDS }, hidden));
+  expect(today.rulings?.['rule-api-only-creates']).toEqual({ state: 'not-judged', breaks: [], debt: [], waits: { records: ['app-api'], named: true, scenarios: [] } });
+  expect(today.laid?.[0]?.rulings['rule-api-only-creates']).toMatchObject({ state: 'broken', breaks: ['connection-api-orders'] });
   expect(atChange(withChanges({ 'change-refund': IDS }, hidden))).toEqual(['PASS']);
   // The same, where the change also adds a second connection that breaks the rule: that one is laid.
   const more = { ...IDS, add: { 'connections/connection-api-orders-too': { from: 'app-api', to: 'resource-orders', access: 'read' } } };

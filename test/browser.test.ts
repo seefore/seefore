@@ -900,3 +900,51 @@ test.skipIf(!HAS_CHROME).concurrent(
     }, rollbackModel()),
   30_000,
 );
+
+/** The golden model with a second scenario that only verifies the card, a rule of state on the card, and the file of the payment service left open: `scenario-pay` needs it, `scenario-check` does not. */
+function faultyModel(): { records: Files; name: string } {
+  return {
+    records: {
+      ...goldenModel(),
+      'scenario-check': { name: 'Check a card', feature: 'feature-pay', steps: [{ flow: 'flow-verify', on: { ok: 'fine', expired: 'refused' } }], ends: { fine: { name: 'The card is fine.' }, refused: { name: 'The card is refused.' } } },
+      'rule-card-set-once': { kind: 'state', name: 'The status of a card is set once', change: { 'data-card': 'status' }, must: { 'data-card': { status: 'unset' } } },
+      'system-payment': 'name: "Payment service\nexternal: true\n',
+    },
+    name: 'Shop',
+  };
+}
+
+test.skipIf(!HAS_CHROME).concurrent(
+  HAS_CHROME ? 'one record has an error: the scenario that needs it says what it waits for, the other is followed to its ending, and a rule says what it was not judged in' : `skipped: there is no Chrome at ${CHROME}`,
+  () =>
+    inChrome(async (send, address) => {
+      // The scenario that needs the record is not walked, and names it.
+      await send('Page.navigate', { url: `${address}/scenarios/scenario-pay` });
+      let read = await page(send, (each) => each.says.length > 0);
+      expect(read).toMatchObject({ title: 'Pay with a card and a voucher', says: ['Not walked: it needs system-payment, where the check found an error. seefore check says what to mend.'], results: [] });
+
+      // The scenario that does not need it is walked, and followed result by result to an ending.
+      await send('Page.navigate', { url: `${address}/scenarios/scenario-check` });
+      read = await page(send, (each) => each.results.length > 0);
+      expect(read.says).toEqual([]);
+      await clickOn(send, '.result');
+      read = await page(send, (each) => each.title === 'Verify the card');
+      expect(read.results.map((result) => result.split(' / ')[0])).toEqual(['Card is active', 'Card is expired']);
+      await clickOn(send, '.result', 'Card is expired');
+      read = await page(send, (each) => each.title.includes('The card is refused.'));
+      expect(read.title).toBe('Ends The card is refused.');
+
+      // The list says which is walked.
+      await send('Page.navigate', { url: `${address}/features` });
+      expect(await waitFor(send, `(() => { const rows = [...document.querySelectorAll('main a[href^="/scenarios/"]')]; return rows.length === 2 && rows.map((row) => row.textContent); })()`)).toEqual(['Check a card2 journeys', 'Pay with a card and a voucherNot walked']);
+
+      // The rule is not judged, and says what it found and what it waits for.
+      await send('Page.navigate', { url: `${address}/rules/rule-card-set-once` });
+      expect(await waitFor(send, `(() => { const facts = [...document.querySelectorAll('main dl.facts > div')]; return facts.length > 0 && facts.map((fact) => fact.querySelector('dt').textContent + ': ' + fact.querySelector('dd').textContent); })()`)).toEqual([
+        'Kind: State: a fact getting another tag',
+        'Looked at: 2 things',
+        'Not judged in: Pay with a card and a voucher · 1 of 2 scenarios walked whole',
+      ]);
+    }, faultyModel()),
+  30_000,
+);

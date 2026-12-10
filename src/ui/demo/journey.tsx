@@ -30,7 +30,7 @@ import {
 } from '../../model/reading.ts';
 import type { Button as Choice, FactEntry, Panel, Place, Scene, Stand, Words } from '../../model/reading.ts';
 import { scenarioView, thingsOf, withRows } from '../../model/view.ts';
-import { RecordLink } from '../common.tsx';
+import { RecordLink, RecordLinks } from '../common.tsx';
 import { answerOf } from '../example.ts';
 import { recordKind, SidePanel } from '../panel.tsx';
 import { BarQuiet, BarText, EndList, EndLists, JourneyBar, Line, Lines, NotWalked, ProblemLines, Results } from '../parts/bar.tsx';
@@ -382,14 +382,19 @@ export function BarPage() {
         </Example>
       </Group>
       <Group title="NotWalked">
-        <Example name="while a record has an error, with the feature" wide>
+        <Example name="it needs a record that has an error, with the feature" wide>
           <JourneyBar title={catalogue.nameOf(CANCEL.id)}>
-            <NotWalked alone={false} problems={CANCEL.problems.filter((problem) => problem.severity !== 'info')} feature={<RecordLink catalogue={catalogue} id={CANCEL.scenario.fields.feature} />} />
+            <NotWalked waits={<RecordLinks catalogue={catalogue} ids={['app-billing']} />} problems={[]} feature={<RecordLink catalogue={catalogue} id={CANCEL.scenario.fields.feature} />} />
           </JourneyBar>
         </Example>
-        <Example name="too large to walk, alone" wide>
+        <Example name="an error of its own" wide>
+          <JourneyBar title={catalogue.nameOf(CANCEL.id)}>
+            <NotWalked own problems={CANCEL.problems.filter((problem) => problem.severity !== 'info')} />
+          </JourneyBar>
+        </Example>
+        <Example name="too large to walk" wide>
           <JourneyBar title={catalogue.nameOf(ASK.id)}>
-            <NotWalked alone problems={[]} />
+            <NotWalked problems={[]} />
           </JourneyBar>
         </Example>
       </Group>

@@ -6,6 +6,8 @@ import { readModel } from '../src/model/read.ts';
 import { findModel, readOptions, run } from '../src/server/command.ts';
 import { readFolder } from '../src/server/files.ts';
 import { markerText } from '../src/server/init.ts';
+import { changed, sources } from './golden.ts';
+import type { Files } from './golden.ts';
 
 /**
  * Every path the command reads or looks at through the file system, while `reads.on`: the modules
@@ -178,7 +180,42 @@ test('every verb finds the model: the folder given, else this folder, else archi
   await rm(join(architecture, 'scenarios/scenario-take.yaml'));
   await writeFile(join(architecture, 'scenarios/scenario-order.yaml'), 'name: Order\nfeature: feature-ordering\nsteps: [flow-take]\n');
   await writeFile(join(architecture, 'apps/app-api.yaml'), 'name: API\nin: system-shop\n');
-  expect((await runIn(folder, ['check'])).out.slice(-3)).toEqual(['No scenario is walked while a record has an error.', '2 rules: 2 not judged.', 'Flows that do something: 0 of 1.']);
+  // A scenario that needs a record with an error is not walked, and the check says which and why.
+  expect((await runIn(folder, ['check'])).out.slice(-4)).toEqual(['0 of 1 scenarios walked.', 'Not walked: `scenario-order`, which needs `app-api`.', '2 rules: 2 not judged.', 'Flows that do something: 0 of 1.']);
+  expect(JSON.parse((await runIn(folder, ['check', '--json'])).out[0] as string)).toMatchObject({ walks: {}, notWalked: { 'scenario-order': ['app-api'] } });
+  await rm(folder, { recursive: true, force: true });
+});
+
+test('the last lines name the first three records a scenario waits for, and say `walked whole` where a walk was cut short', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'seefore-reach-'));
+  const lay = async (files: Files): Promise<string[]> => {
+    await rm(folder, { recursive: true, force: true });
+    for (const file of sources(files)) {
+      await mkdir(join(folder, file.path, '..'), { recursive: true });
+      await writeFile(join(folder, file.path), file.text);
+    }
+    return (await runIn(folder, ['check'])).out;
+  };
+  // Five files that `scenario-pay` needs, each with a quote left open.
+  const open = Object.fromEntries(['system-payment', 'app-engine', 'store-db', 'data-voucher', 'data-payment'].map((id) => [id, 'name: "Left open\n']));
+  expect((await lay({ ...changed(() => {}), ...open })).slice(-2)).toEqual(['0 of 1 scenarios walked.', 'Not walked: `scenario-pay`, which needs `app-engine`, `data-payment`, `data-voucher` and 2 more.']);
+  // No record has an error: every outcome of `lock` only for an unset voucher cuts the walk of `scenario-pay` short, and a second scenario is walked whole.
+  const cut = changed((m) => {
+    const outcomes = m['flow-lock']?.['outcomes'] as Record<string, Record<string, unknown>>;
+    for (const outcome of Object.values(outcomes)) outcome['when'] = { 'data-voucher': { status: 'unset' } };
+    (outcomes['timeout'] as Record<string, unknown>)['set'] = { 'data-voucher': { status: 'released' } };
+    m['scenario-check'] = {
+      name: 'Check a card',
+      feature: 'feature-pay',
+      trigger: { name: 'A shopper shows a card', by: 'person-shopper', over: 'connection-shopper-gateway', data: 'data-card' },
+      steps: [{ flow: 'flow-verify', on: { ok: 'fine', expired: 'refused' } }],
+      ends: { fine: { name: 'The card is fine.' }, refused: { name: 'The card is refused.' } },
+    };
+    m['rule-card'] = { kind: 'state', name: 'The card is set once', change: { 'data-card': 'status' }, must: { 'data-card': { status: 'unset' } } };
+  });
+  const said = await lay(cut);
+  expect(said.filter((line) => line.includes(': error: ')).length).toBe(1);
+  expect(said.slice(-3, -1)).toEqual(['2 scenarios walked.', '1 rule: 1 not judged. Of those not judged, 1 found no break in the scenarios that were walked whole.']);
   await rm(folder, { recursive: true, force: true });
 });
 

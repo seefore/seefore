@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import type { ModelAnswer, ModelRecord, Ruling } from '../model/answer.ts';
 import type { Catalogue } from '../model/catalogue.ts';
@@ -98,6 +99,7 @@ export function RulePage() {
           rows={[
             { label: 'Kind', value: kind !== undefined ? `${kind.title}: ${kind.watches.toLowerCase()}` : typeof rule.fields.kind === 'string' ? rule.fields.kind : '' },
             ...(ruling.looked !== undefined ? [{ label: 'Looked at', value: `${ruling.looked} ${ruling.looked === 1 ? 'thing' : 'things'}` }] : []),
+            ...waitRows(ruling, catalogue),
           ]}
         />
         <BrokenOn rule={rule} answer={answer} catalogue={catalogue} />
@@ -119,6 +121,32 @@ export function RulePage() {
       </SectionStack>
     </>
   );
+}
+
+/**
+ * What a rule that is not judged waits for, as rows of its facts: the records with an error that
+ * it needs, said so where it names them itself, and the scenarios that were not walked whole,
+ * with how many were.
+ */
+function waitRows(ruling: Ruling, catalogue: Catalogue): { label: string; value: ReactNode }[] {
+  const waits = ruling.waits;
+  if (waits === undefined) return [];
+  return [
+    ...(waits.records.length > 0 ? [{ label: waits.named === true ? 'Needs' : 'Waits for', value: <RecordLinks catalogue={catalogue} ids={waits.records} /> }] : []),
+    ...(waits.scenarios.length > 0
+      ? [
+          {
+            label: 'Not judged in',
+            value: (
+              <>
+                <RecordLinks catalogue={catalogue} ids={waits.scenarios} />
+                {waits.walked !== undefined && waits.of !== undefined && ` · ${waits.walked} of ${waits.of} ${waits.of === 1 ? 'scenario' : 'scenarios'} walked whole`}
+              </>
+            ),
+          },
+        ]
+      : []),
+  ];
 }
 
 /** One thing that breaks a rule: a record, a way from one thing to another, or a scenario at an ending. */

@@ -16,14 +16,15 @@ import { goesOn, isMap, prefix } from './judge.ts';
 
 /**
  * The scenario of a model as the check walked it, from what `/api/model` answers: its records, and
- * the rules the walks noted, each the judging came to a state for, and each a cut walk kept back;
- * not those whose own file has an error. Made once for a scenario, and followed on each click.
+ * the rules the walks noted, each the judging came to a state for, and each that waits for a
+ * scenario or for a record it does not name; not those whose own file has an error, nor those
+ * that name a record with an error, which no walk noted. Made once for a scenario, and followed
+ * on each click.
  */
 export function courseIn(model: ModelRead, scenarioId: string): Course {
   const records = new Map(model.records.filter((record) => ofModel(record.kind)).map((record) => [record.id, record.fields]));
-  const kept = new Set(model.problems.filter((problem) => problem.rule === 'rule-not-judged').map((problem) => problem.record));
   const rules = Object.entries(model.rulings ?? {})
-    .filter(([id, ruling]) => ruling.state !== 'not-judged' || kept.has(id))
+    .filter(([, ruling]) => ruling.state !== 'not-judged' || (ruling.waits !== undefined && ruling.waits.named !== true))
     .map(([id]) => id);
   return courseOf(records, scenarioId, rules);
 }
