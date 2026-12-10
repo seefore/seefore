@@ -93,6 +93,19 @@ test('the same, and `rule-burn`, which only `scenario-pay` meets: not-judged, it
   expect(toldAs(model, 'rule-not-judged')[0]?.message).toBe('The rule `rule-burn`, “A rule” is not judged: it looked at nothing in the 1 of 2 scenarios that were walked, and `scenario-pay` was not walked.');
 });
 
+test('the same, and a rule of state with `never` and `after`: where `scenario-check` meets `after`, not-judged, looked at 1, it found no break; where it does not, it looked at nothing', () => {
+  const never = (after: Record<string, unknown>) => ({ 'rule-a': R('state', { after, change: { 'data-card': 'status' }, never: true }) });
+  const met = never({ 'data-card': { status: 'active' } });
+  expect(ruling(read(two(met)))).toEqual({ state: 'holds', looked: 1, breaks: [], debt: [] });
+  const model = read(broken(met));
+  expect(ruling(model)).toEqual({ state: 'not-judged', looked: 1, breaks: [], debt: [], waits: { records: [], scenarios: ['scenario-pay'], walked: 1, of: 2 } });
+  expect(toldAs(model, 'rule-not-judged')[0]?.message).toBe('The rule `rule-a`, “A rule” is not judged: it found no break in the 1 of 2 scenarios that were walked, and `scenario-pay` was not walked.');
+  // Only `scenario-pay` burns a voucher: in the scenario walked, `after` is never met.
+  const unmet = read(broken(never({ 'data-voucher': { status: 'burned' } })));
+  expect(ruling(unmet)).toEqual({ state: 'not-judged', breaks: [], debt: [], waits: { records: [], scenarios: ['scenario-pay'], walked: 1, of: 2 } });
+  expect(toldAs(unmet, 'rule-not-judged')[0]?.message).toBe('The rule `rule-a`, “A rule” is not judged: it looked at nothing in the 1 of 2 scenarios that were walked, and `scenario-pay` was not walked.');
+});
+
 test('the same, and a rule of end that `scenario-check` breaks: broken, `scenario-check at fine`; a break that a journey shows is told all the same', () => {
   const model = read(broken({ 'rule-a': EXPIRED }));
   expect(ruling(model)).toEqual({ state: 'broken', looked: 2, breaks: ['scenario-check at fine'], debt: [] });
@@ -136,7 +149,7 @@ test('`flow-pay` at a store, and a rule of place with `never`: not-judged, it wa
   expect(ruling(read(two(rules)))).toEqual({ state: 'holds', looked: 1, breaks: [], debt: [] });
   const model = read(two(rules, atStore));
   expect(ruling(model)).toEqual({ state: 'not-judged', breaks: [], debt: [], waits: { records: ['flow-pay'], scenarios: [] } });
-  expect(toldAs(model, 'rule-not-judged')[0]?.message).toBe('The rule `rule-a`, “A rule” is not judged: it looks at every flow and connection, and `flow-pay` has an error.');
+  expect(toldAs(model, 'rule-not-judged')[0]?.message).toBe('The rule `rule-a`, “A rule” is not judged: it reads every part, connection, flow and scenario, and `flow-pay` has an error.');
   expect(ruling(read({ ...two(rules), 'data-spare': OPEN }))).toEqual({ state: 'holds', looked: 1, breaks: [], debt: [] });
 });
 
@@ -163,6 +176,25 @@ test('`stores/system-payment.yaml` beside `systems/system-payment.yaml`: id-uniq
   expect(errors(model)).toEqual(expect.arrayContaining(['id-unique stores/system-payment.yaml', 'id-unique systems/system-payment.yaml']));
   expect(Object.keys(model.notWalked ?? {})).toEqual(['scenario-pay']);
   expect(Object.keys(model.walks ?? {})).toEqual(['scenario-check']);
+});
+
+test('`technologies/system-shop.yaml` beside `systems/system-shop.yaml`, or `features/data-payment.yaml` beside the Data: id-unique; the file no walk reads hides nothing: what needs the id is not walked, and a rule that names it is not judged', () => {
+  const rules = { 'rule-a': R('place', { data: 'data-card', at: 'system-shop', must: { 'data-payment': { status: 'unset' } } }) };
+  expect(ruling(read(two(rules)))).toEqual({ state: 'holds', looked: 1, breaks: [], debt: [] });
+  for (const [beside, id, own, kept] of [
+    ['technologies/system-shop.yaml', 'system-shop', 'systems/system-shop.yaml', ['scenario-check', 'scenario-pay']],
+    ['features/data-payment.yaml', 'data-payment', 'data/data-payment.yaml', ['scenario-pay']],
+  ] as const) {
+    const model = read({ ...two(rules), [beside]: { name: 'Held twice' } });
+    expect(errors(model), beside).toEqual(expect.arrayContaining([`id-unique ${own}`, `id-unique ${beside}`]));
+    expect(model.notWalked, beside).toEqual(Object.fromEntries(kept.map((scenario) => [scenario, [id]])));
+    expect(Object.keys(model.walks ?? {}), beside).toEqual(['scenario-check', 'scenario-pay'].filter((scenario) => !kept.some((each) => each === scenario)));
+    // What is to mend is said by the record's own file, which the walk would read.
+    for (const told of toldAs(model, 'scenario-not-walked')) expect(told, beside).toMatchObject({ fix: `Mend \`${own}\` first.`, second: { file: own, record: id } });
+    expect(toldAs(model, 'scenario-not-walked').length, beside).toBe(kept.length);
+    expect(ruling(model), beside).toEqual({ state: 'not-judged', breaks: [], debt: [], waits: { records: [id], named: true, scenarios: [] } });
+    expect(toldOf(model), beside).toEqual(['rule-not-judged']);
+  }
 });
 
 test('a file `sytems/system-x.yaml`: unknown-folder; both scenarios are walked and `rule-burn` holds; a rule of shape is not-judged, and waits for that path', () => {

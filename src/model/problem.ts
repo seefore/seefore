@@ -71,6 +71,12 @@ export function list(names: readonly string[]): string {
   return quoted.slice(0, -1).join(', ') + ' and ' + quoted[quoted.length - 1];
 }
 
+/** Quoted names as a message that may have many of them says them: the first three, and how many more there are. */
+export function some(names: readonly string[]): string {
+  const more = names.length - 3;
+  return more > 0 ? `${names.slice(0, 3).map(quote).join(', ')} and ${more} more` : list(names);
+}
+
 /** How many letters must change to make one text the other. */
 function editDistance(a: string, b: string): number {
   const row = Array.from({ length: b.length + 1 }, (_, index) => index);

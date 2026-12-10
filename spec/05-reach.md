@@ -5,7 +5,7 @@ An error in one record stops only what needs that record. Every scenario that ne
 
 - **A record has an error** when a rule of this folder of severity `error` is told at its file, or two files hold its id (`id-unique`). What a walk or a judging finds is no such error: it is told, and stops nothing. An error of a rule, a context line, a change or a review stops nothing but itself.
 - **A record needs** the records its keys name, as its type's page lists them, and what those need in turn. So a scenario needs its flows, the scenarios it enters, the connection and the Data of its trigger, and the Data its conditions name; a flow its part, its connections and its Data; a connection its ends, its hops and its Data; a part what it is in.
-- **Nothing needs a feature, a technology or a repository:** no walk and no judging reads them.
+- **Nothing needs a feature, a technology or a repository:** no walk and no judging reads them, so an error in one stops nothing. An id that such a file holds beside a record of another folder is held twice all the same, and that record has an error.
 - **A rule needs** what the keys of its kind name. `debt` is held against ids alone, and needs nothing.
 - **Nothing is read past a record that has an error,** and no walk goes through one: the check does not guess what a broken file meant.
 - **A rule of shape or of ways looks at the whole picture,** every part and every connection. Left out, one of them can hide a break, or make one. So the rule waits for each part and each connection that has an error, and for a file that lies where no record does (`unknown-folder`), which may be one.
@@ -33,7 +33,7 @@ rulings:
       of: integer                            # and of how many; a `hidden` one is not counted
 ```
 
-The last lines of the check say it: `3 of 4 scenarios walked.`; then `` Not walked: `scenario-ask`, which needs `system-maps`. ``, the first three by name; and, after the count of the rules, `Of those not judged, 2 found no break in the scenarios that were walked.` The page of a scenario that was not walked names what it waits for; the others can be followed.
+The last lines of the check say it: `3 of 4 scenarios walked.`; then `` Not walked: `scenario-ask`, which needs `system-maps`. ``, the first three by name, each with the first three records it waits for; and, after the count of the rules, `Of those not judged, 2 found no break in the scenarios that were walked.`, or `walked whole` where a walk was cut short. The page of a scenario that was not walked names what it waits for; the others can be followed.
 
 ## Rules (EARS)
 | ID | Sev | Rule | Fix |
@@ -54,6 +54,7 @@ Given the model of `02-run.md`, `rule-burn` of `types/rule.md`, and beside `scen
 | `system-payment` with a quote left open | `ERROR: yaml-strict`; `scenario-check` is walked as it was; `INFO: scenario-not-walked` at `scenario-pay`, which names `system-payment`; `notWalked: {scenario-pay: [system-payment]}` |
 | The same, and a rule of state on the card's status, which both scenarios set | `not-judged`, looked at 2; it waits for `scenario-pay`, 1 of 2 walked: "it found no break in the 1 of 2 scenarios that were walked" |
 | The same, and `rule-burn`, which only `scenario-pay` meets | `not-judged`: "it looked at nothing in the 1 of 2 scenarios that were walked"; no `rule-looks-at-nothing` |
+| The same, and a rule of state with `never` and `after` the card is active, which `scenario-check` meets; `after` the voucher is burned, which it does not meet | `not-judged`, looked at 1: "it found no break in the 1 of 2 scenarios that were walked"; `not-judged`: "it looked at nothing…" |
 | The same, and a rule of end that `scenario-check` breaks | `broken`: `scenario-check at fine` (a break that a journey shows is told all the same) |
 | The same rule with `debt: scenario-pay` | `broken`, and no `rule-debt-paid` |
 | The same fault, and a rule of shape; a rule of ways | `not-judged`, each: it waits for `system-payment` |
@@ -62,6 +63,7 @@ Given the model of `02-run.md`, `rule-burn` of `types/rule.md`, and beside `scen
 | A fault in `data-payment`, and a rule of state that names it | `not-judged`: "it needs `data-payment`, which has an error"; no walk notes it |
 | A step of `scenario-pay` that names no flow | `ERROR: scenario-steps`; `notWalked: {scenario-pay: [scenario-pay]}`, and no `scenario-not-walked`: its error says why; `scenario-check` is walked |
 | `stores/system-payment.yaml` beside `systems/system-payment.yaml` | `ERROR: id-unique`; `scenario-pay`, which needs that id, is not walked, and `scenario-check` is walked |
+| `technologies/system-shop.yaml` beside `systems/system-shop.yaml`; `features/data-payment.yaml` beside `data/data-payment.yaml` | `ERROR: id-unique`; the file that no walk reads hides nothing: each scenario that needs the id is not walked, and is told to mend the record's own file; a rule that names the id is `not-judged` |
 | A file `sytems/system-x.yaml` | `ERROR: unknown-folder`; both scenarios are walked and `rule-burn` `holds`; a rule of shape is `not-judged`, and waits for that path |
 | A fault in `feature-pay`, in a technology or in a repository | Both scenarios are walked, and every rule is judged |
 | The models of `03-enter.md`, where `refund` needs a record with an error, and `cancel`, which enters `roll-back` too, reaches only `stuck` | No `ending-unreached` for `undone` |

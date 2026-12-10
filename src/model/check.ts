@@ -3,7 +3,7 @@ import { layOver, names, partsOf, pathOf } from './change.ts';
 import { EXHAUSTED } from './course.ts';
 import { NOUN, idFits, ofModel } from './folders.ts';
 import { canonical, changeMark } from './mark.ts';
-import { START, capital, error, info, list, nearest, quote, warning } from './problem.ts';
+import { START, capital, error, info, list, nearest, quote, some, warning } from './problem.ts';
 import type { Position } from './problem.ts';
 import { VERBS } from './records.ts';
 import { label } from './shape.ts';
@@ -1191,12 +1191,6 @@ export function neededBy(records: ReadonlyMap<string, { folder: string; fields: 
   return needed;
 }
 
-/** Ids as a message names them: the first three, and how many more there are. */
-function some(ids: readonly string[]): string {
-  const more = ids.length - 3;
-  return more > 0 ? `${ids.slice(0, 3).map(quote).join(', ')} and ${more} more` : list(ids);
-}
-
 /**
  * Walks every scenario of a model, as `spec/02-run.md` says, and judges every rule of the team,
  * as `spec/types/rule*.md` say. A record's error stops only what needs that record, as
@@ -1222,10 +1216,11 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
   // A rule is judged when its own file has no error: a fault of its form, its id or its text leaves it unjudged, and was told.
   const faulty = new Set(problems.filter((problem) => problem.severity === 'error').map((problem) => problem.file));
   const own = entries.filter((entry) => entry.folder === 'rules' && entry.sound && !faulty.has(entry.file) && model.one(entry.id) !== undefined).map((entry) => entry.id);
-  // The records with an error, by id: a file whose form has a fault, one a rule of the records faults, and an id that two files hold. By force, none is held back.
-  const atFault = new Set(force ? [] : entries.filter((entry) => !APART.has(entry.folder) && (!entry.sound || faulty.has(entry.file) || model.twice(entry.id))).map((entry) => entry.id));
-  // Each record as its file writes it, by id, one whose form has a fault among them: what a record needs is read from what it names.
-  const written = new Map(entries.filter((entry) => ofModel(entry.folder)).map((entry) => [entry.id, entry]));
+  // The records with an error, by id: a file whose form has a fault, one a rule of the records faults, and an id that two files hold. An error of a feature, a technology or a repository stops nothing: no walk reads them. By force, none is held back.
+  const atFault = new Set(force ? [] : entries.filter((entry) => !APART.has(entry.folder) && !UNREAD.has(entry.folder) && (!entry.sound || faulty.has(entry.file) || model.twice(entry.id))).map((entry) => entry.id));
+  // Each record as its file writes it, by id, one whose form has a fault among them: what a record needs is read from what it names. Where two files hold an id, the one a walk reads is kept, so that a file no walk reads does not hide it.
+  const written = new Map<string, Entry>();
+  for (const entry of entries) if (ofModel(entry.folder) && (!written.has(entry.id) || (!UNREAD.has(entry.folder) && !APART.has(entry.folder)))) written.set(entry.id, entry);
   // A record as a mend names it: by its file; a file that lies where no record does is its own path.
   const fileOf = (id: string): string => written.get(id)?.file ?? id;
   /** The records with an error that a record needs, sorted: itself among them, where the error is its own. */
@@ -1361,8 +1356,8 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
         whys.push(`${sofar}, and ${some(unwalked)} ${unwalked.length === 1 ? 'was' : 'were'} not walked${also}`);
       }
       if (waits.records.length > 0) {
-        const reads = ['shape', 'way'].includes(String(entry.fields['kind'])) ? 'every part and connection' : 'every flow and connection';
-        whys.push(`it looks at ${reads}, and ${some(waits.records)} ${waits.records.length === 1 ? 'has' : 'have'} an error`);
+        const reads = ['shape', 'way'].includes(String(entry.fields['kind'])) ? 'looks at every part and connection' : 'reads every part, connection, flow and scenario';
+        whys.push(`it ${reads}, and ${some(waits.records)} ${waits.records.length === 1 ? 'has' : 'have'} an error`);
       }
       const first = [...waits.records, ...unwalked.flatMap((each) => notWalked[each] ?? [])];
       model.fault('rule-not-judged', entry, undefined, `${capital(said)} is not judged: ${whys.join('; ')}.`, first.length > 0 ? `Mend ${some([...new Set(first.map(fileOf))])} first.` : 'Mend the model first.');

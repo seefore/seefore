@@ -5,7 +5,7 @@ import type { ModelAnswer, ModelRead, Problem } from '../model/answer.ts';
 import { fileURLToPath } from 'node:url';
 import { applyChange } from '../model/apply.ts';
 import { ofModel } from '../model/folders.ts';
-import { list as named, quote } from '../model/problem.ts';
+import { quote, some } from '../model/problem.ts';
 import { guideText } from '../model/guide.ts';
 import { listLines } from '../model/list.ts';
 import { removeRecords } from '../model/remove.ts';
@@ -588,14 +588,16 @@ function rulesLine(model: ModelRead): string | undefined {
   ];
   const said = words.filter(([n]) => n > 0).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
   // A rule that waits for a scenario was judged in the others: say how many found no break there, so that "not judged" is not read as "nothing is known".
-  const partly = Object.values(model.rulings ?? {}).filter((ruling) => ruling.state === 'not-judged' && ruling.looked !== undefined && (ruling.waits?.walked ?? 0) > 0).length;
-  const sofar = partly === 0 ? '' : ` Of those not judged, ${partly} found no break in the scenarios that were walked.`;
+  const partly = Object.values(model.rulings ?? {}).filter((ruling) => ruling.state === 'not-judged' && ruling.looked !== undefined && (ruling.waits?.walked ?? 0) > 0);
+  // A walk that an error of its own cut short was walked, and is counted so: where there is one, the scenarios the rules found no break in are those walked whole.
+  const cut = partly.some((ruling) => ruling.waits?.scenarios.some((id) => model.notWalked?.[id] === undefined));
+  const sofar = partly.length === 0 ? '' : ` Of those not judged, ${partly.length} found no break in the scenarios that were walked${cut ? ' whole' : ''}.`;
   return `${states.length} ${states.length === 1 ? 'rule' : 'rules'}: ${said.join(', ')}.${sofar}`;
 }
 
 /**
  * The line that names the scenarios not walked because a record they need has an error,
- * `spec/05-reach.md`: the first three, each with the records it waits for. None where there is
+ * `spec/05-reach.md`: the first three, each with the first three records it waits for. None where there is
  * no such scenario.
  */
 function notWalkedLine(model: ModelRead): string | undefined {
@@ -603,7 +605,7 @@ function notWalkedLine(model: ModelRead): string | undefined {
   if (kept.length === 0) return undefined;
   const one = ([id, lacking]: [string, string[]]): string => {
     const others = lacking.filter((each) => each !== id);
-    return others.length === 0 ? `${quote(id)}, which has an error of its own` : `${quote(id)}, which needs ${named(others)}`;
+    return others.length === 0 ? `${quote(id)}, which has an error of its own` : `${quote(id)}, which needs ${some(others)}`;
   };
   const more = kept.length - 3;
   return `Not walked: ${kept.slice(0, 3).map(one).join('; ')}${more > 0 ? `; and ${more} more` : ''}.`;
@@ -625,9 +627,7 @@ export function heldLine(model: ModelRead): string | undefined {
   short(held.flows, 'Flows that do something');
   short(held.connections, 'Connections in use that list their data');
   if (held.facts.not.length > 0) {
-    const more = held.facts.not.length - 3;
-    const names = more > 0 ? `${held.facts.not.slice(0, 3).map(quote).join(', ')} and ${more} more` : named(held.facts.not);
-    said.push(`Facts that something asks: ${held.facts.held} of ${held.facts.of}; nothing asks ${names}`);
+    said.push(`Facts that something asks: ${held.facts.held} of ${held.facts.of}; nothing asks ${some(held.facts.not)}`);
   }
   return said.length === 0 ? undefined : `${said.join('. ')}.`;
 }

@@ -447,7 +447,7 @@ export function judge(m: Records, rules: readonly string[], noted: readonly Reco
       }
       if (kind === 'state' && r['never'] === true && r['after'] === undefined && unread.length > 0) unsaid = true;
       else if (kind === 'state' && r['never'] === true) {
-        if (r['after'] === undefined || (back.scenarios.length === 0 && noted.some((walk) => walk[id]?.met === true))) looked = Math.max(looked, 1);
+        if (r['after'] === undefined || noted.some((walk) => walk[id]?.met === true)) looked = Math.max(looked, 1);
         if (r['after'] === undefined)
           for (const [flowId, flow] of flows)
             // Each result is asked for itself: one that is not `ok` changes the fact in no store.
