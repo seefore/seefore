@@ -44,14 +44,17 @@ export type Page = {
 
 const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
-/** The port Chrome chose, once it has written it into its profile. */
+/**
+ * The port Chrome chose, once it has written it into its profile. It is waited for 30 seconds:
+ * on a slower machine, several started at once have each taken about ten.
+ */
 async function debugPort(profile: string): Promise<string> {
-  for (let tries = 0; tries < 100; tries++) {
+  for (let tries = 0; tries < 300; tries++) {
     const port = (await readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '')).split('\n')[0];
     if (port) return port;
     await pause(100);
   }
-  throw new Error('Chrome did not start.');
+  throw new Error('Chrome did not start in 30 seconds.');
 }
 
 /**

@@ -111,7 +111,7 @@ test.skipIf(SKIPPED)(
       await new Promise((done) => server.close(done));
     }
   },
-  60_000,
+  120_000,
 );
 
 /** What has the focus: its role or its tag, and its words; `[checked]` after the chosen entry of a menu. */
@@ -205,7 +205,7 @@ test.skipIf(SKIPPED)(
       await new Promise((done) => server.close(done));
     }
   },
-  30_000,
+  60_000,
 );
 
 /**
@@ -251,7 +251,7 @@ test.skipIf(SKIPPED)(
       await new Promise((done) => server.close(done));
     }
   },
-  30_000,
+  60_000,
 );
 
 /** The pages of the product the demo shows, under Pages in its sidebar. */
@@ -367,5 +367,5 @@ test.skipIf(SKIPPED)(
       await new Promise((done) => server.close(done));
     }
   },
-  60_000,
+  120_000,
 );
