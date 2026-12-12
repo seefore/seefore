@@ -1,9 +1,12 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { expect, test, vi } from 'vitest';
+import type { ModelAnswer } from '../src/model/answer.ts';
 import { readModel } from '../src/model/read.ts';
-import { findModel, readOptions, run } from '../src/server/command.ts';
+import { findModel, opener, readOptions, run } from '../src/server/command.ts';
 import { readFolder } from '../src/server/files.ts';
 import { markerText } from '../src/server/init.ts';
 import { changed, sources } from './golden.ts';
@@ -38,23 +41,27 @@ vi.mock('node:fs/promises', async (original) => reads.recording(await original<R
 vi.mock('node:fs', async (original) => reads.recording(await original<Record<string, unknown>>(), ['existsSync', 'readFileSync', 'readdirSync', 'statSync', 'lstatSync', 'accessSync', 'realpathSync', 'opendirSync']));
 
 test('the options read right', () => {
-  expect(readOptions([], '/here')).toEqual({ server: false, check: false, json: false, workdir: '/here', port: 4400, failOn: 'error' });
+  expect(readOptions([], '/here')).toEqual({ server: false, check: false, json: false, open: false, workdir: '/here', port: 4400, failOn: 'error' });
   expect(readOptions(['--server', '--workdir=models/shop', '--port=4411'], '/here')).toEqual({
     server: true,
     check: false,
     json: false,
+    open: false,
     workdir: 'models/shop',
     port: 4411,
     failOn: 'error',
   });
+  // Port 0 is any free port, and is taken as the server takes it.
+  expect(readOptions(['--server', '--port=0', '--open'], '/here')).toMatchObject({ server: true, port: 0, open: true });
   expect(readOptions(['check', '--fail-on=warning'], '/here')).toHaveProperty('failOn', 'warning');
 });
 
 test('the options read wrong', () => {
   expect(readOptions(['--x'], '/here')).toEqual({ error: 'unknown option "--x"' });
   expect(readOptions(['shop'], '/here')).toEqual({ error: 'unknown option "shop"' });
-  expect(readOptions(['--port=abc'], '/here')).toEqual({ error: 'the port must be a number from 1 to 65535, not "abc"' });
+  expect(readOptions(['--port=abc'], '/here')).toEqual({ error: 'the port must be a number from 0 to 65535, not "abc"' });
   expect(readOptions(['--port=70000'], '/here')).toHaveProperty('error');
+  expect(readOptions(['--port=-1'], '/here')).toHaveProperty('error');
   expect(readOptions(['--workdir='], '/here')).toHaveProperty('error');
   expect(readOptions(['--fail-on=info'], '/here')).toEqual({ error: '--fail-on must be error or warning, not "info"' });
 });
@@ -73,7 +80,7 @@ test('an option that takes a value takes it after a space as after =, one that t
   expect(await runIn(folder, ['check', '--json', 'architecture'])).toEqual({ code: 1, out: [], err: ['seefore: unknown option "architecture"'] });
   // The port is taken as the port: the folder is what is wrong, so no server starts.
   expect(await runIn('/here', ['--server', '--port', '4401', '--workdir', 'nowhere'])).toEqual({ code: 1, out: [], err: ['seefore: cannot read the folder "nowhere"'] });
-  expect((await runIn('/here', ['--server', '--port', 'abc'])).err).toEqual(['seefore: the port must be a number from 1 to 65535, not "abc"']);
+  expect((await runIn('/here', ['--server', '--port', 'abc'])).err).toEqual(['seefore: the port must be a number from 0 to 65535, not "abc"']);
   for (const [args, said] of [
     [['check', '--workdir'], 'give --workdir a value, as in --workdir=<dir>'],
     [['check', '--workdir', '--json'], 'give --workdir a value, as in --workdir=<dir>'],
@@ -113,7 +120,7 @@ async function runIn(cwd: string, args: string[]): Promise<{ code: number; out: 
   return { code, out, err };
 }
 
-test('every verb finds the model: the folder given, else this folder, else architecture/ in it', async () => {
+test('every verb finds the model: the folder given, else this folder, else architecture/ in it, else the nearest above that has either', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'seefore-find-'));
   expect(findModel(folder)).toBe(folder);
   const architecture = join(folder, 'architecture');
@@ -121,6 +128,25 @@ test('every verb finds the model: the folder given, else this folder, else archi
   expect(findModel(folder)).toBe(architecture);
   expect(findModel(folder, 'elsewhere')).toBe('elsewhere');
   expect(findModel(architecture)).toBe(architecture);
+  // From a folder below the top, and from a folder of the model itself: the nearest above. The folder given is still taken as given.
+  await mkdir(join(folder, 'src/deep'), { recursive: true });
+  await mkdir(join(architecture, 'systems'));
+  expect(findModel(join(folder, 'src/deep'))).toBe(architecture);
+  expect(findModel(join(architecture, 'systems'))).toBe(architecture);
+  expect(findModel(join(folder, 'src/deep'), '.')).toBe('.');
+  expect(await runIn(join(folder, 'src/deep'), ['check'])).toEqual({ code: 0, out: ['0 records read. No problem.'], err: [] });
+  expect(await runIn(join(architecture, 'systems'), ['list'])).toEqual({ code: 0, out: ['No records yet.'], err: [] });
+  // A model nearer by wins over one further up.
+  await mkdir(join(folder, 'src/architecture'));
+  await writeFile(join(folder, 'src/architecture/seefore.yaml'), 'format: 2\nname: Inner\n');
+  expect(findModel(join(folder, 'src/deep'))).toBe(join(folder, 'src/architecture'));
+  await rm(join(folder, 'src/architecture'), { recursive: true });
+  // It looks no further up than the top of a repository: a model above that is another's.
+  await mkdir(join(folder, 'src/.git'));
+  expect(findModel(join(folder, 'src/deep'))).toBe(join(folder, 'src/deep'));
+  expect(await runIn(join(folder, 'src/deep'), ['check'])).toEqual({ code: 1, out: [], err: [`seefore: "${join(folder, 'src/deep')}" is not a model: it has no seefore.yaml`] });
+  await rm(join(folder, 'src'), { recursive: true });
+  await rm(join(architecture, 'systems'), { recursive: true });
   expect(readOptions(['check'], folder)).toHaveProperty('workdir', architecture);
   expect(await runIn(folder, ['check'])).toEqual({ code: 0, out: ['0 records read. No problem.'], err: [] });
   expect(await runIn(folder, ['check', '--json'])).toEqual({ code: 0, out: [JSON.stringify({ folder: 'architecture', name: 'Shop', records: 0, errors: 0, warnings: 0, infos: 0, problems: [], review: 0, walks: {}, rulings: {}, held: { endings: { held: 0, of: 0 }, flows: { held: 0, of: 0 }, connections: { held: 0, of: 0 }, facts: { held: 0, of: 0, not: [] } } })], err: [] });
@@ -239,10 +265,146 @@ test('--help says the verbs, a line each, and the options of one', async () => {
   const guide = await runIn('/here', ['guide', '--help']);
   expect(guide.out[0]).toBe('seefore guide [<topic> | recipes | <recipe>]');
   expect(guide.out.filter((line) => line.startsWith('  ')).map((line) => line.trim().split(' ')[0])).toEqual(['<topic>', 'recipes', '<recipe>']);
-  expect((await runIn('/here', ['--server', '--help'])).out[0]).toBe('seefore --server [--workdir=<dir>] [--port=<n>]');
+  const server = await runIn('/here', ['--server', '--help']);
+  expect(server.out[0]).toBe('seefore --server [--workdir=<dir>] [--port=<n>] [--open]');
+  expect(server.out.filter((line) => line.startsWith('  ')).map((line) => line.trim().split(' ')[0])).toEqual(['--workdir=<dir>', '--port=<n>', '--open']);
+  expect(server.out.find((line) => line.trim().startsWith('--workdir'))).toMatch(/Else the current folder when it holds seefore\.yaml, else architecture\/ in it, else the nearest folder above that has either, up to the top of the repository$/);
+  expect(server.out.find((line) => line.trim().startsWith('--port'))).toMatch(/4400 when left out, and with 0 any that is free$/);
+  expect(server.out.find((line) => line.trim().startsWith('--open'))).toMatch(/Opens the page in a browser once it is served: the browser of this machine, or the program BROWSER names$/);
+  const list = await runIn('/here', ['list', '--help']);
+  expect(list.out[0]).toBe('seefore list [<folder>...] [--near=<id>] [--change=<id>] [--json] [--workdir=<dir>]');
+  expect(list.out.find((line) => line.trim().startsWith('--json'))).toMatch(/One line of JSON in place of the lines: the same records, each whole, with its kind, its id, its file and what it holds; and the files not listed for an error$/);
   expect((await runIn('/here', ['init', '--help'])).out[0]).toBe('seefore init [<dir>] --name=<name>');
   expect(await runIn('/here', ['draw', '--help'])).toEqual({ code: 1, out: [], err: ['seefore: there is no verb "draw"; see seefore --help'] });
 });
+
+test('list --json gives one line of JSON: the records listed, each whole with what it holds, so that many are read at once', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'seefore-list-json-'));
+  const lay = async (path: string, text: string) => {
+    await mkdir(join(folder, path, '..'), { recursive: true });
+    await writeFile(join(folder, path), text);
+  };
+  await lay('seefore.yaml', 'format: 2\nname: Shop\n');
+  await lay('systems/system-shop.yaml', 'name: Shop\n');
+  await lay('apps/app-api.yaml', 'name: API\nin: system-shop\nkind: service\n');
+  await lay('data/data-order.yaml', 'name: Order\nstates:\n  status: [placed, paid]\n');
+  await lay('flows/flow-pay.yaml', 'name: Pay\nat: app-api\noutcomes:\n  ok: {name: Paid, set: {data-order: {status: paid}}}\n  declined: {name: Declined}\n');
+  const json = async (...args: string[]): Promise<Record<string, unknown>> => {
+    const said = await runIn(folder, ['list', '--json', ...args]);
+    expect(said.code).toBe(0);
+    expect(said.err).toEqual([]);
+    expect(said.out.length).toBe(1);
+    return JSON.parse(said.out[0] as string) as Record<string, unknown>;
+  };
+  const system = { kind: 'systems', id: 'system-shop', file: 'systems/system-shop.yaml', fields: { name: 'Shop' } };
+  const app = { kind: 'apps', id: 'app-api', file: 'apps/app-api.yaml', fields: { name: 'API', in: 'system-shop', kind: 'service' } };
+  const order = { kind: 'data', id: 'data-order', file: 'data/data-order.yaml', fields: { name: 'Order', states: { status: ['placed', 'paid'] } } };
+  const pay = { kind: 'flows', id: 'flow-pay', file: 'flows/flow-pay.yaml', fields: { name: 'Pay', at: 'app-api', outcomes: { ok: { name: 'Paid', set: { 'data-order': { status: 'paid' } } }, declined: { name: 'Declined' } } } };
+  // The records in the order of the lines, each whole: the states of a thing and the results of a flow are there, and no file is opened for them.
+  expect(await json()).toEqual({ folder: folder.split(sep).at(-1), name: 'Shop', records: [system, app, order, pay], notListed: [] });
+  expect((await runIn(folder, ['list'])).out.map((line) => line.split('  ')[0])).toEqual(['systems/system-shop', 'apps/app-api', 'data/data-order', 'flows/flow-pay']);
+  // Some folders alone, as the lines.
+  expect(await json('data', 'flows')).toMatchObject({ records: [order, pay] });
+  // Near a record: the record, each it names and each that names it.
+  expect(await json('--near=app-api')).toMatchObject({ record: app, names: [system], namedBy: [pay] });
+  expect(await json('--near=app-api')).not.toHaveProperty('records');
+  // The model as a change would make it: each record the change touches says what it does to it.
+  await lay('changes/change-ledger.yaml', 'name: A ledger\nprompt: Keep a ledger.\nadd:\n  stores/store-ledger: {name: Ledger, in: system-shop, kind: database}\nupdate:\n  apps/app-api: {name: The API}\nremove:\n  - data/data-order\n');
+  const laid = (await json('--change=change-ledger')) as { records: { id: string; change?: string; fields: Record<string, unknown> }[] };
+  expect(laid.records.map((record) => [record.id, record.change])).toEqual([['system-shop', undefined], ['app-api', 'update'], ['store-ledger', 'add'], ['data-order', 'remove'], ['flow-pay', undefined]]);
+  expect(laid.records.find((record) => record.id === 'app-api')?.fields['name']).toBe('The API');
+  expect(laid).not.toHaveProperty('notListed');
+  // The changes: each whole, and while it is not decided, who is next on it and its mark, as its line says them.
+  const changes = (await json('changes')) as { changes: { id: string; next?: string; mark?: string; fields: Record<string, unknown> }[] };
+  const line = (await runIn(folder, ['list', 'changes'])).out[0]?.split('  ') ?? [];
+  expect(changes.changes.map((change) => [`changes/${change.id}`, change.fields['name'], change.next, change.mark])).toEqual([line]);
+  expect(changes.changes[0]?.fields['add']).toEqual({ 'stores/store-ledger': { name: 'Ledger', in: 'system-shop', kind: 'database' } });
+  // A file with an error is no record: the JSON names it, as the last line of the lines does.
+  await lay('stores/store-broken.yaml', 'name: "Left open\n');
+  expect(await json()).toMatchObject({ records: [system, app, order, pay], notListed: ['stores/store-broken.yaml'] });
+  expect((await runIn(folder, ['list'])).out.at(-1)).toBe('Not listed, since it has an error: stores/store-broken.yaml. `seefore check` says what.');
+  // What is wrong is said as without --json: one line, and 1.
+  expect(await runIn(folder, ['list', '--json', 'aps'])).toEqual({ code: 1, out: [], err: [(await runIn(folder, ['list', 'aps'])).err[0] as string] });
+  expect((await runIn(folder, ['list', '--json', '--near=app-apy'])).err).toEqual(['seefore: No record has the id `app-apy`. The nearest id is `app-api`.']);
+  // An empty model gives no records, where the lines say "No records yet."
+  const empty = await mkdtemp(join(tmpdir(), 'seefore-list-empty-'));
+  await writeFile(join(empty, 'seefore.yaml'), 'format: 2\nname: Shop\n');
+  expect(JSON.parse((await runIn(empty, ['list', '--json'])).out[0] as string)).toEqual({ folder: empty.split(sep).at(-1), name: 'Shop', records: [], notListed: [] });
+  await rm(folder, { recursive: true, force: true });
+  await rm(empty, { recursive: true, force: true });
+});
+
+test('a mistyped topic of guide gets the nearest one named, a recipe among them, as the other verbs do for an id', async () => {
+  expect((await runIn('/here', ['guide', 'scenarois'])).err[0]).toMatch(/^seefore: There is no topic `scenarois`\. The nearest is `scenarios`\. The topics are the folders /);
+  expect((await runIn('/here', ['guide', 'a-lost-repl'])).err[0]).toMatch(/^seefore: There is no topic `a-lost-repl`\. The nearest is `a-lost-reply`\. /);
+  expect((await runIn('/here', ['guide', 'zzzzzz'])).err[0]).toMatch(/^seefore: There is no topic `zzzzzz`\. The topics are the folders /);
+});
+
+test('the program that opens the page: the one BROWSER names, else the one of the system', () => {
+  const address = 'http://127.0.0.1:4400';
+  expect(opener(address, 'darwin')).toEqual(['open', address]);
+  expect(opener(address, 'linux')).toEqual(['xdg-open', address]);
+  expect(opener(address, 'win32')).toEqual(['cmd', '/c', 'start', '""', address]);
+  expect(opener(address, 'darwin', '/usr/bin/firefox')).toEqual(['/usr/bin/firefox', address]);
+  expect(opener(address, 'linux', '')).toEqual(['xdg-open', address]);
+});
+
+test('--open goes with --server alone', async () => {
+  expect(await runIn('/here', ['check', '--open'])).toEqual({ code: 1, out: [], err: ['seefore: --open goes with "--server"'] });
+  expect(await runIn('/here', ['list', '--open'])).toEqual({ code: 1, out: [], err: ['seefore: unknown option "--open"'] });
+});
+
+test('the server with port 0 takes a free port and says which; with --open it gives the address to the program that opens a browser, and goes on where there is none', async () => {
+  const root = (path: string): string => fileURLToPath(new URL(`../${path}`, import.meta.url));
+  expect(await readFile(root('dist/ui/index.html'), 'utf8').catch(() => ''), 'the page is built: run "npm run build" first').not.toBe('');
+  const folder = await mkdtemp(join(tmpdir(), 'seefore-open-'));
+  await writeFile(join(folder, 'seefore.yaml'), 'format: 2\nname: Shop\n');
+  // In place of a browser: a program that writes down what it is given.
+  const opened = join(folder, 'opened');
+  const browser = join(folder, 'browser');
+  await writeFile(browser, `#!/bin/sh\necho "$1" > "${opened}"\n`);
+  await chmod(browser, 0o755);
+  /** Starts the command, waits for the line that says its address, gives `then` the address and what the command wrote as an error, and stops it. */
+  const served = async (BROWSER: string, then: (address: string, err: () => string) => Promise<void>): Promise<void> => {
+    const child = spawn(process.execPath, [root('bin/seefore.js'), '--server', '--port=0', '--open'], { cwd: folder, env: { ...process.env, BROWSER } });
+    let out = '';
+    let err = '';
+    child.stderr.on('data', (chunk) => (err += String(chunk)));
+    try {
+      const address = await new Promise<string>((done, fail) => {
+        child.stdout.on('data', (chunk) => {
+          out += String(chunk);
+          const found = /^seefore: (http:\/\/127\.0\.0\.1:\d+)$/m.exec(out);
+          if (found) done(found[1] as string);
+        });
+        child.once('exit', () => fail(new Error(`the command ended before it said its address: ${out}${err}`)));
+      });
+      await then(address, () => err);
+    } finally {
+      child.kill();
+    }
+  };
+  const until = async (holds: () => Promise<boolean>): Promise<boolean> => {
+    for (let tries = 0; tries < 100; tries++) {
+      if (await holds()) return true;
+      await new Promise((done) => setTimeout(done, 50));
+    }
+    return false;
+  };
+  await served(browser, async (address) => {
+    // A free port, not 0, and the model is served there.
+    expect(address).not.toBe('http://127.0.0.1:0');
+    expect(((await (await fetch(`${address}/api/model`)).json()) as ModelAnswer).name).toBe('Shop');
+    // The program was given that address, and nothing else.
+    expect(await until(async () => (await readFile(opened, 'utf8').catch(() => '')) === `${address}\n`)).toBe(true);
+  });
+  // No such program: one line says so, with the address to open, and the server goes on.
+  await served(join(folder, 'no-browser'), async (address, err) => {
+    expect(await until(async () => err() === `seefore: cannot open a browser with "${join(folder, 'no-browser')}"; open ${address} yourself\n`)).toBe(true);
+    expect((await fetch(`${address}/api/model`)).status).toBe(200);
+  });
+  await rm(folder, { recursive: true, force: true });
+}, 30_000);
 
 test('--version prints the version of package.json and ends with 0', async () => {
   const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };

@@ -1,13 +1,15 @@
+import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import type { AddressInfo } from 'node:net';
+import { dirname, join, resolve } from 'node:path';
 import type { ModelAnswer, ModelRead, Problem } from '../model/answer.ts';
 import { fileURLToPath } from 'node:url';
 import { applyChange } from '../model/apply.ts';
 import { ofModel } from '../model/folders.ts';
 import { quote, some } from '../model/problem.ts';
 import { guideText } from '../model/guide.ts';
-import { listLines } from '../model/list.ts';
+import { listLines, listed } from '../model/list.ts';
 import { removeRecords } from '../model/remove.ts';
 import { readRenames, renameRecords } from '../model/rename.ts';
 import type { Rename, RenameAccount } from '../model/rename.ts';
@@ -16,7 +18,7 @@ import { HOST, startServer } from './server.ts';
 import { ARCHITECTURE, init } from './init.ts';
 
 /** What the command was asked to do. */
-export type Options = { server: boolean; check: boolean; json: boolean; workdir: string; port: number; failOn: 'error' | 'warning' };
+export type Options = { server: boolean; check: boolean; json: boolean; open: boolean; workdir: string; port: number; failOn: 'error' | 'warning' };
 
 /** Where the command writes its lines. */
 export type Io = { out: (line: string) => void; err: (line: string) => void };
@@ -39,20 +41,37 @@ const RENAME_USAGE = 'run it as "seefore rename <old> <new> [--workdir=<dir>] [-
 /**
  * The model's folder, for every verb that reads one: the folder given with `--workdir`; else the
  * current folder when it holds seefore.yaml; else `architecture/` in it when that holds one; else
- * the current folder, which the verb then says is not a model.
+ * the same asked of the folder above, and of each above that, so that the model is found from a
+ * folder below the repository's top, and from one of its own; else the current folder, which the
+ * verb then says is not a model. It looks no further up than the top of a repository, the folder
+ * that holds `.git`: a model above that is another's, and would be taken without a word.
  */
 export function findModel(cwd: string, workdir?: string): string {
   if (workdir !== undefined) return workdir;
-  if (existsSync(join(cwd, 'seefore.yaml'))) return cwd;
-  const architecture = join(cwd, ARCHITECTURE);
-  if (existsSync(join(architecture, 'seefore.yaml'))) return architecture;
-  return cwd;
+  for (let folder = cwd; ; folder = dirname(folder)) {
+    if (existsSync(join(folder, 'seefore.yaml'))) return folder;
+    const architecture = join(folder, ARCHITECTURE);
+    if (existsSync(join(architecture, 'seefore.yaml'))) return architecture;
+    if (existsSync(join(folder, '.git')) || dirname(folder) === folder) return cwd;
+  }
+}
+
+/**
+ * The program that opens an address in a browser, and what it is given: the one `BROWSER` names,
+ * where it names one; else the one each system has for it.
+ */
+export function opener(address: string, platform: string, browser?: string): [string, ...string[]] {
+  if (browser !== undefined && browser !== '') return [browser, address];
+  if (platform === 'darwin') return ['open', address];
+  // `start` takes its first quoted word for a title: an empty one is given, so that the address is not taken for it.
+  if (platform === 'win32') return ['cmd', '/c', 'start', '""', address];
+  return ['xdg-open', address];
 }
 
 /** A verb as `--help` says it: how it is called, what it does, and its options with a few words each. */
 type Verb = { verb: string; call: string; what: string; options: readonly (readonly [string, string])[] };
 
-const WORKDIR = ['--workdir=<dir>', 'The model\'s folder. Else the current folder when it holds seefore.yaml, else architecture/ in it'] as const;
+const WORKDIR = ['--workdir=<dir>', 'The model\'s folder. Else the current folder when it holds seefore.yaml, else architecture/ in it, else the nearest folder above that has either, up to the top of the repository'] as const;
 
 const VERBS: readonly Verb[] = [
   {
@@ -76,13 +95,14 @@ const VERBS: readonly Verb[] = [
   },
   {
     verb: 'list',
-    call: 'seefore list [<folder>...] [--near=<id>] [--change=<id>] [--workdir=<dir>]',
+    call: 'seefore list [<folder>...] [--near=<id>] [--change=<id>] [--json] [--workdir=<dir>]',
     what: 'One line a record: its path, its name, what it is in or its two ends, and its kind',
     options: [
       ['<folder>...', 'The records of those folders alone'],
       ['changes', "One line a change: its path, its name, who is next and its mark, for a review's `read`"],
       ['--near=<id>', 'The record, each record it names and each that names it'],
       ['--change=<id>', 'The model as it would be with the change: + adds, ~ updates, - removes'],
+      ['--json', 'One line of JSON in place of the lines: the same records, each whole, with its kind, its id, its file and what it holds; and the files not listed for an error'],
       WORKDIR,
     ],
   },
@@ -129,9 +149,13 @@ const VERBS: readonly Verb[] = [
   },
   {
     verb: '--server',
-    call: 'seefore --server [--workdir=<dir>] [--port=<n>]',
+    call: 'seefore --server [--workdir=<dir>] [--port=<n>] [--open]',
     what: 'Shows the model as a page on this machine',
-    options: [WORKDIR, ['--port=<n>', `The port it listens on; ${PORT} when left out`]],
+    options: [
+      WORKDIR,
+      ['--port=<n>', `The port it listens on; ${PORT} when left out, and with 0 any that is free`],
+      ['--open', 'Opens the page in a browser once it is served: the browser of this machine, or the program BROWSER names'],
+    ],
   },
 ];
 
@@ -219,7 +243,7 @@ export function readRenameOptions(args: readonly string[], cwd: string): RenameO
 
 /** Reads the options, or says what is wrong with them. `cwd` is the folder without `--workdir`. */
 export function readOptions(args: readonly string[], cwd: string): Options | { error: string } {
-  const options: Options = { server: false, check: false, json: false, workdir: cwd, port: PORT, failOn: 'error' };
+  const options: Options = { server: false, check: false, json: false, open: false, workdir: cwd, port: PORT, failOn: 'error' };
   let workdir: string | undefined;
   for (const arg of args) {
     if (arg === '--server') {
@@ -228,14 +252,17 @@ export function readOptions(args: readonly string[], cwd: string): Options | { e
       options.check = true;
     } else if (arg === '--json') {
       options.json = true;
+    } else if (arg === '--open') {
+      options.open = true;
     } else if (arg.startsWith('--workdir=')) {
       workdir = arg.slice('--workdir='.length);
       if (workdir === '') return { error: 'give a folder, as in --workdir=<dir>' };
     } else if (arg.startsWith('--port=')) {
       const text = arg.slice('--port='.length);
       const port = Number(text);
-      if (!/^[0-9]+$/.test(text) || port < 1 || port > 65535) {
-        return { error: `the port must be a number from 1 to 65535, not "${text}"` };
+      // 0 is any free port: the line that says the address says which was taken.
+      if (!/^[0-9]+$/.test(text) || port > 65535) {
+        return { error: `the port must be a number from 0 to 65535, not "${text}"` };
       }
       options.port = port;
     } else if (arg.startsWith('--fail-on=')) {
@@ -279,6 +306,7 @@ export async function run(given: readonly string[], cwd: string, io: Io): Promis
   if (options.server === options.check) return fail(USAGE);
   if (options.json && !options.check) return fail('--json goes with "check"');
   if (options.failOn !== 'error' && !options.check) return fail('--fail-on goes with "check"');
+  if (options.open && !options.server) return fail('--open goes with "--server"');
 
   let model: ModelAnswer;
   try {
@@ -290,8 +318,11 @@ export async function run(given: readonly string[], cwd: string, io: Io): Promis
   if (options.check) return check(model, options.json, options.failOn, io);
   if (!existsSync(join(PAGE, 'index.html'))) return fail('the page is not built; run "npm run build"');
 
+  let address: string;
   try {
-    await startServer(options.workdir, PAGE, options.port);
+    // With port 0 the system gives a free one: the address says the port that was taken.
+    const server = await startServer(options.workdir, PAGE, options.port);
+    address = `http://${HOST}:${(server.address() as AddressInfo).port}`;
   } catch (cause) {
     const code = cause instanceof Error && 'code' in cause ? cause.code : undefined;
     if (code === 'EADDRINUSE') return fail(`port ${options.port} is taken`);
@@ -300,8 +331,21 @@ export async function run(given: readonly string[], cwd: string, io: Io): Promis
   io.out(`seefore: ${model.records.length} ${model.records.length === 1 ? 'record' : 'records'} read from ${options.workdir}`);
   const count = model.problems.length;
   if (count > 0) io.out(`seefore: ${count} ${count === 1 ? 'problem' : 'problems'}; run "seefore check" to list them`);
-  io.out(`seefore: http://${HOST}:${options.port}`);
+  io.out(`seefore: ${address}`);
+  if (options.open) open(address, io);
   return 0;
+}
+
+/**
+ * Opens an address in a browser, and leaves the browser to itself: it is not waited for, and goes
+ * on when the command is stopped. Where the program that opens it is not there, one line says so,
+ * and the server goes on.
+ */
+function open(address: string, io: Io): void {
+  const [program, ...args] = opener(address, process.platform, process.env['BROWSER']);
+  const child = spawn(program, args, { stdio: 'ignore', detached: true });
+  child.on('error', () => io.err(`seefore: cannot open a browser with "${program}"; open ${address} yourself`));
+  child.unref();
 }
 
 /**
@@ -328,7 +372,7 @@ function guide(args: readonly string[], io: Io, fail: (message: string) => numbe
     for (const line of readFileSync(join(RECIPES, `${rest[0]}.md`), 'utf8').replace(/\n$/, '').split('\n')) io.out(line);
     return 0;
   }
-  const said = guideText(rest[0]);
+  const said = guideText(rest[0], recipes);
   if ('error' in said) return fail(said.error);
   for (const line of said.text.replace(/\n$/, '').split('\n')) io.out(line);
   return 0;
@@ -342,8 +386,10 @@ async function list(args: readonly string[], cwd: string, io: Io, fail: (message
   const asked: { folders: string[]; near?: string; change?: string } = { folders: [] };
   let workdir: string | undefined;
   let verb = false;
+  let json = false;
   for (const arg of args) {
     if (arg === 'list' && !verb) verb = true;
+    else if (arg === '--json') json = true;
     else if (arg.startsWith('--near=')) asked.near = arg.slice('--near='.length);
     else if (arg.startsWith('--change=')) asked.change = arg.slice('--change='.length);
     else if (arg.startsWith('--workdir=')) workdir = arg.slice('--workdir='.length);
@@ -361,15 +407,22 @@ async function list(args: readonly string[], cwd: string, io: Io, fail: (message
   }
   if (!existsSync(join(folder, 'seefore.yaml'))) return fail(`"${folder}" is not a model: it has no seefore.yaml`);
   const { folders, ...rest } = asked;
-  const said = listLines(model, { ...rest, ...(folders.length > 0 ? { folders } : {}) });
+  const wanted = { ...rest, ...(folders.length > 0 ? { folders } : {}) };
+  // A file with an error is no record, so nothing lists it: say which, or a reader takes the list for whole. With no folder named, a change and a review are not listed, so their files are not said either.
+  const among = (file: string) => (folders.length === 0 ? ofModel(file.split('/')[0] as string) : folders.some((each) => file.startsWith(`${each}/`)));
+  const left = [...new Set(model.problems.filter((problem) => problem.severity === 'error' && problem.file.includes('/') && among(problem.file) && !model.records.some((record) => record.file === problem.file)).map((problem) => problem.file))];
+  const laid = asked.change !== undefined || (folders.length === 1 && folders[0] === 'changes');
+  if (json) {
+    const whole = listed(model, wanted);
+    if ('error' in whole) return fail(whole.error);
+    io.out(JSON.stringify({ folder: model.folder, name: model.name, ...whole, ...(laid ? {} : { notListed: left }) }));
+    return 0;
+  }
+  const said = listLines(model, wanted);
   if ('error' in said) return fail(said.error);
   // A model with nothing to list says so: a skill must tell an empty model from one that is not there.
   if (said.lines.length === 0) io.out(folders.length === 1 && folders[0] === 'changes' ? 'No changes yet.' : 'No records yet.');
   for (const line of said.lines) io.out(line);
-  // A file with an error is no record, so no line lists it: say which, or a reader takes the list for whole. With no folder named, a change and a review are not listed, so their files are not said either.
-  const listed = (file: string) => (folders.length === 0 ? ofModel(file.split('/')[0] as string) : folders.some((each) => file.startsWith(`${each}/`)));
-  const left = [...new Set(model.problems.filter((problem) => problem.severity === 'error' && problem.file.includes('/') && listed(problem.file) && !model.records.some((record) => record.file === problem.file)).map((problem) => problem.file))];
-  const laid = asked.change !== undefined || (folders.length === 1 && folders[0] === 'changes');
   if (left.length > 0 && !laid) io.out(`Not listed, since ${left.length === 1 ? 'it has' : 'they have'} an error: ${left.join(', ')}. \`seefore check\` says what.`);
   return 0;
 }

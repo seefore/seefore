@@ -23,6 +23,9 @@ test('`format: 1`: marker-format, the earlier format', () => {
   const problems = read(SHOP, 'format: 1\nname: Shop\n').problems;
   expect(problems.map((problem) => problem.rule)).toEqual(['marker-format']);
   expect(problems[0]?.fix).toContain('the earlier format');
+  // The format a model moves to is said by what its marker says, `format: 2`, and by no other name: "v1" beside "2" read as two things.
+  expect(problems[0]?.fix).toBe('Set `format: 2` and `name` of one line. A model that says `format: 1` is of the earlier format, and its records are written otherwise: write them anew for the format that says `format: 2`. To change the number alone does not move it.');
+  expect(problems[0]?.fix).not.toMatch(/v1/);
 });
 
 test('a marker of format 1, or one that does not read, beside records of that format: marker-format alone, and no record is read', () => {

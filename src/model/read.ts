@@ -80,7 +80,7 @@ function readAll(files: readonly SourceFile[]): { model: ModelRead; compared: ()
   const named = typeof name === 'string' && name.trim() !== '' ? { name } : {};
   if (marked.problems.some((problem) => problem.rule === 'marker-format')) {
     const format: unknown = markerYaml.map?.get('format');
-    const earlier = format === 1 ? ' A model that says `format: 1` is of the earlier format: move it to the v1 format, do not renumber it.' : '';
+    const earlier = format === 1 ? ' A model that says `format: 1` is of the earlier format, and its records are written otherwise: write them anew for the format that says `format: 2`. To change the number alone does not move it.' : '';
     const problems = marked.problems.map((problem) => (problem.rule === 'marker-format' ? { ...problem, fix: `Set \`format: 2\` and \`name\` of one line.${earlier}` } : problem));
     return { model: { ...named, records: [], problems }, compared: () => [] };
   }

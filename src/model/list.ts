@@ -14,6 +14,25 @@ import { namesOf } from './references.ts';
 /** What is asked of `list`: some folders alone; one record and what it names and is named by; the model as a change would make it. */
 export type ListAsked = { folders?: readonly string[]; near?: string; change?: string };
 
+/** What a change laid over the model does to a record. */
+type Mark = 'add' | 'update' | 'remove';
+
+/** A record as `list --json` gives it: whole, as the check read it; and where a change is laid over the model, what the change does to it. */
+export type ListedRecord = ModelRecord & { change?: Mark };
+
+/** A change as `list changes --json` gives it: whole; and while it is not decided, who is next on it and its mark. */
+export type ListedChange = ModelRecord & { next?: string; mark?: string };
+
+/**
+ * What `seefore list --json` gives, beside the folder and the name of the model: the records
+ * listed; or with `near`, the one record, each it names and each that names it; or with `changes`,
+ * the changes.
+ */
+export type Listed = { records: ListedRecord[] } | { record: ListedRecord; names: ListedRecord[]; namedBy: ListedRecord[] } | { changes: ListedChange[] };
+
+/** What was asked for, found in the model: the records in their order, with the marks of a change laid over them; one record and what is near it; or the changes. */
+type Found = { changes: ModelRecord[] } | { records: ModelRecord[]; marks: Map<string, Mark>; near?: { record: ModelRecord; names: ModelRecord[]; namedBy: ModelRecord[] } };
+
 /** The folders of the records of the model, in their order: every folder but `changes` and `reviews`. */
 const FOLDERS: readonly string[] = FOLDER_NAMES.filter(ofModel);
 
@@ -87,27 +106,30 @@ function nextOn(review: ModelRecord | undefined): string {
  * One line a change: its path, its name, who is next, and its mark, which a review writes into
  * `read`; or, once it is decided, `applied` or `rejected`, since its reading is over.
  */
-function changeLines(records: readonly ModelRecord[]): string[] {
+function changeLine(change: ListedChange): string {
+  const status = text(change.fields.status);
+  return [`changes/${change.id}`, text(change.fields.name) ?? change.id, ...(status !== undefined ? [status] : [change.next ?? '', change.mark ?? ''])].join('  ');
+}
+
+/** The changes, by id, each with who is next on it and its mark while it is not decided. */
+function changesOf(records: readonly ModelRecord[]): ListedChange[] {
   const changes = records.filter((record) => record.kind === 'changes').sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const review = (change: ModelRecord) => records.find((record) => record.kind === 'reviews' && record.id === `review-${change.id.slice('change-'.length)}`);
-  return changes.map((change) => {
-    const status = text(change.fields.status);
-    return [`changes/${change.id}`, text(change.fields.name) ?? change.id, ...(status !== undefined ? [status] : [nextOn(review(change)), changeMark(change.fields)])].join('  ');
-  });
+  return changes.map((change) => (text(change.fields.status) !== undefined ? change : { ...change, next: nextOn(review(change)), mark: changeMark(change.fields) }));
 }
 
 /**
- * What `seefore list` prints: its lines, or the one line of an error. `folders` keeps the records
- * of those folders, and `changes` alone lists the changes; `near` gives one record, then under
- * `names:` each record it names and under `named by:` each that names it; `change` lists the model
- * as that change would make it, each line marked `+`, `~` or `-` for a record it adds, updates or
- * removes, and is an error for a decided change or one the check could not lay.
+ * What is asked of `list`, found in the model, or the one line of an error. `folders` keeps the
+ * records of those folders, and `changes` alone gives the changes; `near` gives one record, each
+ * record it names and each that names it; `change` gives the model as that change would make it,
+ * each record it adds, updates or removes marked, and is an error for a decided change or one the
+ * check could not lay.
  */
-export function listLines(model: ModelRead, asked: ListAsked): { lines: string[] } | { error: string } {
+function find(model: ModelRead, asked: ListAsked): Found | { error: string } {
   const folders = asked.folders ?? [];
   if (folders.length === 1 && folders[0] === 'changes') {
     if (asked.near !== undefined || asked.change !== undefined) return { error: 'The changes are listed alone, with no record near and no change laid over the model.' };
-    return { lines: changeLines(model.records) };
+    return { changes: changesOf(model.records) };
   }
   for (const folder of folders) {
     if (folder === 'changes' || folder === 'reviews') return { error: `${quote(folder)} holds no records of the model. The changes are listed alone: \`changes\` gives each, with who is next.` };
@@ -120,7 +142,7 @@ export function listLines(model: ModelRead, asked: ListAsked): { lines: string[]
   // The records to list: those of today, or those the change would leave, with each it removes still there.
   const today = model.records.filter((record) => ofModel(record.kind));
   let shown = today;
-  const marks = new Map<string, 'add' | 'update' | 'remove'>();
+  const marks = new Map<string, Mark>();
   if (asked.change !== undefined) {
     const changes = model.records.filter((record) => record.kind === 'changes');
     const change = changes.find((record) => record.id === asked.change);
@@ -140,14 +162,9 @@ export function listLines(model: ModelRead, asked: ListAsked): { lines: string[]
     shown = [...today.filter((record) => touched(record) !== 'update'), ...laid.records.filter((record) => touched(record) !== undefined)];
   }
   shown = [...shown].sort(byPlace);
-  const marked = (record: ModelRecord): string => {
-    if (asked.change === undefined) return recordLine(record);
-    const verb = marks.get(`${record.kind}/${record.id}`);
-    return `${verb === 'add' ? '+' : verb === 'update' ? '~' : verb === 'remove' ? '-' : ' '} ${recordLine(record)}`;
-  };
   const kept = (record: ModelRecord): boolean => folders.length === 0 || folders.includes(record.kind);
 
-  if (asked.near === undefined) return { lines: shown.filter(kept).map(marked) };
+  if (asked.near === undefined) return { records: shown.filter(kept), marks };
 
   // One record, by its id or by its path, and what is near it.
   const near = asked.near;
@@ -160,8 +177,44 @@ export function listLines(model: ModelRead, asked: ListAsked): { lines: string[]
   const names = namesOf(record.kind, record.fields);
   const itNames = shown.filter((each) => each !== record && names.has(each.id) && kept(each));
   const namesIt = shown.filter((each) => each !== record && namesOf(each.kind, each.fields).has(record.id) && kept(each));
-  const lines = [marked(record)];
-  if (itNames.length > 0) lines.push('names:', ...itNames.map((each) => `  ${marked(each)}`));
-  if (namesIt.length > 0) lines.push('named by:', ...namesIt.map((each) => `  ${marked(each)}`));
+  return { records: [], marks, near: { record, names: itNames, namedBy: namesIt } };
+}
+
+/**
+ * What `seefore list` prints: its lines, or the one line of an error. A line a record; with
+ * `near`, the record, then under `names:` each record it names and under `named by:` each that
+ * names it; with `change`, each line marked `+`, `~` or `-` for a record the change adds, updates
+ * or removes; with `changes`, a line a change.
+ */
+export function listLines(model: ModelRead, asked: ListAsked): { lines: string[] } | { error: string } {
+  const found = find(model, asked);
+  if ('error' in found) return found;
+  if ('changes' in found) return { lines: found.changes.map(changeLine) };
+  const marked = (record: ModelRecord): string => {
+    if (asked.change === undefined) return recordLine(record);
+    const verb = found.marks.get(`${record.kind}/${record.id}`);
+    return `${verb === 'add' ? '+' : verb === 'update' ? '~' : verb === 'remove' ? '-' : ' '} ${recordLine(record)}`;
+  };
+  if (found.near === undefined) return { lines: found.records.map(marked) };
+  const lines = [marked(found.near.record)];
+  if (found.near.names.length > 0) lines.push('names:', ...found.near.names.map((each) => `  ${marked(each)}`));
+  if (found.near.namedBy.length > 0) lines.push('named by:', ...found.near.namedBy.map((each) => `  ${marked(each)}`));
   return { lines };
+}
+
+/**
+ * What `seefore list --json` gives: the same records as the lines, each whole, with what it holds,
+ * so that many are read at once and no file is opened for them; or the one line of an error.
+ * Where a change is laid over the model, each record it touches says what the change does to it.
+ */
+export function listed(model: ModelRead, asked: ListAsked): Listed | { error: string } {
+  const found = find(model, asked);
+  if ('error' in found) return found;
+  if ('changes' in found) return { changes: found.changes };
+  const whole = (record: ModelRecord): ListedRecord => {
+    const change = found.marks.get(`${record.kind}/${record.id}`);
+    return change === undefined ? record : { ...record, change };
+  };
+  if (found.near === undefined) return { records: found.records.map(whole) };
+  return { record: whole(found.near.record), names: found.near.names.map(whole), namedBy: found.near.namedBy.map(whole) };
 }
