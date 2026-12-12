@@ -1,11 +1,17 @@
-# The whole check, held by a machine: on every push and on every pull request, on Linux.
-# It is what `npm run check` is on a desk: the type checks, the builds, then the tests,
-# those in a browser too. Where Chrome is not found here, a test fails: none is skipped.
+# The whole check, held by a machine, on Linux: on every pull request, and on every push to
+# main. It is what `npm run check` is on a desk: the type checks, the builds, then the tests,
+# those in a browser too. Where Chrome is not found here, each of those fails: none is skipped.
 name: check
 
 on:
   push:
+    branches: [main]
   pull_request:
+
+# A newer push to a pull request stops the run of the older one. A run on main is never stopped.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read

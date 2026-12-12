@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
-import { findChrome, withChrome } from '../scripts/chrome.ts';
+import { skipsChrome, withChrome } from '../scripts/chrome.ts';
 import type { Page } from '../scripts/chrome.ts';
 import { serve } from '../scripts/serve.ts';
 import { applyChange } from '../src/model/apply.ts';
@@ -14,7 +14,8 @@ import { SAMPLE, SAMPLE_FILES } from '../src/ui/demo/sample.ts';
 // builds it first); and the page's own build, which must hold none of it.
 const DEMO = fileURLToPath(new URL('../dist/demo', import.meta.url));
 const PAGE = fileURLToPath(new URL('../dist/ui', import.meta.url));
-const CHROME = findChrome();
+// Where there is no Chrome, the tests that open it are skipped; where a machine holds the check (`CI`), they run and fail.
+const SKIPPED = skipsChrome();
 /** A class of the demo's own style file, which only the demo has. */
 const MARK = 'demo-nav-group';
 
@@ -82,8 +83,8 @@ const SHOWS = `(() => {
   return text !== '' && text !== 'Reading…' && !missing && drawn;
 })()`;
 
-test.skipIf(CHROME === undefined)(
-  CHROME !== undefined
+test.skipIf(SKIPPED)(
+  !SKIPPED
     ? "each entry of the demo's sidebar, opened afresh from plain files in Chrome, shows its page, and nothing is written to the console as an error or thrown"
     : 'skipped: there is no Chrome',
   async () => {
@@ -150,8 +151,8 @@ const pressIn =
 const openList = (label: string) =>
   `(() => { const list = document.querySelector('[role="menu"][aria-label="${label}"]'); const button = list === null ? null : document.querySelector('[aria-controls="' + list.id + '"]'); return list !== null && button?.getAttribute('aria-expanded') === 'true' && button.getAttribute('aria-haspopup') === 'menu'; })()`;
 
-test.skipIf(CHROME === undefined)(
-  CHROME !== undefined
+test.skipIf(SKIPPED)(
+  !SKIPPED
     ? 'a menu of the demo, by the keys alone: Enter, Space or the down arrow opens it on the chosen entry, the arrows, Home and End move, Enter picks, Escape and Tab close it, and the focus goes back to its button'
     : 'skipped: there is no Chrome',
   async () => {
@@ -223,8 +224,8 @@ const TWO_PRESSES = `new Promise((done) => {
   press();
 })`;
 
-test.skipIf(CHROME === undefined)(
-  CHROME !== undefined ? 'on the page of a scenario, a key pressed in the instant a step is drawn counts: two presses of Undo go two steps back' : 'skipped: there is no Chrome',
+test.skipIf(SKIPPED)(
+  !SKIPPED ? 'on the page of a scenario, a key pressed in the instant a step is drawn counts: two presses of Undo go two steps back' : 'skipped: there is no Chrome',
   async () => {
     expect(existsSync(join(DEMO, 'index.html')), 'the demo is built: run "npm run build:demo" first').toBe(true);
     const server = await serve(DEMO);
@@ -273,8 +274,8 @@ const IN_SIDEBAR = `document.querySelector('.desktop-sidebar').contains(document
 /** The title of the bar of a scenario. */
 const BAR = `document.querySelector('.journey-bar-title')?.textContent ?? ''`;
 
-test.skipIf(CHROME === undefined)(
-  CHROME !== undefined
+test.skipIf(SKIPPED)(
+  !SKIPPED
     ? 'in a window 720 wide the sidebar is folded away: no page of the product is wider than the window; its button opens it over the page with the focus in it, Escape or a click beside it closes it with the focus back on the button, and an entry or a step picked closes it; the bar of a scenario says at which step the reader stands, and made wide again the sidebar is in its place'
     : 'skipped: there is no Chrome',
   async () => {
