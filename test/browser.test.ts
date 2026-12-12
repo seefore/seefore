@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
+import { findChrome } from '../scripts/chrome.ts';
 import { changeMark } from '../src/model/mark.ts';
 import { startServer } from '../src/server/server.ts';
 import { goldenModel, recipe, sources } from './golden.ts';
@@ -17,10 +18,11 @@ import type { Files } from './golden.ts';
 // its debugging protocol. `npm run check` builds the page first. The model is a recipe of
 // recipes/, or the golden model of the spec with more records, written as a folder. The tests
 // run side by side, each with a Chrome and a server of its own, and click with the mouse events a
-// hand makes.
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+// hand makes. Where there is no Chrome they are skipped, and so are those of the demo and of the
+// live demo; where a machine holds the check (`CI`), one test fails for all of them.
+const CHROME = findChrome();
 const PAGE = fileURLToPath(new URL('../dist/ui', import.meta.url));
-const HAS_CHROME = existsSync(CHROME);
+const HAS_CHROME = CHROME !== undefined;
 /** The recipe whose second scenario forgets to put the voucher back: a rule of end breaks where a journey stops. */
 const RECIPE = 'hold-across-an-outside-call.md';
 
@@ -57,6 +59,7 @@ async function modelFolder(records: Files, name: string): Promise<string> {
  */
 async function inChrome(run: (send: Send, address: string) => Promise<void>, model: { records: Files; name: string } = { records: recipe(RECIPE).records, name: RECIPE.replace(/\.md$/, '') }) {
   expect(existsSync(join(PAGE, 'index.html')), 'the page is built: run "npm run build" first').toBe(true);
+  if (CHROME === undefined) throw new Error('Chrome is not found: install it, or name it in CHROME.');
   const profile = await mkdtemp(join(tmpdir(), 'seefore-chrome-'));
   const folder = await modelFolder(model.records, model.name);
   let server: Server | undefined;
@@ -229,8 +232,12 @@ const PANEL = `(() => {
 type Panel = { back: boolean; head: string; facts: string[]; sections: string[][]; entries: string[]; open: string | null };
 const panel = (send: Send, holds: (read: Panel | 'closed') => boolean) => until<Panel | 'closed'>(send, PANEL, holds);
 
+test.runIf(Boolean(process.env['CI']))('where a machine holds the check, Chrome is found: the tests in a browser are not skipped there', () => {
+  expect(CHROME, 'Chrome is not found: install it, or name it in CHROME').toBeDefined();
+});
+
 test.skipIf(!HAS_CHROME).concurrent(
-  HAS_CHROME ? 'the built page, served by the command, draws the parts of a recipe and their connections in Chrome' : `skipped: there is no Chrome at ${CHROME}`,
+  HAS_CHROME ? 'the built page, served by the command, draws the parts of a recipe and their connections in Chrome' : 'skipped: there is no Chrome',
   () =>
     inChrome(async (send, address) => {
       await send('Page.navigate', { url: `${address}/?depth=containers` });
@@ -243,7 +250,7 @@ test.skipIf(!HAS_CHROME).concurrent(
 );
 
 test.skipIf(!HAS_CHROME).concurrent(
-  HAS_CHROME ? 'a person follows a recipe result by result, the step lit on the diagram, to an ending that breaks a rule, and sees the break; a step the path passes says why' : `skipped: there is no Chrome at ${CHROME}`,
+  HAS_CHROME ? 'a person follows a recipe result by result, the step lit on the diagram, to an ending that breaks a rule, and sees the break; a step the path passes says why' : 'skipped: there is no Chrome',
   () =>
     inChrome(async (send, address) => {
       await send('Page.navigate', { url: `${address}/scenarios/scenario-forget-the-restore` });
@@ -298,7 +305,7 @@ test.skipIf(!HAS_CHROME).concurrent(
 );
 
 test.skipIf(!HAS_CHROME).concurrent(
-  HAS_CHROME ? "a broken rule's page leads to the journey that breaks it, opened where it does, and the older link to it still opens it there" : `skipped: there is no Chrome at ${CHROME}`,
+  HAS_CHROME ? "a broken rule's page leads to the journey that breaks it, opened where it does, and the older link to it still opens it there" : 'skipped: there is no Chrome',
   () =>
     inChrome(async (send, address) => {
       await send('Page.navigate', { url: `${address}/rules` });
@@ -322,7 +329,7 @@ test.skipIf(!HAS_CHROME).concurrent(
 );
 
 test.skipIf(!HAS_CHROME).concurrent(
-  HAS_CHROME ? 'Jump to lists the journeys, the one where all goes well first, and takes the reader to the end of one; Undo takes the jump back' : `skipped: there is no Chrome at ${CHROME}`,
+  HAS_CHROME ? 'Jump to lists the journeys, the one where all goes well first, and takes the reader to the end of one; Undo takes the jump back' : 'skipped: there is no Chrome',
   () =>
     inChrome(async (send, address) => {
       await send('Page.navigate', { url: `${address}/scenarios/scenario-pay-with-a-voucher` });
@@ -353,7 +360,7 @@ test.skipIf(!HAS_CHROME).concurrent(
 );
 
 test.skipIf(!HAS_CHROME).concurrent(
-  HAS_CHROME ? 'an outcome not offered says what it needs; the keys take the one result offered and undo; Facts stays open, opens a Data and leads back; the address keeps the place after a reload; Undo and Restart' : `skipped: there is no Chrome at ${CHROME}`,
+  HAS_CHROME ? 'an outcome not offered says what it needs; the keys take the one result offered and undo; Facts stays open, opens a Data and leads back; the address keeps the place after a reload; Undo and Restart' : 'skipped: there is no Chrome',
   () =>
     inChrome(
       async (send, address) => {
@@ -444,7 +451,7 @@ const DRAWN = (id: string) => `Number(document.querySelector('.react-flow__node[
 const SHARED = { records: recipe('one-module-in-two-apps.md').records, name: 'one-module-in-two-apps' };
 
 test.skipIf(!HAS_CHROME).concurrent(
-  HAS_CHROME ? "a component in two apps is drawn in each, is picked as one with its panel, and on a scenario stands in the app its step names; a store's row changes its look as results are taken, and is taken out" : `skipped: there is no Chrome at ${CHROME}`,
+  HAS_CHROME ? "a component in two apps is drawn in each, is picked as one with its panel, and on a scenario stands in the app its step names; a store's row changes its look as results are taken, and is taken out" : 'skipped: there is no Chrome',
   () =>
     inChrome(async (send, address) => {
       await send('Page.navigate', { url: `${address}/?depth=components` });
@@ -539,7 +546,7 @@ test.skipIf(!HAS_CHROME).concurrent(
 const END_LISTS = `[...document.querySelectorAll('.end-list')].map((list) => [...list.querySelectorAll('.bar-caption, .end-row, .end-or')].map((row) => [...row.children].map((each) => each.textContent).join(' ') || row.textContent).join(' | ')).join(' || ')`;
 
 test.skipIf(!HAS_CHROME).concurrent(
-  HAS_CHROME ? 'an ending whose `require` is a list says "Requires any of", with "or" between its maps; a fact that does not hold is marked as a break only where no map holds; a result under a `when` that is a list says what each map needs, and the page of its flow says the list' : `skipped: there is no Chrome at ${CHROME}`,
+  HAS_CHROME ? 'an ending whose `require` is a list says "Requires any of", with "or" between its maps; a fact that does not hold is marked as a break only where no map holds; a result under a `when` that is a list says what each map needs, and the page of its flow says the list' : 'skipped: there is no Chrome',
   () =>
     inChrome(
       async (send, address) => {
@@ -586,7 +593,7 @@ function tillModel(): { records: Files; name: string } {
 }
 
 test.skipIf(!HAS_CHROME).concurrent(
-  HAS_CHROME ? 'a scenario with two triggers offers a start for each, and stands at step 0 with its own, lit though it is the far half of a line both ways' : `skipped: there is no Chrome at ${CHROME}`,
+  HAS_CHROME ? 'a scenario with two triggers offers a start for each, and stands at step 0 with its own, lit though it is the far half of a line both ways' : 'skipped: there is no Chrome',
   () =>
     inChrome(async (send, address) => {
       await send('Page.navigate', { url: `${address}/scenarios/scenario-pay` });
@@ -609,7 +616,7 @@ test.skipIf(!HAS_CHROME).concurrent(
 );
 
 test.skipIf(!HAS_CHROME).concurrent(
-  HAS_CHROME ? 'a list of Models has its title, its tabs and a row of heads; the page of a record has no tabs, and its crumbs lead back to its list; an outcome says its name before its id' : `skipped: there is no Chrome at ${CHROME}`,
+  HAS_CHROME ? 'a list of Models has its title, its tabs and a row of heads; the page of a record has no tabs, and its crumbs lead back to its list; an outcome says its name before its id' : 'skipped: there is no Chrome',
   () =>
     inChrome(async (send, address) => {
       // A list of one column: the title of every list of Models, the tab lit, and a row of heads.
@@ -644,7 +651,7 @@ async function enter(send: Send) {
 const FOCUS = `(() => { const at = document.activeElement; return at === null || at === document.body ? 'BODY' : (at.getAttribute('aria-label') ?? at.textContent.trim()); })()`;
 
 test.skipIf(!HAS_CHROME).concurrent(
-  HAS_CHROME ? 'the focus is kept at the keyboard: on the bar after a result is taken and after Undo has nothing left, on the side panel when a fact replaces the list, and back on what opened the panel when it closes' : `skipped: there is no Chrome at ${CHROME}`,
+  HAS_CHROME ? 'the focus is kept at the keyboard: on the bar after a result is taken and after Undo has nothing left, on the side panel when a fact replaces the list, and back on what opened the panel when it closes' : 'skipped: there is no Chrome',
   () =>
     inChrome(async (send, address) => {
       await send('Page.navigate', { url: `${address}/scenarios/scenario-pay` });
@@ -678,7 +685,7 @@ test.skipIf(!HAS_CHROME).concurrent(
 );
 
 test.skipIf(!HAS_CHROME).concurrent(
-  HAS_CHROME ? 'an address no page has says so, and the list of changes says that a fixed point waits to be read again' : `skipped: there is no Chrome at ${CHROME}`,
+  HAS_CHROME ? 'an address no page has says so, and the list of changes says that a fixed point waits to be read again' : 'skipped: there is no Chrome',
   () =>
     inChrome(async (send, address) => {
       await send('Page.navigate', { url: `${address}/no-such-page` });
@@ -750,7 +757,7 @@ const CHANGE_SIDE = `(() => {
 test.skipIf(!HAS_CHROME).concurrent(
   HAS_CHROME
     ? 'a change takes the sidebar with its four pages and the way back; its scenarios open as they would be, the bar saying with which change; a flow under it marks what the change does to each outcome; and a point of its review opens and closes by the keys'
-    : `skipped: there is no Chrome at ${CHROME}`,
+    : 'skipped: there is no Chrome',
   () =>
     inChrome(async (send, address) => {
       await send('Page.navigate', { url: `${address}/changes/change-refund` });
@@ -834,7 +841,7 @@ const LEFT = `(() => { const bar = document.querySelector('section[aria-label="W
 test.skipIf(!HAS_CHROME).concurrent(
   HAS_CHROME
     ? 'a journey goes into a scenario it enters and comes out: the step that enters names it, a link to its page, with its steps set in under it, and where the journey comes out the bar says at which ending and what that ending asks; the hidden scenario has a page of its own that says who enters it; a change to it touches both journeys'
-    : `skipped: there is no Chrome at ${CHROME}`,
+    : 'skipped: there is no Chrome',
   () =>
     inChrome(async (send, address) => {
       // Out of the rollback at `stuck`, on to the step that hands the stock to a person.
@@ -915,7 +922,7 @@ function faultyModel(): { records: Files; name: string } {
 }
 
 test.skipIf(!HAS_CHROME).concurrent(
-  HAS_CHROME ? 'one record has an error: the scenario that needs it says what it waits for, the other is followed to its ending, and a rule says what it was not judged in' : `skipped: there is no Chrome at ${CHROME}`,
+  HAS_CHROME ? 'one record has an error: the scenario that needs it says what it waits for, the other is followed to its ending, and a rule says what it was not judged in' : 'skipped: there is no Chrome',
   () =>
     inChrome(async (send, address) => {
       // The scenario that needs the record is not walked, and names it.
