@@ -28,15 +28,19 @@ const RECIPE = 'hold-across-an-outside-call.md';
 
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-/** The port Chrome chose, once it has written it into the profile. */
+/**
+ * The port Chrome chose, once it has written it into the profile. It is waited for 30 seconds:
+ * on a slower machine, the five started at once have each taken about ten. Each test has a minute
+ * or more, for the start and for itself.
+ */
 async function debugPort(profile: string): Promise<string> {
-  for (let tries = 0; tries < 100; tries++) {
+  for (let tries = 0; tries < 300; tries++) {
     const text = await readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch(() => '');
     const port = text.split('\n')[0];
     if (port) return port;
     await pause(100);
   }
-  throw new Error('Chrome did not start.');
+  throw new Error('Chrome did not start in 30 seconds.');
 }
 
 /** Sends one command over the debugging protocol and gives its answer. */
@@ -242,7 +246,7 @@ test.skipIf(SKIPPED).concurrent(
       // A box shows its name alone; its kind is in its label.
       expect(await waitFor(send, `(() => { const box = document.querySelector('.react-flow__node[data-id="store-db"] .architecture-node'); return box && box.textContent + ' | ' + box.getAttribute('aria-label'); })()`)).toBe('Shop database | Shop database, Store · database');
     }),
-  30_000,
+  60_000,
 );
 
 test.skipIf(SKIPPED).concurrent(
@@ -297,7 +301,7 @@ test.skipIf(SKIPPED).concurrent(
       read = await page(send, (each) => each.title === 'Put the voucher back');
       expect(read.rows[3]).toBe('- 3 · Burn the voucher · Skipped: needs Payment to be approved; it is declined.');
     }),
-  30_000,
+  60_000,
 );
 
 test.skipIf(SKIPPED).concurrent(
@@ -321,7 +325,7 @@ test.skipIf(SKIPPED).concurrent(
       read = await page(send, (each) => each.title === 'Ask the payment service');
       expect(read.search).toBe('?case=1&took=ok.declined&at=2');
     }),
-  30_000,
+  60_000,
 );
 
 test.skipIf(SKIPPED).concurrent(
@@ -352,7 +356,7 @@ test.skipIf(SKIPPED).concurrent(
       expect(read).toMatchObject({ title: 'Pay with a voucher', search: '' });
       expect(await waitFor(send, `document.querySelector('button[aria-label="Undo the last choice"]').disabled && document.querySelector('button[aria-label="Restart at step 0"]').disabled`)).toBe(true);
     }),
-  30_000,
+  60_000,
 );
 
 test.skipIf(SKIPPED).concurrent(
@@ -429,7 +433,7 @@ test.skipIf(SKIPPED).concurrent(
       },
       { records: recipe('an-answer-that-comes-later.md').records, name: 'an-answer-that-comes-later' },
     ),
-  30_000,
+  60_000,
 );
 
 /** The ids of the boxes of the diagram, once it has a box with the id given; and of those picked. */
@@ -535,7 +539,7 @@ test.skipIf(SKIPPED).concurrent(
       await send('Page.navigate', { url: `${address}/models/component-locks` });
       expect(await waitFor(send, `[...document.querySelectorAll('dl.facts > div')].map((row) => row.querySelector('dt').textContent + ': ' + row.querySelector('dd').textContent).join(' | ')`)).toBe('In: Server, Event worker');
     }, SHARED),
-  45_000,
+  90_000,
 );
 
 /** What the lists of an ending say on the page: each caption, each row, and the "or" between the maps of a list. */
@@ -567,7 +571,7 @@ test.skipIf(SKIPPED).concurrent(
       },
       { records: recipe('a-batch-tried-again-whole.md').records, name: 'a-batch-tried-again-whole' },
     ),
-  45_000,
+  90_000,
 );
 
 /** The golden model of the spec with a till that starts the scenario too, over the far half of a line both ways; and a change whose block is fixed. */
@@ -608,7 +612,7 @@ test.skipIf(SKIPPED).concurrent(
       expect(read).toMatchObject({ results: ['The till sends a sale / Verify the card', '* A shopper pays / Verify the card'], lit: 'person-shopper->app-gateway', search: '?case=2&at=0' });
       expect(read.rows[0]).toBe('> 0 · A shopper pays');
     }, tillModel()),
-  30_000,
+  60_000,
 );
 
 test.skipIf(SKIPPED).concurrent(
@@ -634,7 +638,7 @@ test.skipIf(SKIPPED).concurrent(
       // Each outcome says its name first, as the results of a step do, and its id after it.
       expect(await waitFor(send, `[...document.querySelectorAll('main .outcome-head')].map((head) => [...head.children].map((each) => each.textContent).join(' ')).join(' | ')`)).toBe('Locked ok | Already locked duplicate | No answer timeout');
     }, tillModel()),
-  30_000,
+  60_000,
 );
 
 /** Enter pressed and let go, as on a button that has the focus. */
@@ -677,7 +681,7 @@ test.skipIf(SKIPPED).concurrent(
       expect(await waitFor(send, `document.querySelector('.side-panel') === null`)).toBe(true);
       expect(await focus((at) => at !== 'BODY')).toBe('Facts');
     }, tillModel()),
-  30_000,
+  60_000,
 );
 
 test.skipIf(SKIPPED).concurrent(
@@ -691,7 +695,7 @@ test.skipIf(SKIPPED).concurrent(
       await send('Page.navigate', { url: `${address}/changes` });
       expect(await waitFor(send, `[...document.querySelectorAll('a[href="/changes/change-refund"] .row-cell')].map((cell) => cell.textContent).join(' | ')`)).toBe('Open | 1 fixed, not read again');
     }, tillModel()),
-  30_000,
+  60_000,
 );
 
 /** A key pressed and let go, as a hand does. */
@@ -818,7 +822,7 @@ test.skipIf(SKIPPED).concurrent(
       await key(send, ' ');
       expect(await until<string[]>(send, POINTS, (rows) => rows[2]?.endsWith('false | false') === true)).toContain('A refund could be paid twice. | Note · Fixed | false | false');
     }, refundModel()),
-  30_000,
+  60_000,
 );
 
 /** The recipe of a rollback that two journeys run, with an ending of the rollback that nothing reaches, a rule that a step inside it breaks, and a change that renames the rollback. */
@@ -901,7 +905,7 @@ test.skipIf(SKIPPED).concurrent(
       expect(await waitFor(send, `document.querySelector('.desktop-sidebar .sidebar-under')?.textContent`)).toBe('Changed by Name the rollback');
       expect(await waitFor(send, `document.querySelector('nav[aria-label="Steps"] div.journey-row a')?.getAttribute('href')`)).toBe('/changes/change-name-the-rollback/scenarios/scenario-give-back-stock');
     }, rollbackModel()),
-  30_000,
+  60_000,
 );
 
 /** The golden model with a second scenario that only verifies the card, a rule of state on the card, and the file of the payment service left open: `scenario-pay` needs it, `scenario-check` does not. */
@@ -949,5 +953,5 @@ test.skipIf(SKIPPED).concurrent(
         'Not judged in: Pay with a card and a voucher · 1 of 2 scenarios walked whole',
       ]);
     }, faultyModel()),
-  30_000,
+  60_000,
 );
