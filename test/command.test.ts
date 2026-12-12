@@ -337,6 +337,7 @@ test('list --json gives one line of JSON: the records listed, each whole with wh
 test('a mistyped topic of guide gets the nearest one named, a recipe among them, as the other verbs do for an id', async () => {
   expect((await runIn('/here', ['guide', 'scenarois'])).err[0]).toMatch(/^seefore: There is no topic `scenarois`\. The nearest is `scenarios`\. The topics are the folders /);
   expect((await runIn('/here', ['guide', 'a-lost-repl'])).err[0]).toMatch(/^seefore: There is no topic `a-lost-repl`\. The nearest is `a-lost-reply`\. /);
+  expect((await runIn('/here', ['guide', 'recipe'])).err[0]).toMatch(/^seefore: There is no topic `recipe`\. The nearest is `recipes`\. /);
   expect((await runIn('/here', ['guide', 'zzzzzz'])).err[0]).toMatch(/^seefore: There is no topic `zzzzzz`\. The topics are the folders /);
 });
 
@@ -344,13 +345,14 @@ test('the program that opens the page: the one BROWSER names, else the one of th
   const address = 'http://127.0.0.1:4400';
   expect(opener(address, 'darwin')).toEqual(['open', address]);
   expect(opener(address, 'linux')).toEqual(['xdg-open', address]);
-  expect(opener(address, 'win32')).toEqual(['cmd', '/c', 'start', '""', address]);
+  expect(opener(address, 'win32')).toEqual(['cmd', '/c', 'start', '', address]);
   expect(opener(address, 'darwin', '/usr/bin/firefox')).toEqual(['/usr/bin/firefox', address]);
   expect(opener(address, 'linux', '')).toEqual(['xdg-open', address]);
 });
 
 test('--open goes with --server alone', async () => {
   expect(await runIn('/here', ['check', '--open'])).toEqual({ code: 1, out: [], err: ['seefore: --open goes with "--server"'] });
+  expect(await runIn('/here', ['--server', '--json'])).toEqual({ code: 1, out: [], err: ['seefore: --json goes with "check" and "list"'] });
   expect(await runIn('/here', ['list', '--open'])).toEqual({ code: 1, out: [], err: ['seefore: unknown option "--open"'] });
 });
 
@@ -359,11 +361,14 @@ test('the server with port 0 takes a free port and says which; with --open it gi
   expect(await readFile(root('dist/ui/index.html'), 'utf8').catch(() => ''), 'the page is built: run "npm run build" first').not.toBe('');
   const folder = await mkdtemp(join(tmpdir(), 'seefore-open-'));
   await writeFile(join(folder, 'seefore.yaml'), 'format: 2\nname: Shop\n');
-  // In place of a browser: a program that writes down what it is given.
+  // In place of a browser: a program that writes down each word it is given, a line each; and one that starts and ends with a fault, as `xdg-open` does on a machine with no screen.
   const opened = join(folder, 'opened');
   const browser = join(folder, 'browser');
-  await writeFile(browser, `#!/bin/sh\necho "$1" > "${opened}"\n`);
+  await writeFile(browser, `#!/bin/sh\nprintf '%s\\n' "$@" > "${opened}"\n`);
   await chmod(browser, 0o755);
+  const failing = join(folder, 'failing');
+  await writeFile(failing, '#!/bin/sh\nexit 3\n');
+  await chmod(failing, 0o755);
   /** Starts the command, waits for the line that says its address, gives `then` the address and what the command wrote as an error, and stops it. */
   const served = async (BROWSER: string, then: (address: string, err: () => string) => Promise<void>): Promise<void> => {
     const child = spawn(process.execPath, [root('bin/seefore.js'), '--server', '--port=0', '--open'], { cwd: folder, env: { ...process.env, BROWSER } });
@@ -398,11 +403,14 @@ test('the server with port 0 takes a free port and says which; with --open it gi
     // The program was given that address, and nothing else.
     expect(await until(async () => (await readFile(opened, 'utf8').catch(() => '')) === `${address}\n`)).toBe(true);
   });
-  // No such program: one line says so, with the address to open, and the server goes on.
-  await served(join(folder, 'no-browser'), async (address, err) => {
-    expect(await until(async () => err() === `seefore: cannot open a browser with "${join(folder, 'no-browser')}"; open ${address} yourself\n`)).toBe(true);
-    expect((await fetch(`${address}/api/model`)).status).toBe(200);
-  });
+  // No such program, or one that starts and ends with a fault: one line says so, with the address to open, and the server goes on.
+  for (const program of [join(folder, 'no-browser'), failing]) {
+    await served(program, async (address, err) => {
+      expect(await until(async () => err() !== ''), program).toBe(true);
+      expect(err(), program).toBe(`seefore: cannot open a browser with "${program}"; open ${address} yourself\n`);
+      expect((await fetch(`${address}/api/model`)).status).toBe(200);
+    });
+  }
   await rm(folder, { recursive: true, force: true });
 }, 30_000);
 

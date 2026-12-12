@@ -332,10 +332,11 @@ function index(): string {
 /**
  * What `seefore guide` prints for a topic: a folder, a skill, or with none the topics. A skill that
  * shares its name with a folder is the skill, whose guide holds the folder's. A topic that is not
- * there is an error that names the nearest one, the recipes given among those it may be, and then
- * the topics.
+ * there is an error that names the nearest one, then the topics. `others` are the words the
+ * command takes beside the topics, `recipes` and the name of each recipe: one of them may be the
+ * nearest.
  */
-export function guideText(topic?: string, recipes: readonly string[] = []): { text: string } | { error: string } {
+export function guideText(topic?: string, others: readonly string[] = []): { text: string } | { error: string } {
   if (topic === undefined || topic === '') return { text: index() };
   const skill = SKILLS[topic];
   if (skill !== undefined) {
@@ -346,6 +347,6 @@ export function guideText(topic?: string, recipes: readonly string[] = []): { te
   }
   if (FOLDER_NAMES.includes(topic)) return { text: folderGuide(topic) };
   const quoted = (words: readonly string[]) => joined(words.map((each) => `\`${each}\``));
-  const close = nearest(topic, [...TOPICS, 'recipes', ...recipes]);
+  const close = nearest(topic, [...TOPICS, ...others]);
   return { error: `There is no topic \`${topic}\`.${close !== undefined ? ` The nearest is \`${close}\`.` : ''} The topics are the folders ${quoted(FOLDER_NAMES)}, and the skills ${quoted(Object.keys(SKILLS))}.` };
 }

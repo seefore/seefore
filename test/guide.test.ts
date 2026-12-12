@@ -117,8 +117,9 @@ test('a mistyped topic gets the nearest named: a folder, a skill, `recipes` or a
   const said = (topic: string, recipes: string[] = []) => (guideText(topic, recipes) as { error: string }).error;
   expect(said('scenarois')).toMatch(/^There is no topic `scenarois`\. The nearest is `scenarios`\. The topics are the folders /);
   expect(said('modle')).toMatch(/^There is no topic `modle`\. The nearest is `model`\. /);
-  expect(said('recipe')).toMatch(/^There is no topic `recipe`\. The nearest is `recipes`\. /);
-  // A recipe is named only where the command gives the recipes it has.
+  // `recipes` and a recipe are named only where the command gives them: they are its words, not topics.
+  expect(said('recipe', ['recipes'])).toMatch(/^There is no topic `recipe`\. The nearest is `recipes`\. /);
+  expect(said('recipes')).toMatch(/^There is no topic `recipes`\. The topics are the folders /);
   expect(said('a-lost-repl', ['a-lost-reply', 'a-fork-by-kind'])).toMatch(/^There is no topic `a-lost-repl`\. The nearest is `a-lost-reply`\. /);
   expect(said('a-lost-repl')).toMatch(/^There is no topic `a-lost-repl`\. The topics are the folders /);
   expect(said('zzzzzz', ['a-lost-reply'])).toMatch(/^There is no topic `zzzzzz`\. The topics are the folders /);

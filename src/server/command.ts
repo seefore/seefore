@@ -63,8 +63,8 @@ export function findModel(cwd: string, workdir?: string): string {
 export function opener(address: string, platform: string, browser?: string): [string, ...string[]] {
   if (browser !== undefined && browser !== '') return [browser, address];
   if (platform === 'darwin') return ['open', address];
-  // `start` takes its first quoted word for a title: an empty one is given, so that the address is not taken for it.
-  if (platform === 'win32') return ['cmd', '/c', 'start', '""', address];
+  // `start` takes its first quoted word for a title: an empty word is given, which Node writes as `""`, so that the address is not taken for it.
+  if (platform === 'win32') return ['cmd', '/c', 'start', '', address];
   return ['xdg-open', address];
 }
 
@@ -304,7 +304,7 @@ export async function run(given: readonly string[], cwd: string, io: Io): Promis
   const options = readOptions(args, cwd);
   if ('error' in options) return fail(options.error);
   if (options.server === options.check) return fail(USAGE);
-  if (options.json && !options.check) return fail('--json goes with "check"');
+  if (options.json && !options.check) return fail('--json goes with "check" and "list"');
   if (options.failOn !== 'error' && !options.check) return fail('--fail-on goes with "check"');
   if (options.open && !options.server) return fail('--open goes with "--server"');
 
@@ -338,13 +338,23 @@ export async function run(given: readonly string[], cwd: string, io: Io): Promis
 
 /**
  * Opens an address in a browser, and leaves the browser to itself: it is not waited for, and goes
- * on when the command is stopped. Where the program that opens it is not there, one line says so,
- * and the server goes on.
+ * on when the command is stopped. Where the program that opens it is not there, or starts and ends
+ * with a fault, as `xdg-open` does on a machine with no screen, one line says so, and the server
+ * goes on. One that a signal ends says nothing: it was stopped, and did not fail.
  */
 function open(address: string, io: Io): void {
   const [program, ...args] = opener(address, process.platform, process.env['BROWSER']);
-  const child = spawn(program, args, { stdio: 'ignore', detached: true });
-  child.on('error', () => io.err(`seefore: cannot open a browser with "${program}"; open ${address} yourself`));
+  // Said once: a program that is not there may tell of it twice, as a fault and as an end.
+  let said = false;
+  const cannot = () => {
+    if (!said) io.err(`seefore: cannot open a browser with "${program}"; open ${address} yourself`);
+    said = true;
+  };
+  const child = spawn(program, args, { stdio: 'ignore', detached: true, windowsHide: true });
+  child.on('error', cannot);
+  child.on('exit', (code) => {
+    if (code !== null && code !== 0) cannot();
+  });
   child.unref();
 }
 
@@ -357,7 +367,8 @@ function guide(args: readonly string[], io: Io, fail: (message: string) => numbe
   const option = rest.find((arg) => arg.startsWith('--'));
   if (option !== undefined) return fail(`unknown option "${option}"`);
   if (rest.length > 1) return fail('name one topic, as in "seefore guide apps"');
-  const recipes = existsSync(RECIPES) ? readdirSync(RECIPES).filter((name) => name.endsWith('.md') && name !== 'README.md').map((name) => name.slice(0, -'.md'.length)) : [];
+  // Sorted: a folder is read in the order its system keeps, and the nearest of two as near is the first.
+  const recipes = existsSync(RECIPES) ? readdirSync(RECIPES).filter((name) => name.endsWith('.md') && name !== 'README.md').map((name) => name.slice(0, -'.md'.length)).sort() : [];
   if (rest[0] === 'recipes') {
     // Each recipe with what it shows, as the recipes' own index has it.
     const index = existsSync(join(RECIPES, 'README.md')) ? readFileSync(join(RECIPES, 'README.md'), 'utf8') : '';
@@ -372,7 +383,7 @@ function guide(args: readonly string[], io: Io, fail: (message: string) => numbe
     for (const line of readFileSync(join(RECIPES, `${rest[0]}.md`), 'utf8').replace(/\n$/, '').split('\n')) io.out(line);
     return 0;
   }
-  const said = guideText(rest[0], recipes);
+  const said = guideText(rest[0], ['recipes', ...recipes]);
   if ('error' in said) return fail(said.error);
   for (const line of said.text.replace(/\n$/, '').split('\n')) io.out(line);
   return 0;

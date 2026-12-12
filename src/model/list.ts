@@ -31,7 +31,7 @@ export type ListedChange = ModelRecord & { next?: string; mark?: string };
 export type Listed = { records: ListedRecord[] } | { record: ListedRecord; names: ListedRecord[]; namedBy: ListedRecord[] } | { changes: ListedChange[] };
 
 /** What was asked for, found in the model: the records in their order, with the marks of a change laid over them; one record and what is near it; or the changes. */
-type Found = { changes: ModelRecord[] } | { records: ModelRecord[]; marks: Map<string, Mark>; near?: { record: ModelRecord; names: ModelRecord[]; namedBy: ModelRecord[] } };
+type Found = { changes: ListedChange[] } | { records: ModelRecord[]; marks: Map<string, Mark>; near?: { record: ModelRecord; names: ModelRecord[]; namedBy: ModelRecord[] } };
 
 /** The folders of the records of the model, in their order: every folder but `changes` and `reviews`. */
 const FOLDERS: readonly string[] = FOLDER_NAMES.filter(ofModel);
