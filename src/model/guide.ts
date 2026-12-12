@@ -1,4 +1,5 @@
 import { FOLDERS, FOLDER_NAMES, NOUN, PREFIX } from './folders.ts';
+import { nearest } from './problem.ts';
 import { PickSchema, RULE_KINDS, RULE_SHAPES, SHAPES, SelectorSchema } from './records.ts';
 
 /**
@@ -328,8 +329,14 @@ function index(): string {
   ].join('\n');
 }
 
-/** What `seefore guide` prints for a topic: a folder, a skill, or with none the topics. A skill that shares its name with a folder is the skill, whose guide holds the folder's. */
-export function guideText(topic?: string): { text: string } | { error: string } {
+/**
+ * What `seefore guide` prints for a topic: a folder, a skill, or with none the topics. A skill that
+ * shares its name with a folder is the skill, whose guide holds the folder's. A topic that is not
+ * there is an error that names the nearest one, then the topics. `others` are the words the
+ * command takes beside the topics, `recipes` and the name of each recipe: one of them may be the
+ * nearest.
+ */
+export function guideText(topic?: string, others: readonly string[] = []): { text: string } | { error: string } {
   if (topic === undefined || topic === '') return { text: index() };
   const skill = SKILLS[topic];
   if (skill !== undefined) {
@@ -340,5 +347,6 @@ export function guideText(topic?: string): { text: string } | { error: string } 
   }
   if (FOLDER_NAMES.includes(topic)) return { text: folderGuide(topic) };
   const quoted = (words: readonly string[]) => joined(words.map((each) => `\`${each}\``));
-  return { error: `There is no topic \`${topic}\`. The topics are the folders ${quoted(FOLDER_NAMES)}, and the skills ${quoted(Object.keys(SKILLS))}.` };
+  const close = nearest(topic, [...TOPICS, ...others]);
+  return { error: `There is no topic \`${topic}\`.${close !== undefined ? ` The nearest is \`${close}\`.` : ''} The topics are the folders ${quoted(FOLDER_NAMES)}, and the skills ${quoted(Object.keys(SKILLS))}.` };
 }

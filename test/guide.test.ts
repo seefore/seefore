@@ -102,15 +102,27 @@ test('a skill: the guides of the folders it writes, one after another', () => {
   expect(text('change').split('\n').slice(0, 2)).toEqual(["The skill change writes the folder changes. The folders lie in the model's folder, the one that", 'holds `seefore.yaml`. Its guide follows.']);
 });
 
-test('no topic: the topics, a line each; a topic that is not there is an error that names them', () => {
+test('no topic: the topics, a line each; a topic that is not there is an error that names the nearest one, a recipe among those it may be, and then the topics', () => {
   const index = text();
   expect(text('')).toBe(index);
   for (const folder of FOLDER_NAMES) expect(index).toMatch(new RegExp(`^  ${folder} +\\S`, 'm'));
   expect(index).toContain('\n  flows         features, data, flows and scenarios\n');
   expect(guideText('app')).toEqual({
     error:
-      'There is no topic `app`. The topics are the folders `features`, `systems`, `people`, `apps`, `components`, `stores`, `resources`, `connections`, `technologies`, `data`, `flows`, `scenarios`, `rules`, `context`, `repositories`, `changes` and `reviews`, and the skills `model`, `flows`, `context`, `change`, `answer` and `review`.',
+      'There is no topic `app`. The nearest is `apps`. The topics are the folders `features`, `systems`, `people`, `apps`, `components`, `stores`, `resources`, `connections`, `technologies`, `data`, `flows`, `scenarios`, `rules`, `context`, `repositories`, `changes` and `reviews`, and the skills `model`, `flows`, `context`, `change`, `answer` and `review`.',
   });
+});
+
+test('a mistyped topic gets the nearest named: a folder, a skill, `recipes` or a recipe; one that is near nothing gets the topics alone', () => {
+  const said = (topic: string, recipes: string[] = []) => (guideText(topic, recipes) as { error: string }).error;
+  expect(said('scenarois')).toMatch(/^There is no topic `scenarois`\. The nearest is `scenarios`\. The topics are the folders /);
+  expect(said('modle')).toMatch(/^There is no topic `modle`\. The nearest is `model`\. /);
+  // `recipes` and a recipe are named only where the command gives them: they are its words, not topics.
+  expect(said('recipe', ['recipes'])).toMatch(/^There is no topic `recipe`\. The nearest is `recipes`\. /);
+  expect(said('recipes')).toMatch(/^There is no topic `recipes`\. The topics are the folders /);
+  expect(said('a-lost-repl', ['a-lost-reply', 'a-fork-by-kind'])).toMatch(/^There is no topic `a-lost-repl`\. The nearest is `a-lost-reply`\. /);
+  expect(said('a-lost-repl')).toMatch(/^There is no topic `a-lost-repl`\. The topics are the folders /);
+  expect(said('zzzzzz', ['a-lost-reply'])).toMatch(/^There is no topic `zzzzzz`\. The topics are the folders /);
 });
 
 test('the example review bears the mark of the example change in `read`, so that it read the change as it is', () => {
