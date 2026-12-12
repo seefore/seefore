@@ -1,0 +1,89 @@
+# A release: a tag of a version on this repository puts that version of the package on npm.
+#
+# The steps of a release:
+#   1. A pull request raises the version: in package.json, in its lock file and in the plugin.
+#   2. Once it is merged, the commit is tagged with that version, as v0.2.3, and the tag pushed.
+#   3. This runs: the whole check, then the publish. Nobody types a publish.
+#
+# The publish stores no token. npm trusts this file of this repository, by a setting of the
+# package on npmjs.com that names it (a trusted publisher, with `npm publish` allowed), and
+# marks the package with where it was built.
+#
+# Where it stops halfway:
+#   - The tag is not the version the package says: nothing is published. Remove the tag, and
+#     tag the commit that says the version.
+#   - The check fails: nothing is published. Run the failed job again; or mend it on main,
+#     and move the tag.
+#   - The publish fails: run the failed job again. What it publishes is the pack the check
+#     made, and where npm has the version already it publishes nothing.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+# One release at a time, and one that has begun is let finish.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  # The whole check, as on a pull request, and the package it made, packed as npm ships it.
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: The tag is the version the package says
+        run: |
+          version="v$(node -p "require('./package.json').version")"
+          if [ "$GITHUB_REF_NAME" != "$version" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME and the package says $version: nothing is published."
+            exit 1
+          fi
+      # No cache: a release is built from what npm gives now.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run check
+      - name: Pack the package that was checked
+        run: |
+          mkdir -p "$RUNNER_TEMP/pack"
+          npm pack ./dist/package --pack-destination "$RUNNER_TEMP/pack"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: ${{ runner.temp }}/pack/*.tgz
+          if-no-files-found: error
+          overwrite: true
+
+  # The publish: of the pack the check made, and of nothing built here. This job alone may ask
+  # npm to trust it, and it runs no code of the repository or of what the repository installs.
+  publish:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: package
+      - name: Publish, unless npm has this version already
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if npm view "seefore@$version" version > /dev/null 2>&1; then
+            echo "npm has seefore $version already: nothing is published."
+          else
+            npm publish "seefore-$version.tgz"
+          fi
