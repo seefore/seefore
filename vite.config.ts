@@ -18,5 +18,8 @@ export default defineConfig({
   test: {
     root: here('.'),
     include: ['test/**/*.test.ts'],
+    // A test may take 30 seconds, not Vitest's 5: on a slower machine, with the tests in a browser
+    // running beside it, one that takes half a second on a desk has taken six.
+    testTimeout: 30_000,
   },
 });

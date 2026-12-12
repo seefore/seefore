@@ -8,7 +8,7 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
-import { findChrome, withChrome } from '../scripts/chrome.ts';
+import { skipsChrome, withChrome } from '../scripts/chrome.ts';
 import { EXAMPLE } from '../scripts/example.ts';
 import { serve } from '../scripts/serve.ts';
 import { readFolder } from '../src/server/files.ts';
@@ -18,8 +18,9 @@ import { EXAMPLE_FILES, answerOf } from '../src/ui/example.ts';
 const root = (path: string): string => fileURLToPath(new URL(`../${path}`, import.meta.url));
 const LIVE = root('dist/live');
 const PAGE = root('dist/ui');
-const CHROME = findChrome();
-const skipped = (title: string): string => (CHROME !== undefined ? title : `${title} (skipped: there is no Chrome)`);
+// Where there is no Chrome, the tests that open it are skipped; where a machine holds the check (`CI`), they run and fail.
+const SKIPPED = skipsChrome();
+const skipped = (title: string): string => (!SKIPPED ? title : `${title} (skipped: there is no Chrome)`);
 
 /** Whether the page area shows a page: some text that is not the line of reading, no missing page or record, and a diagram that is drawn. */
 const SHOWS = `(() => {
@@ -52,7 +53,7 @@ test('the build of the live demo holds nothing of the demo of the parts, and car
   expect(readFileSync(join(LIVE, 'index.html'), 'utf8')).not.toMatch(/(?:src|href)="\//);
 });
 
-test.skipIf(CHROME === undefined)(
+test.skipIf(SKIPPED)(
   skipped('the live demo, under a folder of a website: it is seefore on the example, each page of it opens as a load of its own, and a way leads out to the website'),
   async () => {
     expect(existsSync(join(LIVE, 'index.html')), 'the live demo is built: run "npm run build:live" first').toBe(true);
@@ -91,7 +92,7 @@ test.skipIf(CHROME === undefined)(
   60_000,
 );
 
-test.skipIf(CHROME === undefined)(
+test.skipIf(SKIPPED)(
   skipped('the page the command serves has no way out to a website'),
   async () => {
     expect(existsSync(join(PAGE, 'index.html')), 'the page is built: run "npm run build" first').toBe(true);

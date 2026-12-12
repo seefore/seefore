@@ -6,10 +6,22 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-/** Where Chrome is on this machine: what `CHROME` names, else the place it has on a Mac or on Linux; none where it is not found. */
+/**
+ * Where Chrome is on this machine: what `CHROME` names and nowhere else, where it names a place;
+ * else the place it has on a Mac or on Linux. None where it is not found.
+ */
 export function findChrome(): string | undefined {
-  const places = [process.env['CHROME'], '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'];
-  return places.find((place): place is string => place !== undefined && place !== '' && existsSync(place));
+  const named = process.env['CHROME'];
+  if (named !== undefined && named !== '') return existsSync(named) ? named : undefined;
+  return ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find((place) => existsSync(place));
+}
+
+/**
+ * Whether a test that opens Chrome is skipped: where none is found, and no machine holds the
+ * check. Where one does (`CI` is set, as Vitest reads it), the test runs, and fails without Chrome.
+ */
+export function skipsChrome(): boolean {
+  return findChrome() === undefined && !process.env['CI'];
 }
 
 /** Sends one command of the protocol and gives its result. */
