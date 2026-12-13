@@ -4,12 +4,13 @@ import { list as names, quote } from './problem.ts';
 
 /** A difference belongs to a declaration. A connection edit can affect a flow nobody edited. */
 export type Difference = {
-  rule: 'change-ending' | 'change-operation' | 'change-rule';
   id: string;
   field: string;
   message: string;
-  connection?: string;
-};
+} & (
+  | { rule: 'change-ending' | 'change-operation' | 'change-rule'; connection?: string }
+  | { rule: 'change-incomplete'; connection: string; missing: 'before' | 'after' }
+);
 
 type Alternative = Map<string, string[]>;
 
@@ -68,9 +69,19 @@ function describe(act: Act): string {
 /** Pair identical verb/connection uses first. For replacements, never guess between several candidates. */
 function operations(id: string, before: Records, after: Records, out: Difference[]): void {
   const acts = (side: Records) => actsOf(side, side.get(id) ?? {}).filter((act) => act.verb !== 'read');
-  const old = acts(before);
-  const now = acts(after);
-  if ([...old, ...now].some((act) => act.fields.to === undefined)) return;
+  const was = acts(before);
+  const next = acts(after);
+  // An unresolved connection tells us nothing about the other writes in the transaction.
+  // Exclude the pair on both sides so a missing target cannot look like a lost operation.
+  const blocked = new Set<string>();
+  for (const act of [...was, ...next]) {
+    const { connection, fields, verb } = act;
+    if (typeof fields.to === 'string' || blocked.has(connection)) continue;
+    blocked.add(connection);
+    out.push({ rule: 'change-incomplete', id, field: verb, connection, missing: was.includes(act) ? 'before' : 'after', message: `Comparison is incomplete for ${quote(id)} on ${quote(connection)}.` });
+  }
+  const old = was.filter((act) => !blocked.has(act.connection));
+  const now = next.filter((act) => !blocked.has(act.connection));
   const same = (a: Act, b: Act) => a.verb === b.verb && a.connection === b.connection;
   const removed = old.filter((a) => !now.some((b) => same(a, b)));
   const added = now.filter((b) => !old.some((a) => same(a, b)));
@@ -96,7 +107,7 @@ function operations(id: string, before: Records, after: Records, out: Difference
   }
 }
 
-/** Both inputs contain the model alone, with unavailable declarations excluded on both sides. */
+/** The two models' declarations. A flow can still name an unavailable connection. */
 export function compareModels(before: Records, after: Records): Difference[] {
   const out: Difference[] = [];
   for (const [id, old] of before) {

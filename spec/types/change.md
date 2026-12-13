@@ -36,7 +36,7 @@ why: string         # only with `status: rejected`: the person's reason, single 
 | `change-rule` | warn | **IF** a rule disappears, gains `debt` IDs (including on addition), or an open change updates it, **WARN** once for that rule, naming any new exceptions. | Confirm the edit or restore the rule. |
 | `change-ending` | warn | **IF** a scenario, ending or `unchanged` target disappears, or a new `require` alternative fails to include all facts of any one old alternative with equal or narrower tag sets, **WARN** once per ending or removed scenario. Absent `require` accepts anything. Include hidden scenarios. | Confirm the edit or restore the check. |
 | `change-operation` | warn | **IF** a flow loses or replaces a `send`, `create`, `update` or `delete`, changes its target or drops carried Data, **WARN** per operation. Match by verb and connection and resolve payloads in each model, even on untouched flows. | Confirm the edit or restore the operation. |
-| `change-incomplete` | error / info | **IF** the reference cannot be read, **FAIL**. **IF** a declaration is faulty, name it and skip its comparison. A current fault already fails the check. | Mend the declaration or choose a readable reference. |
+| `change-incomplete` | error / info | **IF** the reference cannot be read, **FAIL**. **IF** a comparison lacks a usable declaration, name it and skip only the affected check or operation. Report an error for a reference fault and information for a current or proposed fault. A unique ID suffices for rule removal. | Mend the declaration or choose a readable reference. |
 | `change-no-effect` | warn | **IF** an `update` writes a key as the record has it, or takes out a key the record has not, **WARN**. | Take the line out. |
 | `change-same-key` | warn | **IF** two open changes update the same key of one record to two values, **WARN** on both. | Apply one, then write the other against what it left. |
 
@@ -50,7 +50,7 @@ Given a model with `flow-save-order`, a scenario that ends with the order `saved
 | `add` a scenario that ends `refunded` with no step that refunds | `ERROR: run-ending`, on the change |
 | Remove `flow-save-order` while still named, drop only its `create`, replace an update with a delete, or remove a send | `WARN: change-operation` in each case, also `ERROR: scenario-steps` in the first |
 | Leave a failing ending alone, narrow a demand or reorder alternatives. Then replace `refunded` with `saved` or drop a fact. | No comparison warning, then `WARN: change-ending` even if the walk now passes |
-| `--against` a deleted rule, an added exception, a reordered debt list or an unreadable flow | `change-rule` at `seefore.yaml:1:1` naming the old path, `change-rule` at `debt`, nothing, `change-incomplete` without a removal |
+| `--against` a deleted rule with invalid debt, an added exception, reordered debt or a faulty context line | `change-rule` at `seefore.yaml:1:1` with the old path and no `field`, `change-rule` at `debt`, nothing, nothing |
 | A rule of shape that is broken today but not judged, because a part has an error; a change that only mends the part | nothing is laid on the change: the break was there |
 | `flow-refund-order`, and a scenario that refunds with no save before it, whose step names `flow-refund-ordr`; a change that mends the step | `ERROR: rules/rule-refund-needs-a-saved-order`, on the change (the walk cannot take a step that names no flow, so today the break was not there) |
 | An ending that fails today, and a change that makes a second ending of the same scenario fail; a step of a flow at a shared component with no `in` today, and a change that gives it one and takes it from another step of that flow | `ERROR: run-ending`, on the change, for the second ending alone; `ERROR: step-host`, on the change, for the other step (a fault at a step names it by its id) |
@@ -58,8 +58,8 @@ Given a model with `flow-save-order`, a scenario that ends with the order `saved
 | `update` of a rule so that it names a table that is not there; so that it holds a key of another kind; so that it looks at nothing | `ERROR: rule-ref`; `ERROR: rule-shape`; `WARN: rule-looks-at-nothing`, each on the change, with `WARN: change-rule` |
 | `update` of a rule's `must` to allow one more state; `remove` of a rule | `WARN: change-rule` alone (the rule is still well formed, or gone) |
 | `add` a rule without debt, then add it with `debt: scenario-order` | No `change-rule`, then one `WARN: change-rule` naming `scenario-order` in check and apply |
-| An unchanged flow inherits less Data from a connection, then spells out the original payload on an unchanged connection | `WARN: change-operation` at the connection edit, then no warning |
-| A proposal changes a flow verb or connection target to an invalid value | Its ordinary error and `INFO: change-incomplete`, no `change-operation` |
+| An unchanged flow with a bad actor inherits less Data, or a connection has a bad technology reference and loses its write. Then spell out an equivalent inherited payload. | `WARN: change-operation` at the connection or flow edit, then no warning |
+| An invalid verb or target, or an unreadable connection alongside a second write that disappears | `change-incomplete` for the unusable declaration and `WARN: change-operation` only for the lost second write |
 | A change with no `name`, or no `prompt` | `ERROR: change-input` |
 | `add: {flow/flow-x: …}`; `update: {flows/app-api: …}`; `remove: [changes/change-refund]`; `remove: [reviews/review-refund]` | `ERROR: change-path` |
 | `add` of `apps/app-api`, which is there; `update` or `remove` of a record that is not | `ERROR: change-add-exists`; `change-no-record`; neither is laid, having an error of its own |

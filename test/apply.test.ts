@@ -51,6 +51,14 @@ test('the shop reads with no error and no warning', () => {
   expect(faults(readModel(SHOP).problems)).toEqual([]);
 });
 
+test('apply still reports a dropped operation when the connection has a pre-existing technology error', () => {
+  const { records } = recipe('one-boundary-in-two-apps.md');
+  records['connection-charges-processor']['technology'] = 'tech-missing';
+  const done = applied(withChange('update:\n  flows/flow-submit-charge: {send: null, data: null}\n', sources(records)));
+  expect(done.after.problems.map((p) => p.rule)).toContain('tech-ref');
+  expect(done.warnings).toMatchObject([{ rule: 'change-operation', message: expect.stringMatching(/flow-submit-charge.*send.*connection-charges-processor/) }]);
+});
+
 test('apply keeps each loss warning once and writes the change without changing the ending counts', () => {
   const { records } = recipe('one-boundary-in-two-apps.md');
   records['rule-answered'] = { name: 'Only definite answers', kind: 'end', must: { 'data-payment': { answer: ['accepted', 'refused'] } } };

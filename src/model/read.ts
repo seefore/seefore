@@ -8,7 +8,8 @@ import { checkModel, walkAndJudge } from './check.ts';
 import type { Entry } from './check.ts';
 import { FOLDER_NAMES, NOUN, PREFIX, VERBS, folderOfId, idFits, ofModel } from './folders.ts';
 import { idProblem } from './id.ts';
-import { START, compareProblems, error, info, list, quote, warning } from './problem.ts';
+import { strings } from './judge.ts';
+import { START, compareProblems, error, info, list, quote, some, warning } from './problem.ts';
 import type { Position } from './problem.ts';
 import { MarkerSchema, shapeFor } from './records.ts';
 import { checkShape, dotted } from './shape.ts';
@@ -91,6 +92,7 @@ function readAll(files: readonly SourceFile[], against?: Reference): { model: Mo
 
   const cache: Cache = new Map();
   const { entries, problems, allRead } = readEntries(files, marked.problems, cache);
+  const declared = declarations(entries, problems);
   const checked = checkModel(entries, allRead);
   problems.push(...checked.problems);
   // What the records alone say: the walk and the judging are held back by these, and by nothing they find themselves.
@@ -101,9 +103,9 @@ function readAll(files: readonly SourceFile[], against?: Reference): { model: Mo
   // What today's model says with nothing withheld: walked and judged again by force only where a record's error, or a cut walk, held something back.
   let forced: Problem[] | undefined;
   const compared = (): Problem[] => (forced ??= walked.withheld ? [...before, ...walkAndJudge(entries, alone, true).problems] : before);
-  const changes = layChanges(files, entries, alone, compared, cache);
+  const changes = layChanges(files, entries, declared, alone, compared, cache);
   problems.push(...changes.problems);
-  if (against) problems.push(...againstFolder(against, entries, alone, cache));
+  if (against) problems.push(...againstFolder(against, declared, cache));
   const records: ModelRecord[] = entries.filter((entry) => entry.sound).map(({ folder, id, file, fields }) => ({ kind: folder, id, file, fields }));
   return { model: { ...named, records, problems: problems.sort(compareProblems), walks: walked.walks, ...waiting(walked.notWalked), rulings: walked.rulings, laid: changes.laid, ...(checked.held !== undefined ? { held: checked.held } : {}) }, compared };
 }
@@ -200,13 +202,21 @@ function idFault(folder: string, id: string, twice: boolean): Problem {
 /** What makes two problems one: the check that found it, its file, and what it names, which its message says. */
 const sameAs = (problem: Problem): string => `${problem.rule}\n${problem.file}\n${problem.message}`;
 
-/** Keep an unreadable declaration on the list of IDs. Losing it from just one side would invent a removal. */
+const OPERATIONS = VERBS.filter((verb) => verb !== 'read');
+const COMPARED: Record<string, readonly string[]> = { scenarios: ['ends'], rules: ['debt'], connections: ['data', 'to'], flows: [...OPERATIONS, 'data'] };
+
+/** Take only file and form faults, before checking references. A bad actor or technology
+ * does not prevent us from resolving an operation. Unreadable records still hold their IDs. */
 function declarations(entries: readonly Entry[], problems: readonly Problem[]) {
-  const byId = new Map(entries.filter((entry) => ofModel(entry.folder)).map((entry) => [entry.id, entry]));
+  const byId = new Map(entries.filter((entry) => Object.hasOwn(COMPARED, entry.folder)).map((entry) => [entry.id, entry]));
   const faults = new Map<string, Problem>();
   for (const p of problems) {
-    if (p.severity !== 'error' || !ofModel(p.file.split('/')[0])) continue;
+    const [folder] = p.file.split('/');
+    if (p.severity !== 'error' || !ofModel(folder)) continue;
     const id = p.record ?? p.file.split('/').pop()!.replace(/\.ya?ml$/, '');
+    if (!Object.hasOwn(COMPARED, folder) && !Object.hasOwn(COMPARED, folderOfId(id) ?? '')) continue;
+    // A second file holding this ID leaves even the identity of a removed rule ambiguous.
+    if (byId.has(id) && byId.get(id)?.file !== p.file) byId.delete(id);
     if (!faults.has(id)) faults.set(id, p);
   }
   return { byId, faults };
@@ -214,9 +224,23 @@ function declarations(entries: readonly Entry[], problems: readonly Problem[]) {
 
 type Declarations = ReturnType<typeof declarations>;
 
+/** A rule's contents are immaterial when its file is gone. A faulty replacement still holds the ID. */
+function removedRule(id: string, before: Declarations, after: Declarations): boolean {
+  return before.byId.get(id)?.folder === 'rules' && idFits('rules', id) && !after.byId.has(id) && !after.faults.has(id);
+}
+
 function differences(before: Declarations, after: Declarations): Difference[] {
-  const available = (side: Declarations) =>
-    new Map([...side.byId].filter(([id]) => !before.faults.has(id) && !after.faults.has(id)).map(([id, entry]) => [id, entry.fields]));
+  const available = (side: Declarations) => {
+    const records = new Map<string, Entry['fields']>();
+    for (const [id, entry] of side.byId) {
+      // Resolve connections only where the flow uses them. For other declarations,
+      // keep an unreadable record out of both sides so it cannot look deleted.
+      const blocked = entry.folder === 'connections' ? side.faults.has(id) : before.faults.has(id) || after.faults.has(id);
+      if (blocked && !removedRule(id, before, after)) continue;
+      records.set(id, entry.fields);
+    }
+    return records;
+  };
   return compareModels(available(before), available(after));
 }
 
@@ -234,34 +258,51 @@ function position(entry: Entry, field: string): Position {
 }
 
 /** A reference contributes declarations only. Its proposals, reviews and walk results do not enter today's check. */
-function againstFolder(reference: Reference, entries: readonly Entry[], problems: readonly Problem[], cache: Cache): Problem[] {
+function againstFolder(reference: Reference, after: Declarations, cache: Cache): Problem[] {
   const source = `Against ${quote(reference.folder)}`;
   const broken = markerFault(reference.files, 'comparison is incomplete');
   if (broken) return [error(MARKER_FILE, START, 'change-incomplete', `${source}, ${broken}.`, 'Choose a readable model folder with a format 2 marker.')];
   const base = readEntries(reference.files.filter((file) => ofModel(file.path.split('/')[0])), [], cache);
-  const before = declarations(base.entries, [...base.problems, ...checkModel(base.entries, base.allRead).problems]);
-  const after = declarations(entries, problems);
+  const before = declarations(base.entries, base.problems);
+  const diffs = differences(before, after);
+  const affected = (id: string) => {
+    const flows = diffs.filter((d) => d.rule === 'change-incomplete' && d.connection === id).map((d) => d.id);
+    return flows.length ? `${quote(id)} used by ${some(flows)}` : quote(id);
+  };
   const out: Problem[] = [];
   for (const [id, p] of before.faults) {
-    out.push(error(MARKER_FILE, START, 'change-incomplete', `${source}, comparison is incomplete for ${quote(id)} at ${p.file}:${p.line}:${p.column}. ${p.message}`, 'Mend the reference or choose a different model folder.'));
+    if (removedRule(id, before, after)) continue;
+    out.push(error(MARKER_FILE, START, 'change-incomplete', `${source}, comparison is incomplete for ${affected(id)} at ${p.file}:${p.line}:${p.column}. ${p.message}`, 'Mend the reference or choose a different model folder.'));
   }
   for (const [id, p] of after.faults) {
-    out.push(info(p.file, p, 'change-incomplete', `${source}, comparison is incomplete for ${quote(id)}.`, 'Mend this declaration and check again.'));
+    out.push(info(p.file, p, 'change-incomplete', `${source}, comparison is incomplete for ${affected(id)}.`, 'Mend this declaration and check again.'));
   }
-  for (const diff of differences(before, after)) {
+  for (const diff of diffs) {
     const id = diff.connection ?? diff.id;
+    if (diff.rule === 'change-incomplete') {
+      if ((diff.missing === 'before' ? before : after).faults.has(id)) continue;
+      const current = after.byId.get(diff.id);
+      const message = `${diff.message} (compared with ${quote(reference.folder)})`;
+      if (current && diff.missing === 'after') out.push({ ...info(current.file, position(current, diff.field), diff.rule, message, 'Mend the connection reference.'), record: diff.id, field: diff.field });
+      else out.push(error(MARKER_FILE, START, diff.rule, message, 'Mend the reference or choose a different model folder.'));
+      continue;
+    }
     const entry = after.byId.get(id);
     const file = entry?.file ?? MARKER_FILE;
     const at = entry ? position(entry, diff.field) : START;
     const path = entry ? '' : `The file ${quote(before.byId.get(id)!.file)} is gone. `;
     const message = `${path}${diff.message} (compared with ${quote(reference.folder)})`;
-    out.push({ ...warning(file, at, diff.rule, message, CONFIRM), record: id, field: diff.field });
+    out.push({ ...warning(file, at, diff.rule, message, CONFIRM), record: id, ...(entry ? { field: diff.field.split('.')[0] } : {}) });
   }
   return out;
 }
 
-/** A fault in a proposal that only edits a step, for example, cannot obscure an edit to an ending. */
-const COMPARED: Record<string, readonly string[]> = { scenarios: ['ends'], rules: ['debt'], connections: ['data', 'to'], flows: [...VERBS, 'data'] };
+/** A malformed flow can still tell us which connection edit it cannot be checked against. */
+function skippedCallers(connection: string, before: Declarations, after: Declarations): string[] {
+  const faulty = new Set([...before.faults.keys(), ...after.faults.keys()]);
+  const uses = (flow: Entry | undefined) => flow?.folder === 'flows' && OPERATIONS.some((verb) => strings(flow.fields[verb]).includes(connection));
+  return [...faulty].filter((id) => uses(before.byId.get(id)) || uses(after.byId.get(id)));
+}
 
 /** Point at the edit that caused the loss, even when it was a connection used by an untouched flow. */
 function proposalProblems(change: Entry, writes: Written[], before: Declarations, after?: Declarations): Problem[] {
@@ -269,6 +310,12 @@ function proposalProblems(change: Entry, writes: Written[], before: Declarations
   const diffs = after ? differences(before, after) : [];
   const edits = new Map(writes.map((write) => [write.id, write]));
   const keyOf = ({ verb, path }: Written) => verb === 'remove' && Array.isArray(change.fields.remove) ? `remove[${change.fields.remove.indexOf(path)}]` : `${verb}.${path}`;
+  const editedKey = (edit: Written, fields: readonly string[]) => {
+    const key = keyOf(edit);
+    if (edit.verb === 'remove') return key;
+    return fields.map((name) => `${key}.${name}`).find((path) => change.keys.has(path));
+  };
+  const reported = new Set<string>();
   for (const edit of edits.values()) {
     const { id, folder, verb } = edit;
     const key = keyOf(edit);
@@ -277,13 +324,25 @@ function proposalProblems(change: Entry, writes: Written[], before: Declarations
       const message = `The change ${verb === 'update' ? 'updates' : 'removes'} the rule ${quote(id)}.`;
       out.push({ ...warning(change.file, position(change, key), 'change-rule', message, CONFIRM), record: change.id, field: verb });
     }
-    if (!after || (!before.faults.has(id) && !after.faults.has(id))) continue;
-    const field = COMPARED[folder]?.find((name) => verb === 'remove' || change.keys.has(`${key}.${name}`));
-    if (field && (verb !== 'add' || folder === 'rules')) {
-      out.push({ ...info(change.file, position(change, `${key}.${field}`), 'change-incomplete', `Comparison is incomplete for ${quote(id)}.`, 'Check the declaration in the model and in this change.'), record: change.id, field: verb });
-    }
+    if (!after || (folder === 'rules' && verb === 'remove') || (verb === 'add' && folder !== 'rules')) continue;
+    const field = editedKey(edit, COMPARED[folder] ?? []);
+    if (!field) continue;
+    const callers = folder === 'connections' ? skippedCallers(id, before, after) : [];
+    if (!before.faults.has(id) && !after.faults.has(id) && !callers.length) continue;
+    reported.add(id);
+    const affected = callers.length ? `${some(callers)} on ${quote(id)}` : quote(id);
+    out.push({ ...info(change.file, position(change, field), 'change-incomplete', `Comparison is incomplete for ${affected}.`, 'Check the declaration in the model and in this change.'), record: change.id, field: verb });
   }
   for (const diff of diffs) {
+    if (diff.rule === 'change-incomplete') {
+      if (reported.has(diff.connection)) continue;
+      const flow = edits.get(diff.id);
+      const connection = edits.get(diff.connection);
+      const via = connection && editedKey(connection, COMPARED.connections);
+      const field = via ?? (flow && editedKey(flow, [diff.field, 'data']));
+      if (field) out.push({ ...info(change.file, position(change, field), diff.rule, diff.message, 'Mend the connection reference.'), record: change.id, field: via ? connection?.verb : flow?.verb });
+      continue;
+    }
     const edit = edits.get(diff.connection ?? diff.id) ?? edits.get(diff.id);
     const at = edit ? position(change, `${keyOf(edit)}.${diff.field}`) : START;
     out.push({ ...warning(change.file, at, diff.rule, diff.message, CONFIRM), record: change.id, field: edit?.verb });
@@ -304,11 +363,10 @@ function proposalProblems(change: Entry, writes: Written[], before: Declarations
  * rulings of that model as the check reads it, with nothing forced. `today` gives what the model
  * says today with nothing withheld; `cache` the files read so far.
  */
-function layChanges(files: readonly SourceFile[], entries: readonly Entry[], problems: readonly Problem[], today: () => readonly Problem[], cache: Cache): { problems: Problem[]; laid: Laid[] } {
+function layChanges(files: readonly SourceFile[], entries: readonly Entry[], before: Declarations, problems: readonly Problem[], today: () => readonly Problem[], cache: Cache): { problems: Problem[]; laid: Laid[] } {
   const faulty = new Set(problems.filter((problem) => problem.severity === 'error').map((problem) => problem.file));
   const open = entries.filter((entry) => entry.folder === 'changes' && entry.sound && entry.fields['status'] === undefined);
   if (open.length === 0) return { problems: [], laid: [] };
-  const before = declarations(entries, problems);
   const said = new Set(today().map(sameAs));
   const records = new Map(entries.filter((entry) => entry.read && ofModel(entry.folder)).map((entry) => [entry.id, entry.fields]));
   // A record whose file does not read has no fields to update: its file stays as it is.
@@ -355,8 +413,8 @@ function layChanges(files: readonly SourceFile[], entries: readonly Entry[], pro
  */
 function readLaid(files: readonly SourceFile[], cache: Cache): { declarations: Declarations; records: ModelRecord[]; problems: Problem[]; compared: Problem[]; walks: Record<string, Walk>; notWalked: Record<string, string[]>; rulings: Record<string, Ruling> } {
   const { entries, problems, allRead } = readEntries(files, [], cache);
-  problems.push(...checkModel(entries, allRead).problems);
   const declared = declarations(entries, problems);
+  problems.push(...checkModel(entries, allRead).problems);
   const walked = walkAndJudge(entries, problems);
   const compared = [...problems, ...(walked.withheld ? walkAndJudge(entries, problems, true) : walked).problems].sort(compareProblems);
   problems.push(...walked.problems);

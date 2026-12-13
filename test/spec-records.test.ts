@@ -221,6 +221,77 @@ test('change, laid: dropping the verb warns at the key. An inherited payload los
   ]);
 });
 
+test('change, laid: a bad technology reference cannot hide a dropped write, even if both edits are proposed together', () => {
+  const drop = { 'flows/flow-save-order': { create: null } };
+  const bad = { technology: 'tech-missing' };
+  const existing = { ...CHANGE({ update: drop }), 'connection-api-orders': { ...ORDERS['connection-api-orders'], ...bad } };
+  const proposed = CHANGE({ update: { ...drop, 'connections/connection-api-orders': bad } });
+  for (const model of [existing, proposed]) {
+    const { problems } = read(model);
+    expect(problems.filter((p) => p.rule === 'tech-ref')).toMatchObject([{ file: model === existing ? 'connections/connection-api-orders.yaml' : 'changes/change-refund.yaml' }]);
+    expect(problems.filter((p) => p.rule.startsWith('change-'))).toMatchObject([
+      { rule: 'change-operation', file: 'changes/change-refund.yaml', line: 5, column: 5, message: expect.stringMatching(/flow-save-order.*create.*connection-api-orders/) },
+    ]);
+  }
+});
+
+test('change, laid: changing a destination still warns at the connection when the caller has a bad actor', () => {
+  const m = {
+    ...CHANGE({ update: { 'connections/connection-api-orders': { to: 'resource-archive', data: null } } }),
+    'resource-archive': { name: 'Archive', in: 'store-db', kind: 'table' },
+    'flow-save-order': { ...ORDERS['flow-save-order'], at: 'app-no-such' },
+  };
+  const { problems } = read(m);
+  expect(problems.map((p) => p.rule)).toContain('flow-at');
+  expect(problems.filter((p) => p.rule.startsWith('change-'))).toMatchObject([
+    { rule: 'change-operation', file: 'changes/change-refund.yaml', line: 5, column: 5, message: expect.stringMatching(/flow-save-order.*resource-orders.*resource-archive/) },
+  ]);
+});
+
+test('change, laid: an unavailable connection only blocks its own write and is reported on the affected edit', () => {
+  const drop = CHANGE({ update: { 'flows/flow-save-order': { create: null } } });
+  for (const connection of ['name: [', undefined]) {
+    const m: Files = { ...drop };
+    if (connection) m['connection-api-orders'] = connection;
+    else delete m['connection-api-orders'];
+    const result = read(m);
+    expect(result.problems.filter((p) => p.file === 'changes/change-refund.yaml')).toMatchObject([
+      { rule: 'change-incomplete', severity: 'info', line: 5, column: 5, message: expect.stringMatching(/flow-save-order.*connection-api-orders/) },
+    ]);
+  }
+  const rename = CHANGE({ update: { 'flows/flow-save-order': { name: 'Save' } } });
+  expect(atChange({ ...rename, 'connection-api-orders': 'name: [' })).toEqual(['PASS']);
+});
+
+test('change, laid: malformed flow data only affect comparisons on the connections the flow names', () => {
+  const model = (connection: string) => ({
+    ...CHANGE({ update: { [`connections/${connection}`]: { data: null } } }),
+    'resource-archive': { name: 'Archive', in: 'store-db', kind: 'table' },
+    'connection-api-archive': { ...ORDERS['connection-api-orders'], to: 'resource-archive' },
+    'flow-save-order': { ...ORDERS['flow-save-order'], data: 3 },
+  });
+  const compared = (id: string) => read(model(id)).problems.filter((p) => p.rule.startsWith('change-'));
+  expect(compared('connection-api-orders')).toMatchObject([
+    { file: 'changes/change-refund.yaml', rule: 'change-incomplete', line: 5, column: 5, message: expect.stringMatching(/flow-save-order.*connection-api-orders/) },
+  ]);
+  expect(compared('connection-api-archive')).toEqual([]);
+});
+
+test('change, laid: a faulty sibling connection cannot hide the loss of another write', () => {
+  const m = {
+    ...CHANGE({ update: { 'flows/flow-save-order': { create: ['connection-api-orders'] } } }),
+    'resource-archive': { name: 'Archive', in: 'store-db', kind: 'table' },
+    'connection-api-archive': { ...ORDERS['connection-api-orders'], to: 'resource-archive' },
+    'flow-save-order': { ...ORDERS['flow-save-order'], create: ['connection-api-orders', 'connection-api-archive'] },
+  };
+  for (const sibling of [{ ...ORDERS['connection-api-orders'], technology: 'tech-missing' }, 'name: [']) {
+    const { problems } = read({ ...m, 'connection-api-orders': sibling });
+    expect(problems.filter((p) => p.rule === 'change-operation')).toMatchObject([
+      { file: 'changes/change-refund.yaml', message: expect.stringMatching(/create.*connection-api-archive/) },
+    ]);
+  }
+});
+
 test('change, laid: an invalid flow or connection prevents comparison without reporting a lost write', () => {
   for (const [path, edit] of Object.entries({ 'flows/flow-save-order': { create: 5 }, 'connections/connection-api-orders': { to: null } })) {
     const result = read(CHANGE({ update: { [path]: edit } }));
@@ -248,6 +319,17 @@ test('change, laid: a delete can still pass a rule about the store that performe
   expect(against.problems.filter((p) => p.rule === 'change-operation')).toMatchObject([
     { file: 'flows/flow-save-order.yaml', field: 'delete', line: 9, column: 1, message: expect.stringMatching(/update.*delete/) },
   ]);
+});
+
+test('change, laid: removal needs just the rule ID even when its debt names a missing scenario', () => {
+  const id = 'rule-refund-needs-a-saved-order';
+  const m = { ...CHANGE({ remove: [`rules/${id}`] }), [id]: { ...ORDERS[id], debt: 'scenario-no-such' } };
+  expect(read(m).problems.map((p) => p.rule)).toContain('rule-ref');
+  expect(atChange(m)).toEqual(['WARN: change-rule']);
+  const ambiguous = sources({ ...ORDERS, [`apps/${id}.yaml`]: ORDERS['app-api'] });
+  const current = sources(ORDERS).filter((file) => file.path !== `rules/${id}.yaml`);
+  const result = readModel(current, { folder: 'before', files: ambiguous });
+  expect(result.problems.filter((p) => p.rule.startsWith('change-'))).toMatchObject([{ rule: 'change-incomplete', severity: 'error' }]);
 });
 
 test('change, laid: a removed flow and rule point to their own removal items, with one warning for the rule', () => {

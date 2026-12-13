@@ -478,7 +478,7 @@ test('check --against still compares a scenario with a journey left at review', 
   const against = `--against=${ref}`;
   const compared = await checkExits(folder, 1, 0, against);
   expect(compared.result).toMatchObject({ review: 1, errors: 0, warnings: 1 });
-  expect(compared.result.problems).toContainEqual(expect.objectContaining({ rule: 'change-ending', message: expect.stringMatching(/#no-address.*address: refused/) }));
+  expect(compared.result.problems).toContainEqual(expect.objectContaining({ rule: 'change-ending', field: 'ends', line: 11, column: 3, message: expect.stringMatching(/#no-address.*address: refused/) }));
   expect(await checkExits(folder, 1, 1, against, '--fail-on=warning')).toEqual(compared);
 });
 
@@ -513,18 +513,71 @@ test('a deleted declaration points to the current marker and names its old path'
     { rule: 'change-operation', message: expect.stringMatching(/flow-submit-charge.yaml.*send/) },
     { rule: 'change-rule', message: expect.stringContaining('rules/rule-shop-through-billing.yaml') },
   ]);
-  for (const loss of losses) expect(loss).toMatchObject({ file: 'seefore.yaml', line: 1, column: 1 });
+  for (const loss of losses) {
+    expect(loss).toMatchObject({ file: 'seefore.yaml', line: 1, column: 1 });
+    expect(loss).not.toHaveProperty('field');
+  }
 });
 
-test('an unreadable flow or connection prevents comparison on either side without inventing a removal', async () => {
+test('check --against only compares declarations it needs and preserves ordinary current errors', async () => {
+  const clean = await modelFolder({});
+  const faulty = await modelFolder({ 'context-a': { must: 'One region.' }, 'feature-shop': 'name: [', 'tech-go': {}, 'repo-shop': {} });
+  const earlier = await checkExits(clean, 0, 0, `--against=${faulty}`);
+  expect(earlier.result.problems).toEqual([]);
+  expect(await checkExits(faulty, 1, 1, `--against=${clean}`)).toEqual(await checkExits(faulty, 1, 1));
+});
+
+test('check --against reports a removed rule even if its old debt referred to a missing scenario', async () => {
+  const { records } = recipe('one-boundary-in-two-apps.md');
+  const ref = await modelFolder({ ...records, 'rule-answer': { name: 'Answer', kind: 'end', must: { 'data-payment': { answer: 'accepted' } }, debt: 'scenario-missing' } });
+  const { result } = await checkExits(await modelFolder(records), 0, 0, `--against=${ref}`);
+  expect(result.problems).toMatchObject([{ rule: 'change-rule', message: expect.stringContaining('rules/rule-answer.yaml') }]);
+});
+
+test('check --against reports the lost write when another connection in the same flow is unreadable', async () => {
+  const shared = {
+    'system-shop': { name: 'Shop' },
+    'app-api': { name: 'API', in: 'system-shop', kind: 'service' },
+    'store-db': { name: 'Database', in: 'system-shop', kind: 'database' },
+    'connection-orders': 'name: [',
+    'connection-archive': { from: 'app-api', to: 'store-db', access: 'write' },
+  };
+  const folder = (create: string[]) => modelFolder({ ...shared, 'flow-save': { name: 'Save', at: 'app-api', create } });
+  const ref = await folder(['connection-orders', 'connection-archive']);
+  const { result } = await checkExits(await folder(['connection-orders']), 1, 1, `--against=${ref}`);
+  expect(result.problems.filter((p: { rule: string }) => p.rule === 'change-operation')).toMatchObject([
+    { file: 'flows/flow-save.yaml', field: 'create', message: expect.stringMatching(/flow-save.*create.*connection-archive/) },
+  ]);
+  expect(result.problems).toContainEqual(expect.objectContaining({ rule: 'change-incomplete', severity: 'error', message: expect.stringMatching(/connection-orders.*flow-save/) }));
+});
+
+test('check --against attributes a missing connection to the side whose flow needs it', async () => {
+  const { records } = recipe('one-boundary-in-two-apps.md');
+  delete records['connection-charges-processor'];
+  const invalid = await modelFolder(records);
+  delete records['flow-submit-charge']['send'];
+  delete records['flow-submit-charge']['data'];
+  const clean = await modelFolder(records);
+  for (const [current, ref, severity] of [[clean, invalid, 'error'], [invalid, clean, 'info']]) {
+    const { result } = await checkExits(current, 1, 1, `--against=${ref}`);
+    expect(result.problems.filter((p: { rule: string }) => p.rule.startsWith('change-'))).toMatchObject([
+      { rule: 'change-incomplete', severity, message: expect.stringMatching(/flow-submit-charge.*connection-charges-processor/) },
+    ]);
+  }
+});
+
+test('an unreadable declaration prevents comparison on either side without inventing a removal', async () => {
   const { records } = recipe('one-boundary-in-two-apps.md');
   const valid = await modelFolder(records);
-  for (const id of ['flow-submit-charge', 'connection-charges-processor']) {
-    const invalid = await modelFolder({ ...records, [id]: 'name: [' });
-    for (const [current, ref] of [[valid, invalid], [invalid, valid]]) {
-      const { result } = await checkExits(current, 1, 1, `--against=${ref}`);
-      expect(result.problems).toContainEqual(expect.objectContaining({ rule: 'change-incomplete', message: expect.stringContaining(id) }));
-      expect(result.problems).not.toContainEqual(expect.objectContaining({ rule: 'change-operation' }));
+  for (const id of ['flow-submit-charge', 'connection-charges-processor', 'scenario-worker-charge', 'rule-shop-through-billing']) {
+    for (const text of ['name: [', '{}']) {
+      const invalid = await modelFolder({ ...records, [id]: text });
+      for (const [current, ref] of [[valid, invalid], [invalid, valid]]) {
+        const { result } = await checkExits(current, 1, 1, `--against=${ref}`);
+        expect(result.problems.filter((p: { rule: string }) => p.rule.startsWith('change-'))).toMatchObject([
+          { rule: 'change-incomplete', severity: ref === invalid ? 'error' : 'info', message: expect.stringContaining(id) },
+        ]);
+      }
     }
   }
 });
