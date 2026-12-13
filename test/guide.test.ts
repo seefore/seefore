@@ -138,6 +138,7 @@ test('every example is a file of its folder, and all seventeen read together as 
   expect(model.problems).toEqual([]);
   expect(model.records.map((record) => record.kind).sort()).toEqual([...FOLDER_NAMES].sort());
   expect(Object.entries(model.rulings ?? {}).map(([id, ruling]) => [id, ruling.state])).toEqual([['rule-orders-saved-by-checkout', 'holds']]);
+  for (const topic of ['features', 'flows']) expect(text(topic), topic).toContain('description: A customer orders tea. The shop saves or refuses the order.');
   const order = model.walks?.['scenario-place-an-order'];
   expect(order?.endings).toEqual({ placed: 1, refused: 1 });
   const course = courseIn(model, 'scenario-place-an-order');
