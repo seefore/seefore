@@ -80,24 +80,33 @@ coming that they have a part in.
    know" writes nothing: keep the question for the end.
    - Add a rule, in `rules/`, only when one of its five kinds catches exactly what the
      person's line forbids, with the exceptions they gave; `seefore guide rules` gives the
-     keys. `shape`: what may not be in the picture, or what each chosen record must be.
-     `way`: what every path from one thing to another passes (`through`), or that there is
-     none. `place`: where a Data may not arrive, or what must hold when it does. `state`:
-     when a fact may change. `end`: what must hold at every ending of a journey.
+     keys. Use `shape` for records or direct callers. Use `way` for a required gate (`through`)
+     on every path from one thing to another, or to forbid all such paths. A caller in an
+     approved group can still bypass a particular gate. Use `place` for where Data may arrive,
+     `state` for when a fact may change and `end` for what must hold at every declared ending.
    - For a named boundary, use its group in `about`, `within`, `through`, `at` or `outside`.
      A shared component acts in the group of the app running that step. Name a store or
      resource for a write. Keep an approved list of IDs explicit if a new member needs approval.
-   - Run `seefore check`. Mend the form of what you wrote. Where a record breaks the
-     person's rule today, never bend the rule: tell them which record, and ask whether it
-     stands for now. Only on their word does its id go into `debt`.
+     For the same boundary in two apps, check direct callers within each app separately.
+     See `seefore guide one-boundary-in-two-apps` for shared callers and an optional gate.
+   - Run `seefore check --json`. Read `rulings` on either exit. Inspect each rule's `state`,
+     `looked`, `breaks` and `debt`. For `shape` with `each`, `looked` counts the selected records.
+     Check the model records to identify the callers. Compare what each rule selects with the
+     parts the person named.
+     Report missing connections, unverified group memberships and outside services missing
+     `external: true` even when the rule holds. Leave source coverage to the code reader.
+   - Mend the form of what you wrote. Never weaken a rule to clear a failure. Tell the person
+     which record breaks it and ask whether it stands for now. Only on their word does its id
+     go into `debt`.
 4. **Then ask again**, at most three: first what an answer opened (after "yes, but": when
    the exception holds; after a contract was named: which term bears on this change; a
    number with no unit), then another decision. After a round that brought nothing, try a
    decision nearer to this person's own work. Stop when they say it is enough, when no
    lead is left, or after fifteen questions; write what the last answers settled first.
-5. Run `seefore check` once more; mend what it says of your files, three rounds at most.
+5. Run `seefore check --json` once more. Mend what it says of your files, three rounds at most.
 6. End with a short message that asks nothing:
    - what you wrote, a line each: the `must` or `prefer` in a few words;
+   - what each rule covers, what it omits and what remains unverified, including outside callers;
    - **to verify**: each belief, and who could show it;
    - **not known here**: each thing this person could not say, as a statement and not as
      a question, for somebody else;

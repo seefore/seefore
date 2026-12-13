@@ -31,6 +31,7 @@ const SKILLS: Readonly<Record<string, readonly string[]>> = {
 export const RECIPES_OF: Readonly<Record<string, readonly string[]>> = {
   people: ['a-code-sent-back'],
   systems: ['a-change-on-their-side', 'a-batch-tried-again-whole'],
+  groups: ['one-boundary-in-two-apps'],
   apps: ['the-client-is-an-app'],
   components: ['one-module-in-two-apps'],
   stores: ['work-handed-over-through-a-store', 'a-crash-after-taking-a-job', 'a-store-and-its-cache'],
@@ -39,7 +40,7 @@ export const RECIPES_OF: Readonly<Record<string, readonly string[]>> = {
   data: ['many-of-one-kind', 'two-roles-of-one-kind', 'a-fork-by-kind', 'a-thing-that-expires', 'an-answer-that-comes-later', 'a-setting-that-switches-a-feature'],
   flows: ['a-lost-reply', 'work-done-and-the-answer-lost', 'work-that-nobody-waits-for', 'one-against-another', 'save-together-deliver-later'],
   scenarios: ['start-three-then-wait', 'a-retry-that-runs-out', 'a-job-that-runs-again-later', 'a-rollback-that-two-journeys-run', 'starting-in-the-middle', 'refused-and-nothing-changed', 'hold-across-an-outside-call', 'a-part-the-model-lacks'],
-  rules: ['only-one-part-may-change-a-fact', 'only-one-app-reaches-the-database', 'a-batch-tried-again-whole', 'a-fork-by-kind'],
+  rules: ['only-one-part-may-change-a-fact', 'only-one-app-reaches-the-database', 'one-boundary-in-two-apps', 'a-batch-tried-again-whole', 'a-fork-by-kind'],
 };
 
 /** The topics: the record folders, then the six skills. A skill shares its name with a folder twice, `flows` and `context`: its guide holds that folder's. */

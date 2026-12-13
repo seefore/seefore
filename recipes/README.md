@@ -41,6 +41,7 @@ Some recipes hold a second scenario that makes the mistake the recipe guards aga
 | [two-tables-changed-together.md](two-tables-changed-together.md) | One transaction that writes two tables, and a reader that must look in the right one |
 | [a-store-and-its-cache.md](a-store-and-its-cache.md) | Two stores written one after the other, and the half that nobody handles |
 | [one-module-in-two-apps.md](one-module-in-two-apps.md) | A flow at a component that two apps hold, with the app named on each step |
+| [one-boundary-in-two-apps.md](one-boundary-in-two-apps.md) | Check callers in each app's group, who records the answer and an optional gate for the whole system |
 | [work-handed-over-through-a-store.md](work-handed-over-through-a-store.md) | One app saves a piece of work, and another picks it up from the store |
 | [only-one-app-reaches-the-database.md](only-one-app-reaches-the-database.md) | Rules about the picture alone: what every way must pass, and who may write where |
 | [a-code-sent-back.md](a-code-sent-back.md) | A journey that waits for a person to act, who may never come back |

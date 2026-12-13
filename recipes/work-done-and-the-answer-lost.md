@@ -4,11 +4,11 @@ An order service can lose the answer to a card charge. An upload can report fail
 
 ## Calling a payment service
 
-For a `send`, an `ok` result means the other part answered. After silence, Orders cannot tell whether the call arrived.
+For a `send`, both `ok` and `ok-refused` mean the service answered. After silence, Orders cannot tell whether the call arrived.
 
 **The way to write it**
-- The call has a result for each: `unheard`, which sets nothing, and `unanswered`, which sets what the far part did.
-- What the caller knows is a fact of its own. Only a result that brings an answer sets it.
+- Keep both ways the call can go silent. With `unheard` the service never gets the call. With `unanswered` it charges the card but the answer is lost.
+- Only an answer sets `known`. A later timeout leaves any earlier confirmation intact.
 - After silence the caller asks. The results of that ask are guarded by what the far part did, so the walk holds the two together.
 - A rule of place says that the thing is sent only while the work is not done. Asking the far part to do it again, without finding out, then breaks it.
 
@@ -57,7 +57,7 @@ flow-charge-card:
     ok:
       name: The card is charged, and Orders is told
       set: {data-payment: {charge: made, known: charged}}
-    refused:
+    ok-refused:
       name: The card is refused, and Orders is told
       set: {data-payment: {charge: refused, known: refused}}
     unanswered:
@@ -89,7 +89,7 @@ scenario-charge-for-an-order:
   feature: feature-payment
   steps:
     - flow: flow-charge-card
-      on: {ok: paid, refused: refused, unanswered: next, unheard: next}
+      on: {ok: paid, ok-refused: refused, unanswered: next, unheard: next}
     - flow: flow-ask-how-it-went
       on: {ok: paid, ok-not-charged: not-charged, silent: retry, exhausted: by-hand}
   ends:
@@ -112,7 +112,7 @@ scenario-charge-again-without-asking:
   description: The mistake this recipe guards against. After silence the call is made again, though the card may be charged.
   steps:
     - flow: flow-charge-card
-      on: {ok: paid, refused: refused, unanswered: retry, unheard: retry, exhausted: by-hand}
+      on: {ok: paid, ok-refused: refused, unanswered: retry, unheard: retry, exhausted: by-hand}
   ends:
     paid:
       name: The card is charged, and Orders knows it.
@@ -260,7 +260,7 @@ expect:
   rule-stored-in-bucket: holds
 ```
 
-- **Asking after silence** lets Orders learn whether the card was charged. If it gets no answer, either case can reach `by-hand`.
+- **Asking after silence** can settle the charge. Try `unanswered.silent.exhausted` and `unheard.silent.exhausted`. Both end at `by-hand` with `known: unset`. Only the first has `charge: made`.
 - **Charging again** breaks the place rule on the second send if the first charge went through. Setting `charge: made` twice leaves the fact unchanged on the second attempt, so a rule on changes would miss it.
 - **Uploading** has five paths to four endings. Both successful deletes reach `cleaned` with the same last result and facts. The ending `stored-though-failed` describes a real failure. Add a rule forbidding it only if the team requires that guarantee.
 
