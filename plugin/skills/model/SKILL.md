@@ -38,8 +38,7 @@ work as "With several agents" says below.
    code that takes its call, reads what it writes or writes what it reads. With none, leave
    the connection out and name it in your last message. A name that sounds related is none.
    Toward a store, `access` is what the code does there; a proxy the call passes is in `via`.
-4. **Write what the files show.** Not what you remember of this project, nor what its
-   documents say it will be: a document may tell you where to look, and no more.
+4. **Write what the files show.** Documents and memory only suggest where to look.
 
 ## The steps
 
@@ -64,8 +63,8 @@ work as "With several agents" says below.
    - the entry point of each program, far enough to see what it starts and listens on;
    - config that names stores and other services: settings, defaults, connection strings.
 3. **Trace decisions and connections.** Find where the app allows or refuses work. Search for
-   clients, addresses, queues, topics, stores and outside hosts. Keep the file and symbol for
-   each decision and connection. Add missing connections in scope. An outside service is a system.
+   clients, addresses, queues, topics, stores and outside hosts, including in startup code,
+   plugins and background jobs. Add missing connections in scope. An outside service is a system.
 4. **Write the records** with the file tool, many files in one message. Run `seefore guide model` once.
    Write repositories, systems, technologies, people, apps, stores, resources, components, connections.
    Write each `groups/` record after its system or app and before its members. Use only a boundary
@@ -77,12 +76,13 @@ work as "With several agents" says below.
    - A connection's id is `connection-`, who acts, what it does, on what.
    - A person is a kind of user that an entry point shows: who opens the pages, runs the
      command or calls the API. Write the few there are.
-5. **Check the evidence.** Give each new connection and decision its id and source in a message.
+5. **Check the evidence.** Report each new connection and decision by id, file, symbol, observed
+   behaviour and source revision. Say when the revision is unknown.
    Run `seefore check`. Mend from evidence and recheck up to three times. For `part-alone` search
    again. Keep a component that owns a decision. Never invent a connection to clear the notice.
    For a changed edge follow `namedBy` through flows and hidden scenarios to all callers.
-   Check the verb and payload at each use, including any newly accepted Data. Report wrong
-   connections and missing parts by id, source and the correction needed.
+   Check verbs and payloads, including newly accepted Data. Look for exits beyond the named gate or group.
+   Report unverified callers, wrong edges and missing parts by id, source and the correction needed.
 6. **Hold every app against rule 1 once more.** Name the file that starts each. An app with
    none becomes a component only if it meets rule 1. Otherwise remove it as in step 1 and recheck.
 7. End with a short message:
@@ -104,13 +104,13 @@ Only when the person typed `--parallel-agents=<n>`. An agent knows only what you
    > `<id>` in `<its folders>`, … Read with Glob, Grep and Read; the shell is for `seefore`
    > alone, one command a call. Inspect `seefore list --json` including `notListed`. Read
    > `seefore guide connections`. Search code, deploy files and config for clients, addresses,
-   > queues, topics, stores and outside hosts. Report modules that own business decisions even
-   > without connections. In `<folder>/connections/` add one file per new connection `from` your
-   > app or its component `to` a listed record. Name it `connection-`, actor, action and target.
-   > Give `access` for stores and resources. A file or search result must show the far end.
+   > queues, topics, stores and outside hosts, including in startup code, plugins and background jobs.
+   > Report modules that own business decisions even without connections. In `<folder>/connections/`
+   > add one file per new connection `from` your app or component `to` a listed part. Name it `connection-`,
+   > actor, action and target. Give `access` for stores and resources. A file or search hit must show the far end.
    > If either end is missing, report it and the intended connection. Write no other record,
    > change none and run no check.
-   > Report each new connection as `<id>: <file>`, each missing part or decision module as
+   > Report each new connection as `<id>: <file>, <symbol>, <behaviour>`, each missing part or decision module as
    > `MISSING <component, store, resource or system>: <part>; <app id> <use>; <file>`,
    > each incoming connection as `INTO <app or store> from <who>: <what>; <file>`
    > and each unread folder as `UNREAD: <folder>`.

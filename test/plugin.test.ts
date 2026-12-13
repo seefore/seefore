@@ -195,9 +195,24 @@ test('model keeps internal business decisions during discovery, cleanup and para
   expect(model).not.toContain('that still has none goes');
 });
 
+test('model looks for other exits and context reports the limits of the drawn boundary', async () => {
+  const model = (await readFile(root('plugin/skills/model/SKILL.md'), 'utf8')).replace(/^ +> /gm, '').replace(/\s+/g, ' ');
+  expect(model.match(/startup code, plugins and background jobs/g)).toHaveLength(2);
+  const context = (await readFile(root('plugin/skills/context/SKILL.md'), 'utf8')).replace(/\s+/g, ' ');
+  expect(context).toContain('Read no code');
+  expect(context).toMatch(/`shape`.*direct callers.*`way`.*`through`/);
+  expect(context).toContain('`seefore guide one-boundary-in-two-apps`');
+  expect(context).toContain('what each rule covers, what it omits and what remains unverified');
+});
+
 test('flows checks the observation and the action behind an ending, including the paths left open', async () => {
   const flows = (await readFile(root('plugin/skills/flows/SKILL.md'), 'utf8')).replace(/\s+/g, ' ');
   expect(flows).toContain('What was saved? What did the caller learn? Who still owes work?');
+  expect(flows).toContain('handoff into the worker');
+  expect(flows).toContain('including cancellation and cleanup');
+  expect(flows).toContain('explicit refusal (`ok-refused`)');
+  expect(flows).toContain('Preserve earlier confirmation');
+  expect(flows).toContain('`init` facts as assumptions');
   expect(flows).toContain('Omit `outcomes` only for one unconditional `ok` with no `when` or `set`');
   expect(flows).toContain('Give known failures declared endings. Use `review` for an unknown continuation');
   expect(flows).toContain('Use `--allow-review` only while drafting. Finish with `seefore check --json`.');
@@ -207,8 +222,8 @@ test('flows checks the observation and the action behind an ending, including th
   expect(flows).toContain('temporary folder outside the repository');
   expect(flows).toContain('`seefore check --workdir=<copy> --json`');
   expect(flows).toContain('If no safe copy is available, mark it untested.');
-  expect(flows).toContain('source revision if known');
-  expect(flows).not.toMatch(/two results that leave the same state are one|one journey a call/i);
+  expect(flows).toContain('source revision if known. Say when the revision is unknown.');
+  expect(flows).not.toMatch(/until responsibility passes|two results that leave the same state are one|one journey a call/i);
 });
 
 test('the flows skill writes steps that two journeys share once, as a hidden scenario that each enters, after a recipe that is there; the change skill reads the scenarios that enter one it touches', async () => {
@@ -251,6 +266,8 @@ test('the flows skill stops a journey before a part the model lacks, at `review`
   expect(flows).toContain("For a missing part write **no flow on it** and none after it. Route the result that leads to it to `review`, and name the part in the scenario's `description`.");
   expect(flows).toContain('If the first step is missing, report the gap and wait to write the scenario.');
   // What it asks, and what it does with the answer: the parts are the person's to agree to.
+  expect(flows).toContain('a lock on an existing store');
+  expect(flows).toContain('Use approval already given');
   expect(flows).toContain('**what the model lacks**, numbered');
   expect(flows).toContain('"Shall I add them?"');
   expect(flows).toContain('write its connections, the flows that waited for it and the steps after them, in place of the route to `review`');

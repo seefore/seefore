@@ -84,6 +84,9 @@ test('installed, `seefore --version` says the version, `check` reads a model, an
   expect(checked).toContain('4 rules: 4 hold.');
   expect(seefore('guide', 'recipes')).toContain('only-one-app-reaches-the-database');
   expect(seefore('guide', 'only-one-app-reaches-the-database').split('\n')[0]).toBe('# Only one app reaches the database');
+  for (const name of ['work-done-and-the-answer-lost', 'one-boundary-in-two-apps']) {
+    expect(seefore('guide', name)).toBe(readFileSync(root(`recipes/${name}.md`), 'utf8'));
+  }
 });
 
 test('installed, the server serves the built page and the model', async () => {

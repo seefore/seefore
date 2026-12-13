@@ -92,7 +92,64 @@ test('in the recipe a-batch-tried-again-whole a rule of state does not see the s
   expect(onePlace.walks?.['scenario-deliver-a-message']?.broken).toEqual([PLACE]);
 });
 
+const BILLING = 'one-boundary-in-two-apps.md';
+
+test('both billing memberships matter even without a flow, but the state rule follows the running app', () => {
+  const { records } = recipe(BILLING);
+  const api = 'rule-outside-callers-in-api-billing';
+  const worker = 'rule-outside-callers-in-worker-billing';
+  const state = 'rule-only-billing-records-the-answer';
+  const moved = (id: string, into: string[]) => read({ ...records, [id]: { ...records[id], in: into } }).rulings;
+
+  const outsideWorker = ['group-api-billing', 'app-worker'];
+  expect(moved('component-charges', outsideWorker)).toMatchObject({
+    [worker]: { state: 'broken', breaks: ['connection-charges-processor'] },
+    [api]: { state: 'holds' },
+    [state]: { state: 'broken', breaks: ['flow-submit-charge'] },
+  });
+  expect(moved('component-charges', ['app-api', 'group-worker-billing'])).toMatchObject({
+    [worker]: { state: 'holds' },
+    [api]: { state: 'broken', breaks: ['connection-charges-processor'] },
+    [state]: { state: 'holds' },
+  });
+  expect(moved('component-refunds', outsideWorker)).toMatchObject({
+    [worker]: { state: 'broken', breaks: ['connection-refunds-processor'] },
+    [api]: { state: 'holds' },
+    [state]: { state: 'holds' },
+  });
+});
+
+test('the billing rules miss a direct call to a service with no external mark', () => {
+  const { records } = recipe(BILLING);
+  records['connection-mail'] = { from: 'app-api', to: 'system-mail', data: 'data-payment' };
+  const unmarked = read({ ...records, 'system-mail': { name: 'Mail' } });
+  const marked = read({ ...records, 'system-mail': { name: 'Mail', external: true } });
+  for (const id of ['rule-outside-callers-in-api-billing', 'rule-outside-callers-in-worker-billing']) {
+    expect(unmarked.rulings?.[id]).toMatchObject({ state: 'holds', looked: 2 });
+    expect(marked.rulings?.[id]).toMatchObject({ state: 'broken', looked: 3, breaks: ['connection-mail'] });
+  }
+});
+
 const LOST_REPLY = 'work-done-and-the-answer-lost.md';
+
+test('Orders knows an explicit refusal, but the same silence can hide two different effects', () => {
+  const model = read(recipe(LOST_REPLY).records);
+  for (const id of ['scenario-charge-for-an-order', 'scenario-charge-again-without-asking']) {
+    const refused = follow(courseIn(model, id), 0, ['ok-refused']);
+    expect(refused.cannot).toBeUndefined();
+    expect(refused.end?.ending).toBe('refused');
+    expect(refused.stops[0]).toMatchObject({ taken: { facts: { 'data-payment.charge': 'refused', 'data-payment.known': 'refused' } } });
+  }
+
+  const ask = courseIn(model, 'scenario-charge-for-an-order');
+  for (const [result, charge] of [['unanswered', 'made'], ['unheard', 'unset']] as const) {
+    const path = follow(ask, 0, [result, 'silent', 'exhausted']);
+    expect(path.cannot).toBeUndefined();
+    expect(path.end?.ending).toBe('by-hand');
+    expect(path.stops).toHaveLength(3);
+    for (const stop of path.stops) expect(stop).toMatchObject({ taken: { facts: { 'data-payment.charge': charge, 'data-payment.known': 'unset' } } });
+  }
+});
 
 test('a second send with unchanged facts breaks the place rule only if the first charge went through', () => {
   const c = courseIn(read(recipe(LOST_REPLY).records), 'scenario-charge-again-without-asking');

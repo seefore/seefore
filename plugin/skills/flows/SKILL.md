@@ -6,8 +6,8 @@ allowed-tools: Bash(seefore check *) Bash(seefore list *) Bash(seefore guide *)
 ---
 
 You model one business question from this repository's code. Work at once on "$ARGUMENTS".
-With two unrelated requests, take the first and say so. Parts belong to `/seefore:model`.
-Changes and rules belong to other skills. Keep evidence in your answer, outside the YAML.
+With two unrelated requests, take the first and say so. Leave changes and rules to their skills.
+Keep source paths, symbols, lines and revisions in the report, outside the YAML.
 
 ## 1. Set the boundary
 
@@ -19,19 +19,19 @@ and stop. With no question, list the existing scenarios, ask which journey to tr
 Use the shell for `seefore` alone, one command a call. Read files with Glob, Grep and Read.
 Name the code folder in every search. Open at most 40 source files. Report gaps at the limit.
 
-Name the actor, start, promised result and one costly way it could go wrong. Keep the person's
-expectation separate from what the implementation shows. Find the parts and existing records
-with `seefore list --near=<id> --json`. It goes one hop. Before a shared edit follow `namedBy`
-through flows and hidden scenarios to every caller. Keep their starting cases and promises.
+Name the actor, start, promised result and one costly failure. Separate expectations from evidence.
+`seefore list --near=<id> --json` goes one hop. Before a shared edit follow `namedBy`
+through flows and hidden scenarios to every caller. Preserve their starting cases and promises.
 
 ## 2. Follow the code
 
-Find the entry point, then trace each call, decision, write and return in order. Follow failures
-through handlers, cleanup, acknowledgments and scheduling until responsibility passes. For each
-result ask **What was saved? What did the caller learn? Who still owes work?** Keep the file,
-symbol and line you read or found this session. Documents and memory only suggest where to look.
+Trace calls, decisions, writes, returns and failure handlers from the entry point in order.
+Ask **What was saved? What did the caller learn? Who still owes work?** For “Was the task saved?”
+stop at the insert and its result. For “Will it run?” follow scheduling, acknowledgments and the
+handoff into the worker. Find who else changes the same fact, including cancellation and cleanup.
+Name those writers and trace any that change the answer. Search for other exits before claiming
+all outside calls use one gate or come from one group. Use code read this session. Documents only guide the search.
 For parts with no code here use only what their configuration or a receiving handler shows.
-Combine results only when effect, observation, recovery, next actor and rule verdict all agree.
 
 Read `seefore guide recipes` and `seefore guide <recipe>` through its limits. Look for lost replies,
 competing writers, compensation, a loop over items or a fan-out (ask which of the four ways in
@@ -40,10 +40,9 @@ not awaited. Of the last two ask: when this step fails, may the others already h
 
 ## 3. Write only what the trace supports
 
-Run `seefore guide flows`. Use the file tool. Reuse records and keep the ids of what still holds.
-Name the feature as its users do. Use one Data per business identity. Give independent facts
-separate groups in `states`. A saved object, the caller's answer and recovery can all differ.
-A fact has one value across parts. Record what a caller learned as a fact of its own.
+Run `seefore guide flows`. Use the file tool. Keep valid records and ids. Name features as users do.
+Use one Data per business identity. A fact has one value across parts. Give the saved state,
+what the caller learned and recovery separate groups in `states` when they can differ.
 
 - A flow names one act, verb first. Set `at` to the app or component that acts. For a component
   in several apps, name its host in the step's `in`. With no verb the part only decides.
@@ -51,9 +50,10 @@ A fact has one value across parts. Record what a caller learned as a fact of its
   can succeed independently. A read followed by a decision to write takes two flows. A comparison
   with a stored value needs a `read`. A queue has a writer and a reader. In particular,
   taking a job off a queue is a `delete`, or a `read` where the queue keeps it until a `delete` after the work.
-- Reuse the right connection. If both ends exist, add an evidenced missing connection in scope
-  as `seefore guide connections` shows. Leave existing parts and connections alone. Report a wrong
-  edge by id, the needed correction and its source. Stop the affected route at `review`.
+- Reuse the right connection. If both ends exist and code shows a new use in scope, add the missing
+  connection, even for a lock on an existing store. See `seefore guide connections`.
+  Keep existing parts and edges. Report a wrong edge by id, correction and source. Stop that route at `review`.
+- Trace past gaps to collect missing parts. Add those already approved for this scope as in step 5.
 - For a missing part write **no flow on it** and none after it. Route the result that leads
   to it to `review`, and name the part in the scenario's `description`. If the first step is
   missing, report the gap and wait to write the scenario.
@@ -65,39 +65,40 @@ A fact has one value across parts. Record what a caller learned as a fact of its
   It takes the flow's listed Data it accepts, or its own list if the flow omits `data`. A connection
   without a list accepts any. Two omissions carry nothing. If one list cannot describe a transaction
   accurately, report the overlap. Keep atomic operations together.
-- Give every distinct result a caption. Omit `outcomes` only for one unconditional `ok` with no
-  `when` or `set`. Use `when` for the test the code makes, on the step to skip it or on the result
-  to offer it. Each chosen result applies its `set`, even when the operation failed.
-- Only `ok` and `ok-*` apply the verb and go on by default. On a send they mean an answer, even a
-  refusal such as `ok-refused`. Silence gets a different result. On a store they mean the action
-  succeeded. A `read` brings Data to the part. A create or update puts it in the store.
-  For a stored write with a lost reply see `work-done-and-the-answer-lost`.
-  For missing Data trace the actual hop. Never invent one.
+- Limit each caption to what the observer knows on that path. Omit `outcomes` only for one unconditional
+  `ok` with no `when` or `set`. Use `when` to skip a step or offer a result as the code does.
+  Each chosen result applies its `set`, even when the operation failed.
+- Only `ok` and `ok-*` apply the verb and go on by default. On a send both acceptance (`ok`) and
+  explicit refusal (`ok-refused`) are answers. A 2xx proves only the acceptance it documents.
+  Silence confirms nothing (`silent`). Preserve earlier confirmation. If the effect changes recovery,
+  show both a missed call and work done with a lost reply. See `work-done-and-the-answer-lost`.
+  A successful store operation with a lost reply uses `ok-answer-lost`. A read brings Data to
+  the part. A create or update puts it in the store. Trace missing hops. Never invent one.
 - Route results in the step's `on` to an ending, `next` or `retry`. With `retry` also route
   `exhausted` to an ending, `next` or `review`. Model the limit without counting tries.
   Give known failures declared endings. Use `review` for an unknown continuation and say why.
   Steps two journeys share stand once, in a scenario with `hidden: true` that each enters in a
   step `scenario: <id>`, as the recipe `a-rollback-that-two-journeys-run` does.
-- End a worker run where it hands off. When the question covers later work, include the later
-  run as a separate scenario. Say which saved facts its `init` assumes. See `a-job-that-runs-again-later`.
+- Keep each worker scenario to one run. If a later run affects the answer, model it separately.
+  Label its `init` facts as assumptions. See `a-job-that-runs-again-later`.
+- Combine results only when effect, observation, remedy, next actor and rule verdict agree.
+  Use different endings for missing chunks that can be resent and a permanently invalid file.
 - Check every clause of an ending against `require`, `unchanged` or a specific rule that judged
   that path. `unchanged` compares all facts with entry, so it cannot prove who wrote. Narrow any
   unsupported sentence. Preserve any discrepancy with the promised behaviour in your answer.
 
 ## 4. Challenge the model
 
-Use `--allow-review` only while drafting. Finish with `seefore check --json`. A journey at `review`
-in the base model gives exit 1. Read the report on either exit, including errors, warnings, walks
-and rule verdicts. Check an ordinary path and a costly failure against code. After shared edits,
-recheck every caller's starting cases, routes and endings. Compare the actor, verb, target,
-actual payload and chosen result on each connection. A `set` alone cannot prove a write or a read.
-Mend from evidence and recheck, up to three rounds. Never drop a case, weaken a check, invent
-evidence or add `debt` to improve the counts. Report rules that did not judge the path.
+Use `--allow-review` only while drafting. Finish with `seefore check --json`. Base journeys at
+`review` give exit 1. Read the report on either exit, including errors, warnings, walks and rules.
+Trace an ordinary path and a costly failure in code. After shared edits recheck each caller's cases, routes and endings.
+Verify the actor, verb, target, actual payload and chosen result. A `set` alone proves no read or write.
+Mend from evidence and recheck up to three times. Report rules that missed the path. Never drop a
+case, weaken a check, invent evidence or add `debt` to improve counts.
 
-With the file tools, copy the model, including `seefore.yaml`, to a new
-temporary folder outside the repository. Run
-`seefore check --workdir=<copy> --json` before and after breaking one promise, for example
-by skipping cleanup. Name the affected ending or rule and the new failure or what slipped through.
+Use file tools to copy the model including `seefore.yaml` to a temporary folder outside the repository.
+Run `seefore check --workdir=<copy> --json` before and after breaking one promise, for example
+by skipping cleanup. Name the affected ending or rule and the failure or what slipped through.
 Never alter the original for this test. If no safe copy is available, mark it untested.
 
 For independent review of a risky first model, give a reviewer the question and entry point.
@@ -106,15 +107,14 @@ could already have happened? Compare the trace with the model and recheck correc
 
 ## 5. Report briefly
 
-- Name the feature, scenarios, Data, flows and added connections. For each material promise give
-  the source revision if known, file, symbol or line, observed effect and check or uncertainty.
-  Identify any unverified revision, missing hop, unresolved route or outstanding review.
-  Say which checks actually ran. Distinguish your own trace from an independent review.
+- Name the feature, scenarios, Data, flows and added connections. Give each promise's file,
+  symbol, observed effect, check and source revision if known. Say when the revision is unknown.
+  Report gaps, unresolved routes, actual checks and any independent review.
 - Report the two paths and the mutation result. Bring proposed team policies to `/seefore:context`
   for the person's words and reasons. Offer to follow the journey with `seefore --server`.
 - List **what the model lacks**, numbered, with each part, its waiting flow and evidence.
-  If parts are missing, ask "Shall I add them?"
+  Ask "Shall I add them?" only for parts outside the approved scope.
 
-Only on agreement add those parts as `seefore guide <its folder>` shows. For each agreed part,
+Use approval already given. Add each agreed part as `seefore guide <its folder>` shows, then
 write its connections, the flows that waited for it and the steps after them, in place of
 the route to `review`. Write no part they did not agree to. Check again.
