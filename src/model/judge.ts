@@ -1,3 +1,4 @@
+import { componentHosts } from './containment.ts';
 import { VERBS } from './records.ts';
 
 /**
@@ -85,10 +86,18 @@ export function inside(m: Records, id: unknown, place: string): boolean {
 export const outsider = (m: Records, id: unknown): boolean => prefix(id) === 'person' || (prefix(id) === 'system' && m.get(String(id))?.['external'] === true);
 
 /** Where a flow at a part acts: an app in itself, a component in each of its apps, someone outside as they are. */
-const actsIn = (m: Records, id: unknown): string[] => (prefix(id) === 'app' || outsider(m, id) ? [String(id)] : prefix(id) === 'component' ? strings(m.get(String(id))?.['in']) : []);
+export function actsIn(m: Records, id: unknown): string[] {
+  if (prefix(id) === 'app' || outsider(m, id)) return [String(id)];
+  if (prefix(id) !== 'component') return [];
+  return componentHosts(strings(m.get(String(id))?.['in']), (group) => m.get(group)?.['in']) ?? [];
+}
 
-/** Whether a flow acts at a place: its part is the place, or where it acts, the app it runs in or someone outside, is in it. */
-const flowIn = (m: Records, flow: Readonly<Record<string, unknown>>, host: string | undefined, place: string): boolean => flow['at'] === place || (host !== undefined && inside(m, host, place));
+/** A system group contains the host. An app group must be on the path from the acting component to this particular host. */
+function flowIn(m: Records, flow: Readonly<Record<string, unknown>>, host: string | undefined, place: string): boolean {
+  if (flow['at'] === place) return true;
+  if (host === undefined) return false;
+  return inside(m, host, place) || (prefix(place) === 'group' && m.get(place)?.['in'] === host && strings(m.get(String(flow['at']))?.['in']).includes(place));
+}
 
 /** The kind of place a record is to a rule: a connection is passed, a store or a resource keeps, the rest are reached. */
 export const placeKind = (id: unknown): 'pass' | 'store' | 'reach' => (prefix(id) === 'connection' ? 'pass' : prefix(id) === 'store' || prefix(id) === 'resource' ? 'store' : 'reach');
@@ -237,7 +246,7 @@ function chooses(m: Records, id: unknown, selector: unknown): boolean {
 /** What a pick of a rule of ways chooses: the things it names or selects, with everything in them, but what its own `not` chooses. */
 function picked(m: Records, pick: unknown): string[] {
   const own = typeof pick === 'string' ? [pick] : Array.isArray(pick) ? strings(pick) : things(m).filter((id) => chooses(m, id, pick));
-  const all = [...new Set(own.flatMap((id) => [id, ...below(m, id)]))];
+  const all = [...new Set(own.flatMap((id) => (prefix(id) === 'group' ? below(m, id) : [id, ...below(m, id)])))];
   return isMap(pick) && isMap(pick['not']) ? all.filter((id) => !chooses(m, id, pick['not'])) : all;
 }
 

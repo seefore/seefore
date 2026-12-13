@@ -8,6 +8,7 @@ import type { Problem } from '../src/model/answer.ts';
 import { walk } from '../src/model/walk.ts';
 import { HELD_RULES, changed, enteringModel, goldenModel, judged, read, recipe, st, steps, unroute, walkVerdict } from './golden.ts';
 import type { Files, Model } from './golden.ts';
+import { CORE, SIGNING } from './groups.ts';
 
 const WORD: Record<Problem['severity'], string> = { error: 'ERROR', warning: 'WARN', info: 'INFO' };
 
@@ -794,4 +795,171 @@ test('end: the same, where `refund` routes `stuck` to its ending `refund-stuck`:
   const m = freedAfter('refund-stuck');
   expect(ruled(m)).toEqual(broken(2, ['scenario-refund at refund-stuck']));
   expect(read(m).problems.filter((problem) => problem.rule === 'rules/rule-a').map((problem) => `${problem.file} ${problem.field}`)).toEqual(['scenarios/scenario-refund.yaml ends']);
+});
+
+// ---- Group boundaries: static picks cover all placements, a step uses one host.
+test('a kernel boundary and an egress proxy make different promises', () => {
+  const way = (through: unknown) => R('way', { from: { kind: 'components', within: 'app-core' }, to: 'system-provider', through });
+  const call = (from: string) => ({ 'connection-direct': { from, to: 'system-provider' } });
+  const other = {
+    'app-other': { name: 'Other', kind: 'service', in: 'system-shop' },
+    'group-other': { name: 'Trusted Kernel', in: 'app-other' },
+    'component-other': { name: 'Other gate', in: 'group-other' },
+    'connection-direct': { from: 'component-service', via: 'component-other', to: 'system-provider' },
+  };
+  const cases: [Files, string[], string][] = [
+    [{}, [], 'holds'],
+    [call('component-service'), ['component-service -> system-provider'], 'broken'],
+    [call('component-decide'), [], 'broken'],
+    [{ ...call('component-new'), 'component-new': { name: 'New', in: 'app-core' } }, ['component-new -> system-provider'], 'broken'],
+    [other, ['component-service -> system-provider'], 'broken'],
+  ];
+  for (const [extra, breaks, proxy] of cases) {
+    const gate = (pick: unknown) => ruled({ ...CORE, ...extra, 'rule-a': way(pick) });
+    const kernel = gate('group-kernel');
+    expect(kernel).toMatchObject({ state: breaks.length ? 'broken' : 'holds', breaks });
+    expect(kernel).toEqual(gate({ within: 'group-kernel' }));
+    expect(kernel).toEqual(gate(['component-decide', 'component-egress']));
+    expect(gate('component-egress').state).toBe(proxy);
+  }
+  const { 'connection-gate': omitted, ...gap } = CORE;
+  expect(ruled({ ...gap, 'rule-a': R('way', { from: 'component-service', to: 'system-provider', never: true }) })).toEqual(holds(1));
+  expect(ruled({ ...CORE, 'rule-a': R('way', { from: 'group-kernel', through: 'group-kernel', to: 'system-provider' }) })).toEqual(NOTHING);
+});
+
+test('each path must meet both groups, possibly through the same shared component', () => {
+  const p = 'component-person-signer';
+  const c = 'component-corpo-signer';
+  const gate = (through: string) => R('way', { from: 'component-auth', to: 'system-provider', through });
+  const cases: [string[][], string, string][] = [
+    [[[]], 'broken', 'broken'],
+    [[[p]], 'holds', 'broken'],
+    [[[c]], 'broken', 'holds'],
+    [[[p, c]], 'holds', 'holds'],
+    [[[c, p]], 'holds', 'holds'],
+    [[['component-kms']], 'holds', 'holds'],
+    [[[p], [c]], 'broken', 'broken'],
+  ];
+  for (const [routes, person, corporate] of cases) {
+    const m: Files = { ...SIGNING, 'system-provider': { name: 'Provider', external: true }, 'rule-p': gate('group-person-crypto'), 'rule-c': gate('group-corporate-crypto') };
+    routes.forEach((via, i) => { m[`connection-path-${i}`] = { from: 'component-auth', to: 'system-provider', ...(via.length ? { via } : {}) }; });
+    const r = read(m).rulings!;
+    for (const [id, state] of [['rule-p', person], ['rule-c', corporate]])
+      expect(r[id]).toMatchObject({ state, looked: 1, breaks: state === 'broken' ? ['component-auth -> system-provider'] : [] });
+  }
+});
+
+test('shared KMS reads and changes state in its active app group and the system group above it', () => {
+  for (const host of ['app-gateway', 'app-engine']) {
+    const m = goldenModel();
+    m['group-signing'] = { name: 'Signing', in: 'system-shop' };
+    m['app-gateway'].in = m['app-engine'].in = 'group-signing';
+    m['group-person'] = { name: 'Crypto', in: 'app-gateway' };
+    m['group-corporate'] = { name: 'Crypto', in: 'app-engine' };
+    m['component-kms'] = { name: 'Keys', in: ['group-person', 'group-corporate'] };
+    m['data-key'] = { name: 'Key', states: { status: ['seen', 'missing'] } };
+    m['connection-key'] = { from: 'component-kms', to: 'store-db', access: 'read', data: 'data-key' };
+    m['flow-look'] = { name: 'Look up key', at: 'component-kms', read: 'connection-key', outcomes: { ok: { name: 'Found', set: { 'data-key': { status: 'seen' } } } } };
+    steps(m).splice(1, 0, { flow: 'flow-look', in: host });
+    const places = { 'group-person': host === 'app-gateway', 'group-corporate': host === 'app-engine', 'group-signing': true };
+    const expected = new Map<string, boolean>();
+    for (const [group, inside] of Object.entries(places)) {
+      for (const key of ['at', 'outside']) {
+        for (const kind of ['place', 'state']) {
+          const id = `rule-${kind}-${key}-${group}`;
+          const watches = kind === 'state' ? { change: { 'data-key': 'status' } } : { by: 'read', data: 'data-key' };
+          m[id] = R(kind, { ...watches, [key]: group, never: true });
+          expected.set(id, key === 'at' ? inside : !inside);
+        }
+      }
+    }
+    const model = read(m);
+    expect(model.problems.filter((p) => p.severity === 'error' && !p.rule.startsWith('rules/'))).toEqual([]);
+    expect(model.walks?.['scenario-pay']?.journeys.length).toBeGreaterThan(0);
+    for (const [id, breaks] of expected)
+      expect(model.rulings?.[id], id).toMatchObject({ state: breaks ? 'broken' : 'holds', breaks: breaks ? ['flow-look'] : [] });
+  }
+});
+
+test('a group of stores is a part for arrivals, and a store or resource names where a write happens', () => {
+  const m = goldenModel();
+  m['group-storage'] = { name: 'Storage', in: 'system-shop' };
+  m['store-db'].in = 'group-storage';
+  const check = (at: string, demand: object) => ruled({ ...m, 'rule-a': R('place', { at, by: 'update', data: 'data-voucher', ...demand }) });
+  expect(check('group-storage', { never: true })).toEqual(holds(1));
+  expect(check('store-db', { never: true }).breaks).toEqual(['flow-burn', 'flow-lock', 'flow-restore']);
+  const must = { must: { 'data-voucher': { status: 'burned' } } };
+  expect(check('group-storage', must)).toEqual(NOTHING);
+  expect(check('store-db', must).breaks).toEqual(['flow-lock', 'flow-restore']);
+  const state = (at: string) => ruled({ ...m, 'rule-a': R('state', { at, change: { 'data-voucher': 'status' }, to: 'locked', never: true }) });
+  expect(state('group-storage')).toEqual(holds(1));
+  expect(state('store-db').breaks).toEqual(['flow-lock']);
+  const link = { from: 'app-core', to: 'store-db', access: 'read', data: 'data-key' };
+  const at = (place: string | string[]) => read({ ...CORE, 'group-storage': m['group-storage'], 'store-db': m['store-db'], 'data-key': { name: 'Key' }, 'connection-read': link, 'rule-a': R('place', { at: place, data: 'data-key', never: true }) });
+  expect(at('group-storage').rulings?.['rule-a']?.breaks).toEqual(['connection-read']);
+  expect(at(['group-storage', 'app-core']).rulings?.['rule-a']?.state).toBe('broken');
+  expect(at(['group-storage', 'store-db']).problems.map((p) => p.rule)).toContain('rule-shape');
+});
+
+test('empty scopes, invalid selectors and missing groups have distinct verdicts', () => {
+  const m = { ...CORE, 'group-empty': { name: 'Empty', in: 'app-core' } };
+  const way = (through: unknown) => R('way', { from: 'component-service', to: 'system-provider', through });
+  const shape = (each: unknown) => R('shape', { each, must: { connection: 'any' } });
+  const result = (rule: Record<string, unknown>) => ruled({ ...m, 'rule-a': rule });
+  expect(result(shape({ within: 'group-empty' }))).toEqual(NOTHING);
+  expect(result(shape({ within: 'group-kernel' }))).toEqual(holds(2));
+  expect(result(shape({ kind: 'components' }))).toEqual(holds(3));
+  expect(result(way('group-empty')).breaks).toEqual(['component-service -> system-provider']);
+  expect(result(way(['group-empty', 'group-kernel']))).toEqual(holds(1));
+  expect(result(R('way', { from: 'group-empty', never: true }))).toEqual(NOTHING);
+  expect(result(R('place', { at: 'group-empty', never: true }))).toEqual(holds(1));
+  for (const select of [{ id: 'group-kernel' }, { kind: 'groups' }, { not: { id: 'group-kernel' } }, { not: { within: 'group-missing' } }]) {
+    for (const rule of [shape(select), way(select)]) {
+      const bad = read({ ...m, 'rule-a': rule });
+      expect(bad.rulings?.['rule-a']?.state).toBe('not-judged');
+      expect(bad.problems.filter((p) => p.record === 'rule-a').map((p) => p.rule)).toEqual([select.not?.within ? 'rule-ref' : 'rule-shape']);
+    }
+  }
+});
+
+test('moving an app group moves its members across the app boundary', () => {
+  const { 'connection-start': start, 'connection-gate': gate, ...rest } = CORE;
+  const check = (host: string, grouped = true) => ruled({
+    ...rest,
+    'component-egress': { name: 'Egress', in: grouped ? 'group-kernel' : 'app-core' },
+    'app-other': { name: 'Other', kind: 'service', in: 'system-shop' },
+    'group-kernel': { name: 'Kernel', in: host },
+    'rule-a': R('way', { from: 'app-core', to: 'system-provider', never: true }),
+  });
+  expect(check('app-core')).toEqual(check('app-core', false));
+  expect(check('app-core').breaks).toEqual(['app-core -> system-provider', 'component-egress -> system-provider']);
+  expect(check('app-other').state).toBe('holds');
+});
+
+test('a group extends a duty to new members, while a list of approved entries stays closed', () => {
+  const approved = ['oauth', 'public', 'orders', 'profile', 'teams', 'search', 'events'].map((name) => `component-${name}`);
+  const files: Files = {
+    'system-shop': { name: 'Shop' },
+    'app-edge': { name: 'Edge', kind: 'service', in: 'system-shop' },
+    'app-backend': { name: 'Backend', kind: 'service', in: 'system-shop' },
+    'group-entries': { name: 'Entries', in: 'app-backend' },
+    'component-auth': { name: 'Authentication', in: 'app-backend' },
+    'store-db': { name: 'Sessions', kind: 'database', in: 'group-entries' },
+    'rule-duty': R('shape', { each: { kind: 'components', within: 'group-entries', not: { id: approved.slice(0, 2) } }, must: { connection: { to: { id: 'component-auth' } } } }),
+    'rule-approved': R('shape', { never: { kind: 'connections', from: { id: 'app-edge' }, to: { within: 'app-backend', not: { id: approved } } } }),
+  };
+  const entry = (id: string) => {
+    files[id] = { name: id, in: 'group-entries' };
+    files[`connection-edge-${id}`] = { from: 'app-edge', to: id };
+  };
+  const protect = (id: string) => { files[`connection-auth-${id}`] = { from: id, to: 'component-auth' }; };
+  approved.forEach(entry);
+  approved.slice(2).forEach(protect);
+  expect(ruled(files, 'rule-duty')).toEqual(holds(5));
+  expect(ruled(files, 'rule-approved').state).toBe('holds');
+  entry('component-new');
+  expect(ruled(files, 'rule-duty').breaks).toEqual(['component-new']);
+  protect('component-new');
+  expect(ruled(files, 'rule-duty')).toEqual(holds(6));
+  expect(ruled(files, 'rule-approved').breaks).toEqual(['connection-edge-component-new']);
 });

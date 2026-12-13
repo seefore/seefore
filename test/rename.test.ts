@@ -11,6 +11,7 @@ import type { SourceFile } from '../src/model/read.ts';
 import { readRenames, renameRecords } from '../src/model/rename.ts';
 import type { Rename, Renamed } from '../src/model/rename.ts';
 import { RECIPES, enteringModel, goldenModel, recipe, sources } from './golden.ts';
+import { CORE } from './groups.ts';
 
 const MARKER: SourceFile = { path: 'seefore.yaml', text: 'format: 2\nname: Shop\n' };
 const file = (path: string, text: string): SourceFile => ({ path: `${path}.yaml`, text });
@@ -348,4 +349,22 @@ test("a scenario that a step enters is renamed there; the step's id that is the 
   const twice = sources({ ...enteringModel(), 'scenario-refund': { ...enteringModel()['scenario-refund'], steps: ['flow-hold', { scenario: 'scenario-roll-back', id: 'scenario-undo', on: { stuck: 'refund-stuck' } }, { scenario: 'scenario-roll-back', on: { undone: 'next', stuck: 'refund-stuck' } }, { flow: 'flow-pay-back', on: { ok: 'refunded' } }] } });
   expect(problems(twice).filter((each) => each.includes('error'))).toEqual([]);
   expect(refused(twice, 'scenario-roll-back scenario-undo')).toEqual(["`scenarios/scenario-refund` would have two steps with the id `scenario-undo`: a step with no `id` of its own takes the scenario's it enters. Give one of them an `id` of its own first, or give the scenario another new id."]);
+});
+
+test('a group follows its owner, and its members, context, picks, exclusions and places follow it', () => {
+  const files = sources({
+    ...CORE,
+    'context-note': { must: 'Isolate trusted code.', why: 'An audit requires it.', about: 'group-kernel' },
+    'rule-via': { name: 'Use kernel', kind: 'way', from: { kind: 'components', within: 'app-core', not: { within: 'group-kernel' } }, through: ['group-kernel'], to: 'system-provider' },
+    'rule-call': { name: 'Check provider', kind: 'way', from: 'component-service', through: 'group-kernel', to: 'system-provider' },
+    'rule-place': { name: 'No reads', kind: 'place', by: 'read', data: 'data-order', at: 'group-kernel', never: true },
+    'data-order': { name: 'Order', states: { status: ['new', 'saved'] } },
+    'rule-state': { name: 'Only kernel', kind: 'state', change: { 'data-order': 'status' }, to: 'saved', outside: 'group-kernel', never: true },
+  });
+  const result = renamed(files, 'group-kernel group-boundary', 'app-core app-service').files;
+  expect(naming(result, 'group-kernel')).toEqual([]);
+  expect(naming(result, 'app-core')).toEqual([]);
+  expect(textAt(result, 'groups/group-boundary.yaml')).toContain('in: app-service');
+  expect(naming(result, 'group-boundary')).toHaveLength(7);
+  expect(readModel(result).problems.filter((problem) => problem.severity === 'error')).toEqual([]);
 });

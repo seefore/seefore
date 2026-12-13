@@ -67,3 +67,15 @@ test('the schema of a change lets an update write any key a kind of rule has, as
     expect(passes('changes', { ...input, update: { 'rules/rule-a': { [key]: 'x' } } }), key).toBe(true);
   expect(passes('changes', { ...input, update: { 'rules/rule-a': { colour: 'red' } } })).toBe(false);
 });
+
+test('a group has one parent, and a change can add it and move a member into it', () => {
+  const group = { name: 'Ordering', in: 'app-api' };
+  expect(passes('groups', group)).toBe(true);
+  expect(passes('groups', { ...group, in: ['app-api'] })).toBe(false);
+  expect(passes('groups', { ...group, members: ['component-checkout'] })).toBe(false);
+  expect(passes('changes', {
+    name: 'Group checkout', prompt: 'Show the ordering boundary.',
+    add: { 'groups/group-ordering': group },
+    update: { 'components/component-checkout': { in: 'group-ordering' } },
+  })).toBe(true);
+});

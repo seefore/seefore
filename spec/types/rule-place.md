@@ -5,22 +5,24 @@ A rule about where a thing may be, and in what state: "X is at P only in state S
 
 | `at` is | X arrives when a flow | Judged |
 | :--- | :--- | :--- |
-| an app, a component or a system | `send`s X on a connection that ends in it | when the step is entered |
+| a group, an app, a component or a system | `send`s X on a connection that ends in it | when the step is entered |
 | the same | `read`s X, and the flow's own part is in it | after an `ok` |
 | a store or a resource | `create`s or `update`s X on a connection that ends in it | after an `ok`: the state as stored |
 | the same, with `by` | `read`s or `delete`s X there | at an `ok`, before its `set`: the state as it was stored |
 | a connection | acts on it with X | when the step is entered |
 
-- **A thing is at a place when it is the place or is in it** (`01-base.md`, Inside). A flow at a component in several apps is in that component and in the app its step names, not in the other apps; one that no step names may act in any of them. A flow at someone outside is looked at as any other: what it sends arrives where its connection ends.
+- **A thing is at a place when it is the place or is in it** (`01-base.md`, Inside). A flow at a component in several apps is in the component and the group and app of the active placement; one that no step names may act in any of them. A flow at someone outside is looked at as any other: what it sends arrives where its connection ends.
 - **`outside` is the opposite of `at`:** every place of that kind that is not named, nor inside one. A store added later is outside from the start.
 - **`must` is an allow-list.** `unset`, and a tag added later, are not allowed until listed.
 - **A rule with `never` needs no journey.** Each flow alone breaks it. With no `by`, so does a connection that accepts X, or lists no `data` and so accepts any, and can bring it into the place: one that ends at a part there or starts at one (X can come back that way), or one that can write into a store there. With `by`, only flows are judged: a connection does not say which verb is used on it.
+
+- **A group is a part.** It may share a list with apps and systems. With `never` and no `by`, check both connection ends even for a read from a grouped store. To check a write as stored, name the store or resource.
 
 ## Shape
 ```yaml
 kind: place
 data: id | list     # optional: the data-* the rule is about; left out, anything that arrives
-at: id | list       # the place: app-*, system-*, component-*, store-*, resource-* or connection-*; never a person-*, as nothing is sent to one
+at: id | list       # the place: app-*, system-*, group-*, component-*, store-*, resource-* or connection-*; never a person-*, as nothing is sent to one
 outside: id | list  # or: every place that is none of these, nor inside one; all of one kind of place
 by: enum | list     # optional: only these verbs: send | create | read | update | delete
 must: map | list    # the demand: the state map that must hold on arrival; a list means any of
@@ -40,6 +42,8 @@ Given the model of the Golden Cases of `02-run.md`.
 
 | Input | Expected |
 | :--- | :--- |
+| `at: group-storage` and `by: update`, the only update writes to a grouped store | `nothing` with `must`, `holds` with `never`. Target the store to check the write. |
+| `at: [group-storage, app-core]` with a read connection to the grouped store, `never: true` and no `by` | `broken` at the connection. `at: [group-storage, store-db]` gives `ERROR: rule-shape`. |
 | `data: data-card`, `at: system-payment`, `must: {data-payment: {status: unset}}` | `holds` (looked at 1) |
 | The same with the `pay` step twice; the same with `at: connection-engine-payment` | `broken`: `flow-pay` |
 | `data: data-voucher`, `at: system-payment`, `must` the voucher `locked` | `nothing`, `WARN: rule-looks-at-nothing` |

@@ -1,5 +1,5 @@
 /**
- * The seventeen folders of a model, in the order of `spec/01-base.md`, with the word each id of
+ * The folders of a model, in the order of `spec/01-base.md`, with the word each id of
  * the folder begins with and what one record of it is called. A change and a review are no
  * records of the model: a change proposes records, and a review reads a change.
  */
@@ -7,6 +7,7 @@ export const FOLDERS = [
   { folder: 'features', prefix: 'feature', noun: 'a feature' },
   { folder: 'systems', prefix: 'system', noun: 'a system' },
   { folder: 'people', prefix: 'person', noun: 'a person' },
+  { folder: 'groups', prefix: 'group', noun: 'a group' },
   { folder: 'apps', prefix: 'app', noun: 'an app' },
   { folder: 'components', prefix: 'component', noun: 'a component' },
   { folder: 'stores', prefix: 'store', noun: 'a store' },

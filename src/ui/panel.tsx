@@ -4,7 +4,7 @@ import type { Catalogue } from '../model/catalogue.ts';
 import type { Panel } from '../model/reading.ts';
 import { kindWords } from './diagram.tsx';
 import { KindTile } from './parts/kinds.tsx';
-import { Said } from './parts/links.tsx';
+import { NameLink, Said } from './parts/links.tsx';
 import { FactRow, FactRows } from './parts/lists.tsx';
 import { Connection, Connections, FactsList, PanelBack, PanelDescription, PanelFrame, PanelOpen, PanelRows, PanelSection, StateLines, StateTags } from './parts/sidepanel.tsx';
 import { PanelStep } from './parts/steps.tsx';
@@ -72,6 +72,20 @@ export function SidePanel({
             </FactRow>
           )}
         </FactRows>
+      )}
+      {panel.group !== undefined && (
+        <PanelSection title={`Members (${panel.group.visible} of ${panel.group.total})`}>
+          <PanelDescription><Said words={panel.group.members} opens={opens} onOpen={onOpen} /></PanelDescription>
+        </PanelSection>
+      )}
+      {panel.group !== undefined && panel.group.context.length > 0 && (
+        <PanelSection title="Context">
+          {panel.group.context.map((line) => (
+            <PanelDescription key={line.id}>
+              <strong>{line.strength}</strong> <NameLink to={catalogue.address(line.id)}>{line.text}</NameLink> {line.why}
+            </PanelDescription>
+          ))}
+        </PanelSection>
       )}
       {groups !== undefined && (
         <PanelSection title="State">

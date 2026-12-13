@@ -1,5 +1,6 @@
 import type { Held, Problem, Ruling, Walk } from './answer.ts';
 import { layOver, names, partsOf, pathOf } from './change.ts';
+import { componentHosts } from './containment.ts';
 import { EXHAUSTED } from './course.ts';
 import { NOUN, idFits, ofModel } from './folders.ts';
 import { canonical, changeMark } from './mark.ts';
@@ -52,6 +53,8 @@ const plain = (text: unknown): string => (typeof text === 'string' ? text.toLowe
 /** The model as the static rules ask about it. */
 class Model {
   readonly entries: readonly Entry[];
+  /** A missing value for a component means its group or its placement needs mending first. */
+  readonly hosts = new Map<string, string[]>();
   private readonly byId = new Map<string, Entry[]>();
   readonly problems: Problem[] = [];
 
@@ -126,20 +129,19 @@ const RULE_WORDS: Record<string, string> = { shape: 'a rule of shape', way: 'a r
 export function checkModel(entries: readonly Entry[], allRead: boolean): { problems: Problem[]; held?: Held } {
   const model = new Model(entries);
   unique(model);
+  placements(model);
   for (const entry of entries) {
     if (!entry.sound) continue;
     switch (entry.folder) {
       case 'apps':
-        refer(model, entry, 'in', ['systems'], 'app-in', 'Set `in` to the id of the system the app is in.');
         refer(model, entry, 'repository', ['repositories'], 'app-repository', 'Name an existing repository, or leave the key out.');
         technology(model, entry);
         break;
       case 'components':
-        refer(model, entry, 'in', ['apps'], 'component-in', 'Name in `in` one or more existing apps.');
         technology(model, entry);
         break;
       case 'stores':
-        refer(model, entry, 'in', ['systems', 'apps'], 'store-in', 'Set `in` to the id of a system or an app.');
+        refer(model, entry, 'in', ['systems', 'apps', 'groups'], 'store-in', 'Name a system, an app or a group of one.');
         technology(model, entry);
         break;
       case 'resources':
@@ -230,12 +232,47 @@ function technology(model: Model, entry: Entry): void {
   refer(model, entry, 'technology', ['technologies'], 'tech-ref', 'Name existing technologies, or write `technologies/tech-<name>.yaml`.');
 }
 
-/** The apps a thing is in, as an end of a connection is said to be in an app: an app is in itself, a component in its apps. */
-function appsOf(model: Model, id: unknown): string[] {
+/** Resolve groups before looking at members or flows, independently of file order.
+ * Only a sound group with an unambiguous owner can tell a child its level. */
+function placements(model: Model): void {
+  const owners = new Map<string, string>();
+  for (const group of model.sound('groups')) {
+    refer(model, group, 'in', ['systems', 'apps'], 'group-in', 'Name one existing system or app.');
+    const parent = String(group.fields['in']);
+    if (!model.twice(group.id) && idFits('groups', group.id) && ['systems', 'apps'].includes(model.kindOf(parent) ?? '')) owners.set(group.id, parent);
+  }
+  for (const app of model.sound('apps')) {
+    refer(model, app, 'in', ['systems', 'groups'], 'app-in', 'Name a system or one of its groups.');
+    const parent = owners.get(String(app.fields['in']));
+    if (parent !== undefined && model.kindOf(parent) !== 'systems')
+      model.fault('app-in', app, 'in', `This group belongs to the app ${quote(parent)}.`, 'Name a system or a group of that system.');
+  }
+  for (const part of model.sound('components')) {
+    refer(model, part, 'in', ['apps', 'groups'], 'component-in', 'Name apps or groups of apps, once per host.');
+    const parents = strings(part.fields['in']);
+    const wrong = parents.find((id) => owners.has(id) && model.kindOf(owners.get(id)) !== 'apps');
+    if (wrong !== undefined) {
+      model.fault('component-in', part, 'in', `${quote(wrong)} belongs to a system.`, 'Name an app or one of its groups.');
+      continue;
+    }
+    // A group with a bad filename may not even start with group-. Trust the folder first.
+    if (parents.some((id) => model.kindOf(id) !== 'apps' && !owners.has(id))) continue;
+    const hosts = componentHosts(parents, (id) => owners.get(id));
+    if (hosts === undefined) continue;
+    const duplicate = hosts.find((app, index) => hosts.indexOf(app) !== index);
+    if (duplicate !== undefined) {
+      model.fault('component-in', part, 'in', `This component is placed twice in ${quote(duplicate)}.`, 'Use one placement per app, directly or through one group.');
+      continue;
+    }
+    model.hosts.set(part.id, hosts);
+  }
+}
+
+/** An app is in itself. An unresolved component waits for its own placement error. */
+function appsOf(model: Model, id: unknown): string[] | undefined {
   const kind = model.kindOf(id);
   if (kind === 'apps') return [id as string];
-  if (kind === 'components') return strings(model.fields(id)['in']);
-  return [];
+  return kind === 'components' ? model.hosts.get(String(id)) : [];
 }
 
 /** Whether an id names someone outside, who may act in a flow of their own: a person, or a system marked `external: true`. */
@@ -246,8 +283,10 @@ function outsider(model: Model, id: unknown): boolean {
 
 /** Whether a connection's end is at a part: the part itself, an app it is in, or a component of such an app. `host` is the app a shared component runs in. */
 function endAt(model: Model, end: unknown, part: unknown, host?: string): boolean {
-  const mine = host !== undefined ? [host] : appsOf(model, part);
-  return end === part || appsOf(model, end).some((app) => mine.includes(app));
+  const mine = appsOf(model, part);
+  const theirs = appsOf(model, end);
+  // No secondary flow, step or trigger fault until the placements are known.
+  return end === part || mine === undefined || theirs === undefined || theirs.some((app) => (host === undefined ? mine.includes(app) : app === host));
 }
 
 const ACTORS = ['people', 'systems', 'apps', 'stores', 'components'];
@@ -376,6 +415,7 @@ function flow(model: Model, entry: Entry): void {
       const c = act.fields;
       // Where someone outside sends to a record with a fault of its own, that fault is told, and the send is not held against it.
       const unsure = outside && c !== undefined && (model.twice(c['to']) || model.faulty(c['to']));
+      const targets = c !== undefined && model.kindOf(c['to']) === 'components' ? appsOf(model, c['to']) : undefined;
       const why =
         c === undefined
           ? model.kindOf(act.connection) === undefined
@@ -388,7 +428,7 @@ function flow(model: Model, entry: Entry): void {
                 ? undefined
                 : !['apps', 'components', 'systems'].includes(model.kindOf(c['to']) ?? '')
                   ? `a \`send\` calls an app, a component or a system, and it ends at ${quote(String(c['to']))}`
-                  : model.kindOf(c['to']) === 'components' && strings(model.fields(c['to'])['in']).length !== 1
+                  : targets !== undefined && targets.length !== 1
                     ? `it ends at ${quote(String(c['to']))}, a component in more than one app`
                     : outside && model.kindOf(c['to']) === 'systems' && !outsider(model, c['to'])
                       ? `it ends at ${quote(String(c['to']))}, a system of ours: someone outside sends to the app or the component of ours that takes the call, or to another outside system`
@@ -574,9 +614,9 @@ function scenario(model: Model, entry: Entry): void {
     }
     const f = model.fields(flowId);
     const hosts = appsOf(model, f['at']);
-    const shared = model.kindOf(f['at']) === 'components' && hosts.length > 1;
+    const shared = hosts !== undefined && hosts.length > 1;
     const host = step['in'];
-    if (shared ? !hosts.includes(String(host)) : host !== undefined)
+    if (hosts !== undefined && (shared ? !hosts.includes(String(host)) : host !== undefined))
       model.fault(
         'step-host',
         entry,
@@ -698,8 +738,8 @@ const THINGS = ['people', 'systems', 'apps', 'components', 'stores', 'resources'
 const DEBT_KINDS: Record<string, string[]> = { shape: [...THINGS, 'connections'], way: ['connections'], place: ['flows', 'connections'], state: ['flows'], end: ['scenarios'] };
 /** The kind of place a record is to a rule of place: a connection is passed, a store or a resource keeps, the rest reach. */
 const placeKind = (folder: string | undefined): string => (folder === 'connections' ? 'pass' : folder === 'stores' || folder === 'resources' ? 'store' : 'reach');
-/** Whether an id begins with the word of a place: an app, a system, a component, a store, a resource or a connection. */
-const isPlace = (id: string): boolean => /^(app|system|component|store|resource|connection)-/.test(id);
+/** Whether an id begins with the word of a place: an app, a system, a group, a component, a store, a resource or a connection. */
+const isPlace = (id: string): boolean => /^(app|system|component|group|store|resource|connection)-/.test(id);
 /** Whether an id may say where a fact changes: a place, or a person, who acts in a flow of their own. Nothing is sent to a person, so a rule of place cannot look there. */
 const changesAt = (id: string): boolean => isPlace(id) || id.startsWith('person-');
 
@@ -727,7 +767,7 @@ function rule(model: Model, entry: Entry): void {
     }
   };
   const pickRefs = (p: unknown): void => {
-    if (typeof p === 'string' || Array.isArray(p)) for (const id of strings(p)) (refs.push(id), named.push(['id', id]));
+    if (typeof p === 'string' || Array.isArray(p)) for (const id of strings(p)) (refs.push(id), named.push(['pick', id]));
     else selectorRefs(p);
   };
   if (kind === 'shape') {
@@ -746,7 +786,7 @@ function rule(model: Model, entry: Entry): void {
     if ((r['at'] === undefined) === (r['outside'] === undefined)) return shape('A rule of place names its place in `at` or in `outside`, one of them.');
     refs.push(...places, ...strings(r['data']));
     if (places.some((place) => place.startsWith('person-'))) return shape('A rule of place names no person: nothing is sent to a person, so the rule would look at nothing there.');
-    if (!places.every(isPlace)) return shape('A place is an app, a system, a component, a store, a resource or a connection.');
+    if (!places.every(isPlace)) return shape('A place is an app, a system, a group, a component, a store, a resource or a connection.');
     if (new Set(places.map((place) => placeKind(model.kindOf(place) ?? (prefix(place) === 'connection' ? 'connections' : prefix(place) === 'store' || prefix(place) === 'resource' ? 'stores' : 'apps')))).size > 1)
       return shape('The places of a rule are of one kind: parts, stores, or connections.');
     if (strings(r['data']).some((data) => !data.startsWith('data-'))) return shape('`data` names Data.');
@@ -756,7 +796,7 @@ function rule(model: Model, entry: Entry): void {
     const data = isMap(change) && Object.keys(change).length === 1 ? (Object.keys(change)[0] as string) : undefined;
     if (data === undefined) return shape('`change` names one fact: `{<data id>: <group>}`.');
     if (r['at'] !== undefined && r['outside'] !== undefined) return shape('A rule of state holds `at` or `outside`, not both.');
-    if (![...strings(r['at']), ...strings(r['outside'])].every(changesAt)) return shape('A fact changes at a person, an app, a system, a component, a store, a resource or a connection.');
+    if (![...strings(r['at']), ...strings(r['outside'])].every(changesAt)) return shape('A fact changes at a person, an app, a system, a group, a component, a store, a resource or a connection.');
     if (model.kindOf(data) === undefined && !model.twice(data)) return model.fault('rule-ref', entry, 'change', `\`change\` names ${quote(data)}, but ${model.missing(data)}.`, 'Mend the id, or remove it.');
     if (model.twice(data) || model.faulty(data)) return;
     const states = model.fields(data)['states'];
@@ -773,8 +813,13 @@ function rule(model: Model, entry: Entry): void {
   // No journey ends in a hidden scenario: the journeys that enter it end in theirs.
   const hiddenDebt = kind === 'end' ? strings(r['debt']).find((id) => !model.twice(id) && model.kindOf(id) === 'scenarios' && model.fields(id)['hidden'] === true) : undefined;
   if (hiddenDebt !== undefined) return model.fault('rule-shape', entry, undefined, `\`debt\` names ${quote(hiddenDebt)}, a hidden scenario: no journey ends in it, so it can break no rule of end.`, 'Name the scenario whose journey ends there.');
-  // A selector names what its rule looks at: a rule of shape a thing or a connection, and only a thing holds; a rule of ways things alone.
-  const wrongName = named.find(([key, id]) => !model.twice(id) && !(kind === 'shape' && key === 'id' ? [...THINGS, 'connections'] : THINGS).includes(model.kindOf(id) ?? ''));
+  // Groups scope a selector or expand a bare pick. Only a shape selector can pick a connection by id.
+  const wrongName = named.find(([key, id]) => {
+    const folder = model.kindOf(id);
+    if (model.twice(id) || THINGS.includes(folder ?? '')) return false;
+    if (key === 'within' || key === 'pick') return folder !== 'groups';
+    return kind !== 'shape' || folder !== 'connections';
+  });
   if (wrongName !== undefined) return shape(`${quote(wrongName[1])} is ${NOUN[model.kindOf(wrongName[1]) as string]}: ${called} looks at no such record.`);
   // A selector's `data` names Data and its `technology` a technology: no record lists anything else there, so another id is in no listing it could match.
   const wrongCarried = carried.find(([key, id]) => !model.twice(id) && model.kindOf(id) !== (key === 'data' ? 'data' : 'technologies'));
@@ -789,13 +834,13 @@ function rule(model: Model, entry: Entry): void {
   }
 }
 
-const ABOUT = ['people', 'systems', 'apps', 'components', 'stores', 'resources', 'connections', 'technologies', 'data'];
+const ABOUT = ['groups', 'people', 'systems', 'apps', 'components', 'stores', 'resources', 'connections', 'technologies', 'data'];
 
 function context(model: Model, entry: Entry): void {
   const { must, prefer } = entry.fields;
   if ((must === undefined) === (prefer === undefined))
     model.fault('context-line', entry, must !== undefined ? 'prefer' : undefined, must !== undefined ? 'The line has both `must` and `prefer`.' : 'The line has neither `must` nor `prefer`.', 'Keep the one that fits: it binds, or it decides.');
-  refer(model, entry, 'about', ABOUT, 'context-about', 'Name parts, connections, technologies or Data; never a flow, a scenario, a rule or another line.');
+  refer(model, entry, 'about', ABOUT, 'context-about', 'Name parts, groups, connections, technologies or Data.');
 }
 
 /** `context-twice` and `context-many`: one sentence once, and a dozen lines at most. */
@@ -980,9 +1025,22 @@ function unused(model: Model): void {
     if ([...(named.get(entry.id) ?? [])].some((by) => by !== entry.id)) continue;
     model.fault('record-unused', entry, undefined, `No other record names ${quote(entry.id)}.`, 'Name it where it is used, or remove it.');
   }
+  const parents = new Set(model.entries.filter((entry) => ['apps', 'components', 'stores'].includes(entry.folder)).flatMap((entry) => strings(entry.fields['in'])));
+  for (const group of model.sound('groups'))
+    if (!parents.has(group.id)) model.fault('record-unused', group, undefined, `No member names ${quote(group.id)} in \`in\`.`, 'Put a member in the group, or remove it.');
   const reached = new Set<string>();
   for (const entry of model.entries.filter((each) => each.folder === 'connections')) for (const id of [entry.fields['from'], entry.fields['to'], ...strings(entry.fields['via'])]) if (typeof id === 'string') reached.add(id);
-  const within = (entry: Entry, folder: string): boolean => model.entries.some((inner) => inner.folder === folder && strings(inner.fields['in']).includes(entry.id) && reached.has(inner.id));
+  // Each known placement counts for connectivity, even if another placement prevents a walk.
+  const within = (entry: Entry, folder: string): boolean =>
+    model.entries.some((inner) => {
+      if (inner.folder !== folder || !reached.has(inner.id)) return false;
+      if (folder === 'resources') return inner.fields['in'] === entry.id;
+      return strings(inner.fields['in']).some((parent) => {
+        if (parent === entry.id) return true;
+        const group = model.one(parent);
+        return group?.folder === 'groups' && group.fields['in'] === entry.id;
+      });
+    });
   for (const entry of model.entries.filter((each) => ['apps', 'stores', 'components'].includes(each.folder))) {
     if (reached.has(entry.id) || (entry.folder === 'apps' && within(entry, 'components')) || (entry.folder === 'stores' && within(entry, 'resources'))) continue;
     model.fault('part-alone', entry, undefined, `No connection names ${quote(entry.id)}${entry.folder === 'apps' ? ', nor a component of it' : entry.folder === 'stores' ? ', nor a resource of it' : ''}.`, 'Draw the connection it has, or remove it.');
@@ -1106,8 +1164,8 @@ function heldTo(model: Model): Held {
 /** The folders whose errors leave the scenarios walked and the rules judged: a rule, a context line, a change and a review are no part of the walk. */
 const APART = new Set(['rules', 'context', 'changes', 'reviews']);
 
-/** The folders of the picture: the parts and the connections, all of which a rule of shape or of ways looks at. */
-const PICTURE = new Set([...THINGS, 'connections']);
+/** Shape and way rules need sound containment even though they never select a group record. */
+const PICTURE = new Set([...THINGS, 'connections', 'groups']);
 
 /** The folders whose records no walk reads: what names one of them does not need it. */
 const UNREAD = new Set(['features', 'technologies', 'repositories']);

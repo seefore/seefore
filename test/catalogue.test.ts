@@ -7,6 +7,7 @@ import { arrowOf, scenarioView, stepLight } from '../src/model/view.ts';
 import type { View } from '../src/model/view.ts';
 import { goldenModel, read, recipe } from './golden.ts';
 import type { Files } from './golden.ts';
+import { SIGNING } from './groups.ts';
 
 const records = (files: Files = goldenModel()): ModelRecord[] => read(files).records;
 const golden = () => catalogueOf(records());
@@ -160,4 +161,34 @@ test('the trigger a journey starts with is the one that brings what it starts wi
   // One trigger is the trigger of every journey; a trigger with no `data` brings what its `over` lists.
   const over = { ...pay, fields: { ...pay.fields, trigger: [card, { name: 'Over the line', by: 'person-shopper', over: 'connection-shopper-gateway' }] } };
   expect([triggerOf(catalogue, pay, []), triggerOf(catalogue, over, ['data-card', 'data-voucher'])].map((trigger) => trigger?.name)).toEqual(['A shopper pays', 'Over the line']);
+});
+
+test('Software lists the actual groups including empty ones, and the same component under its two owners', () => {
+  const catalogue = catalogueOf(records({ ...SIGNING, 'group-empty': { name: 'Empty', in: 'app-person' } }));
+  expect(catalogue.address('group-signing')).toBe('/models/group-signing');
+  expect(catalogue.inside('group-person-crypto').map((r) => r.id)).toEqual(['component-kms', 'component-person-signer']);
+  const tree = catalogue.software.map(({ record, depth }) => [record.id, depth]);
+  expect(tree.filter(([id]) => id === 'component-kms')).toEqual([['component-kms', 4], ['component-kms', 4]]);
+  expect(tree).toContainEqual(['group-empty', 3]);
+  expect(tree.slice(0, 4)).toEqual([['system-signing', 0], ['group-signing', 1], ['app-corporate', 2], ['group-corporate-crypto', 3]]);
+});
+
+test('scenario filtering counts the active hosts before drawing a frame or badge, keeping each step on its arrow', () => {
+  const all = shared({
+    'group-platform': { name: 'Platform', in: 'system-shop' },
+    'app-server': { name: 'Server', kind: 'service', in: 'group-platform' },
+    'app-worker': { name: 'Worker', kind: 'worker', in: 'group-platform' },
+    'group-server': { name: 'Locks', in: 'app-server' },
+    'component-extra': { name: 'Unused here', in: 'group-server' },
+    'component-locks': { name: 'Locks', in: ['group-server', 'app-worker'] },
+  });
+  const one = scenarioView(all, 'scenario-check-out');
+  expect(one.boxes.find((box) => box.id === 'app-server')?.badge?.id).toBe('group-platform');
+  expect(one.boxes.find((box) => box.id === 'component-locks@app-server')?.badge?.id).toBe('group-server');
+  expect(one.boxes.map((box) => box.id)).not.toContain('component-locks@app-worker');
+  const both = scenarioView(all, 'scenario-use-a-lock-the-other-app-took');
+  expect(boxesIn(both)).toContain('[group-platform] in system-shop');
+  expect(both.arrows).toEqual(scenarioView(shared(), 'scenario-use-a-lock-the-other-app-took').arrows);
+  expect(stepLight(both, all, 'flow-take-cart-lock', 'app-server')).toBe('component-locks@app-server->store-cache');
+  expect(stepLight(both, all, 'flow-release-cart-lock', 'app-worker')).toBe('component-locks@app-worker->store-cache');
 });

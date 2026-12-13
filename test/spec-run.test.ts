@@ -9,6 +9,7 @@ import { scenarioView } from '../src/model/view.ts';
 import { walk } from '../src/model/walk.ts';
 import { CANCEL, DIRTY, changed, displayPayment, enteringModel, goldenModel, notHeld, read, sources, st, steps, unroute, walkVerdict } from './golden.ts';
 import type { Model, Step } from './golden.ts';
+import { payment } from './groups.ts';
 
 const outcomes = (m: Model, flow: string) => m[flow]['outcomes'] as Record<string, Record<string, unknown>>;
 const trigger = (m: Model) => m['scenario-pay']['trigger'] as Record<string, unknown>;
@@ -1137,4 +1138,25 @@ test('a calling step whose `when` never holds: step-never-entered, told at the c
     'ending-unreached scenarios/scenario-roll-back.yaml No journey reaches the ending `undone`.',
     'ending-unreached scenarios/scenario-roll-back.yaml No journey reaches the ending `stuck`.',
   ]);
+});
+
+test('grouping keeps the number of configurations and the app named at every step', () => {
+  const partAndCount = (grouped: boolean) => {
+    const m = payment(grouped);
+    return { parts: courseIn(read(m), 'scenario-pay').steps.map((step) => step.part), count: walk(new Map(Object.entries(m)), 'scenario-pay').configurations };
+  };
+  expect(partAndCount(true)).toEqual(partAndCount(false));
+  expect(partAndCount(true).parts[0]).toBe('app-gateway');
+});
+
+test('a group cannot be a runtime actor, endpoint, hop, host or trigger', () => {
+  const rules = (edit: (m: Model) => void) => {
+    const m = payment(true);
+    edit(m);
+    return read(m).problems.filter((p) => p.severity === 'error').map((p) => p.rule);
+  };
+  for (const key of ['from', 'to', 'via']) expect(rules((m) => { m['connection-engine-payment'][key] = 'group-card'; })).toContain(key === 'via' ? 'connection-via' : 'connection-ends');
+  expect(rules((m) => { m['flow-verify'].at = 'group-card'; })).toContain('flow-at');
+  expect(rules((m) => { (steps(m)[0] as Step).in = 'group-card'; })).toContain('step-host');
+  expect(rules((m) => { (m['scenario-pay'].trigger as Record<string, unknown>).by = 'group-card'; })).toContain('trigger-form');
 });

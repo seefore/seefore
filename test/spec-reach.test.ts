@@ -13,6 +13,7 @@ import { walk } from '../src/model/walk.ts';
 import { readTexts } from '../src/server/files.ts';
 import { RECIPES, changed, enteringModel, read, recipe, sources } from './golden.ts';
 import type { Files, Model } from './golden.ts';
+import { payment } from './groups.ts';
 
 /** `scenario-check` only verifies the card at the gateway: it needs neither the engine, nor the payment service, nor the payment. */
 const CHECK = {
@@ -346,4 +347,52 @@ test('every walk of the example, of these models and of the recipes reads only w
     }
   }
   expect(walks).toBeGreaterThan(40);
+});
+
+test('an unresolved group stops dependent walks and the whole picture without blaming children, in either file order', () => {
+  const m = payment(true);
+  m['connection-shopper-gateway'].to = 'app-gateway';
+  m['group-card'].in = 'app-missing';
+  m['rule-shape'] = R('shape', { never: { kind: 'mobile' } });
+  m['rule-place'] = R('place', { at: 'group-card', never: true });
+  m['scenario-check'] = structuredClone(CHECK);
+  m['flow-independent'] = { ...m['flow-verify'], at: 'app-gateway' };
+  (m['scenario-check'].steps as { flow: string }[])[0].flow = 'flow-independent';
+  for (const entries of [Object.entries(m), Object.entries(m).reverse()]) {
+    const result = read(Object.fromEntries(entries));
+    expect(result.problems.filter((p) => p.severity === 'error').map((p) => [p.rule, p.record])).toEqual([['group-in', 'group-card']]);
+    expect(result.notWalked).toEqual({ 'scenario-pay': ['group-card'] });
+    expect(result.walks?.['scenario-check']).toBeDefined();
+    for (const id of ['rule-shape', 'rule-pass', 'rule-place']) expect(result.rulings?.[id]).toMatchObject({ state: 'not-judged', waits: { records: ['group-card'] } });
+    expect(result.problems.filter((p) => p.rule === 'rule-not-judged')).toHaveLength(3);
+  }
+});
+
+test('a shared component with a bad group leaves its step host unresolved, even if its other placement is valid', () => {
+  const m = payment(true);
+  m['component-gate'].in = ['group-card', 'app-engine'];
+  m['group-card'].in = 'store-db';
+  m['connection-shopper-gateway'].to = 'app-gateway';
+  const [first, second] = m['scenario-pay'].steps as Record<string, unknown>[];
+  m['scenario-pay'].steps = [{ ...first, in: 'app-gateway' }, { flow: second, in: 'app-gateway' }, ...(m['scenario-pay'].steps as unknown[]).slice(2)];
+  const result = read(m);
+  expect(result.problems.filter((p) => p.severity === 'error').map((p) => p.rule)).toEqual(['group-in']);
+  expect(result.notWalked).toEqual({ 'scenario-pay': ['group-card'] });
+});
+
+test('a duplicate or misnamed group cannot create phantom hosts, even beside a direct placement', () => {
+  for (const duplicate of [false, true]) {
+    const m = payment(true);
+    m['connection-shopper-gateway'].to = 'app-gateway';
+    if (duplicate) m['systems/group-card.yaml'] = { name: 'Duplicate' };
+    else {
+      m['groups/card.yaml'] = m['group-card'];
+      delete m['group-card'];
+    }
+    const group = duplicate ? 'group-card' : 'card';
+    m['component-gate'].in = ['app-gateway', group];
+    const model = read(m);
+    expect(model.problems.filter((p) => p.severity === 'error').map((p) => p.rule).sort()).toEqual(duplicate ? ['id-unique', 'id-unique', 'system-id'] : ['group-id']);
+    expect(model.notWalked).toEqual({ 'scenario-pay': [group] });
+  }
 });

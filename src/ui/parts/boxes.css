@@ -178,3 +178,36 @@
   font-weight: var(--fw-semibold);
   color: var(--text-quiet);
 }
+
+/* A named boundary uses a lighter outline than its owner. A single visible
+   member carries the same name on a button above its own heading. */
+.architecture-boundary-groups {
+  border-style: dotted;
+  border-color: var(--border-strong);
+}
+.diagram-group {
+  display: block;
+  max-width: 100%;
+  margin-bottom: var(--space-1);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--line-faint);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  color: var(--text-body);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-caption);
+  line-height: 16px;
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+}
+.diagram-group:hover,
+.diagram-group:focus-visible,
+.picked-group .diagram-group {
+  color: var(--text-strong);
+  border-color: currentColor;
+}
+.architecture-node.has-rows:has(.diagram-group) .diagram-rows {
+  top: calc(50px + var(--space-8));
+}

@@ -66,11 +66,11 @@ work as "With several agents" says below.
 3. **Trace decisions and connections.** Find where the app allows or refuses work. Search for
    clients, addresses, queues, topics, stores and outside hosts. Keep the file and symbol for
    each decision and connection. Add missing connections in scope. An outside service is a system.
-4. **Write the records** with the file tool, many files in one message: a script or a shell
-   command that writes them is refused. Run `seefore guide model` once for the keys of each
-   folder. Write in this order, so that each names only what is already there: repositories,
-   systems, technologies, people, apps, stores, resources, components, connections. No record
-   holds a path of the code, in any key.
+4. **Write the records** with the file tool, many files in one message. Run `seefore guide model` once.
+   Write repositories, systems, technologies, people, apps, stores, resources, components, connections.
+   Write each `groups/` record after its system or app and before its members. Use only a boundary
+   the code supports. Each member names it in `in`, once per host app. A group never acts.
+   Never write records with a script or shell command or put a code path in a record.
    - A repository beyond the model's own is written from a file that names it, as a clone
      script or a manifest, never from an image's name; each app whose code it holds names it.
    - The system is what its users see as one; only another maker's system is `external: true`.
@@ -97,8 +97,8 @@ work as "With several agents" says below.
 Only when the person typed `--parallel-agents=<n>`. An agent knows only what you tell it.
 1. **The frame.** Do steps 1, 2 and 4, and write every record but connections. Then run
    `seefore check` and mend it: a record that does not parse is in no agent's list.
-2. **The parts.** Cut the apps whose code is in this tree into at most <n> groups,
-   neighbours together; cut a very large app by its folders. Start one agent a group, all in
+2. **The parts.** Cut the apps whose code is in this tree into at most <n> batches,
+   neighbours together. Cut a very large app by its folders. Start one agent per batch, all in
    one message, each told this, filled in, with no target or cap added:
    > Add connections to the seefore model in `<folder>`. The code lies in `<root>`. Your apps:
    > `<id>` in `<its folders>`, … Read with Glob, Grep and Read; the shell is for `seefore`

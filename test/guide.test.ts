@@ -40,7 +40,7 @@ function keysOf(folder: string): Set<string> {
   return keys;
 }
 
-test('the topics are the seventeen folders, then the six skills', () => {
+test('the topics are the record folders, then the six skills', () => {
   expect(TOPICS).toEqual([...FOLDER_NAMES, 'model', 'flows', 'context', 'change', 'answer', 'review']);
 });
 
@@ -55,7 +55,7 @@ test('a folder: what a record is, the word of its ids, each key needed or not wi
     "apps/app-order-api.yaml, in the model's folder, which is the one that holds `seefore.yaml`.",
     '',
   ]);
-  expect(apps).toContain('\nKeys:\n  name (needed)\n    What people call it: one line of 1 to 100 characters.\n  in (needed)\n    The id of the system it is in.\n  kind (needed)\n');
+  expect(apps).toContain('\nKeys:\n  name (needed)\n    What people call it: one line of 1 to 100 characters.\n  in (needed)\n    The system it is in, directly or through a group of that system.\n  kind (needed)\n');
   expect(apps).toContain(`\nExample, apps/app-order-api.yaml:\n${EXAMPLES['apps']?.text.split('\n').map((line) => `  ${line}`).join('\n')}`);
   // A nested shape shows its keys under the key that holds it.
   expect(text('flows')).toMatch(/\n {2}outcomes \(may be left out\)\n {4}Each result by its tag; left out, one result `ok`\. None may be called `exhausted`: that word is\n {4}a step's way out once its tries are used up\.\n {4}One result of a flow[^\n]*\n {6}name \(needed\)\n/);
@@ -118,7 +118,7 @@ test('every key of every shape is in the guide of its folder, each with words, a
 
 test('a skill: the guides of the folders it writes, one after another', () => {
   const heads = (topic: string) => text(topic).split('\n').filter((line) => line.startsWith('# ')).map((line) => line.slice(2, line.indexOf(':')));
-  expect(heads('model')).toEqual(['people', 'systems', 'apps', 'components', 'stores', 'resources', 'connections', 'technologies', 'repositories']);
+  expect(heads('model')).toEqual(['people', 'systems', 'groups', 'apps', 'components', 'stores', 'resources', 'connections', 'technologies', 'repositories']);
   expect(heads('flows')).toEqual(['features', 'data', 'flows', 'scenarios']);
   expect(heads('context')).toEqual(['context', 'rules']);
   expect(heads('change')).toEqual(['changes']);
@@ -141,7 +141,7 @@ test('no topic: the topics, a line each; a topic that is not there is an error t
   expect(index).toContain('\n  flows         features, data, flows and scenarios\n');
   expect(guideText('app')).toEqual({
     error:
-      'There is no topic `app`. The nearest is `apps`. The topics are the folders `features`, `systems`, `people`, `apps`, `components`, `stores`, `resources`, `connections`, `technologies`, `data`, `flows`, `scenarios`, `rules`, `context`, `repositories`, `changes` and `reviews`, and the skills `model`, `flows`, `context`, `change`, `answer` and `review`.',
+      'There is no topic `app`. The nearest is `apps`. The topics are the folders `features`, `systems`, `people`, `groups`, `apps`, `components`, `stores`, `resources`, `connections`, `technologies`, `data`, `flows`, `scenarios`, `rules`, `context`, `repositories`, `changes` and `reviews`, and the skills `model`, `flows`, `context`, `change`, `answer` and `review`.',
   });
 });
 
@@ -161,7 +161,7 @@ test('the example review bears the mark of the example change in `read`, so that
   expect(EXAMPLES['reviews']?.text.split('\n')[0]).toBe(`read: "${changeMark(parse(EXAMPLES['changes']?.text ?? ''))}"`);
 });
 
-test('every example is a file of its folder, and all seventeen read together as one model with no problem at all: its rule holds, its scenario reaches both endings, its change is laid', () => {
+test('every example is a file of its folder, and all examples read together as one model with no problem at all: its rule holds, its scenario reaches both endings, its change is laid', () => {
   expect(Object.keys(EXAMPLES).sort()).toEqual([...FOLDER_NAMES].sort());
   for (const [folder, example] of Object.entries(EXAMPLES)) expect(example.path).toMatch(new RegExp(`^${folder}/[a-z0-9-]+\\.yaml$`));
   const model = readModel([{ path: 'seefore.yaml', text: 'format: 2\nname: Shop\n' }, ...Object.values(EXAMPLES).map((example) => ({ path: example.path, text: `${example.text}\n` }))]);
@@ -182,4 +182,11 @@ test('every example is a file of its folder, and all seventeen read together as 
     refused: { outcome: 'full', status: 'refused', saved: false, words: 'The order was refused.' },
   });
   expect(model.laid?.map((laid) => laid.change)).toEqual(['change-api-on-node']);
+});
+
+test('the model guide puts Checkout in a named boundary without changing the reviewed app', () => {
+  expect(text('groups')).toContain('Example, groups/group-ordering.yaml:\n  name: Ordering\n  in: app-order-api');
+  expect(text('components')).toContain('name: Checkout\n  in: group-ordering');
+  expect(text('rules').replace(/\s+/g, ' ')).toContain('A group ID alone or in a list picks its members. In a selector use `within` for a group.');
+  expect(parse(EXAMPLES['reviews']!.text).read).toBe('fe4dcd81');
 });

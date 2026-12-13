@@ -247,3 +247,15 @@ test('the example change of the guide applies, and the check is clean afterwards
   expect(after.laid).toEqual([]);
   expect(after.records.find((each) => each.kind === 'changes')?.fields.status).toBe('applied');
 });
+
+test('two changes can add different members to a group without editing its record', () => {
+  const shop = [...SHOP, file('groups/group-order', 'name: Ordering', 'in: app-api')];
+  const a = withChange('add:\n  components/component-a: {name: Checkout, in: group-order}\n', shop);
+  const files = withChange('add:\n  components/component-b: {name: Fulfilment, in: group-order}\n', a, 'change-b');
+  expect(faults(readModel(files).problems)).toEqual([]);
+  const first = applied(files);
+  expect(first.written.map((f) => f.path)).toEqual(['components/component-a.yaml']);
+  const second = applied([...files.filter((f) => f.path !== first.change.path), ...first.written, first.change], 'change-b');
+  expect(second.written.map((f) => f.path)).toEqual(['components/component-b.yaml']);
+  expect(second.after.records.filter((r) => r.fields.in === 'group-order').map((r) => r.id).sort()).toEqual(['component-a', 'component-b']);
+});

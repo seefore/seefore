@@ -1,8 +1,9 @@
-// The golden rows of the parts of spec/types/: system, person, app, component, store, resource,
+// The golden rows of the parts of spec/types/: system, person, group, app, component, store, resource,
 // technology, feature and repository, each a test.
 import { expect, test } from 'vitest';
-import { verdict } from './golden.ts';
+import { read, verdict } from './golden.ts';
 import type { Files } from './golden.ts';
+import { SIGNING } from './groups.ts';
 
 const SHOP = { 'system-shop': { name: 'Shop' } };
 const API = { 'app-api': { name: 'API', in: 'system-shop', kind: 'service' } };
@@ -180,4 +181,46 @@ test('repository: a path on a disk, a space, or a slash in the host of `git@host
 
 test('repository: `workspace: true`, or `path: cmd/api`: unknown-key', () => {
   each(['ERROR: unknown-key'], REPO({ workspace: true }), REPO({ path: 'cmd/api' }));
+});
+
+// ---- group.md
+test('a boundary has one system or app as its owner, and each placement has a distinct host', () => {
+  const members = (inValue: string | string[]) => ({ ...SIGNING, 'component-kms': { name: 'Keys', in: inValue } });
+  each(['PASS'], SIGNING, members(['group-person-crypto', 'app-corporate']), { ...SIGNING, 'store-db': { name: 'DB', in: 'group-person-crypto', kind: 'database' }, 'store-log': { name: 'Log', in: 'group-signing', kind: 'broker' } });
+  each(['ERROR: group-id'], { ...SHOP, 'groups/kernel.yaml': { name: 'Kernel', in: 'system-shop' } });
+  each(['ERROR: group-name'], { ...SHOP, 'group-kernel': { in: 'system-shop' } });
+  for (const owner of ['group-signing', 'app-absent', 'component-auth', ['app-person']]) each(['ERROR: group-in'], { ...SIGNING, 'group-bad': { name: 'Bad', in: owner } });
+  each(['ERROR: component-in'], members('group-signing'), members(['app-person', 'group-person-crypto']), { ...members(['group-person-crypto', 'group-audit']), 'group-audit': { name: 'Audit', in: 'app-person' } });
+  each(['ERROR: list-unique'], members(['group-person-crypto', 'group-person-crypto']));
+  each(['ERROR: app-in'], { ...SIGNING, 'app-bad': { name: 'Bad', kind: 'service', in: 'group-person-crypto' } });
+  each(['ERROR: store-in'], { ...SIGNING, 'store-db': { name: 'DB', kind: 'database', in: 'group-absent' } });
+});
+
+test('a connected component still counts for its app when its description or another placement is faulty', () => {
+  const shop = { ...SHOP, ...API, 'connection-serve': { from: 'component-serve', to: 'system-shop' } };
+  const direct = read({ ...shop, 'component-serve': { name: 'Serve', in: 'app-api', description: '   ' } });
+  expect(direct.problems.map((p) => [p.rule, p.record])).toEqual([['string-format', 'component-serve']]);
+  const grouped = read({
+    ...shop,
+    'group-api': { name: 'Handlers', in: 'app-api' },
+    'group-bad': { name: 'Other handlers', in: 'app-missing' },
+    'component-serve': { name: 'Serve', in: ['group-api', 'group-bad'] },
+  });
+  expect(grouped.problems.map((p) => [p.rule, p.record])).toEqual([['group-in', 'group-bad']]);
+});
+
+test('a group alone does not connect its app or its component', () => {
+  const model = read({
+    ...SHOP, ...API,
+    'group-api': { name: 'Handlers', in: 'app-api' },
+    'component-serve': { name: 'Serve', in: 'group-api' },
+  });
+  expect(model.problems.map((p) => [p.rule, p.record])).toEqual([['part-alone', 'app-api'], ['part-alone', 'component-serve']]);
+});
+
+test('only membership uses a group and a connection to a grouped component reaches its app', () => {
+  const m = read({ ...SHOP, ...API, 'group-api': { name: 'API group', in: 'app-api' }, 'group-empty': { name: 'Empty', in: 'system-shop' },
+    'context-note': { must: 'Keep one owner.', why: 'The service contract requires it.', about: 'group-empty' },
+    'component-serve': { name: 'Serve', in: 'group-api' }, 'connection-api': { from: 'component-serve', to: 'system-shop' } });
+  expect(m.problems.map((p) => [p.rule, p.record])).toEqual([['record-unused', 'group-empty']]);
 });

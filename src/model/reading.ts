@@ -1,6 +1,7 @@
 import type { Asked, DataFacts, Entered, Facts, Item, Journey, Lead, Look, ModelRecord, Path, PathEnd, Problem, StartCase } from './answer.ts';
 import { problemsOf } from './catalogue.ts';
 import type { Catalogue } from './catalogue.ts';
+import { componentHosts } from './containment.ts';
 import { EXHAUSTED, EXHAUSTED_NAME, isMet } from './course.ts';
 import type { Course, Step } from './course.ts';
 import { STORE_VERBS, VERBS } from './folders.ts';
@@ -566,6 +567,7 @@ export type Panel = {
   state?: FactLine[];
   steps?: { title: string; rows: PanelStep[] };
   connections?: PanelLink[];
+  group?: { members: Words; visible: number; total: number; context: { id: string; strength: 'Must' | 'Prefer'; text: string; why: string }[] };
   entries?: FactEntry[];
   open?: string;
 };
@@ -626,10 +628,30 @@ export function thingPanel(scene: Scene, id: string): Panel {
         ' › ',
       ),
     });
+  // A boundary has members and context of its own. It never inherits its members' actions.
+  if (record?.kind === 'groups') {
+    const direct = catalogue.inside(id);
+    const shown = new Set(view.boxes.filter((box) => box.in === id || box.badge?.id === id).map(recordOf));
+    const visible = direct.filter((child) => shown.has(child.id));
+    const members = joined(visible.map((child) => [named(catalogue, child.id)]), ', ');
+    const context = catalogue.of('context')
+      .filter((line) => strings(line.fields.about).includes(id))
+      .map(({ id, fields }) => ({
+        id,
+        strength: fields.must === undefined ? 'Prefer' as const : 'Must' as const,
+        text: String(fields.must ?? fields.prefer ?? id),
+        why: String(fields.why ?? ''),
+      }));
+    return {
+      icon: record.kind, name: catalogue.nameOf(id), kind: scene.kindWords(record), facts, open: id,
+      ...(typeof fields.description === 'string' ? { description: fields.description } : {}),
+      group: { members, visible: visible.length, total: direct.length, context },
+    };
+  }
   // A component in several apps: those it is drawn in here, and the others.
-  const apps = strings(fields.in).filter((each) => catalogue.record(each)?.kind === 'apps');
+  const apps = componentHosts(strings(fields.in), (group) => catalogue.record(group)?.fields.in) ?? [];
   if (record?.kind === 'components' && apps.length > 1) {
-    const here = apps.filter((app) => places.some((each) => each.chain[0] === app && drawn.has(each.box)));
+    const here = apps.filter((app) => places.some((each) => each.chain.includes(app) && drawn.has(each.box)));
     const others = apps.filter((app) => !here.includes(app));
     const list = (ids: string[]) => joined(ids.map((each) => [named(catalogue, each)]), ' and ');
     facts.push({ label: 'Runs in', value: here.length === 0 ? list(apps) : [...list(here), ' here', ...(others.length > 0 ? ['; also in ', ...list(others)] : [])] });
@@ -811,5 +833,5 @@ export function opens(scene: Pick<Scene, 'catalogue' | 'view'> & { data: boolean
   if (record.kind === 'connections') return scene.view.arrows.find((arrow) => arrow.connections.includes(id) || arrow.back?.includes(id) === true)?.id;
   if (record.kind === 'resources') return typeof record.fields.in === 'string' && scene.view.boxes.some((box) => recordOf(box) === record.fields.in) ? record.fields.in : undefined;
   if (record.kind === 'data') return scene.data ? `data:${id}` : undefined;
-  return scene.view.boxes.some((box) => recordOf(box) === id) ? id : undefined;
+  return scene.view.boxes.some((box) => recordOf(box) === id || box.badge?.id === id) ? id : undefined;
 }

@@ -28,7 +28,7 @@ async function folderOf(files: Record<string, string>): Promise<string> {
   return folder;
 }
 
-/** The shop of the guide's examples: seventeen records with no problem, an open change among them. */
+/** The shop of the guide's examples: one record per folder with no problem, an open change among them. */
 const shop = () => folderOf({ 'seefore.yaml': 'format: 2\nname: Shop\n', ...Object.fromEntries(Object.values(EXAMPLES).map((example) => [example.path, `${example.text}\n`])) });
 
 test('list prints one line a record, those of a folder, those near one, the model with a change, and the changes', async () => {
@@ -120,7 +120,7 @@ test('guide prints the words of the format for a folder and for a skill, and the
   expect(apps.out[0]).toBe('# apps: one app a file');
   expect(apps.out).toContain('  repository (may be left out)');
   const model = await runIn(process.cwd(), 'guide', 'model');
-  expect(model.out.filter((line) => line.startsWith('# ')).map((line) => line.split(':')[0])).toEqual(['# people', '# systems', '# apps', '# components', '# stores', '# resources', '# connections', '# technologies', '# repositories']);
+  expect(model.out.filter((line) => line.startsWith('# ')).map((line) => line.split(':')[0])).toEqual(['# people', '# systems', '# groups', '# apps', '# components', '# stores', '# resources', '# connections', '# technologies', '# repositories']);
   expect((await runIn(process.cwd(), 'guide')).out).toContain('  answer        changes and reviews');
   for (const args of [['guide', 'nothing'], ['guide', 'apps', 'stores'], ['guide', '--all']]) {
     const wrong = await runIn(process.cwd(), ...args);
@@ -206,17 +206,18 @@ test("apply lays the guide's change onto the files and marks it applied, after a
   const folder = await shop();
   const change = await readFile(join(folder, 'changes/change-api-on-node.yaml'), 'utf8');
   const lines = ['+ technologies/tech-node', '~ apps/app-order-api: technology', 'Review: nothing open.'];
+  const after = `${Object.keys(EXAMPLES).length + 1} records read. No problem.`;
   const before = await listFiles(folder);
   // While the change is open the check says that it laid it: a clean check else does not show that a change was held.
-  expect((await runIn(folder, 'check')).out.slice(0, 2)).toEqual(['17 records read. No problem.', 'Open changes: 1, each laid over the model alone and held with it.']);
+  expect((await runIn(folder, 'check')).out.slice(0, 2)).toEqual([`${Object.keys(EXAMPLES).length} records read. No problem.`, 'Open changes: 1, each laid over the model alone and held with it.']);
   const dry = await runIn(folder, 'apply', 'change-api-on-node', '--dry-run');
-  expect(dry).toEqual({ code: 0, out: [...lines, 'Would apply: 1 added, 1 updated, 0 removed.', '18 records read. No problem.', 'A dry run: nothing is written.'], err: [] });
+  expect(dry).toEqual({ code: 0, out: [...lines, 'Would apply: 1 added, 1 updated, 0 removed.', after, 'A dry run: nothing is written.'], err: [] });
   expect(await listFiles(folder)).toEqual(before);
-  expect(await runIn(folder, 'apply', 'change-api-on-node')).toEqual({ code: 0, out: [...lines, 'Applied: 1 added, 1 updated, 0 removed. `status: applied` is written.', '18 records read. No problem.'], err: [] });
+  expect(await runIn(folder, 'apply', 'change-api-on-node')).toEqual({ code: 0, out: [...lines, 'Applied: 1 added, 1 updated, 0 removed. `status: applied` is written.', after], err: [] });
   expect(await readFile(join(folder, 'changes/change-api-on-node.yaml'), 'utf8')).toBe(`${change}status: applied\n`);
   expect(await readFile(join(folder, 'technologies/tech-node.yaml'), 'utf8')).toBe('name: Node.js\ndescription: The runtime the services of the shop run on.\n');
   const checked = await runIn(folder, 'check');
-  expect([checked.code, checked.out[0]]).toEqual([0, '18 records read. No problem.']);
+  expect([checked.code, checked.out[0]]).toEqual([0, after]);
   // Once applied, it is refused; so is a change the check faults, with each error as the check prints it.
   expect(await runIn(folder, 'apply', 'change-api-on-node')).toEqual({ code: 1, out: [], err: ['seefore: `changes/change-api-on-node` is applied already.', 'seefore: nothing is applied'] });
   await writeFile(join(folder, 'changes/change-more.yaml'), 'name: More\nprompt: Copy more.\nupdate:\n  stores/store-copies:\n    kind: database\n');
@@ -293,5 +294,21 @@ test('each retry recipe points to the command for the other', async () => {
     const guide = await runIn(process.cwd(), 'guide', topic);
     expect(guide.code).toBe(0);
     expect(guide.out).toContainEqual(expect.stringContaining(`\`seefore guide ${other}\``));
+  }
+});
+
+test('list near a group shows the owner and member, and remove keeps the group while it has a member', async () => {
+  const folder = await shop();
+  try {
+    const near = await runIn(folder, 'list', '--near=group-ordering');
+    expect(near.code).toBe(0);
+    expect(near.out.join('\n')).toContain('apps/app-order-api');
+    expect(near.out.join('\n')).toContain('components/component-checkout');
+    const refused = await runIn(folder, 'remove', 'group-ordering');
+    expect(refused.code).toBe(1);
+    expect(refused.err.join('\n')).toContain('components/component-checkout.yaml');
+    expect(existsSync(join(folder, 'groups/group-ordering.yaml'))).toBe(true);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
   }
 });

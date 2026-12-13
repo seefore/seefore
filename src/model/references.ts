@@ -19,11 +19,11 @@ const isMap = (value: unknown): value is Record<string, unknown> => typeof value
 const THINGS = ['people', 'systems', 'apps', 'components', 'stores', 'resources'] as const;
 const ACTORS = ['people', 'systems', 'apps', 'stores', 'components'] as const;
 /** What a rule of place or of state may look at, or past: a person only a rule of state, where they act in a flow of their own. */
-const PLACES = ['people', 'apps', 'systems', 'components', 'stores', 'resources', 'connections'] as const;
+const PLACES = ['groups', 'people', 'apps', 'systems', 'components', 'stores', 'resources', 'connections'] as const;
 /** What the `debt` of a rule may name, of any kind: the check holds which of them fits the kind. */
 const DEBT = [...THINGS, 'connections', 'flows', 'scenarios'] as const;
 /** What a line of context may be about. */
-const ABOUT = [...THINGS, 'connections', 'technologies', 'data'] as const;
+const ABOUT = [...THINGS, 'groups', 'connections', 'technologies', 'data'] as const;
 /** The words a selector holds in place of ids. */
 const WORDS = new Set(['any', 'none']);
 
@@ -51,7 +51,7 @@ export function referencesOf(folder: string, fields: Readonly<Record<string, unk
     for (const [key, inner] of Object.entries(value)) {
       const here = [...path, key];
       if (key === 'id') ids(here, inner, [...THINGS, 'connections']);
-      else if (key === 'within') ids(here, inner, THINGS);
+      else if (key === 'within') ids(here, inner, [...THINGS, 'groups']);
       else if (key === 'data' && !WORDS.has(String(inner))) ids(here, inner, ['data']);
       else if (key === 'technology' && !WORDS.has(String(inner))) ids(here, inner, ['technologies']);
       else if (['not', 'from', 'to', 'via', 'connection'].includes(key)) selector(here, inner);
@@ -61,21 +61,24 @@ export function referencesOf(folder: string, fields: Readonly<Record<string, unk
   const pick = (key: string) => {
     const value = fields[key];
     if (isMap(value)) selector([key], value);
-    else ids([key], value, THINGS);
+    else ids([key], value, [...THINGS, 'groups']);
   };
 
   switch (folder) {
+    case 'groups':
+      at('in', ['systems', 'apps']);
+      break;
     case 'apps':
-      at('in', ['systems']);
+      at('in', ['systems', 'groups']);
       at('technology', ['technologies']);
       at('repository', ['repositories']);
       break;
     case 'components':
-      at('in', ['apps']);
+      at('in', ['apps', 'groups']);
       at('technology', ['technologies']);
       break;
     case 'stores':
-      at('in', ['systems', 'apps']);
+      at('in', ['systems', 'apps', 'groups']);
       at('technology', ['technologies']);
       break;
     case 'resources':

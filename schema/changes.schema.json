@@ -50,6 +50,9 @@
         "^people/person-[a-z0-9]+(?:-[a-z0-9]+)*$": {
           "$ref": "people.schema.json"
         },
+        "^groups/group-[a-z0-9]+(?:-[a-z0-9]+)*$": {
+          "$ref": "groups.schema.json"
+        },
         "^apps/app-[a-z0-9]+(?:-[a-z0-9]+)*$": {
           "$ref": "apps.schema.json"
         },
@@ -121,6 +124,17 @@
           "propertyNames": {
             "enum": [
               "name",
+              "description"
+            ]
+          }
+        },
+        "^groups/group-[a-z0-9]+(?:-[a-z0-9]+)*$": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": {
+            "enum": [
+              "name",
+              "in",
               "description"
             ]
           }
@@ -302,7 +316,7 @@
       "type": "array",
       "items": {
         "type": "string",
-        "pattern": "^(?:features|systems|people|apps|components|stores|resources|connections|technologies|data|flows|scenarios|rules|context|repositories)/[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+        "pattern": "^(?:features|systems|people|groups|apps|components|stores|resources|connections|technologies|data|flows|scenarios|rules|context|repositories)/[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
       },
       "description": "The paths of the records that go.",
       "uniqueItems": true

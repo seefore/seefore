@@ -199,8 +199,8 @@ test('fixes that teach: an app in an app becomes a component of its host; a stor
     'connection-web-api': { from: 'app-web', to: 'app-api', via: ['store-orders'] },
   });
   const said = (rule: string) => model.problems.find((problem) => problem.rule === rule);
-  expect(said('app-in')).toMatchObject({ message: '`in` names `app-api`, which is an app: it names a system. An app is in a system, not in another app.', fix: 'If it runs only inside the host, write it as a component of the host. If it runs on its own, put both apps in the system.' });
-  expect(said('store-in')).toMatchObject({ message: '`in` names `store-orders`, which is a store: it names a system or an app. A store is never in a store.' });
+  expect(said('app-in')).toMatchObject({ message: '`in` names `app-api`, which is an app: it names a system or a group. An app is in a system, not in another app.', fix: 'If it runs only inside the host, write it as a component of the host. If it runs on its own, put both apps in the system.' });
+  expect(said('store-in')).toMatchObject({ message: '`in` names `store-orders`, which is a store: it names a system, an app or a group. A store is never in a store.' });
   expect(said('store-in')?.fix).toContain('Put both stores in the system.');
   expect(said('connection-via')?.fix).toBe('Write one connection to the store from each side, and take it out of `via`.');
 });

@@ -14,7 +14,7 @@
           "type": "string",
           "maxLength": 80,
           "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-          "description": "The id of the app it runs in, or a list of such ids."
+          "description": "An app or a group of that app, or a list of these. Name each host app only once."
         },
         {
           "minItems": 1,
@@ -23,11 +23,11 @@
             "type": "string",
             "maxLength": 80,
             "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-            "description": "The id of the app it runs in, or a list of such ids."
+            "description": "An app or a group of that app, or a list of these. Name each host app only once."
           }
         }
       ],
-      "description": "The id of the app it runs in, or a list of such ids."
+      "description": "An app or a group of that app, or a list of these. Name each host app only once."
     },
     "technology": {
       "anyOf": [

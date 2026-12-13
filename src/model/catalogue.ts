@@ -48,6 +48,7 @@ export type Catalogue = {
 export const FOLDER_ORDER: readonly string[] = [
   'features',
   'systems',
+  'groups',
   'people',
   'apps',
   'components',
@@ -65,15 +66,16 @@ export const FOLDER_ORDER: readonly string[] = [
   'reviews',
 ];
 
-/** The things: what is drawn, what a connection joins, and what a part is in. */
-const THINGS: readonly string[] = ['people', 'systems', 'apps', 'components', 'stores', 'resources'];
+/** The records that can appear in the Software tree or contain its rows. */
+const THINGS: readonly string[] = ['people', 'systems', 'groups', 'apps', 'components', 'stores', 'resources'];
 /** The order of what is inside a thing. */
-const INSIDE: readonly string[] = ['apps', 'components', 'stores', 'resources'];
+const INSIDE: readonly string[] = ['groups', 'apps', 'components', 'stores', 'resources'];
 
 /** The first part of the address of each folder's pages. A review is read on its change's page. */
 const PAGES: Record<string, string> = {
   people: 'actors',
   systems: 'models',
+  groups: 'models',
   apps: 'models',
   components: 'models',
   stores: 'models',

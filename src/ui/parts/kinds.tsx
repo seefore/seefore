@@ -1,5 +1,5 @@
 // Kinds: the word and the icon of each kind of record, and the tile of a kind.
-import { AppWindow, Boxes, Braces, Compass, Cpu, Database, FolderGit2, Link2, ListChecks, Network, PencilRuler, Puzzle, Route, Table2, UserRound, Workflow } from 'lucide-react';
+import { AppWindow, Boxes, Braces, Compass, Cpu, Database, FolderGit2, Group, Link2, ListChecks, Network, PencilRuler, Puzzle, Route, Table2, UserRound, Workflow } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { IconTile } from './tiles.tsx';
 
@@ -7,6 +7,7 @@ import { IconTile } from './tiles.tsx';
 export const KIND: Record<string, { word: string; icon: LucideIcon }> = {
   people: { word: 'Person', icon: UserRound },
   systems: { word: 'System', icon: Network },
+  groups: { word: 'Group', icon: Group },
   apps: { word: 'App', icon: AppWindow },
   stores: { word: 'Store', icon: Database },
   components: { word: 'Component', icon: Boxes },

@@ -19,7 +19,7 @@ must: string        # one of these two: a line that binds; single line, 1..300 c
 prefer: string      # or a line that decides between allowed designs; single line, 1..300 chars
 why: string         # required: its reason and its source; for `prefer`, also when it yields; single line, 1..300 chars
 about: id | list    # optional: the existing records it concerns, so it is shown beside them:
-                    #   person-*, system-*, app-*, component-*, store-*, resource-*, connection-*, tech-* or data-*
+                    #   person-*, system-*, group-*, app-*, component-*, store-*, resource-*, connection-*, tech-* or data-*
 ```
 
 ## Rules (EARS)
@@ -28,13 +28,14 @@ about: id | list    # optional: the existing records it concerns, so it is shown
 | `context-id` | error | **WHERE** a file is in `context/`, its `id` **MUST** match `^context-[a-z0-9]+(?:-[a-z0-9]+)*$` (≤ 80 chars). | Rename to `context-<name>.yaml`. |
 | `context-line` | error | **IF** a context line holds both `must` and `prefer`, or neither, **REJECT**. | Keep the one that fits: it binds, or it decides. |
 | `context-why` | error | **IF** `why` is missing, **REJECT**. | Say the reason and where it comes from, or drop the line. |
-| `context-about` | error | **WHERE** `about` is present, **IF** an item is not an existing record of the kinds it may name, **REJECT**. | Name parts, connections, technologies or Data; never a flow, a scenario, a rule or another line. |
+| `context-about` | error | **WHERE** `about` is present, **IF** an item is not an existing record of the kinds it may name, **REJECT**. | Name parts, groups, connections, technologies or Data. |
 | `context-twice` | error | **IF** two context lines hold the same sentence, ignoring case and repeated spaces, **REJECT**. | Keep one. |
 | `context-many` | warn | **IF** the model holds more than 12 context lines, **WARN**, once for the model. | Turn a line into a rule where a rule can judge it; merge or drop the rest. |
 
 ## Golden Cases
 | Input | Expected |
 | :--- | :--- |
+| `about: group-empty` names an existing group | `PASS` for context. The empty group still has `INFO: record-unused`. |
 | `must: Nothing is deployed in the 30 minutes before a sale opens.`, `why: A deploy once took the shop down as a sale began.` | `PASS` |
 | `prefer: A new store is a PostgreSQL database.`, `why: The team runs one kind of database. It yields where a search needs another.` | `PASS` |
 | `about: app-api`; `about: [data-order, store-db]` | `PASS` |
