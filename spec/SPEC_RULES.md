@@ -10,8 +10,10 @@ Read before creating or editing any file in `spec/`.
 - **Start tiny:** Add fields and files only when evaluated. Keep open questions/forks in an issue, never inside `spec/`.
 
 ## 2. Required Sections
+These sections apply to contract topics. Keep `00-overview.md` as the index.
+
 1. **Header (1 line):** `> Status: draft | trial | locked | Out of scope: ...`
-2. **`## Shape`** — Annotated YAML showing required/optional fields, types, and `id` regex.
+2. **`## Shape`** — For a record, show annotated YAML with required and optional fields, types and the `id` pattern. For behaviour, show the inputs, steps and results in a table or example.
 3. **`## Rules (EARS)`** — Table: `ID | Sev | Rule (MUST / WHEN / WHERE / IF) | Fix`. 100% deterministic and value-free.
 4. **`## Golden Cases`** — Compact `Input | Expected` matrix (maps 1-to-1 to unit tests).
 
@@ -27,3 +29,11 @@ Read before creating or editing any file in `spec/`.
 - Open forks, research notes, or milestones inside `spec/` (put them in an issue).
 - Uncheckable / LLM-only rules (move to `context/` or `Out of scope`).
 - Concrete runtime values in state specs (symbolic tags only).
+
+## 5. Reviewing a change
+
+| What changes | How to verify it |
+| --- | --- |
+| A rule or its meaning | Pair the changed Golden Case with the closest case that should keep its old result. Locate both in `test/spec-*.test.ts`. Check the specific diagnostic, fact, location or verdict that distinguishes them. |
+| A record's shape | Check the reader, `seefore guide` and the generated schema. Run `npm run schema` when the schema changes. Keep cross-record checks in the checker. |
+| A walk | Follow the same start and choices through the checker and interactive replay. Equal ending counts can hide different effects. |
