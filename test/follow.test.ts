@@ -6,12 +6,79 @@ import { readdirSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import type { Entered, Journey, Move, Path } from '../src/model/answer.ts';
 import type { Course } from '../src/model/course.ts';
+import { eventsOf, evidenceAt, storeHistory } from '../src/model/evidence.ts';
 import { courseIn, factsOf, follow, itemsOf, looksOf, menuOrder } from '../src/model/follow.ts';
 import { CANCEL, RECIPES, changed, displayPayment, enteringModel, goldenModel, read, recipe, st, steps, unroute } from './golden.ts';
 import type { Files, Model } from './golden.ts';
 import { payment } from './groups.ts';
 
 const course = (files: Files, id = 'scenario-pay'): Course => courseIn(read(files), id);
+
+test.each(['ok', 'rolled-back'])('all actions of one transaction share the %s result, with their own payloads and targets', (outcome) => {
+  const c = course(recipe('two-tables-changed-together.md').records, 'scenario-change-and-hand-over');
+  const path = follow(c, 0, [outcome]);
+  const { latest } = evidenceAt(eventsOf(c, path), 2);
+  const applied = outcome === 'ok';
+  expect(latest?.operations).toEqual(expect.arrayContaining([
+    { verb: 'update', target: 'resource-accounts', connection: 'connection-api-accounts', data: ['data-account'], applied },
+    { verb: 'create', target: 'resource-outbox', connection: 'connection-api-outbox', data: ['data-notice'], applied },
+  ]));
+  expect(latest?.operations).toHaveLength(2);
+  expect(latest?.before['data-notice']).toEqual(['app-api']);
+  expect(latest?.after['data-notice']).toEqual(applied ? ['app-api', 'resource-outbox'] : ['app-api']);
+});
+
+test('a failed store operation can set a fact, a repeated tag keeps its source and exhaustion adds no operation', () => {
+  const m = goldenModel();
+  const outcomes = m['flow-lock']['outcomes'] as Record<string, Record<string, unknown>>;
+  outcomes.timeout.set = { 'data-voucher': { status: 'released' } };
+  steps(m).splice(2, 0, { id: 'release-first', flow: 'flow-restore' });
+  const c = course(m);
+  const path = follow(c, 0, ['ok', 'ok', 'ok', 'timeout', 'timeout', 'exhausted']);
+  const events = eventsOf(c, path);
+  const seen = evidenceAt(events, 7);
+  expect(seen.latest).toMatchObject({ outcome: 'exhausted', operations: [], sets: [] });
+  const store = storeHistory(c, seen, 'data-voucher', 'resource-vouchers');
+  expect(store.latest?.result).toMatchObject({ at: 5, attempt: 2, outcome: 'timeout' });
+  expect(store.success?.result).toMatchObject({ at: 3, outcome: 'ok' });
+  expect(seen.sources.get('data-voucher.status')?.at).toBe(3);
+  steps(m).splice(2, 1);
+  const without = course(m);
+  const failed = evidenceAt(eventsOf(without, follow(without, 0, ['ok', 'ok', 'timeout', 'timeout'])), 5);
+  expect(failed.sources.get('data-voucher.status')).toMatchObject({ at: 3, outcome: 'timeout', operations: [{ applied: false }] });
+});
+
+test('rule comparisons use entry, read, delete and first satisfied after values, including facts used only by the rule', () => {
+  const m = shelves();
+  m['data-consent'] = { name: 'Consent', states: { status: ['unknown', 'given'] } };
+  const must = { 'data-voucher': { status: 'locked' } };
+  m['rule-entry'] = { name: 'Consent before sending', kind: 'place', at: 'connection-gateway-engine', must: { 'data-consent': { status: 'given' } } };
+  m['rule-read'] = { name: 'Read locked', kind: 'place', at: 'resource-vouchers', by: 'read', must };
+  m['rule-delete'] = { name: 'Remove locked', kind: 'place', at: 'store-db', by: 'delete', must };
+  m['rule-end'] = { name: 'Stay locked', kind: 'end', after: must, must };
+  (m['flow-drop']['outcomes'] as Record<string, Record<string, unknown>>).ok.set = { 'data-voucher': { status: 'released' } };
+  const c = course(m);
+  const path = follow(c, 0, Array(7).fill('ok'));
+  expect(entered(path.stops[1]).checks).toMatchObject([{ id: 'rule-entry', moment: 'entry', verdict: 'broken', asks: [{ fact: 'data-consent.status', is: 'unset', wants: ['given'] }] }]);
+  expect(entered(path.stops[4]).taken?.checks).toMatchObject([{ id: 'rule-read', moment: 'before', acts: [{ verb: 'read' }], asks: [{ is: 'locked' }] }]);
+  expect(entered(path.stops[6]).taken?.checks).toMatchObject([{ id: 'rule-delete', moment: 'before', acts: [{ verb: 'delete' }], asks: [{ is: 'locked' }] }]);
+  expect(path.end?.checks).toMatchObject([{ id: 'rule-end', moment: 'end', verdict: 'broken', after: [{ is: 'locked' }], asks: [{ is: 'released' }] }]);
+});
+
+test('call markers consume no position and unchanged compares with this invocation, even when the same scenario runs twice', () => {
+  const m = enteringModel();
+  m['scenario-refund'].steps = ['flow-hold', ...['first', 'second'].map((id) => ({ id, scenario: 'scenario-roll-back', on: { undone: 'next', stuck: 'next' } })), { flow: 'flow-pay-back', on: { ok: 'refunded' } }];
+  m['scenario-roll-back'].ends = { undone: { name: 'Done.', unchanged: 'data-order' }, stuck: { name: 'Stuck.' } };
+  m['flow-release'].outcomes = { ok: { name: 'Release', set: { 'data-order': { status: 'released' } } } };
+  const c = course(m, 'scenario-refund');
+  const events = eventsOf(c, follow(c, 0, ['ok', 'ok', 'ok']));
+  const results = events.filter((event) => event.kind === 'result');
+  expect(results.slice(1)).toMatchObject([
+    { id: 'first/flow-release', at: 2, tests: [{ kind: 'unchanged', asks: [{ wants: ['reserved'], is: 'released', holds: false }] }] },
+    { id: 'second/flow-release', at: 3, tests: [{ kind: 'unchanged', asks: [{ wants: ['released'], is: 'released', holds: true }] }] },
+  ]);
+  expect(evidenceAt(events, 4).sources.get('data-order.status')?.id).toBe('first/flow-release');
+});
 
 test('a scenario with more starting cases than a walk takes has none to follow: no case is made, and a path says so', () => {
   const groups = Object.fromEntries(Array.from({ length: 30 }, (_, index) => [`flag-${index}`, ['raised', 'lowered']]));
@@ -347,8 +414,13 @@ test('at an ending: what led there, each fact of its `require` and each Data of 
     require: [{ fact: 'data-voucher.status', wants: ['unset', 'locked', 'released'], is: 'burned', holds: false }],
     unchanged: [{ data: 'data-voucher', holds: false }],
     broken: ['rule-no-burn'],
+    checks: [{ id: 'rule-no-burn', moment: 'end', verdict: 'broken', asks: [{ fact: 'data-voucher.status', wants: ['unset', 'locked', 'released'], is: 'burned', holds: false }] }],
   });
-  expect(follow(c, 0, ['expired']).end).toEqual({ ending: 'stopped', why: 'flow-verify.expired', require: [{ fact: 'data-voucher.status', wants: ['unset', 'locked', 'released'], is: 'unset', holds: true }], unchanged: [{ data: 'data-voucher', holds: true }], broken: [] });
+  const asks = [{ fact: 'data-voucher.status', wants: ['unset', 'locked', 'released'], is: 'unset', holds: true }];
+  expect(follow(c, 0, ['expired']).end).toEqual({
+    ending: 'stopped', why: 'flow-verify.expired', require: asks, unchanged: [{ data: 'data-voucher', holds: true }], broken: [],
+    checks: [{ id: 'rule-no-burn', moment: 'end', verdict: 'holds', asks }],
+  });
   expect(follow(course(changed((m) => unroute(st(m, 'flow-lock'), 'duplicate'))), 0, ['ok', 'ok', 'duplicate']).end).toEqual({ ending: 'review', why: 'flow-lock.duplicate', require: [], unchanged: [], broken: [] });
 });
 

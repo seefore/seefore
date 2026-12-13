@@ -1,6 +1,6 @@
 import { actsIn, actsOf, arrival, factOf, goesOn, isMap, list, outcomesOf, outsider, pairs, prefix, strings, whereFits } from './judge.ts';
 import type { Act, Records } from './judge.ts';
-import type { Asked, Facts, Places, StartCase } from './answer.ts';
+import type { Asked, Facts, Places, RuleTest, StartCase } from './answer.ts';
 import { STORE_VERBS } from './records.ts';
 
 /**
@@ -102,7 +102,7 @@ export type Course = {
   /** The first step that names no flow, or enters no scenario, one with no step, or one that is being laid in already, by its id: then the scenario cannot be walked. */
   missing?: string;
   /** For each step, the rules of place its flow brings a thing to, with the moments it does. */
-  placed: [string, Readonly<Record<string, unknown>>, Set<string>][][];
+  placed: [string, Readonly<Record<string, unknown>>, ReturnType<typeof arrival>][][];
   /** The rules of state of a fact a step sets. */
   stated: Ruled[];
   /** The rules of end. */
@@ -132,9 +132,10 @@ export type Memory = Record<string, boolean>;
 
 /**
  * Notes that a rule looked at something, and whether it breaks there: `who` is what breaks it,
- * `key` what its `debt` names. Gives whether that is a break that does not stand in debt.
+ * `key` what its `debt` names. The replay also receives the exact evaluation point and values.
+ * Gives whether that is a break that does not stand in debt.
  */
-export type Note = (id: string, rule: Readonly<Record<string, unknown>>, who: string, breaks: boolean, key?: string) => boolean;
+export type Note = (id: string, rule: Readonly<Record<string, unknown>>, who: string, breaks: boolean, key: string, moment: RuleTest['moment'], state: State, acts?: Act[]) => boolean;
 
 /**
  * The way out of a step that a retry entered again, as its `on` names it: the tries are used up.
@@ -318,7 +319,7 @@ export function courseOf(records: Records, scenarioId: string, rules: readonly s
     // A step that enters a scenario brings nothing in: its flows do, each at its own step.
     (step.enters !== undefined ? [] : ruled)
       .filter(([, rule]) => rule['kind'] === 'place')
-      .map(([id, rule]): [string, Readonly<Record<string, unknown>>, Set<string>] => [id, rule, arrival(records, step.fields, rule, step.part)])
+      .map(([id, rule]): Course['placed'][number][number] => [id, rule, arrival(records, step.fields, rule, step.part)])
       .filter(([, , moments]) => moments.size > 0),
   );
   const set = new Set(steps.flatMap((step) => step.outcomes.flatMap(([, outcome]) => pairs(outcome['set']).map(([fact]) => fact))));
@@ -387,7 +388,13 @@ export const placesAt = (where: Where): Places =>
   );
 
 /** What has held of each rule with `after`, once the facts are `state`: what held `before`, or its `after` now. */
-export const recall = (c: Course, state: State, before?: Memory): Memory => Object.fromEntries(c.memory.map(([id, rule]) => [id, before?.[id] === true || holds(state, rule['after'])]));
+export const recall = (c: Course, state: State, before?: Memory, first?: (id: string, asks: Asked[]) => void): Memory =>
+  Object.fromEntries(c.memory.map(([id, rule]) => {
+    if (before?.[id]) return [id, true];
+    const met = holds(state, rule['after']);
+    if (met) first?.(id, askedOf(state, rule['after']));
+    return [id, met];
+  }));
 
 /** A Data comes back to a part over a connection this part sent on with an `ok`, that accepts it, and whose far part has it. */
 function comesBack(records: Records, part: string, data: string, where: Where): boolean {
@@ -557,7 +564,7 @@ function onward(c: Course, index: number, result: string, route: unknown, left: 
 /** A rule of place judges what a step brings in as the step is entered. */
 export function noteEntry(c: Course, index: number, state: State, note: Note): void {
   const step = c.steps[index] as Step;
-  for (const [id, rule, moments] of c.placed[index] ?? []) if (moments.has('entry')) note(id, rule, step.flow, breaksRule(rule, state));
+  for (const [id, rule, moments] of c.placed[index] ?? []) if (moments.has('entry')) note(id, rule, step.flow, breaksRule(rule, state), step.flow, 'entry', state, moments.get('entry'));
 }
 
 /** A rule of state judges a change just before it: an outcome that gives a fact a tag it has not, where the rule looks, once its `after` has held. */
@@ -569,7 +576,7 @@ export function noteChange(c: Course, index: number, outcome: string, chosen: Re
       if (factOf(rule['change']) !== fact || !whereFits(c.records, step.fields, rule, step.part, outcome)) continue;
       if (rule['to'] !== undefined && !strings(rule['to']).includes(tags[0] as string)) continue;
       if (rule['after'] !== undefined && mem[id] !== true) continue;
-      note(id, rule, step.flow, breaksRule(rule, state));
+      note(id, rule, step.flow, breaksRule(rule, state), step.flow, 'change', state);
     }
   }
 }
@@ -579,14 +586,14 @@ export function noteStored(c: Course, index: number, outcome: string, state: Sta
   if (!goesOn(outcome)) return;
   const step = c.steps[index] as Step;
   for (const [id, rule, moments] of c.placed[index] ?? []) {
-    const brokeOk = moments.has('ok') && note(id, rule, step.flow, breaksRule(rule, next));
-    if (!brokeOk && moments.has('before')) note(id, rule, step.flow, breaksRule(rule, state));
+    const brokeOk = moments.has('ok') && note(id, rule, step.flow, breaksRule(rule, next), step.flow, 'ok', next, moments.get('ok'));
+    if (!brokeOk && moments.has('before')) note(id, rule, step.flow, breaksRule(rule, state), step.flow, 'before', state, moments.get('before'));
   }
 }
 
 /** At a declared ending each rule of end binds the journey, once its `after` has held (`now`); its `debt` names the scenario. */
 export function noteEnd(c: Course, ending: string, state: State, now: Memory, note: Note): void {
-  for (const [id, rule] of c.ended) if (rule['after'] === undefined || now[id] === true) note(id, rule, `${c.id} at ${ending}`, breaksRule(rule, state), c.id);
+  for (const [id, rule] of c.ended) if (rule['after'] === undefined || now[id] === true) note(id, rule, `${c.id} at ${ending}`, breaksRule(rule, state), c.id, 'end', state);
 }
 
 /**

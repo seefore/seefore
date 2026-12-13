@@ -72,6 +72,7 @@ export function ProblemLines({ problems }: { problems: readonly Told[] }) {
   if (problems.length === 0) return null;
   return (
     <Lines>
+      <h3 className="bar-caption">Across the model</h3>
       {problems.map((problem, index) => (
         <Line key={index} label={SEVERITY_WORDS[problem.severity]} severity={problem.severity}>
           <Ticks text={problem.message} />

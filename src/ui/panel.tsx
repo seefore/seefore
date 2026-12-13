@@ -1,7 +1,7 @@
 import { List } from 'lucide-react';
 import type { ModelRecord } from '../model/answer.ts';
 import type { Catalogue } from '../model/catalogue.ts';
-import type { Panel } from '../model/reading.ts';
+import type { EvidenceSection, Panel } from '../model/reading.ts';
 import { kindWords } from './diagram.tsx';
 import { KindTile } from './parts/kinds.tsx';
 import { NameLink, Said } from './parts/links.tsx';
@@ -13,6 +13,27 @@ import { IconTile } from './parts/tiles.tsx';
 /** The kind of a record in words, as its box's label says it: "External system", "Store · database". */
 export const recordKind = (record: ModelRecord): string =>
   kindWords({ kind: record.kind, ...(record.fields.external === true ? { external: true as const } : {}), ...(typeof record.fields.kind === 'string' ? { type: record.fields.kind } : {}) });
+
+/** Unlike ordinary step links these positions belong to this replay alone. */
+type ReplayLink = (at: number) => (() => void) | undefined;
+
+function EvidenceRows({ sections, catalogue, onAt }: { sections: EvidenceSection[]; catalogue: Catalogue; onAt: ReplayLink | undefined }) {
+  return sections.map(({ title, rows }) => (
+    <section key={title} className="path-evidence" aria-label={title}>
+      <h4 className="panel-section-title">{title}</h4>
+      {rows.map(({ title: name, details, at, rule, broken }, index) => {
+        const jump = at === undefined ? undefined : onAt?.(at);
+        return (
+          <div key={index} className={broken ? 'evidence-row is-broken' : 'evidence-row'}>
+            {jump ? <button type="button" className="evidence-title text-link" onClick={jump}>{name}</button> : <strong className="evidence-title">{name}</strong>}
+            {rule && <div><NameLink to={catalogue.address(rule)}>{catalogue.nameOf(rule)}</NameLink></div>}
+            {details.map((line, i) => <div key={i}>{line}</div>)}
+          </div>
+        );
+      })}
+    </section>
+  ));
+}
 
 /**
  * The side panel over the field: one thing at a time, with a close button. It stands at the top
@@ -32,6 +53,7 @@ export function SidePanel({
   opens,
   onOpen,
   onStep,
+  onAt,
   onEntry,
   onBack,
   onClose,
@@ -43,6 +65,7 @@ export function SidePanel({
   onOpen: (target: string) => void;
   /** Takes the reader to a step by its number, 0 for step 0; none where `onStep` gives no way there. */
   onStep?: (step: number) => (() => void) | undefined;
+  onAt?: ReplayLink;
   onEntry?: (data: string) => void;
   onBack?: () => void;
   onClose: () => void;
@@ -57,7 +80,8 @@ export function SidePanel({
   const groups = panel.state !== undefined && panel.state.some((line) => line.group !== undefined) ? panel.state : undefined;
   const state = groups === undefined ? panel.state : undefined;
   return (
-    <PanelFrame tile={tile} name={panel.name} kind={panel.kind} back={panel.back === true && onBack !== undefined && <PanelBack onBack={onBack} />} sheet={sheet} onClose={onClose}>
+    <PanelFrame tile={tile} name={panel.name} kind={panel.kind} scope={panel.scope} back={panel.back === true && onBack !== undefined && <PanelBack onBack={onBack} />} sheet={sheet} onClose={onClose}>
+      {panel.summary && <EvidenceRows sections={panel.summary} catalogue={catalogue} onAt={onAt} />}
       {panel.description !== undefined && <PanelDescription>{panel.description}</PanelDescription>}
       {(panel.facts.length > 0 || state !== undefined) && (
         <FactRows>
@@ -111,6 +135,7 @@ export function SidePanel({
         </PanelSection>
       )}
       {panel.entries !== undefined && onEntry !== undefined && <FactsList entries={panel.entries} onOpen={onEntry} />}
+      {panel.evidence && <EvidenceRows sections={panel.evidence} catalogue={catalogue} onAt={onAt} />}
       {address !== undefined && <PanelOpen to={address} />}
     </PanelFrame>
   );

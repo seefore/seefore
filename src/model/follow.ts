@@ -1,5 +1,5 @@
-import type { DataFacts, Entered, Into, Item, Journey, Lead, Left, Look, ModelRead, Path, PathEnd, Skipped } from './answer.ts';
-import { applied, arrived, courseOf, endTests, factsAt, into, keptAt, keptTo, leaveTests, noteChange, noteEnd, noteEntry, noteStored, optionsOf, owes, passed, placesAt, recall, routed, sameShelf, storeOf, tested } from './course.ts';
+import type { Asked, DataFacts, Entered, Into, Item, Journey, Lead, Left, Look, ModelRead, Path, PathEnd, RuleTest, Skipped } from './answer.ts';
+import { applied, arrived, askedOf, courseOf, endTests, factsAt, into, keptAt, keptTo, leaveTests, noteChange, noteEnd, noteEntry, noteStored, optionsOf, owes, passed, placesAt, recall, routed, sameShelf, storeOf, tested } from './course.ts';
 import type { Block, Course, Kept, Memory, Note, Onward, Option, State, Step, Where } from './course.ts';
 import { ofModel } from './folders.ts';
 import { goesOn, isMap, prefix } from './judge.ts';
@@ -29,14 +29,23 @@ export function courseIn(model: ModelRead, scenarioId: string): Course {
   return courseOf(records, scenarioId, rules);
 }
 
-/** A note that keeps each rule that breaks and does not stand in debt. */
-const keeping =
-  (broken: Set<string>): Note =>
-  (id, rule, who, breaks, key = who) => {
-    if (!breaks || owes(rule, key)) return false;
-    broken.add(id);
-    return true;
+/** Keep the comparisons at the point the walk judges them. Entry breaks count for the move too. */
+function keeping(met: ReadonlyMap<string, Asked[]>, entry: string[] = []) {
+  const checks: RuleTest[] = [];
+  const broken = new Set(entry);
+  const note: Note = (id, rule, _who, breaks, key, moment, state, acts) => {
+    const verdict = !breaks ? 'holds' : owes(rule, key) ? 'debt' : 'broken';
+    const after = met.get(id);
+    checks.push({
+      id, moment, verdict, asks: askedOf(state, rule['must']),
+      ...(after !== undefined ? { after } : {}),
+      ...(acts !== undefined ? { acts: acts.map(({ verb, connection, data, fields }) => ({ verb, connection, data, target: String(fields['to']) })) } : {}),
+    });
+    if (verdict === 'broken') broken.add(id);
+    return verdict === 'broken';
   };
+  return { note, result: () => ({ broken: [...broken].sort(), ...(checks.length ? { checks } : {}) }) };
+}
 
 /** The scenarios entered that a move leaves, as a lead and a move say them: the step that entered each, by its place, and the ending. */
 const leftOf = (c: Course, onward: Onward): { left?: { step: number; ending: string }[] } =>
@@ -59,11 +68,11 @@ function leadOf(c: Course, index: number, option: Option, state: State, where: W
 }
 
 /** What an ending asks of the path that reaches it, and the rules of end the path breaks there; nothing at `review`. */
-function endOf(c: Course, ending: string, why: string, state: State, now: Memory, start: State): PathEnd {
+function endOf(c: Course, ending: string, why: string, state: State, now: Memory, start: State, met: ReadonlyMap<string, Asked[]>): PathEnd {
   if (ending === 'review') return { ending, why, require: [], unchanged: [], broken: [] };
-  const broken = new Set<string>();
-  noteEnd(c, ending, state, now, keeping(broken));
-  return { ending, why, ...endTests(c, ending, state, start), broken: [...broken].sort() };
+  const end = keeping(met);
+  noteEnd(c, ending, state, now, end.note);
+  return { ending, why, ...endTests(c, ending, state, start), ...end.result() };
 }
 
 /**
@@ -83,7 +92,9 @@ export function follow(c: Course, start: number, taken: readonly string[]): Path
   let again = false;
   let state: State = begin.facts;
   let where: Where = begin.where;
-  let mem = recall(c, state);
+  const met = new Map<string, Asked[]>();
+  const remember = (id: string, asks: Asked[]) => met.set(id, asks);
+  let mem = recall(c, state, undefined, remember);
   let next = 0;
   /** What is kept where the path entered each scenario it is inside. */
   let kept: Kept = [];
@@ -96,14 +107,14 @@ export function follow(c: Course, start: number, taken: readonly string[]): Path
       where = test.where;
       onward = passed(c, index);
     } else if (enters !== undefined) {
-      stops.push({ step: index, into: enters, absent: test.absent, facts: factsAt(c, state), where: placesAt(test.where) } satisfies Into);
+      stops.push({ step: index, into: enters, ...(test.asks.length ? { when: test.asks } : {}), absent: test.absent, facts: factsAt(c, state), where: placesAt(test.where) } satisfies Into);
       where = test.where;
       kept = [...kept, keptAt(c, index, state)];
       onward = into(index);
     } else {
       const arrival = arrived(c, index, test.where);
-      const entry = new Set<string>();
-      noteEntry(c, index, state, keeping(entry));
+      const entry = keeping(met);
+      noteEntry(c, index, state, entry.note);
       // Entered again by a retry, the step offers `exhausted` too, after the outcomes of its flow: it changes no fact.
       const options = optionsOf(c, index, state, again);
       const stop: Entered = {
@@ -112,7 +123,8 @@ export function follow(c: Course, start: number, taken: readonly string[]): Path
         absent: [...test.absent, ...arrival.absent],
         facts: factsAt(c, state),
         where: placesAt(arrival.where),
-        broken: [...entry].sort(),
+        ...(test.asks.length ? { when: test.asks } : {}),
+        ...entry.result(),
         choices: options.map((option) => ({ id: option.id, name: String(option.outcome['name'] ?? ''), offered: option.offered, asks: option.asks, ...(option.offered ? { leads: leadOf(c, index, option, state, arrival.where) } : {}) })),
       };
       stops.push(stop);
@@ -122,22 +134,22 @@ export function follow(c: Course, start: number, taken: readonly string[]): Path
       if (option === undefined || !option.offered) return { start: begin, stops, cannot: { why: option === undefined ? 'unknown' : 'not-offered', index: next } };
       next++;
       // The move breaks what its entry broke, and what its outcome breaks.
-      const moved = new Set(entry);
-      noteChange(c, index, outcome, option.outcome, state, mem, keeping(moved));
+      const moved = keeping(met, stop.broken);
+      noteChange(c, index, outcome, option.outcome, state, mem, moved.note);
       const after = applied(c, index, outcome, option.outcome, state, arrival.where);
-      noteStored(c, index, outcome, state, after.state, keeping(moved));
+      noteStored(c, index, outcome, state, after.state, moved.note);
       onward = routed(c, index, outcome);
       // Each scenario entered that the outcome leaves: what its ending asks, against where the path entered it.
       const left = (onward.left ?? []).map((leave): Left => ({ step: (c.blocks[leave.block] as Block).enter, ending: leave.ending, ...leaveTests(c, index, leave, after.state, kept) }));
-      stop.taken = { outcome, facts: factsAt(c, after.state), where: placesAt(after.where), broken: [...moved].sort(), ...(left.length > 0 ? { left } : {}) };
+      stop.taken = { outcome, facts: factsAt(c, after.state), where: placesAt(after.where), ...moved.result(), ...(left.length > 0 ? { left } : {}) };
       state = after.state;
       where = after.where;
     }
     if ('ending' in onward) {
-      const end = endOf(c, onward.ending, onward.why, state, recall(c, state, mem), begin.facts);
+      const end = endOf(c, onward.ending, onward.why, state, recall(c, state, mem, remember), begin.facts, met);
       return { start: begin, stops, end, ...(next < taken.length ? { cannot: { why: 'ended' as const, index: next } } : {}) };
     }
-    mem = recall(c, state, mem);
+    mem = recall(c, state, mem, remember);
     kept = keptTo(c, kept, onward.step);
     index = onward.step;
     again = onward.again;

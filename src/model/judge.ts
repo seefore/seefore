@@ -102,36 +102,46 @@ function flowIn(m: Records, flow: Readonly<Record<string, unknown>>, host: strin
 /** The kind of place a record is to a rule: a connection is passed, a store or a resource keeps, the rest are reached. */
 export const placeKind = (id: unknown): 'pass' | 'store' | 'reach' => (prefix(id) === 'connection' ? 'pass' : prefix(id) === 'store' || prefix(id) === 'resource' ? 'store' : 'reach');
 
+type Arrival = 'entry' | 'ok' | 'before';
+
 /**
- * Where a flow brings Data, for one kind of place: the place, the moment of the walk, and the Data.
+ * Where a flow brings Data, for one kind of place: the place, the moment of the walk, and the act.
  * With `by`, each act is judged by its own verb: a flow that reads one Data and updates another in
  * one transaction brings the first by `read` alone.
  */
-function targets(m: Records, flow: Readonly<Record<string, unknown>>, kind: string, by: readonly string[]): [string, 'entry' | 'ok' | 'before', string[]][] {
-  const out: [string, 'entry' | 'ok' | 'before', string[]][] = [];
-  for (const { verb, connection, fields: c, data } of actsOf(m, flow)) {
+function targets(m: Records, flow: Readonly<Record<string, unknown>>, kind: string, by: readonly string[]): [string, Arrival, Act][] {
+  const out: [string, Arrival, Act][] = [];
+  for (const act of actsOf(m, flow)) {
+    const { verb, connection, fields: c } = act;
     if (c['to'] === undefined || (by.length > 0 && !by.includes(verb))) continue;
-    if (kind === 'pass') out.push([connection, 'entry', data]);
+    if (kind === 'pass') out.push([connection, 'entry', act]);
     else if (kind === 'store') {
-      if ((by.length > 0 ? by : ['create', 'update']).includes(verb) && ['store', 'resource'].includes(prefix(c['to']))) out.push([String(c['to']), verb === 'read' || verb === 'delete' ? 'before' : 'ok', data]);
-    } else if (verb === 'send') out.push([String(c['to']), 'entry', data]);
-    else if (verb === 'read') out.push(['~flow', 'ok', data]);
+      if ((by.length > 0 ? by : ['create', 'update']).includes(verb) && ['store', 'resource'].includes(prefix(c['to']))) out.push([String(c['to']), verb === 'read' || verb === 'delete' ? 'before' : 'ok', act]);
+    } else if (verb === 'send') out.push([String(c['to']), 'entry', act]);
+    else if (verb === 'read') out.push(['~flow', 'ok', act]);
   }
   return out;
 }
 
-/** The moments at which a flow, run in `host`, brings the thing of a rule of place where the rule looks. */
-export function arrival(m: Records, flow: Readonly<Record<string, unknown>>, rule: Readonly<Record<string, unknown>>, host?: string): Set<string> {
+/** The moments a rule judges, with just the actions and Data that matched it.
+ * A prohibition on one Data must not implicate the rest of the payload. */
+export function arrival(m: Records, flow: Readonly<Record<string, unknown>>, rule: Readonly<Record<string, unknown>>, host?: string): Map<Arrival, Act[]> {
   const places = strings(rule['at'] !== undefined ? rule['at'] : rule['outside']);
-  const moments = new Set<string>();
+  const moments = new Map<Arrival, Act[]>();
   const datas = strings(rule['data']);
   if (places.length === 0) return moments;
   const kind = placeKind(places[0]);
-  for (const [where, moment, data] of targets(m, flow, kind, strings(rule['by']))) {
-    if (datas.length > 0 && !datas.some((each) => data.includes(each))) continue;
+  for (const [where, moment, act] of targets(m, flow, kind, strings(rule['by']))) {
+    const data = datas.length ? act.data.filter((id) => datas.includes(id)) : act.data;
+    if (datas.length && !data.length) continue;
     for (const h of host !== undefined ? [host] : actsIn(m, flow['at'])) {
       const within = places.some((place) => (kind === 'pass' ? where === place : where === '~flow' ? flowIn(m, flow, h, place) : inside(m, where, place)));
-      if (rule['at'] !== undefined ? within : !within) moments.add(moment);
+      if (rule['at'] !== undefined ? within : !within) {
+        const matches = moments.get(moment) ?? [];
+        matches.push(data === act.data ? act : { ...act, data });
+        moments.set(moment, matches);
+        break;
+      }
     }
   }
   return moments;

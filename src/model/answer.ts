@@ -158,6 +158,18 @@ export type Journey = {
  */
 export type Asked = { fact: string; wants: string[]; is: string; holds: boolean; way?: number };
 
+/** One check actually made on a replay. A rule can see different values on the same step. */
+export type RuleTest = {
+  id: string;
+  moment: 'entry' | 'change' | 'before' | 'ok' | 'end';
+  verdict: 'holds' | 'broken' | 'debt';
+  asks: Asked[];
+  /** The first time its `after` held, even if those facts have since changed. */
+  after?: Asked[];
+  /** For a place check, only the operations that brought the Data to that place. */
+  acts?: { verb: string; connection: string; data: string[]; target: string }[];
+};
+
 /**
  * One starting case of a scenario, as `spec/02-run.md` says them: each trigger of a trigger list,
  * each case of an `init` list, and each combination of the tags a case lists, in that order.
@@ -218,6 +230,7 @@ export type Into = {
   step: number;
   /** The scenario it enters. */
   into: string;
+  when?: Asked[];
   /** Each Data its `when` names while it is at another part or store, and not at the part of the first flow of that scenario: `run-absent` on this path. */
   absent: string[];
   facts: Facts;
@@ -230,6 +243,8 @@ export type Entered = {
   step: number;
   /** Whether a retry entered it again: its `when` is not tested a second time. */
   again?: true;
+  when?: Asked[];
+  checks?: RuleTest[];
   /** Each Data it uses, or names in its `when`, while it is at another part or store, and neither at its own part nor in the store of its verb: `run-absent` on this path. */
   absent: string[];
   /** The facts on entry, and where each Data is once what the flow uses has come to its part. */
@@ -248,7 +263,7 @@ export type Entered = {
  * `Move.broken` has them (those broken on entry among them); and each scenario entered that it
  * leaves, the innermost first.
  */
-export type Taken = { outcome: string; facts: Facts; where: Places; broken: string[]; left?: Left[] };
+export type Taken = { outcome: string; facts: Facts; where: Places; broken: string[]; left?: Left[]; checks?: RuleTest[] };
 
 /**
  * A scenario entered that a path leaves: the step that entered it, by its place in the course's
@@ -260,6 +275,7 @@ export type Left = { step: number; ending: string; require: Asked[]; unchanged: 
 /** Where a path ends: the ending, `review` among them, and what the ending asks there. */
 export type PathEnd = {
   ending: string;
+  checks?: RuleTest[];
   /** The result that led there, as a journey's `why`: `pay.declined`, or `after skipping restore, past the last step`. */
   why: string;
   /** Each fact of the ending's `require`; none at `review`. One that does not hold is `run-ending` on this path; of a list, where no map of it holds whole. */

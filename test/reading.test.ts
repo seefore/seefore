@@ -27,6 +27,7 @@ import {
   needWords,
   opens,
   partOf,
+  pathFacts,
   placeFrom,
   problemsAt,
   resultButtons,
@@ -387,7 +388,7 @@ test("a line's panel: each connection with its ends, its access and its Data, an
   expect(linePanel(here, arrow).open).toBe('connection-engine-vouchers');
 });
 
-test("a row's panel, and a Data's from Facts: where it is kept, what this path did to it, its tags now, and the steps that act on it there, or that set or test it with step 0", () => {
+test('a store row lists possible steps, while Data from Facts shows only this case and its actual history', () => {
   const golden_ = golden((m) => (m['scenario-pay']['init'] = { 'data-voucher': { status: ['unset', 'released'] } }));
   const here = scene(golden_, { start: 0, taken: ['ok', 'ok', 'ok'] });
   const row = dataPanel(here, 'data-voucher', 'resource-vouchers');
@@ -400,9 +401,171 @@ test("a row's panel, and a Data's from Facts: where it is kept, what this path d
   expect(row.back).toBeUndefined();
   const fromFacts = dataPanel(here, 'data-voucher', undefined, true);
   expect(fromFacts.back).toBe(true);
-  expect(said(fromFacts).steps).toEqual(['Steps that set or test it', '0 A shopper pays: assumes not set or released', '3 Lock the voucher: sets locked', '5 Burn the voucher: sets burned (off)', '6 Put the voucher back: sets released (off)']);
+  expect(fromFacts.steps).toBeUndefined();
+  expect(fromFacts.evidence).toMatchObject([{ title: 'History on this path', rows: [
+    { title: 'Assumed · Case 1', at: 0, details: ['Voucher · not set'] },
+    { title: 'Step 2 · Gateway · ok', at: 2 },
+    { title: 'Source · Step 3 · Attempt 1 · Engine · ok', at: 3 },
+  ] }]);
   expect(said(dataPanel(here, 'data-card')).facts).toEqual(['In: No store in this scenario']);
   expect(said(dataPanel(scene(golden_, { taken: [] }), 'data-voucher', 'resource-vouchers')).facts).toEqual(['In: Database › Vouchers', 'This path: Not touched on this path yet']);
+});
+
+const factsHere = (here: Scene) => {
+  const reading = here.reading!;
+  return pathFacts(here.catalogue, reading, factsOf(reading.course));
+};
+
+/** Saving the same delivery twice leaves the locations unchanged. The second save may
+ * carry the decision made locally, or be the step that makes it. */
+function delivery(verb: 'update' | 'delete' | 'local' | 'replace', separate = false) {
+  const delivered = { 'data-delivery': { status: 'delivered' } };
+  const set = { ok: { name: 'Delivered', set: delivered } };
+  const act = verb === 'local' ? {} : verb === 'replace' ? { delete: 'connection-outbox', create: 'connection-outbox' } : { [verb]: 'connection-outbox' };
+  return open({
+    'system-shop': { name: 'Shop' },
+    'app-worker': { name: 'Worker', kind: 'service', in: 'system-shop' },
+    'store-db': { name: 'Outbox', kind: 'database', in: 'system-shop' },
+    'feature-mail': { name: 'Mail' },
+    'data-delivery': { name: 'Delivery', states: { status: ['queued', 'delivered'] } },
+    'connection-outbox': { from: 'app-worker', to: 'store-db', access: 'read-write', data: 'data-delivery' },
+    'flow-queue': { name: 'Queue', at: 'app-worker', create: 'connection-outbox', outcomes: { ok: { name: 'Queued', set: { 'data-delivery': { status: 'queued' } } } } },
+    ...(separate ? { 'flow-decide': { name: 'Mark delivered', at: 'app-worker', outcomes: set } } : {}),
+    'flow-save': { name: 'Save', at: 'app-worker', ...act, ...(separate ? {} : { outcomes: set }) },
+    'scenario-deliver': { name: 'Deliver', feature: 'feature-mail', steps: ['flow-queue', ...(separate ? ['flow-decide'] : []), { flow: 'flow-save', on: { ok: 'done' } }], ends: { done: { name: 'Done.', require: delivered } } },
+    'rule-stored': { name: 'Only in store', kind: 'state', change: { 'data-delivery': 'status' }, to: 'delivered', outside: 'store-db', never: true },
+    'rule-before': { name: 'Before transition', kind: 'state', change: { 'data-delivery': 'status' }, to: 'delivered', must: delivered },
+    'rule-write': { name: 'When written', kind: 'place', at: 'store-db', by: 'update', must: delivered },
+  }, 'scenario-deliver');
+}
+
+test.each(['update', 'delete', 'local'] as const)('a delivery marked by %s has its own source, location, operation and comparisons', (verb) => {
+  const model = delivery(verb);
+  const here = scene(model, { start: 0, taken: ['ok', 'ok'] });
+  const panel = factsHere(here);
+  expect(model.model.rulings?.['rule-stored'].state).toBe(verb === 'local' ? 'broken' : 'holds');
+  expect(panel.entries?.[0]).toMatchObject({
+    lines: [{ value: 'delivered', source: 'Set by Worker · Step 2 · ok' }],
+    kept: [{ did: verb === 'update' ? 'updated · Step 2' : verb === 'delete' ? 'deleted · Step 2' : 'created · Step 1' }],
+  });
+  const last = here.reading?.path?.stops.at(-1);
+  expect(last).toMatchObject({ taken: { where: { 'data-delivery': verb === 'delete' ? ['app-worker'] : ['app-worker', 'store-db'] } } });
+  const checks = panel.evidence?.flatMap((section) => section.rows) ?? [];
+  expect(checks.find((row) => row.rule === 'rule-before')).toMatchObject({ broken: true, details: expect.arrayContaining(['Delivery expected delivered, saw queued']) });
+  if (verb === 'update') expect(checks.find((row) => row.rule === 'rule-write')).toMatchObject({ broken: false, details: expect.arrayContaining(['Delivery expected delivered, saw delivered']) });
+  if (verb === 'local') expect(checks.find((row) => row.rule === 'rule-stored')?.details).toEqual(['Prohibited change of Delivery from queued to delivered']);
+});
+
+test('taking out and replacing the same item in one transaction leaves it in the store', () => {
+  const here = scene(delivery('replace'), { start: 0, taken: ['ok', 'ok'] });
+  expect(factsHere(here).entries?.[0].kept[0].did).toBe('deleted + created · Step 2');
+  expect(here.reading?.path?.stops.at(-1)).toMatchObject({ taken: { where: { 'data-delivery': ['app-worker', 'store-db'] } } });
+});
+
+test('only the final save lights the store, even with no change in facts or locations', () => {
+  const taken = ['ok', 'ok', 'ok'];
+  const saved = delivery('update', true);
+  const local = delivery('local', true);
+  const run = (model: ReturnType<typeof delivery>, at?: number) => {
+    const here = scene(model, { start: 0, taken, at });
+    const { course, path, stand } = here.reading!;
+    return { point: path?.stops.at(-1), entry: factsHere(here).entries?.[0], ...momentsOf(course, path, stand, path?.start) };
+  };
+  const original = run(saved);
+  const removed = run(local);
+  for (const result of [original, removed]) {
+    expect(result.point).toMatchObject({ taken: { where: { 'data-delivery': ['app-worker', 'store-db'] } } });
+    expect(result.changed.size).toBe(0);
+    expect(result.entry?.lines).toEqual([{ value: 'delivered', changed: false, source: 'Set by Worker · Step 2 · ok' }]);
+  }
+  expect(run(saved, 3).moved.size).toBe(0);
+  expect([...original.moved]).toEqual(['store-db|data-delivery']);
+  expect(removed.moved.size).toBe(0);
+  expect(original.entry?.kept[0].did).toBe('updated · Step 3');
+  expect(removed.entry?.kept[0].did).toBe('created · Step 1');
+});
+
+test('a source follows the third attempt on a path missing from the menu, only a chosen result can be the next use', () => {
+  const model = golden();
+  const taken = 'ok.ok.timeout.timeout.ok.ok.ok'.split('.');
+  expect(model.model.walks?.['scenario-pay']?.journeys.map((j) => journeyPlace(j).taken)).not.toContainEqual(taken);
+  const panel = dataPanel(scene(model, { start: 0, taken, at: 6 }), 'data-voucher', undefined, true);
+  const source = panel.evidence?.[0].rows.find((row) => row.title.startsWith('Source'));
+  expect(source).toMatchObject({ at: 5, title: 'Source · Step 3 · Attempt 3 · Engine · ok' });
+  expect(searchOf({ start: 0, taken, at: source?.at })).toBe('case=1&took=ok.ok.timeout.timeout.ok.ok.ok&at=5');
+  expect(panel.evidence?.[1]).toMatchObject({ title: 'Next use on this path', rows: [{ at: 7 }] });
+  const revisited = dataPanel(scene(model, { start: 0, taken, at: 5 }), 'data-voucher', undefined, true);
+  expect(revisited.evidence?.slice(1)).toMatchObject([
+    { title: 'Chosen here · after entry', rows: [{ at: 5 }] },
+    { title: 'Next use on this path', rows: [{ at: 7 }] },
+  ]);
+  const open = scene(model, { start: 0, taken: taken.slice(0, 4) });
+  expect(dataPanel(open, 'data-voucher', undefined, true).evidence?.map((e) => e.title)).toEqual(['History on this path']);
+  expect(factsHere(open).entries?.[0].lines).toEqual([{ changed: false }]);
+});
+
+test('the preview is labelled and each worker invocation keeps the selected assumptions, guard and outcome', () => {
+  const model = open(recipe('a-job-that-runs-again-later.md').records, 'scenario-later-run');
+  const preview = factsHere(scene(model, { taken: [] }));
+  expect(preview.scope).toBe('Preview · Case 1');
+  expect(preview.entries?.[0].lines).toContainEqual(expect.objectContaining({ group: 'tries', value: 'left', source: 'Preview · Case 1' }));
+  for (const [start, tries, offer] of [[0, 'left', 'ok-scheduled'], [1, 'last', 'ok-manual']] as const) {
+    const here = scene(model, { start, taken: ['ok', 'timeout', offer], at: 3 });
+    const panel = factsHere(here);
+    expect(panel.entries?.[0].lines).toContainEqual(expect.objectContaining({ group: 'tries', value: tries, source: `Assumed · Case ${start + 1}` }));
+    expect(panel.entries?.[0].lines).toContainEqual(expect.objectContaining({ group: 'reply', value: 'unknown' }));
+    expect(panel.evidence?.[0].rows.some((row) => row.title.includes('unavailable') && row.details[0].endsWith(`saw ${tries}`))).toBe(true);
+    expect(panel.evidence?.at(-1)?.rows[0].title).toContain(offer);
+    expect(panel.summary?.[0].rows[0].details).toContain('scenario-dispatch-job/flow-submit-job');
+  }
+});
+
+test('a shared module names its active host, and only the failing path reports the missing handoff', () => {
+  const { records } = recipe('one-module-in-two-apps.md');
+  for (const [scenario, host] of [['scenario-check-out', 'Server'], ['scenario-handle-payment-event', 'Event worker'], ['scenario-use-a-lock-the-other-app-took', 'Server']]) {
+    const here = scene(open(records, scenario), { start: 0, taken: ['ok'] });
+    const panel = factsHere(here);
+    const lock = panel.entries?.find(({ data }) => data === 'data-cart-lock');
+    expect(lock?.lines[0].source).toBe(`Set by Locking module in ${host} · Step 1 · ok`);
+    const broken = panel.evidence?.flatMap((section) => section.rows.filter((row) => row.broken));
+    if (scenario === 'scenario-use-a-lock-the-other-app-took') expect(broken).toMatchObject([{ title: 'Step 2 · Lock on a cart missing at Event worker', details: ['At Server, Cart locks'] }]);
+    else expect(broken).toEqual([]);
+  }
+});
+
+test('a prohibited send and a complete alternative show what this entry tested, including a rule-only fact', () => {
+  const model = golden((m) => {
+    m['data-limit'] = { name: 'Limit', states: { status: ['absent', 'unknown'] } };
+    m['rule-no-pass'] = { name: 'Never forward the card', kind: 'place', at: 'connection-gateway-engine', data: 'data-card', never: true };
+    m['rule-can-pass'] = { name: 'May forward', kind: 'place', at: 'connection-gateway-engine', must: [
+      { 'data-limit': { status: 'absent' }, 'data-card': { status: 'active' } },
+      { 'data-limit': { status: 'unset' }, 'data-voucher': { status: 'unset' } },
+    ] };
+  });
+  const panel = factsHere(scene(model, { start: 0, taken: ['ok'] }));
+  const checks = panel.evidence?.[0].rows ?? [];
+  expect(panel.entries?.find((entry) => entry.data === 'data-limit')?.lines).toEqual([{ changed: false }]);
+  expect(checks.find((row) => row.rule === 'rule-no-pass')).toMatchObject({ broken: true, details: ['Prohibited send Card at Engine via connection-gateway-engine'] });
+  const after = factsHere(scene(model, { start: 0, taken: ['ok', 'ok'] }));
+  expect(after.evidence?.[0].rows.find((row) => row.rule === 'rule-no-pass')).toEqual(checks.find((row) => row.rule === 'rule-no-pass'));
+  expect(checks.find((row) => row.rule === 'rule-can-pass')).toMatchObject({ broken: false, details: [
+    'On entry · send Card, Voucher at Engine via connection-gateway-engine',
+    'Option 1 doesn’t match · Limit expected absent, saw not set and Card expected active, saw active',
+    'Option 2 matches · Limit expected not set, saw not set and Voucher expected not set, saw not set',
+  ] });
+});
+
+test('unchanged uses the selected start, and a waived violation is distinct from a break on this path', () => {
+  const model = golden((m) => {
+    m['scenario-pay'].init = { 'data-voucher': { status: ['unset', 'released'] } };
+    m['scenario-pay'].ends = { stopped: { name: 'Stopped.', unchanged: 'data-voucher' }, paid: { name: 'Paid.' } };
+    m['rule-release'] = { name: 'Release the voucher', kind: 'end', must: { 'data-voucher': { status: 'unset' } }, debt: 'scenario-pay' };
+  });
+  const ending = factsHere(scene(model, { start: 1, taken: ['expired'] }));
+  expect(ending.evidence?.[0].rows).toMatchObject([
+    { title: 'Ending · stopped · Unchanged from start · holds', details: ['Voucher expected released, saw released'], broken: false },
+    { title: 'Ending · stopped · Waived', rule: 'rule-release', broken: false },
+  ]);
 });
 
 test('a name opens a panel where it has one on this drawing: a thing or a connection drawn, a table by its store, a Data on the page of a scenario', () => {
@@ -522,12 +685,9 @@ test('a panel names a step that enters a scenario by it; a hidden scenario lists
   const m = enteringModel();
   (m['scenario-refund']['steps'] as unknown[])[1] = { scenario: 'scenario-roll-back', when: { 'data-order': { status: 'reserved' } }, on: { undone: 'next', stuck: 'refund-stuck' } };
   const refund = open(m, 'scenario-refund');
-  expect(said(dataPanel(scene(refund, { start: 0, taken: ['ok', 'ok'] }), 'data-order')).steps).toEqual([
-    'Steps that set or test it',
-    '1 Hold the order: sets reserved',
-    '2 Roll an order back: tests reserved',
-    '3 Release the order: tests reserved; sets released',
-  ]);
+  const history = dataPanel(scene(refund, { start: 0, taken: ['ok', 'ok'] }), 'data-order').evidence?.[0].rows;
+  expect(history).toContainEqual({ at: 2, title: 'Step 2 · Roll an order back · Condition met', details: ['Order expected reserved, saw reserved'] });
+  expect(history?.at(-1)).toMatchObject({ at: 2, title: 'Source · Step 3 · Shop · ok', details: expect.arrayContaining(['scenario-roll-back/flow-release', 'Order · reserved → released']) });
   const hidden = open(m, 'scenario-roll-back');
   expect(stepRows(hidden.c, hidden.catalogue, undefined, { kind: 'zero' }).map((row) => `${row.step + 1} ${row.name} ${row.state}`)).toEqual(['1 Release the order off']);
 });
