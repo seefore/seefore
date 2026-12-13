@@ -1056,10 +1056,10 @@
         }
       },
       "additionalProperties": false,
-      "description": "A pick: an id, a list of ids, or a selector of `id`, `kind`, `within`, `not` and `external` alone."
+      "description": "A pick: an id, a list of ids, or a selector of `id`, `kind`, `within`, `not` and `external` alone. It includes each selected thing and everything inside it, except what `not` excludes."
     },
     "__schema6": {
-      "description": "What the pick given here does not choose, and all that is in it.",
+      "description": "Excludes what the nested selector matches. `not: {id: system-shop}` excludes only the system. `not: {within: system-shop}` excludes the system and everything inside it.",
       "allOf": [
         {
           "$ref": "#/definitions/__schema5"

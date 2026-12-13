@@ -524,12 +524,18 @@ export const PickSchema: z.ZodType = nonEmpty(
     kind: someOf(PICK_KINDS, "A folder of things, as `apps` or `people`, or a thing's own kind, as `service` or `table`.").optional(),
     within: anId('This thing, and everything in it at any depth.').optional(),
     get not(): z.ZodType {
-      return PickSchema.meta({ rule: 'rule-shape', description: 'What the pick given here does not choose, and all that is in it.' }).optional();
+      return PickSchema.meta({
+        rule: 'rule-shape',
+        description: 'Excludes what the nested selector matches. `not: {id: system-shop}` excludes only the system. `not: {within: system-shop}` excludes the system and everything inside it.',
+      }).optional();
     },
     external: z.boolean().meta({ rule: 'rule-shape', description: '`true`: an outside system, or a thing in one; `false`: a thing of ours.' }).optional(),
   }),
   'list-unique',
-).meta({ keys: 'rule-shape', description: 'A pick: an id, a list of ids, or a selector of `id`, `kind`, `within`, `not` and `external` alone.' });
+).meta({
+  keys: 'rule-shape',
+  description: 'A pick: an id, a list of ids, or a selector of `id`, `kind`, `within`, `not` and `external` alone. It includes each selected thing and everything inside it, except what `not` excludes.',
+});
 
 /** The shape of a key of a rule, by what it holds. */
 function ruleKey(holds: Holds, says: string): z.ZodType {

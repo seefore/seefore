@@ -5,7 +5,8 @@ A rule about where the connections can lead: from the things one end picks to th
 
 - **pick:** an id, a list of ids, or a selector of `rule-shape.md` with only `id`, `kind`, `within`, `not` and `external`. Its `kind` is a kind of things: never `connections`.
 - **A way is one connection at least.** A thing does not reach itself without one.
-- **A picked thing counts with everything in it,** except what the pick's own `not` chooses: a way that ends at a table ends at its store, and one that passes a component passes its app.
+- **A pick includes each selected thing and everything inside it.** A way that ends at a table ends at its store, and one that passes a component passes its app.
+- **`not` excludes what its selector matches.** `not: {id: system-shop}` excludes only the system. `not: {within: system-shop}` excludes the system and everything inside it.
 - **Where a way goes on** is said in `01-base.md`, Inside. So a connection drawn from an app continues a way that reached one of its components, but not one that reached the component beside it; and reading a store does not make the app or the system that holds it act.
 - **A hop is passed, and is no junction.** A way reaches each hop in `via` of a connection it takes, and goes on only from that connection's far end. Two connections that share a hop do not join there, and no way starts at a hop.
 - **A way stops at a person and at an outside system.** It may start at one and may end at one, and it does not go on from one: we cannot see what a person or another party's system does next. Where a request does cause a callback, a scenario says so.
@@ -46,12 +47,14 @@ Given the model of the Golden Cases of `02-run.md`.
 | `from: app-engine`, `to: person-shopper`, `through: app-gateway` | `nothing`, `WARN: rule-looks-at-nothing` |
 | `from: {kind: people}`, `to: {kind: systems, not: {within: system-shop}}`, `through: app-engine` | `holds` (looked at 1 pair) |
 | `from: {kind: people}`, `to: store-db`, `never: true` | `broken`: `person-shopper -> resource-vouchers` (the table is in the store) |
+| Only `person-shopper -> app-web -> app-api -> store-db`, with both apps and the store in `system-shop` and `component-orders` in the API. For `to: store-db`, `never: true`, try `from: {id: system-shop}`, `from: {not: {id: system-shop}}` and `from: {not: {within: system-shop}}`. | All `broken`. The first starts at the system, both apps and the component. The second replaces the system with the shopper. The third starts only at the shopper. |
+| Add `app-worker` in Shop with a connection to `store-db`. Repeat both exclusions. | `broken` from five starts with `not: {id: system-shop}`, including the worker. Still only the shopper with `not: {within: system-shop}`. |
 | `from: person-shopper`, `to: {within: system-shop}`, `never: true` | `broken`: three ways, told once at the rule: to `app-gateway`, by `connection-shopper-gateway`, and 2 more ends |
 | `from: app-engine`, `to: app-engine`, `never: true`; then with a connection from the engine to itself | `holds`; `broken`: `app-engine -> app-engine` |
 | With these connections only: the shopper to a component of the gateway, and the gateway to the store; `from: {kind: people}`, `to: store-db`, `never: true` | `broken`: `person-shopper -> store-db` |
 | The same, drawn the other way: the shopper to the gateway, and a component of it to the table | `broken`: `person-shopper -> resource-vouchers` |
 | The shopper to one component of the gateway, and the component beside it to the store | `holds` (no way goes sideways) |
-| With one connection only, the shopper to the gateway or to a component of it: `from: {kind: people}`, `to: {within: system-shop, not: {within: app-gateway}}`, `never: true`; then the shopper to the engine | `holds` (`not` leaves the gateway out, and all that is in it); `broken`: `person-shopper -> app-engine` |
+| With one connection only, the shopper to the gateway or to a component of it: `from: {kind: people}`, `to: {within: system-shop, not: {within: app-gateway}}`, `never: true`; then the shopper to the engine | `holds` (`within: app-gateway` matches the gateway and its component). Then `broken` for `person-shopper -> app-engine`. |
 | The shopper to the gateway, and the gateway to the payment service; `to: system-payment`, `through: {within: system-shop, not: {within: app-gateway}}` | `broken`: `person-shopper -> system-payment` (the way passes only what `not` leaves out) |
 | With these connections only: the shopper reads `store-db`, and `system-shop` calls the payment service; `from: {kind: people}`, `to: system-payment`, `never: true` | `holds` (a store is passive) |
 | The same, where the shopper calls the gateway and reads no store | `broken`: `person-shopper -> system-payment` (the gateway is in the shop, and may be the one that calls) |
