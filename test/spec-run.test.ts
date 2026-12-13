@@ -115,7 +115,13 @@ test.each(['flow', 'scenario'])('only an entered %s step needs the payment at th
 
     const entered = displayPayment({ 'data-payment': { status: 'approved' } }, accepts, call);
     expect(walkVerdict(entered)).toEqual(accepts ? ['PASS'] : ['ERROR: run-absent']);
-    const moves = walked(entered)?.journeys.find((journey) => journey.ending === 'paid')?.moves;
+    const model = read(entered);
+    if (call && !accepts) {
+      expect(model.problems.filter((problem) => problem.rule === 'run-absent')).toMatchObject([
+        { file: 'scenarios/scenario-pay.yaml', field: 'steps', message: expect.stringContaining('`scenario-display`') },
+      ]);
+    }
+    const moves = model.walks?.['scenario-pay']?.journeys.find((journey) => journey.ending === 'paid')?.moves;
     expect(moves?.[5]?.where['data-payment']).toEqual(accepts ? ['app-engine', 'app-gateway'] : ['app-engine']);
     expect(moves?.[5]).toMatchObject(call ? { entered: true } : { outcome: 'ok' });
     expect(moves?.at(-1)?.facts['data-receipt.status']).toBe('shown');
