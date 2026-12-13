@@ -209,9 +209,12 @@ test('success with outstanding work stays visible, and a same-tag save does not 
   });
 });
 
-test('each of the eight City Rides journeys can be chosen one stage at a time without committing any later choices', async () => {
-  const { c, cat, saved, show } = await rides();
-  expect(saved).toHaveLength(8);
+test.each([
+  { id: 'scenario-ask-for-a-ride', paths: 23 },
+  { id: 'scenario-finish-and-pay', paths: 8 },
+])('all $paths journeys of $id can be chosen one stage at a time without committing later choices', async ({ id, paths }) => {
+  const { c, cat, saved, show } = open(readModel(await readTexts(EXAMPLE)), id);
+  expect(saved).toHaveLength(paths);
   for (const example of saved) {
     const { start, taken } = example.place;
     let prefix: string[] = [];
