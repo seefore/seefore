@@ -25,8 +25,8 @@ work as "With several agents" says below.
      the build is no app. Copies that differ only in a number, a topic or a queue are one app.
    - A part of this system that is built elsewhere and started or pinned here is an app, not
      a system of its own: the deploy file with its image, or its version file, starts it.
-   - Code that runs only inside an app is a component. Write one only where a connection
-     begins or ends at it.
+   - Write a component when a module inside an app is an end of a connection or owns a
+     business decision, even without a connection. Trace it to code. Keep helpers inside it.
 2. **A store is data that others read or write by an address**: a `database`, a `kv` store or
    cache, a `broker`, `files`, a `search` index. What is inside one is a resource of it, as a
    `table`, a `topic`, a `queue` or a `stream`: write one only where a connection must say
@@ -43,12 +43,13 @@ work as "With several agents" says below.
 
 ## The steps
 
-1. Run `seefore list`. If the shell finds no `seefore`, tell the person to run `npm install -g seefore`,
+1. Run `seefore list --json`. If the shell finds no `seefore`, tell the person to run `npm install -g seefore`,
    and stop. If it says "is not a model", tell them to run `seefore init --name=<the system's name>` and
-   stop. "No records yet." is a new model. If records are there, this is a mend: keep every record that
-   is still true, with its id, and change only what the code shows otherwise. An id changes by
-   `seefore rename <old> <new>`, and a record that is no longer true goes by `seefore remove <id>`,
-   never by another way, and only from a folder that step 4 names, with the records there that name it.
+   stop. Inspect `notListed` before treating a record as missing and use `seefore list --near=<id> --json`
+   before changing it. Keep each true record and its id. Change only what code shows to be wrong.
+   An id changes by `seefore rename <old> <new>`, and a record that is no longer true goes by
+   `seefore remove <id>`, never by another way, and only from a folder that step 4 names, with
+   the records there that name it.
    Where it still refuses, another skill's work names the record: touch neither, and say so at the end.
 2. **Find what runs.** Read with the file tools: Glob lists, Grep searches, Read opens. The shell
    is for `seefore` alone, one command a call: anything else may be refused. List the tree first,
@@ -62,9 +63,9 @@ work as "With several agents" says below.
      charts and manifests, process files, units;
    - the entry point of each program, far enough to see what it starts and listens on;
    - config that names stores and other services: settings, defaults, connection strings.
-3. **Find what each app talks to**: search its code and config for clients, addresses, queue and
-   topic names, the stores it opens and the hosts it calls outside the system. Each one you can
-   show is a connection: keep its file. A service outside is a system of its own.
+3. **Trace decisions and connections.** Find where the app allows or refuses work. Search for
+   clients, addresses, queues, topics, stores and outside hosts. Keep the file and symbol for
+   each decision and connection. Add missing connections in scope. An outside service is a system.
 4. **Write the records** with the file tool, many files in one message: a script or a shell
    command that writes them is refused. Run `seefore guide model` once for the keys of each
    folder. Write in this order, so that each names only what is already there: repositories,
@@ -76,13 +77,14 @@ work as "With several agents" says below.
    - A connection's id is `connection-`, who acts, what it does, on what.
    - A person is a kind of user that an entry point shows: who opens the pages, runs the
      command or calls the API. Write the few there are.
-5. **Hold every connection against rule 3**: say in a message, before the check, one line each,
-   its id and the file you kept. One with none goes. Then run `seefore check`, mend what it says
-   by its `Mend:` line, and check again; three rounds at most. Where it says that no connection
-   names a part, search it once more, and write only what a file shows; a component you wrote
-   that still has none goes.
+5. **Check the evidence.** Give each new connection and decision its id and source in a message.
+   Run `seefore check`. Mend from evidence and recheck up to three times. For `part-alone` search
+   again. Keep a component that owns a decision. Never invent a connection to clear the notice.
+   For a changed edge follow `namedBy` through flows and hidden scenarios to all callers.
+   Check the verb and payload at each use, including any newly accepted Data. Report wrong
+   connections and missing parts by id, source and the correction needed.
 6. **Hold every app against rule 1 once more.** Name the file that starts each. An app with
-   none becomes a component of the app that runs it, or goes; then check again.
+   none becomes a component only if it meets rule 1. Otherwise remove it as in step 1 and recheck.
 7. End with a short message:
    - what you wrote, as counts by folder, and each app with the file that starts it;
    - what you took where the code left a choice, at most five lines;
@@ -100,21 +102,19 @@ Only when the person typed `--parallel-agents=<n>`. An agent knows only what you
    one message, each told this, filled in, with no target or cap added:
    > Add connections to the seefore model in `<folder>`. The code lies in `<root>`. Your apps:
    > `<id>` in `<its folders>`, … Read with Glob, Grep and Read; the shell is for `seefore`
-   > alone, one command a call: `seefore list` prints every record, `seefore guide connections`
-   > the format. Search each app's code, and the deploy and config files that name it, for what
-   > it reaches: clients, addresses, queue and topic names, stores, hosts outside the system.
-   > Write one file a connection, many in one message, in `<folder>/connections/`: `from` one of
-   > your apps, `to` a record of the list, the id `connection-`, the app, what it does, on what,
-   > and toward a store or a resource its `access`. Each needs a file you opened, or a line a
-   > search showed you, where this app's code or config names the far end. With none, write
-   > none: what you remember of the project is no evidence. Write no other record, change
-   > none, and run no check.
-   > End with these lines alone: `<id>: <file>` for each connection you wrote; `MISSING
-   > <store, resource or system>: <what it is>; <app id> <what it does with it>; <file>` for
-   > what your apps reach and the list lacks; `INTO <your app, or a store it reads> from <who>:
-   > <what>; <file>`; `UNREAD: <folders>`.
+   > alone, one command a call. Inspect `seefore list --json` including `notListed`. Read
+   > `seefore guide connections`. Search code, deploy files and config for clients, addresses,
+   > queues, topics, stores and outside hosts. Report modules that own business decisions even
+   > without connections. In `<folder>/connections/` add one file per new connection `from` your
+   > app or its component `to` a listed record. Name it `connection-`, actor, action and target.
+   > Give `access` for stores and resources. A file or search result must show the far end.
+   > If either end is missing, report it and the intended connection. Write no other record,
+   > change none and run no check.
+   > Report each new connection as `<id>: <file>`, each missing part or decision module as
+   > `MISSING <component, store, resource or system>: <part>; <app id> <use>; <file>`,
+   > each incoming connection as `INTO <app or store> from <who>: <what>; <file>`
+   > and each unread folder as `UNREAD: <folder>`.
    Agents that share one app write no file: say so; each ends with its connections as lines too.
-3. **The join**, when all have ended. Write under no id that `connections/` holds. Write each
-   missing store, resource and system once, though named in two ways; then, once each, the
-   connections to them, of the `INTO` lines, of people and of apps with no code here. Where
-   two agents wrote one thing, remove one. Then steps 5 to 7.
+3. **The join.** Reuse existing ids. Add each missing component, store, resource and system
+   once, then the connections to them, the incoming connections and those of people or apps
+   with no code here. Resolve duplicates as in step 1. Then do steps 5 to 7.

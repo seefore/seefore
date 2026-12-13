@@ -8,6 +8,7 @@ import { expect, test } from 'vitest';
 import { EXAMPLES, RECIPES_OF } from '../src/model/guide.ts';
 import { readRenameOptions, run } from '../src/server/command.ts';
 import { listFiles, readFolder } from '../src/server/files.ts';
+import { recipe, sources } from './golden.ts';
 
 /** The lines the command prints, to either stream, and how it ends, run from a folder. */
 async function runIn(cwd: string, ...args: string[]): Promise<{ code: number; out: string[]; err: string[] }> {
@@ -89,6 +90,28 @@ test('list says so when there is nothing to list, so that an empty model is told
   await writeFile(join(folder, 'architecture/reviews/review-gone.yaml'), 'read: "12345678"\n');
   expect((await runIn(folder, 'list')).out).toEqual(['No records yet.', 'Not listed, since it has an error: stores/store-broken.yaml. `seefore check` says what.']);
   await rm(folder, { recursive: true, force: true });
+});
+
+test('following namedBy through the hidden worker scenario finds both callers and flags an unreadable connection', async () => {
+  const { records } = recipe('a-job-that-runs-again-later.md');
+  const folder = await folderOf(Object.fromEntries(sources(records).map(({ path, text }) => [path, text])));
+  try {
+    const near = async (id: string) => {
+      const { code, out } = await runIn(folder, 'list', `--near=${id}`, '--json');
+      expect(code).toBe(0);
+      return JSON.parse(out[0]) as { namedBy: { id: string }[]; notListed: string[] };
+    };
+    const flow = await near('flow-save-recovery');
+    expect(flow.notListed).toEqual([]);
+    expect(flow.namedBy.map((record) => record.id)).toEqual(['scenario-dispatch-job']);
+    const callers = await near(flow.namedBy[0].id);
+    expect(callers.namedBy.map((record) => record.id).sort()).toEqual(['scenario-first-run', 'scenario-later-run']);
+    const file = 'connections/connection-worker-jobs.yaml';
+    await writeFile(join(folder, file), 'data: [unclosed');
+    expect((await near('flow-save-recovery')).notListed).toEqual([file]);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
 });
 
 test('guide prints the words of the format for a folder and for a skill, and the topics with none', async () => {
@@ -218,6 +241,25 @@ test('guide recipes lists the recipes, a line each with what it shows, and guide
   expect([one.code, one.out[0]]).toEqual([0, '# A lost reply']);
   expect(one.out).toContain('expect:');
   expect((await runIn(process.cwd(), 'guide')).out.at(-1)).toBe('Recipes, common situations written in the format: `seefore guide recipes`.');
+});
+
+test('guide recipes pairs common problems with runnable recipes and names the limits of a walk', async () => {
+  const { out } = await runIn(process.cwd(), 'guide', 'recipes');
+  const patterns = out.slice(out.indexOf('Said to be impossible, and how it is said') + 1, out.indexOf('What seefore leaves out'));
+  for (const [problem, name] of [
+    ['race', 'one-against-another'],
+    ['batch', 'many-of-one-kind'],
+    ['Compensation', 'a-rollback-that-two-journeys-run'],
+    ['outside actor', 'a-code-sent-back'],
+    ['answer was lost', 'work-done-and-the-answer-lost'],
+  ]) {
+    expect(patterns.find((line) => line.includes(problem))).toContain(`(${name})`);
+    expect((await runIn(process.cwd(), 'guide', name)).code).toBe(0);
+  }
+  expect(patterns).toContainEqual(expect.stringContaining('A store inside the app'));
+  expect(out).toContain('- seefore never walks interleavings.');
+  expect(out).toContain('- A journey holds one of each Data.');
+  expect(out).toContain('- A journey has no clock, no number and one value of each fact.');
 });
 
 test('each retry recipe points to the command for the other', async () => {

@@ -112,7 +112,7 @@ const VERBS: readonly Verb[] = [
     what: 'The words of the format for a folder or a skill: its keys, limits and one example; or the recipes',
     options: [
       ['<topic>', 'A folder, as apps, or a skill, as model. With none, the topics, a line each'],
-      ['recipes', 'The recipes, a line each: common situations written in the format, with what the check says'],
+      ['recipes', 'The recipes, common modelling patterns and the limits of a walk'],
       ['<recipe>', 'One recipe whole, by its name, as a-lost-reply'],
     ],
   },
@@ -360,7 +360,7 @@ function open(address: string, io: Io): void {
 
 /**
  * Prints the words of the format for a folder or a skill, or the topics when none is named; with
- * `recipes`, the recipes a line each, and with the name of one, that recipe whole. It reads no model.
+ * `recipes`, the index with its patterns and limits, and with the name of one, that recipe whole. It reads no model.
  */
 function guide(args: readonly string[], io: Io, fail: (message: string) => number): number {
   const rest = args.filter((arg) => arg !== 'guide');
@@ -377,6 +377,19 @@ function guide(args: readonly string[], io: Io, fail: (message: string) => numbe
     io.out('');
     const width = Math.max(...recipes.map((name) => name.length)) + 2;
     for (const name of [...recipes].sort((a, b) => [...shows.keys()].indexOf(a) - [...shows.keys()].indexOf(b) || (a < b ? -1 : 1))) io.out(`  ${name.padEnd(width)}${shows.get(name) ?? ''}`);
+    // Keep the index short. The first table gives the recipes, the next gives ways to model
+    // common problems, and the bold opening of each section on limits gives its main point.
+    const [patterns, limits] = index.split(/^## Said to be impossible, and how it is said$/m)[1]?.split(/^## What seefore leaves out$/m) ?? [];
+    if (patterns && limits) {
+      io.out('');
+      io.out('Said to be impossible, and how it is said');
+      for (const [, problem, approach, recipe] of patterns.matchAll(/^\| (.+?) \| (.+?) \| (?:\[([a-z0-9-]+)\.md\]\([^)]+\) )?\|$/gm)) {
+        io.out(`- ${problem} — ${approach}${recipe ? ` (${recipe})` : ''}`);
+      }
+      io.out('');
+      io.out('What seefore leaves out');
+      for (const [, limit] of limits.matchAll(/^\*\*(.+?)\*\*.*$/gm)) io.out(`- ${limit}`);
+    }
     return 0;
   }
   if (rest[0] !== undefined && recipes.includes(rest[0])) {

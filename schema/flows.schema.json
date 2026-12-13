@@ -18,13 +18,13 @@
       "type": "string",
       "maxLength": 80,
       "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-      "description": "The id of the app or the component that acts; or of someone outside, a person or a system marked `external: true`, whose flow holds one `send` and nothing else."
+      "description": "The app or component that acts, a person, or a system marked `external: true`. An outside actor must use `send` as its only verb."
     },
     "send": {
       "type": "string",
       "maxLength": 80,
       "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-      "description": "The id of the connection it calls on."
+      "description": "The connection it calls on. Use one `send` alone, or store verbs in one transaction at one store. A decision needs no verb."
     },
     "create": {
       "anyOf": [
@@ -116,7 +116,7 @@
           "type": "string",
           "maxLength": 80,
           "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-          "description": "The ids of the Data that pass."
+          "description": "With a verb only. Each connection carries the listed Data it accepts. Without this field each carries its own list. A connection with no list accepts any Data. If both lists are absent, nothing passes."
         },
         {
           "minItems": 1,
@@ -125,11 +125,11 @@
             "type": "string",
             "maxLength": 80,
             "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-            "description": "The ids of the Data that pass."
+            "description": "With a verb only. Each connection carries the listed Data it accepts. Without this field each carries its own list. A connection with no list accepts any Data. If both lists are absent, nothing passes."
           }
         }
       ],
-      "description": "The ids of the Data that pass."
+      "description": "With a verb only. Each connection carries the listed Data it accepts. Without this field each carries its own list. A connection with no list accepts any Data. If both lists are absent, nothing passes."
     },
     "outcomes": {
       "type": "object",
@@ -145,7 +145,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 100,
-            "description": "The caption of the result."
+            "description": "A distinct caption for this result, one line of 1 to 100 characters."
           },
           "when": {
             "anyOf": [
@@ -241,5 +241,5 @@
     "at"
   ],
   "additionalProperties": false,
-  "description": "One act of an app, a component or someone outside, with every result it can have."
+  "description": "One act of an app, a component or someone outside. Only `ok` and `ok-*` go on by default. They mean a store action succeeded or a call was answered, even with a refusal. Every chosen result applies its `set`. Omit `outcomes` only for one `ok` with no `when` or `set`."
 }

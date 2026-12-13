@@ -10,7 +10,7 @@ Each recipe is one file with four parts:
 
 A recipe is run: its records are read as a model, walked as `02-run.md` says, and compared with its `expect` block. The test `test/recipes.test.ts` does it for every recipe: `npm test` runs it. A recipe whose `expect` no longer matches is wrong, or the spec has changed.
 
-An ending claims only what its `require` checks. Where it says a thing was sent, saved or told, a fact says so and the ending requires it.
+Match each claim in an ending to a `require`, an `unchanged` comparison or a rule that judges that path. A fact can be set even when an operation failed. For a claim about a send, write or read, check the actor, verb, connection, payload and chosen result too.
 
 Some recipes hold a second scenario that makes the mistake the recipe guards against. Its `description` says so, and `expect` shows what catches it. Where the mistake is an ending that checks too little, that ending's sentence claims no more than it checks.
 
@@ -31,7 +31,7 @@ Some recipes hold a second scenario that makes the mistake the recipe guards aga
 | [many-of-one-kind.md](many-of-one-kind.md) | Several items handled alike, and "some worked, one failed" |
 | [two-roles-of-one-kind.md](two-roles-of-one-kind.md) | Two things of one kind in one step, each with a Data of its own |
 | [a-batch-tried-again-whole.md](a-batch-tried-again-whole.md) | One item followed among many, and a task that posts again to what had already taken it |
-| [one-against-another.md](one-against-another.md) | Two of one kind that want the same thing, and what the one finds where the other was first |
+| [one-against-another.md](one-against-another.md) | A race for a voucher, a refused update and what a fresh read can confirm |
 | [starting-in-the-middle.md](starting-in-the-middle.md) | A journey that begins from what an earlier one left |
 | [a-setting-that-switches-a-feature.md](a-setting-that-switches-a-feature.md) | A journey walked with a setting on and with it off |
 | [refused-and-nothing-changed.md](refused-and-nothing-changed.md) | A refusal that puts back what was begun |
@@ -60,7 +60,11 @@ Much of what looks like a lack of the format is a way of writing that was not fo
 | A branch that depends on a setting | A starting case for each value of the setting | [a-setting-that-switches-a-feature.md](a-setting-that-switches-a-feature.md) |
 | A row that wants any combination of copies | A list of starting cases | [starting-in-the-middle.md](starting-in-the-middle.md) |
 | A row marked as deleted, not removed | An `update` that sets a tag | |
-| A task left hanging passes as an ending | A rule of end catches it | [hold-across-an-outside-call.md](hold-across-an-outside-call.md) |
+| A task left hanging at a declared ending | A rule of end can catch it. Check paths at `review` separately. | [hold-across-an-outside-call.md](hold-across-an-outside-call.md) |
+| A race between two writers | Follow one writer. Separate the refusal from what a fresh read shows. | [one-against-another.md](one-against-another.md) |
+| A batch that partly succeeds | Choose a group fact, one item, two roles or competing items. | [many-of-one-kind.md](many-of-one-kind.md) |
+| Compensation that can fail | Give the rollback its own outcomes and check what remains. | [a-rollback-that-two-journeys-run.md](a-rollback-that-two-journeys-run.md) |
+| An outside actor may never answer | Give the outside send a `never` result and route it. | [a-code-sent-back.md](a-code-sent-back.md) |
 | Each status of a payment provider | One result for each status | [a-change-on-their-side.md](a-change-on-their-side.md) |
 | The far part did the work, and its answer was lost | A result of its own, which sets what the far part did and not what the caller knows | [work-done-and-the-answer-lost.md](work-done-and-the-answer-lost.md) |
 | A store and its cache, written in one request | Two flows, and an ending for the half that nobody handles | [a-store-and-its-cache.md](a-store-and-its-cache.md) |
@@ -119,7 +123,7 @@ What stays unsaid:
 
 ### Time, numbers and what a part knows
 
-**A journey has no clock, no number and one value of each fact.** What the spec names as out of scope beside the two parts above is written so:
+**A journey has no clock, no number and one value of each fact.** Model exhaustion or a later run explicitly. Give the caller a separate fact for what it learned.
 
 | The case | Written as | Recipe |
 | :--- | :--- | :--- |

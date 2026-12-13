@@ -182,8 +182,29 @@ test('the skills and the readers speak of v1 alone: no key of format 1, the flow
   for (const name of READERS) expect((await readFile(root(`plugin/agents/${name}.md`), 'utf8')).match(FORMAT_1)?.[0], name).toBeUndefined();
   const flows = (await readFile(root('plugin/skills/flows/SKILL.md'), 'utf8')).replace(/\s+/g, ' ');
   expect(flows).toContain('`seefore guide recipes`');
-  expect(flows).toContain('An ending claims only what its `require` checks.');
+  expect(flows).toContain('Check every clause of an ending against `require`, `unchanged` or a specific rule that judged that path.');
   expect((await readFile(root('plugin/skills/change/SKILL.md'), 'utf8')).replace(/\s+/g, ' ')).toContain('The id is `change-` and a few words of what it does');
+});
+
+test('model keeps internal business decisions during discovery, cleanup and parallel work', async () => {
+  const model = (await readFile(root('plugin/skills/model/SKILL.md'), 'utf8')).replace(/^ +> /gm, '').replace(/\s+/g, ' ');
+  expect(model).toContain('owns a business decision, even without a connection');
+  expect(model).toMatch(/`part-alone`.*Keep a component that owns a decision/);
+  expect(model).toContain('Report modules that own business decisions even without connections');
+  expect(model).toContain('missing component, store, resource and system');
+  expect(model).not.toContain('that still has none goes');
+});
+
+test('flows checks the observation and the action behind an ending, including the paths left open', async () => {
+  const flows = (await readFile(root('plugin/skills/flows/SKILL.md'), 'utf8')).replace(/\s+/g, ' ');
+  expect(flows).toContain('What was saved? What did the caller learn? Who still owes work?');
+  expect(flows).toContain('Omit `outcomes` only for one unconditional `ok` with no `when` or `set`');
+  expect(flows).toContain('Give known failures declared endings. Use `review` for an unknown continuation');
+  expect(flows).toContain('`namedBy` through flows and hidden scenarios to every caller');
+  expect(flows).toContain('actor, verb, target, actual payload and chosen result');
+  expect(flows).toContain('`seefore check --workdir=<copy> --json`');
+  expect(flows).toContain('source revision if known');
+  expect(flows).not.toMatch(/two results that leave the same state are one|one journey a call/i);
 });
 
 test('the flows skill writes steps that two journeys share once, as a hidden scenario that each enters, after a recipe that is there; the change skill reads the scenarios that enter one it touches', async () => {
@@ -223,7 +244,8 @@ test('the flows skill says both ways to take a job off a queue, as the recipe sh
 
 test('the flows skill stops a journey before a part the model lacks, at `review` and with the part named in the scenario, as a recipe does; it writes no part unasked, and goes on once the part is there', async () => {
   const flows = (await readFile(root('plugin/skills/flows/SKILL.md'), 'utf8')).replace(/\s+/g, ' ');
-  expect(flows).toContain("a part the model lacks: write **no flow on it** and none after it. Route the result that leads to it to `review`, and name the part in the scenario's `description`. Your last message asks.");
+  expect(flows).toContain("For a missing part write **no flow on it** and none after it. Route the result that leads to it to `review`, and name the part in the scenario's `description`.");
+  expect(flows).toContain('If the first step is missing, report the gap and wait to write the scenario.');
   // What it asks, and what it does with the answer: the parts are the person's to agree to.
   expect(flows).toContain('**what the model lacks**, numbered');
   expect(flows).toContain('"Shall I add them?"');

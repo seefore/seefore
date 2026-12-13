@@ -34,7 +34,7 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 200,
-              "description": "The start as one sentence."
+              "description": "The start as one sentence on one line of 1 to 200 characters."
             },
             "by": {
               "type": "string",
@@ -54,7 +54,7 @@
                   "type": "string",
                   "maxLength": 80,
                   "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-                  "description": "The ids of the Data it brings; left out where the first step is a flow of someone outside."
+                  "description": "The Data it brings. Omission brings everything listed on `over`, otherwise nothing. Leave out for a first step by someone outside."
                 },
                 {
                   "minItems": 1,
@@ -63,11 +63,11 @@
                     "type": "string",
                     "maxLength": 80,
                     "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-                    "description": "The ids of the Data it brings; left out where the first step is a flow of someone outside."
+                    "description": "The Data it brings. Omission brings everything listed on `over`, otherwise nothing. Leave out for a first step by someone outside."
                   }
                 }
               ],
-              "description": "The ids of the Data it brings; left out where the first step is a flow of someone outside."
+              "description": "The Data it brings. Omission brings everything listed on `over`, otherwise nothing. Leave out for a first step by someone outside."
             }
           },
           "required": [
@@ -86,7 +86,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200,
-                "description": "The start as one sentence."
+                "description": "The start as one sentence on one line of 1 to 200 characters."
               },
               "by": {
                 "type": "string",
@@ -106,7 +106,7 @@
                     "type": "string",
                     "maxLength": 80,
                     "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-                    "description": "The ids of the Data it brings; left out where the first step is a flow of someone outside."
+                    "description": "The Data it brings. Omission brings everything listed on `over`, otherwise nothing. Leave out for a first step by someone outside."
                   },
                   {
                     "minItems": 1,
@@ -115,11 +115,11 @@
                       "type": "string",
                       "maxLength": 80,
                       "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-                      "description": "The ids of the Data it brings; left out where the first step is a flow of someone outside."
+                      "description": "The Data it brings. Omission brings everything listed on `over`, otherwise nothing. Leave out for a first step by someone outside."
                     }
                   }
                 ],
-                "description": "The ids of the Data it brings; left out where the first step is a flow of someone outside."
+                "description": "The Data it brings. Omission brings everything listed on `over`, otherwise nothing. Leave out for a first step by someone outside."
               }
             },
             "required": [
@@ -230,7 +230,7 @@
                 "type": "string",
                 "maxLength": 80,
                 "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-                "description": "The id of the app that runs a flow at a component of several apps."
+                "description": "Required only for a flow at a component in several apps. Name the app that runs it here. Omit in every other case."
               },
               "when": {
                 "anyOf": [
@@ -360,7 +360,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 200,
-            "description": "The sentence shown at the ending."
+            "description": "The ending as one sentence on one line of 1 to 200 characters."
           },
           "require": {
             "anyOf": [
@@ -431,7 +431,7 @@
                 "type": "string",
                 "maxLength": 80,
                 "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-                "description": "The ids of the Data with states that must be as they were at the start."
+                "description": "The Data whose facts must all match their values at scenario entry. This compares the two states. A write in between can go undetected."
               },
               {
                 "minItems": 1,
@@ -440,11 +440,11 @@
                   "type": "string",
                   "maxLength": 80,
                   "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-                  "description": "The ids of the Data with states that must be as they were at the start."
+                  "description": "The Data whose facts must all match their values at scenario entry. This compares the two states. A write in between can go undetected."
                 }
               }
             ],
-            "description": "The ids of the Data with states that must be as they were at the start."
+            "description": "The Data whose facts must all match their values at scenario entry. This compares the two states. A write in between can go undetected."
           }
         },
         "required": [
@@ -453,7 +453,7 @@
         "additionalProperties": false,
         "description": "One ending of a scenario: its sentence, and what must hold there."
       },
-      "description": "Each ending by its tag."
+      "description": "Each ending by its tag. The names `next`, `retry`, `review` and `exhausted` are reserved."
     }
   },
   "required": [

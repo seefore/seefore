@@ -1,6 +1,7 @@
 import { FOLDERS, FOLDER_NAMES, NOUN, PREFIX } from './folders.ts';
+import { ID_MAX } from './id.ts';
 import { nearest } from './problem.ts';
-import { PickSchema, RULE_KINDS, RULE_SHAPES, SHAPES, SelectorSchema } from './records.ts';
+import { PickSchema, RESERVED, RULE_KINDS, RULE_SHAPES, SHAPES, SelectorSchema, TAG_MAX } from './records.ts';
 
 /**
  * What `seefore guide` prints: the words of the v1 format, for a folder or for a skill. What a
@@ -293,10 +294,15 @@ function ruleLines(told: Told): string[] {
 function folderGuide(folder: string, shared?: Map<string, string>): string {
   const shape = SHAPES[folder];
   const example = EXAMPLES[folder];
+  const first = shared === undefined || shared.size === 0;
   const told: Told = { mappings: new Map(), ...(shared !== undefined ? { shared: { keys: shared, folder } } : {}) };
   const keys = folder === 'rules' ? ruleLines(told) : ['Keys:', ...keyLines(shapeOf(shape) ?? {}, 2, told)];
   const one = (NOUN[folder] ?? folder).replace(/^an? /, '');
   const lines = [`# ${folder}: one ${one} a file`, '', ...wrap(described(shape) ?? '', 0), '', ...wrap(idLine(folder, shared === undefined), 0), '', ...keys];
+  if (first) lines.push('', ...wrap(`Record ids have at most ${ID_MAX} characters including the prefix. Use lowercase letters and digits in groups joined by single hyphens, starting with a letter.`, 0));
+  if (folder === 'data' || (folder === 'scenarios' && first)) {
+    lines.push('', ...wrap(`Tags follow the same spelling as ids and have at most ${TAG_MAX} characters. Reserved tags include ${joined([...RESERVED])}. A condition can test for \`unset\`, but no result may set it.`, 0));
+  }
   if (example !== undefined) lines.push('', `Example, ${example.path}:`, ...example.text.split('\n').map((line) => `  ${line}`));
   const recipes = RECIPES_OF[folder];
   if (recipes !== undefined) lines.push('', ...wrap(`Recipes that show it in use, each printed whole by \`seefore guide <its name>\`: ${joined(recipes)}.`, 0));
