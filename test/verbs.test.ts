@@ -6,9 +6,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, test } from 'vitest';
 import { EXAMPLES, RECIPES_OF } from '../src/model/guide.ts';
-import { readRenameOptions, run } from '../src/server/command.ts';
+import { readRenameOptions, recipePatternLines, run } from '../src/server/command.ts';
 import { listFiles, readFolder } from '../src/server/files.ts';
-import { recipe, sources } from './golden.ts';
+import { RECIPES, recipe, sources } from './golden.ts';
 
 /** The lines the command prints, to either stream, and how it ends, run from a folder. */
 async function runIn(cwd: string, ...args: string[]): Promise<{ code: number; out: string[]; err: string[] }> {
@@ -243,9 +243,33 @@ test('guide recipes lists the recipes, a line each with what it shows, and guide
   expect((await runIn(process.cwd(), 'guide')).out.at(-1)).toBe('Recipes, common situations written in the format: `seefore guide recipes`.');
 });
 
-test('guide recipes pairs common problems with runnable recipes and names the limits of a walk', async () => {
+test('a pattern can have a padded empty cell or point to several recipes in order', () => {
+  const table = [
+    '| Problem | Approach | Recipe |',
+    '| :--- | :--- | :--- |',
+    '|   In memory  | A store inside the app |     |',
+    '| A batch | Follow one item | [Choose a way](many-of-one-kind.md), [Retry](a-batch-tried-again-whole.md) |',
+  ];
+  expect(recipePatternLines(table.join('\n'))).toEqual([
+    '- In memory — A store inside the app',
+    '- A batch — Follow one item (many-of-one-kind, a-batch-tried-again-whole)',
+  ]);
+});
+
+test('guide recipes prints every pattern with its runnable recipes in order and names the limits of a walk', async () => {
+  const index = await readFile(join(RECIPES, 'README.md'), 'utf8');
+  const table = index.split('| Said to be impossible | How it is said | Recipe |')[1].trim().split(/\r?\n\r?\n/)[0];
+  const rows = table.split('\n').slice(1);
   const { out } = await runIn(process.cwd(), 'guide', 'recipes');
-  const patterns = out.slice(out.indexOf('Said to be impossible, and how it is said') + 1, out.indexOf('What seefore leaves out'));
+  const patterns = out.slice(out.indexOf('Said to be impossible, and how it is said') + 1, out.indexOf('What seefore leaves out')).filter(Boolean);
+  expect(patterns).toHaveLength(rows.length);
+  for (const [i, row] of rows.entries()) {
+    const [, problem, approach, links] = row.split('|');
+    const names = [...links.matchAll(/\]\(([^)]+)\.md\)/g)].map(([, name]) => name);
+    expect(patterns[i]).toBe(`- ${problem.trim()} — ${approach.trim()}${names.length ? ` (${names.join(', ')})` : ''}`);
+    for (const name of names) expect((await runIn(process.cwd(), 'guide', name)).code, name).toBe(0);
+  }
+  // Keep the key recommendations even if a row is removed from the index.
   for (const [problem, name] of [
     ['race', 'one-against-another'],
     ['batch', 'many-of-one-kind'],
@@ -253,8 +277,8 @@ test('guide recipes pairs common problems with runnable recipes and names the li
     ['outside actor', 'a-code-sent-back'],
     ['answer was lost', 'work-done-and-the-answer-lost'],
   ]) {
-    expect(patterns.find((line) => line.includes(problem))).toContain(`(${name})`);
-    expect((await runIn(process.cwd(), 'guide', name)).code).toBe(0);
+    const line = patterns.find((line) => line.includes(problem));
+    expect(line?.match(/\(([^)]+)\)$/)?.[1].split(', ')).toContain(name);
   }
   expect(patterns).toContainEqual(expect.stringContaining('A store inside the app'));
   expect(out).toContain('- seefore never walks interleavings.');

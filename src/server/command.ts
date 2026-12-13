@@ -358,6 +358,16 @@ function open(address: string, io: Io): void {
   child.unref();
 }
 
+/** The pattern table has a header, a separator and one row per problem. Its last cell can link to any number of recipes. */
+export function recipePatternLines(section: string): string[] {
+  const rows = section.split('\n').filter((line) => line.trimStart().startsWith('|'));
+  return rows.slice(2).map((row) => {
+    const [, problem, approach, links = ''] = row.split('|').map((cell) => cell.trim());
+    const names = [...links.matchAll(/\]\(([a-z0-9-]+)\.md\)/g)].map(([, name]) => name);
+    return `- ${problem} — ${approach}${names.length ? ` (${names.join(', ')})` : ''}`;
+  });
+}
+
 /**
  * Prints the words of the format for a folder or a skill, or the topics when none is named; with
  * `recipes`, the index with its patterns and limits, and with the name of one, that recipe whole. It reads no model.
@@ -383,9 +393,7 @@ function guide(args: readonly string[], io: Io, fail: (message: string) => numbe
     if (patterns && limits) {
       io.out('');
       io.out('Said to be impossible, and how it is said');
-      for (const [, problem, approach, recipe] of patterns.matchAll(/^\| (.+?) \| (.+?) \| (?:\[([a-z0-9-]+)\.md\]\([^)]+\) )?\|$/gm)) {
-        io.out(`- ${problem} — ${approach}${recipe ? ` (${recipe})` : ''}`);
-      }
+      for (const line of recipePatternLines(patterns)) io.out(line);
       io.out('');
       io.out('What seefore leaves out');
       for (const [, limit] of limits.matchAll(/^\*\*(.+?)\*\*.*$/gm)) io.out(`- ${limit}`);

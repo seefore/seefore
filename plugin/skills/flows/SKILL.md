@@ -93,7 +93,8 @@ actual payload and chosen result on each connection. A `set` alone cannot prove 
 Mend from evidence and recheck, up to three rounds. Never drop a case, weaken a check, invent
 evidence or add `debt` to improve the counts. Report rules that did not judge the path.
 
-With the file tools, make a disposable copy of the model including `seefore.yaml`. Run
+With the file tools, copy the model, including `seefore.yaml`, to a new
+temporary folder outside the repository. Run
 `seefore check --workdir=<copy> --json` before and after breaking one promise, for example
 by skipping cleanup. Name the affected ending or rule and the new failure or what slipped through.
 Never alter the original for this test. If no safe copy is available, mark it untested.

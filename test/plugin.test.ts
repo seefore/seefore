@@ -202,7 +202,9 @@ test('flows checks the observation and the action behind an ending, including th
   expect(flows).toContain('Give known failures declared endings. Use `review` for an unknown continuation');
   expect(flows).toContain('`namedBy` through flows and hidden scenarios to every caller');
   expect(flows).toContain('actor, verb, target, actual payload and chosen result');
+  expect(flows).toContain('temporary folder outside the repository');
   expect(flows).toContain('`seefore check --workdir=<copy> --json`');
+  expect(flows).toContain('If no safe copy is available, mark it untested.');
   expect(flows).toContain('source revision if known');
   expect(flows).not.toMatch(/two results that leave the same state are one|one journey a call/i);
 });
