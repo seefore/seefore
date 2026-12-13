@@ -226,6 +226,84 @@ test('the state rule alone cannot prove a put or a cleanup', () => {
   }
 });
 
+const RACE = 'one-against-another.md';
+const register = () => recipe(RACE, 'scenario-redeem').records;
+
+test('a decline is an answer from the payment service and releases the checkout lock', () => {
+  const c = courseIn(read(recipe(RACE).records), 'scenario-pay-with-a-voucher');
+  const path = follow(c, 0, ['ok', 'ok-declined', 'ok']);
+  expect(c.steps[1]?.acts).toMatchObject([{ verb: 'send', connection: 'connection-checkout-payment', data: ['data-card'] }]);
+  expect(path.stops[1]).toMatchObject({ taken: { outcome: 'ok-declined', facts: { 'data-payment.status': 'declined' } } });
+  expect(path.stops.at(-1)).toMatchObject({ taken: { facts: { 'data-voucher.status': 'released' } } });
+  expect(path.end?.ending).toBe('not-paid');
+});
+
+test('only the winning register writes the voucher, and the loser learns its value only by reading it', () => {
+  const model = read(register());
+  expect(model.problems.map((problem) => problem.rule)).toEqual(['scenario-assumes']);
+  const c = courseIn(model, 'scenario-redeem');
+  expect(c.starts[0]?.facts['data-code.status']).toBe('available');
+  // A decision with the same set would still satisfy the endings. Check the actual operations.
+  const codes = { connection: 'connection-register-codes', fields: { from: 'app-register', to: 'store-codes' }, data: ['data-code'] };
+  expect(c.steps.map((step) => step.acts)).toMatchObject([[{ ...codes, verb: 'update' }], [{ ...codes, verb: 'read' }]]);
+  const won = follow(c, 0, ['ok']);
+  expect(won.end?.ending).toBe('redeemed');
+  expect(won.stops).toHaveLength(1);
+  expect(won.stops[0]).toMatchObject({
+    taken: {
+      outcome: 'ok',
+      facts: { 'data-code.status': 'used', 'data-attempt.reply': 'accepted', 'data-attempt.reread': 'unset' },
+      where: { 'data-code': ['app-register', 'store-codes'] },
+    },
+  });
+  for (const [result, ending, reread] of [['ok', 'observed', 'used'], ['failed', 'unconfirmed', 'failed']] as const) {
+    const lost = follow(c, 0, ['conflict', result]);
+    expect(lost.cannot).toBeUndefined();
+    expect(lost.stops[0]).toMatchObject({
+      taken: {
+        outcome: 'conflict',
+        facts: { 'data-code.status': 'used', 'data-attempt.reply': 'refused', 'data-attempt.reread': 'unset' },
+        where: { 'data-code': ['app-register'] },
+      },
+    });
+    expect(lost.stops[1]).toMatchObject({ taken: { outcome: result, facts: { 'data-attempt.reread': reread } } });
+    expect(lost.end).toMatchObject({
+      ending,
+      require: [
+        { fact: 'data-attempt.reply', is: 'refused', holds: true },
+        { fact: 'data-attempt.reread', is: reread, holds: true },
+      ],
+    });
+  }
+});
+
+test('the other register changing the voucher proves neither the refusal nor the later observation', () => {
+  const withoutReply = register();
+  const outcomes = withoutReply['flow-redeem']['outcomes'] as Record<string, { set: Record<string, unknown> }>;
+  delete outcomes.conflict.set['data-attempt'];
+  const failures = read(withoutReply).problems.filter((problem) => problem.rule === 'run-ending');
+  expect(failures).toHaveLength(2);
+  for (const ending of ['observed', 'unconfirmed']) {
+    expect(failures).toContainEqual(expect.objectContaining({ record: 'scenario-redeem', message: expect.stringContaining(`\`${ending}\``) }));
+  }
+
+  const shortcut = register();
+  const steps = shortcut['scenario-redeem']['steps'] as { on: Record<string, string> }[];
+  steps[0].on.conflict = 'observed';
+  expect(read(shortcut).problems.filter((problem) => problem.severity === 'error')).toMatchObject([
+    { rule: 'run-ending', record: 'scenario-redeem', message: expect.stringContaining('`observed`') },
+  ]);
+});
+
+test('requiring an unchanged voucher on refusal would also forbid the other register’s write', () => {
+  const records = register();
+  const ends = records['scenario-redeem']['ends'] as Record<string, Record<string, unknown>>;
+  ends.observed.unchanged = 'data-code';
+  expect(read(records).problems.filter((problem) => problem.severity === 'error')).toMatchObject([
+    { rule: 'run-changed', record: 'scenario-redeem', message: expect.stringContaining('`observed`') },
+  ]);
+});
+
 test('retrying the mail call can confirm acceptance, while exhaustion leaves the first failure unchanged', () => {
   const model = read(recipe('a-retry-that-runs-out.md').records);
   for (const id of ['scenario-ship-a-paid-order', 'scenario-no-way-out']) {

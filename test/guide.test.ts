@@ -65,6 +65,31 @@ test('a folder: what a record is, the word of its ids, each key needed or not wi
   expect(text('reviews')).toContain('It is named as its change, with `review-` for `change-`: the review of\nchanges/change-api-on-node.yaml is reviews/review-api-on-node.yaml.');
 });
 
+test('the flow guide gives limits for nested fields and explains what a missing payload or result means', () => {
+  const flows = text('flows').replace(/\s+/g, ' ');
+  expect(flows).toContain('Only `ok` and `ok-*` go on by default');
+  expect(flows).toContain('Each connection carries the listed Data it accepts');
+  expect(flows).toContain('If both lists are absent, nothing passes');
+  expect(flows).toContain('A distinct caption for this result, one line of 1 to 100 characters');
+  for (const topic of ['flows', 'scenarios']) {
+    const guide = text(topic).replace(/\s+/g, ' ');
+    expect(guide.match(/Tags follow the same spelling as ids and have at most 40 characters/g)).toHaveLength(1);
+    expect(guide).toContain('The start as one sentence on one line of 1 to 200 characters');
+    expect(guide).toContain('The ending as one sentence on one line of 1 to 200 characters');
+    expect(guide).toContain('Omission brings everything listed on `over`, otherwise nothing');
+    expect(guide).toContain('`next`, `retry`, `review` and `exhausted` are reserved');
+  }
+});
+
+test('model and flow guides give the id limit once and distinguish an arrow label from a clone address', () => {
+  for (const topic of ['model', 'flows', 'scenarios']) {
+    expect(text(topic).match(/Record ids have at most 80 characters including the prefix/g)).toHaveLength(1);
+  }
+  const model = text('model').replace(/\s+/g, ' ');
+  expect(model).toContain('The label of its arrow, verb first, one line of 1 to 100 characters');
+  expect(model).toContain('The clone address, 1 to 200 characters without spaces');
+});
+
 test('the guide of rules gives the keys of each kind from the shape of that kind, then the keys of a selector and of a pick, each once', () => {
   const rules = text('rules');
   for (const kind of ['shape', 'way', 'place', 'state', 'end']) expect(rules).toMatch(new RegExp(`^ {2}${kind}: `, 'm'));

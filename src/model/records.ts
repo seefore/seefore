@@ -256,7 +256,7 @@ export const ConnectionSchema = z
     from: ref('connection-ends', 'The id of the one that acts: a person, a system, an app, a store or a component.'),
     to: ref('connection-ends', 'The id of the one acted on: a person, a system, an app, a store, a component or a resource.'),
     via: refs('connection-via', 'The ids of the systems, apps or components it passes, nearest to `from` first.', true).optional(),
-    name: line('name', NAME_MAX, { description: 'The label of its arrow, verb first.' }).optional(),
+    name: line('name', NAME_MAX, { description: `The label of its arrow, verb first, one line of 1 to ${NAME_MAX} characters.` }).optional(),
     access: z.enum(ACCESS).meta({ rule: 'connection-access', description: 'What it does to a store or a resource: read, write or read-write.' }).optional(),
     technology: Technology.optional(),
     data: refs('connection-data', 'The ids of the Data it accepts, either way; left out, any.').optional(),
@@ -289,7 +289,7 @@ export const DataSchema = z
 
 const Outcome = z
   .strictObject({
-    name: line('name', NAME_MAX, { rule: 'outcome-name', description: 'The caption of the result.' }),
+    name: line('name', NAME_MAX, { rule: 'outcome-name', description: `A distinct caption for this result, one line of 1 to ${NAME_MAX} characters.` }),
     when: stateMaps('When the result is offered: a state map, or a list of them, any of which may hold.').optional(),
     set: stateMap(true).optional(),
   })
@@ -301,25 +301,28 @@ export const FlowSchema = z
   .strictObject({
     name: Name('flow-name'),
     description: Description.optional(),
-    at: ref('flow-at', 'The id of the app or the component that acts; or of someone outside, a person or a system marked `external: true`, whose flow holds one `send` and nothing else.'),
-    send: ref('flow-verb', 'The id of the connection it calls on.').optional(),
+    at: ref('flow-at', 'The app or component that acts, a person, or a system marked `external: true`. An outside actor must use `send` as its only verb.'),
+    send: ref('flow-verb', 'The connection it calls on. Use one `send` alone, or store verbs in one transaction at one store. A decision needs no verb.').optional(),
     create: verb('The ids of the connections to a store it creates on.'),
     read: verb('The ids of the connections to a store it reads on.'),
     update: verb('The ids of the connections to a store it updates on.'),
     delete: verb('The ids of the connections to a store it deletes on.'),
-    data: refs('flow-data', 'The ids of the Data that pass.').optional(),
+    data: refs('flow-data', 'With a verb only. Each connection carries the listed Data it accepts. Without this field each carries its own list. A connection with no list accepts any Data. If both lists are absent, nothing passes.').optional(),
     outcomes: nonEmpty(z.record(tag('flow-outcomes'), Outcome), 'flow-outcomes')
       .meta({ rule: 'flow-outcomes', description: 'Each result by its tag; left out, one result `ok`. None may be called `exhausted`: that word is a step\'s way out once its tries are used up.' })
       .optional(),
   })
-  .meta({ description: 'One act of an app, a component or someone outside, with every result it can have.' });
+  .meta({
+    description:
+      'One act of an app, a component or someone outside. Only `ok` and `ok-*` go on by default. They mean a store action succeeded or a call was answered, even with a refusal. Every chosen result applies its `set`. Omit `outcomes` only for one `ok` with no `when` or `set`.',
+  });
 
 const Trigger = z
   .strictObject({
-    name: line('name', SENTENCE_MAX, { rule: 'trigger-form', description: 'The start as one sentence.' }),
+    name: line('name', SENTENCE_MAX, { rule: 'trigger-form', description: `The start as one sentence on one line of 1 to ${SENTENCE_MAX} characters.` }),
     by: ref('trigger-form', 'The id of the person, app or system that starts it; left out where the first step is a flow of someone outside.').optional(),
     over: ref('trigger-form', 'The id of the connection it comes over; left out where the first step is a flow of someone outside.').optional(),
-    data: refs('trigger-form', 'The ids of the Data it brings; left out where the first step is a flow of someone outside.').optional(),
+    data: refs('trigger-form', 'The Data it brings. Omission brings everything listed on `over`, otherwise nothing. Leave out for a first step by someone outside.').optional(),
   })
   .meta({ rule: 'trigger-form', description: 'What starts a journey: who or what comes, and with what.' });
 
@@ -331,7 +334,7 @@ const Step = z
       "In place of `flow`: the id of a scenario the step enters. Its steps are walked here, with the facts as they are, and each of its endings comes back to this step, which routes it in `on`. A step with no `id` takes the scenario's.",
     ).optional(),
     id: tag('step-id', 'Its own id, needed where one flow is in two steps; left out, the id of its flow.').optional(),
-    in: ref('step-host', 'The id of the app that runs a flow at a component of several apps.').optional(),
+    in: ref('step-host', 'Required only for a flow at a component in several apps. Name the app that runs it here. Omit in every other case.').optional(),
     when: stateMaps('The condition of the step: a state map, or a list of them, any of which may hold. The step is skipped unless it holds.').optional(),
     on: nonEmpty(z.record(tag('route-outcome'), z.string().meta({ rule: 'route-target' })), 'list-unique')
       .meta({
@@ -345,9 +348,9 @@ const Step = z
 
 const Ending = z
   .strictObject({
-    name: line('name', SENTENCE_MAX, { rule: 'ending-form', description: 'The sentence shown at the ending.' }),
+    name: line('name', SENTENCE_MAX, { rule: 'ending-form', description: `The ending as one sentence on one line of 1 to ${SENTENCE_MAX} characters.` }),
     require: stateMaps('What must hold there: a state map, or a list of them, any of which may hold.').optional(),
-    unchanged: refs('ending-form', 'The ids of the Data with states that must be as they were at the start.').optional(),
+    unchanged: refs('ending-form', 'The Data whose facts must all match their values at scenario entry. This compares the two states. A write in between can go undetected.').optional(),
   })
   .meta({ description: 'One ending of a scenario: its sentence, and what must hold there.' });
 
@@ -366,7 +369,7 @@ const SCENARIO_KEYS = {
     .array(z.union([ref('scenario-steps', 'The id of a flow.'), Step]).meta({ rule: 'scenario-steps' }))
     .min(1)
     .meta({ rule: 'scenario-steps', own: true, description: 'The steps in order: a flow id, or a step.' }),
-  ends: nonEmpty(z.record(tag('ending-form'), Ending), 'list-unique').meta({ rule: 'ending-form', description: 'Each ending by its tag.' }).optional(),
+  ends: nonEmpty(z.record(tag('ending-form'), Ending), 'list-unique').meta({ rule: 'ending-form', description: 'Each ending by its tag. The names `next`, `retry`, `review` and `exhausted` are reserved.' }).optional(),
 };
 const SCENARIO_SAYS = 'One journey: what starts it, flows in order, each under a condition, and how it ends.';
 
@@ -380,13 +383,13 @@ const StartedSchema = z.strictObject(SCENARIO_KEYS).meta({ description: SCENARIO
 
 export const RepositorySchema = z
   .strictObject({
-    name: line('name', NAME_MAX, { rule: 'repo-name', description: 'Its own name, as the folder of a plain clone bears it.' }, (value) =>
+    name: line('name', NAME_MAX, { rule: 'repo-name', description: `The folder name of a plain clone, one line of 1 to ${NAME_MAX} characters. Avoid slashes, backslashes, colons, control characters and the names \`.\` and \`..\`.` }, (value) =>
       value === '.' || value === '..' || /[/\\:\u0000-\u001f]/.test(value)
         ? { code: 'repo-name', says: 'is no name of the folder a clone makes: it holds no `/`, `\\`, `:` or control character, and is not `.` or `..`.' }
         : undefined,
     ),
     description: Description.optional(),
-    url: line('url', URL_MAX, { rule: 'repo-url', description: 'Where it is cloned from: `https://`, `http://`, `ssh://` or `git://` first, or the form `user@host:path`.' }, (value) =>
+    url: line('url', URL_MAX, { rule: 'repo-url', description: `The clone address, 1 to ${URL_MAX} characters without spaces. Start with \`https://\`, \`http://\`, \`ssh://\` or \`git://\`, or use \`user@host:path\`.` }, (value) =>
       /\s/.test(value) || !/^(?:https?:\/\/|ssh:\/\/|git:\/\/|[^\s:/\\@]+@[^\s:/\\@]+:)\S+$/.test(value)
         ? { code: 'repo-url', says: 'is no address a clone takes: it begins with `https://`, `http://`, `ssh://` or `git://`, or has the form `user@host:path`, with no space.' }
         : undefined,

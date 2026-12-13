@@ -6,7 +6,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 100,
-      "description": "Its own name, as the folder of a plain clone bears it."
+      "description": "The folder name of a plain clone, one line of 1 to 100 characters. Avoid slashes, backslashes, colons, control characters and the names `.` and `..`."
     },
     "description": {
       "type": "string",
@@ -18,7 +18,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 200,
-      "description": "Where it is cloned from: `https://`, `http://`, `ssh://` or `git://` first, or the form `user@host:path`."
+      "description": "The clone address, 1 to 200 characters without spaces. Start with `https://`, `http://`, `ssh://` or `git://`, or use `user@host:path`."
     }
   },
   "required": [

@@ -39,7 +39,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 100,
-      "description": "The label of its arrow, verb first."
+      "description": "The label of its arrow, verb first, one line of 1 to 100 characters."
     },
     "access": {
       "type": "string",

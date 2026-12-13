@@ -4,8 +4,9 @@ Two things of one kind want the same thing at the same time: two checkouts the s
 
 **The way to write it**
 - The journey is one checkout's. The other checkout is no Data and no step of it.
-- The step where they meet has a result for the other having been first, here `taken`. It sets nothing, since nothing of ours has changed.
-- That result is routed like any refusal: to an ending that says nothing was done, with `unchanged`, or to a way round.
+- Here `data-voucher` tracks this checkout's lock. On `taken` it never acquires the lock and makes no payment. Both facts stay as they started.
+- Use `unchanged` only for facts that really are the same at the end. A shared record can change even when our own write fails. The second example follows that record.
+- A decline is an answer from the payment service. Use `ok-declined` on the send. The answer sets `status: declined` and the checkout releases its lock.
 - What leans on having been first says so as a rule: a voucher is burned only while this checkout holds it. A journey that goes on after `taken` then breaks it.
 
 ```yaml
@@ -77,7 +78,7 @@ flow-charge-card:
     ok:
       name: The payment is approved
       set: {data-payment: {status: approved}}
-    declined:
+    ok-declined:
       name: The payment is declined
       set: {data-payment: {status: declined}}
 
@@ -107,8 +108,7 @@ scenario-pay-with-a-voucher:
   steps:
     - flow: flow-lock-voucher
       on: {taken: voucher-taken}
-    - flow: flow-charge-card
-      on: {declined: next}
+    - flow-charge-card
     - flow: flow-burn-voucher
       when: {data-payment: {status: approved}}
       on: {ok: paid}
@@ -122,7 +122,7 @@ scenario-pay-with-a-voucher:
       name: The card is declined, and the voucher is free again.
       require: {data-voucher: {status: released}, data-payment: {status: declined}}
     voucher-taken:
-      name: Another checkout has the voucher, and nothing is charged.
+      name: This checkout recorded no lock or payment.
       unchanged: [data-voucher, data-payment]
 
 scenario-go-on-without-the-voucher:
@@ -132,8 +132,7 @@ scenario-go-on-without-the-voucher:
   steps:
     - flow: flow-lock-voucher
       on: {taken: next}
-    - flow: flow-charge-card
-      on: {declined: next}
+    - flow-charge-card
     - flow: flow-burn-voucher
       when: {data-payment: {status: approved}}
       on: {ok: paid}
@@ -157,6 +156,95 @@ rule-burn-only-a-voucher-that-is-held:
   must: {data-voucher: {status: locked}}
 ```
 
+## When the other writer changes the voucher
+
+Two registers try to redeem a single-use voucher. Start with the records in this block alone. The shared voucher starts available and ends used in both cases. The losing register gets only a refusal. It has to read the voucher again to report what it saw.
+
+- `data-code` describes the shared voucher. Only `ok` applies this register's update. On `conflict` the other register won. The result sets `status: used` to describe that fact without applying our write.
+- `data-attempt` stays at the register. A refusal tells it the outcome of its own attempt. Only the successful `read` sets `reread: used`. A failed read leaves the value unconfirmed.
+- The example follows one race in which the other register redeems the voucher. A refusal by itself would be insufficient evidence of the cause in code that can refuse for other reasons.
+
+```yaml
+feature-redeem:
+  name: Redeeming a single-use voucher
+
+system-tills:
+  name: Tills
+
+app-register:
+  name: Register
+  in: system-tills
+  kind: desktop
+
+store-codes:
+  name: Vouchers
+  in: system-tills
+  kind: database
+
+connection-register-codes:
+  from: app-register
+  to: store-codes
+  access: read-write
+  data: data-code
+
+data-code:
+  name: Single-use voucher
+  states: {status: [available, used]}
+
+data-attempt:
+  name: What this register learned
+  states: {reply: [accepted, refused], reread: [used, failed]}
+
+flow-redeem:
+  name: Mark the voucher used if still available
+  at: app-register
+  update: connection-register-codes
+  data: data-code
+  outcomes:
+    ok:
+      name: This register redeemed the voucher
+      set: {data-code: {status: used}, data-attempt: {reply: accepted}}
+    conflict:
+      name: Another register redeemed the voucher and this update was refused
+      set: {data-code: {status: used}, data-attempt: {reply: refused}}
+
+flow-reread:
+  name: Read the voucher after a refusal
+  at: app-register
+  read: connection-register-codes
+  data: data-code
+  outcomes:
+    ok:
+      name: The register read the voucher as used
+      when: {data-code: {status: used}}
+      set: {data-attempt: {reread: used}}
+    failed:
+      name: The read failed
+      set: {data-attempt: {reread: failed}}
+
+scenario-redeem:
+  name: Redeem a voucher at the register
+  feature: feature-redeem
+  init: {data-code: {status: available}}
+  steps:
+    - flow: flow-redeem
+      on: {ok: redeemed, conflict: next}
+    - flow: flow-reread
+      on: {ok: observed, failed: unconfirmed}
+  ends:
+    redeemed:
+      name: This register redeemed the voucher.
+      require: {data-code: {status: used}, data-attempt: {reply: accepted}}
+    observed:
+      name: This register was refused and then read the voucher as used.
+      require: {data-attempt: {reply: refused, reread: used}}
+    unconfirmed:
+      name: This register was refused and its attempt to read the voucher failed.
+      require: {data-attempt: {reply: refused, reread: failed}}
+```
+
+In a copy, route `conflict` straight to `observed`. The shared status already says `used`, but `run-ending` reports the missing observation. Removing the `read` and its `data` while keeping the `set` is a different mistake. The facts still pass. Compare the verb, connection, payload and chosen result with the code.
+
 ## What it must give
 
 ```yaml
@@ -170,15 +258,21 @@ expect:
     ends: {paid: 1, not-paid: 1}
     review: []
     issues: [rules/rule-burn-only-a-voucher-that-is-held]
+  scenario-redeem:
+    ends: {redeemed: 1, observed: 1, unconfirmed: 1}
+    review: []
+    issues: [scenario-assumes]
   rule-burn-only-a-voucher-that-is-held: "broken: flow-burn-voucher"
 ```
 
-- **The first scenario is complete.** Where another checkout holds the voucher, the journey ends with the voucher and the payment as they were.
-- **The second raises nothing by itself.** The rule catches it: the voucher is burned for a checkout that never held it, so two checkouts have used one voucher.
+- **The first scenario is complete.** Where another checkout holds the voucher, this checkout's lock and payment facts stay as they were.
+- **The second reaches its endings.** The rule catches the checkout burning a voucher it never held. The other checkout's payment is outside this journey.
+- **The register starts with an assumption.** `scenario-assumes` reports the initial availability. Requiring `unchanged: data-code` after refusal would fail because the other register used the voucher.
 
 ## What it cannot show
 
 - **The other checkout's own journey.** It is this scenario, walked for them. Nothing walks the two together.
 - **That the lock keeps the other out.** That is the store's work. `taken` only says that it can.
 - **A step that needs such a result and has none.** If locking could only work, nothing would say that another may hold the voucher.
-- **Who was first,** or how many others there are.
+- **Which writer really won the race.** The author supplies the possible results. Nothing counts the contenders.
+- **What happens after the read.** An observation holds at the time of the read. The walk cannot establish that the value stays current.
