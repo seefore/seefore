@@ -278,3 +278,15 @@ test('a key `true` or `null` with no quotes, which YAML reads as a value before 
   expect(key('~')).toEqual(['yaml-strict flows/flow-switch.yaml:6:3: YAML reads the key `~` as nothing, not as text. A key must be plain text. / Pick a name for the key.']);
   expect(key('')).toEqual(['yaml-strict flows/flow-switch.yaml:6:1: This key is empty. A key must be plain text. / Write each key as plain text, such as `name`.']);
 });
+
+test('stage titles that look like record ids leave unused technologies and Data unused', () => {
+  const m = goldenModel();
+  m['tech-unused'] = { name: 'Unused technology' };
+  m['data-unused'] = { name: 'Unused data' };
+  const written = m['scenario-pay']['steps'] as unknown[];
+  written.splice(1, 0, { stage: 'tech-unused' });
+  written.unshift({ stage: 'data-unused' });
+  const result = read(m);
+  expect(result.problems.filter((p) => p.rule === 'record-unused').map((p) => p.record)).toEqual(['data-unused', 'tech-unused']);
+  expect(result.walks?.['scenario-pay']).toBeDefined();
+});

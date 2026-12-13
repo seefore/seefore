@@ -79,3 +79,15 @@ test('a group has one parent, and a change can add it and move a member into it'
     update: { 'components/component-checkout': { in: 'group-ordering' } },
   })).toBe(true);
 });
+
+test('a heading stands alone before a flow or call and is unavailable in hidden scenarios', () => {
+  const heading = { stage: 'Place the order' };
+  const step = { flow: 'flow-save' };
+  const call = { scenario: 'scenario-save' };
+  const accepts = (...steps: unknown[]) => passes('scenarios', { name: 'Order', feature: 'feature-orders', steps });
+  expect(accepts(heading, 'flow-check', heading, call, step)).toBe(true);
+  for (const bad of [{ stage: true }, { stage: '' }, { stage: 'X'.repeat(101) }, { ...heading, ...step }, { ...heading, ...call }, { ...heading, id: 'buy' }, { ...call, in: 'app-api' }, { ...step, ...call }, { ...step, ...call, in: 'app-api' }, {}])
+    expect(accepts(bad, step), JSON.stringify(bad)).toBe(false);
+  expect(passes('scenarios', { name: 'Save', hidden: true, steps: ['flow-check', step] })).toBe(true);
+  expect(passes('scenarios', { name: 'Save', hidden: true, steps: [heading, step] })).toBe(false);
+});

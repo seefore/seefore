@@ -1,5 +1,6 @@
 
 import { RULE_KEYS, isRuleKind } from './records.ts';
+import { isStage } from './steps.ts';
 
 /**
  * Every place a record of the v1 format names another, by the record's folder: a value that is an
@@ -115,6 +116,7 @@ export function referencesOf(folder: string, fields: Readonly<Record<string, unk
       stateMaps(['init'], fields.init);
       if (Array.isArray(fields.steps))
         fields.steps.forEach((step, index) => {
+          if (isStage(step)) return;
           if (typeof step === 'string') out.push({ path: ['steps', index], id: step, kinds: ['flows'] });
           else if (isMap(step)) {
             ids(['steps', index, 'flow'], step.flow, ['flows']);
@@ -155,3 +157,25 @@ export function referencesOf(folder: string, fields: Readonly<Record<string, unk
 
 /** The ids a record names, each once. */
 export const namesOf = (folder: string, fields: Readonly<Record<string, unknown>>): Set<string> => new Set(referencesOf(folder, fields).map((each) => each.id));
+
+/**
+ * The catalogue and unused-record check count mentions in text and keys as well as references.
+ * Skip headings only as items of `steps`. A state group or outcome may itself be named `stage`.
+ */
+export function recordsNaming(records: readonly { id: string; fields: Readonly<Record<string, unknown>> }[]): Map<string, Set<string>> {
+  const names = new Map<string, Set<string>>();
+  const visit = (value: unknown, by: string, key?: string): void => {
+    if (typeof value === 'string') {
+      if (value !== by) names.set(value, (names.get(value) ?? new Set()).add(by));
+    } else if (Array.isArray(value)) {
+      for (const item of value) if (key !== 'steps' || !isStage(item)) visit(item, by);
+    } else if (isMap(value)) {
+      for (const [field, inner] of Object.entries(value)) {
+        visit(field, by);
+        visit(inner, by, field);
+      }
+    }
+  };
+  for (const record of records) visit(record.fields, record.id);
+  return names;
+}

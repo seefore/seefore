@@ -59,6 +59,10 @@ const LINE_BREAK = /[\n\r\u0085\u2028\u2029]/;
 const subject = (path: readonly PropertyKey[] | undefined, field: string, written?: unknown): string =>
   capital(path !== undefined && path.length > 0 ? label(path) : typeof written !== 'string' ? quote(field) : written === '' ? 'an empty name' : quote(written));
 
+/** The checker supplies the subject of a step's format error once it knows which items are headings. */
+const formatFault = (path: readonly PropertyKey[] | undefined, field: string, says: string, written?: unknown): string =>
+  path?.[0] === 'steps' ? says : `${subject(path, field, written)} ${says}`;
+
 /** What a YAML reader may take each reserved word for; `unset` is seefore's own word, and no YAML reader's. */
 const TAKEN_FOR: Readonly<Record<string, string>> = { true: 'true', yes: 'true', on: 'true', y: 'true', false: 'false', no: 'false', off: 'false', n: 'false', null: 'nothing' };
 
@@ -113,7 +117,7 @@ function ref(rule: string, holds: string) {
       error: (issue) => {
         const value = String(issue.input);
         const how = /\s/.test(value) ? 'An id has no spaces: it is the name of a file, without `.yaml`.' : idProblem(value);
-        return `${subject(issue.path, 'id')} ${holds} ${how ?? ''}`.trim();
+        return formatFault(issue.path, 'id', `${holds} ${how ?? ''}`.trim());
       },
     })
     .meta({ rule, description: holds });
@@ -153,7 +157,7 @@ function tag(rule: string, description?: string) {
   return z
     .string()
     .max(TAG_MAX)
-    .regex(TAG, { error: (issue) => `${subject(issue.path, 'tag', issue.input)} is no tag: lowercase words of letters and digits joined by hyphens, a letter first.` })
+    .regex(TAG, { error: (issue) => formatFault(issue.path, 'tag', 'is no tag: lowercase words of letters and digits joined by hyphens, a letter first.', issue.input) })
     .refine((value) => value !== 'unset', { error: (issue) => reservedSays(String(issue.input)), params: { mend: UNSET_MEND } })
     .refine((value) => value === 'unset' || !RESERVED.has(value), { error: (issue) => reservedSays(String(issue.input)), params: { mend: RESERVED_MEND } })
     .meta({ rule, mend: TAG_MEND, ...(description !== undefined ? { description } : {}) });
@@ -336,6 +340,10 @@ const Trigger = z
 
 const Step = z
   .strictObject({
+    stage: line('stage', NAME_MAX, {
+      rule: 'stage-form',
+      description: 'A heading on one line of 1 to 100 characters. Write it alone before a flow or a scenario call. It labels the steps up to the next heading or the end, even if the first is skipped. Leave it out of hidden scenarios.',
+    }).optional(),
     flow: ref('scenario-steps', 'The id of the flow of the step. A step names one flow, or one scenario in its place.').optional(),
     scenario: ref(
       'step-form',
@@ -352,7 +360,7 @@ const Step = z
       })
       .optional(),
   })
-  .meta({ description: 'One step of a scenario: its flow, or the scenario it enters, and the condition and routes of it here.' });
+  .meta({ description: 'A stage heading, or a step with its flow or scenario, condition and routes.' });
 
 const Ending = z
   .strictObject({
@@ -376,7 +384,7 @@ const SCENARIO_KEYS = {
   steps: z
     .array(z.union([ref('scenario-steps', 'The id of a flow.'), Step]).meta({ rule: 'scenario-steps' }))
     .min(1)
-    .meta({ rule: 'scenario-steps', own: true, description: 'The steps in order: a flow id, or a step.' }),
+    .meta({ rule: 'scenario-steps', own: true, description: 'List flows by id or write out each flow or call. A stage heading groups steps without changing the walk.' }),
   ends: nonEmpty(z.record(tag('ending-form'), Ending), 'list-unique').meta({ rule: 'ending-form', description: 'Each ending by its tag. The names `next`, `retry`, `review` and `exhausted` are reserved.' }).optional(),
 };
 const SCENARIO_SAYS = 'One journey: what starts it, flows in order, each under a condition, and how it ends.';

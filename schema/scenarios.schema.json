@@ -208,6 +208,12 @@
           {
             "type": "object",
             "properties": {
+              "stage": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "description": "A heading on one line of 1 to 100 characters. Write it alone before a flow or a scenario call. It labels the steps up to the next heading or the end, even if the first is skipped. Leave it out of hidden scenarios."
+              },
               "flow": {
                 "type": "string",
                 "maxLength": 80,
@@ -309,42 +315,52 @@
               }
             },
             "additionalProperties": false,
-            "description": "One step of a scenario: its flow, or the scenario it enters, and the condition and routes of it here.",
-            "oneOf": [
-              {
-                "required": [
-                  "flow"
-                ],
-                "not": {
+            "description": "A stage heading, or a step with its flow or scenario, condition and routes.",
+            "if": {
+              "required": [
+                "stage"
+              ]
+            },
+            "then": {
+              "maxProperties": 1
+            },
+            "else": {
+              "oneOf": [
+                {
+                  "required": [
+                    "flow"
+                  ],
+                  "not": {
+                    "required": [
+                      "scenario"
+                    ]
+                  }
+                },
+                {
                   "required": [
                     "scenario"
-                  ]
+                  ],
+                  "not": {
+                    "anyOf": [
+                      {
+                        "required": [
+                          "flow"
+                        ]
+                      },
+                      {
+                        "required": [
+                          "in"
+                        ]
+                      }
+                    ]
+                  }
                 }
-              },
-              {
-                "required": [
-                  "scenario"
-                ],
-                "not": {
-                  "anyOf": [
-                    {
-                      "required": [
-                        "flow"
-                      ]
-                    },
-                    {
-                      "required": [
-                        "in"
-                      ]
-                    }
-                  ]
-                }
-              }
-            ]
+              ]
+            }
           }
         ]
       },
-      "description": "The steps in order: a flow id, or a step."
+      "description": "List flows by id or write out each flow or call. A stage heading groups steps without changing the walk."
     },
     "ends": {
       "type": "object",
@@ -486,6 +502,18 @@
           ]
         }
       ]
+    },
+    "properties": {
+      "steps": {
+        "items": {
+          "not": {
+            "type": "object",
+            "required": [
+              "stage"
+            ]
+          }
+        }
+      }
     }
   },
   "else": {

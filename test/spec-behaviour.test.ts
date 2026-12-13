@@ -553,3 +553,52 @@ test('scenario: a first step that enters `roll-back`, under a trigger whose `ove
     'The first flow reached, `flow-let-go` of `scenario-roll-back`, is a flow of someone outside, `person-shopper`: it says who acts and what they send. The trigger is then its sentence alone, and this one names `by` too.',
   );
 });
+
+test('scenario: headings label steps without naming them, and text faults use the title rule', () => {
+  const withTitle = (stage: unknown) => SCENARIO({ steps: [{ stage }, 'flow-verify', { stage: 'A' }, 'flow-pass'] });
+  scenarioEach(['PASS'], withTitle('A'), withTitle('A'.repeat(100)));
+  for (const stage of ['', ' ', ' Pay', 'Pay ', 'Pay\nnow', 'A'.repeat(101)])
+    scenarioEach(['ERROR: string-format'], withTitle(stage));
+  for (const stage of [true, false, null, 2, ['Pay'], { name: 'Pay' }])
+    scenarioEach(['ERROR: stage-form'], withTitle(stage));
+});
+
+test('scenario: a stage needs a step of its own and cannot be hidden, nested or mixed with a step', () => {
+  const heading = { stage: 'Verify' };
+  const faults = (steps: unknown[]) => read(SCENARIO({ steps })).problems.filter((p) => p.severity === 'error');
+  for (const steps of [[heading], [heading, heading, 'flow-verify'], ['flow-verify', heading]]) {
+    expect(faults(steps)).toMatchObject([{ rule: 'stage-form', field: 'steps', line: steps.indexOf(heading) + 4 }]);
+  }
+  for (const sibling of [{ flow: 'flow-verify' }, { scenario: 'scenario-pay' }, { id: 'bad_tag' }, { when: {} }, { steps: ['flow-pass'] }, { typo: true }]) {
+    expect(faults([{ ...heading, ...sibling }, 'flow-verify'])).toMatchObject([{ rule: 'stage-form', field: 'steps', line: 5, column: 5 }]);
+  }
+  const hidden = { name: 'Hidden', hidden: true, steps: [heading, 'flow-verify'] };
+  expect(read({ ...goldenModel(), 'scenario-x': hidden }).problems.filter((p) => p.severity === 'error')).toMatchObject([{ rule: 'stage-form', field: 'steps' }]);
+});
+
+test('scenario: step numbers exclude headings while positions in the file include them', () => {
+  const faults = (...steps: unknown[]) => read(SCENARIO({ steps })).problems.filter((p) => p.severity === 'error');
+  const h = { stage: 'Verify' };
+  expect(faults(h, { flow: false })).toMatchObject([{ rule: 'scenario-steps', message: expect.stringContaining('first step'), field: 'steps', line: 5, column: 11 }]);
+  for (const bad of ['Bad id', { flow: 'Bad id' }]) {
+    expect(faults(h, bad)).toMatchObject([{ rule: 'scenario-steps', message: expect.stringMatching(/first step/i), line: 5 }]);
+  }
+  expect(faults(h, { flow: 'flow-verify', id: 'Bad tag' })).toMatchObject([{ rule: 'step-id', message: expect.stringContaining('first step'), line: 6 }]);
+  const typo = { flow: 'flow-verify', route: 'next' };
+  const without = faults(typo)[0];
+  expect(without.message).not.toContain('`stage`');
+  expect(faults(h, typo)).toMatchObject([{ rule: 'unknown-key', message: without.message, line: without.line + 1 }]);
+  expect(faults(h, {})).toMatchObject([{ rule: 'step-form', message: expect.stringContaining('first step'), line: 5 }]);
+  expect(faults(h, 'flow-verify', h, 'flow-verify')).toMatchObject([{ rule: 'step-id', message: expect.stringContaining('steps 1 and 2'), line: 7 }]);
+});
+
+test('scenario: trigger.over still checks the first flow through headings and leading calls', () => {
+  const call = (scenario: string) => [{ stage: 'Start' }, { scenario }];
+  const outer = { trigger: { name: 'Start', over: 'connection-shopper-gateway' }, steps: call('scenario-middle') };
+  const model = (flow: string) => SCENARIO(outer, {
+    'scenario-middle': { name: 'Middle', feature: 'feature-pay', steps: call('scenario-inner') },
+    'scenario-inner': { name: 'Inner', feature: 'feature-pay', steps: [{ stage: 'Check' }, flow] },
+  });
+  scenarioEach(['PASS'], model('flow-verify'));
+  scenarioEach(['ERROR: trigger-form'], model('flow-lock'));
+});

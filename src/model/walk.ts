@@ -26,7 +26,7 @@ export type Finding = { rule: string; home: string; path: string; message: strin
 const recipe = (name: string): string => `\`seefore guide ${name}\``;
 
 /** What a walk reached of each scenario it laid in, its own among them, by id: whether it entered each of its steps, by their places, and whether it reached each of its declared endings. */
-export type Reach = Record<string, { steps: { own: string; entered: boolean }[]; ends: Record<string, boolean> }>;
+export type Reach = Record<string, { steps: { own: string; at: number; entered: boolean }[]; ends: Record<string, boolean> }>;
 
 /** What the walk of one scenario came to. */
 export type Walked = {
@@ -70,6 +70,7 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
   const c = courseOf(records, scenarioId, rules);
   // A walk asks that the records its scenario needs have no error. Read by force, a model may have a step that names no flow, or enters no scenario or one it is inside already, which no walk can take.
   if (c.missing !== undefined) throw new Error(`The step ${quote(c.missing)} names no flow it can run, nor a scenario it can enter, so the scenario ${quote(scenarioId)} cannot be walked.`);
+  if (c.steps.length === 0) throw new Error(`The scenario ${quote(scenarioId)} has no executable steps.`);
   const { steps, blocks, ends, names, starts } = c;
   /** What is said of a scenario that is not walked, at the field that makes it so large; `laid`, where the steps of the scenarios it enters, laid in, are already more than a walk takes. */
   const tooLarge = (path: string, configurations: number, laid = false): Walked => ({
@@ -396,7 +397,7 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
   });
   steps.forEach((step, index) => {
     const own = (reach[step.home] as Reach[string]).steps;
-    own[step.at] = { own: step.own, entered: own[step.at]?.entered === true || entered.has(index) };
+    own[step.fileIndex] = { own: step.own, at: step.at, entered: own[step.fileIndex]?.entered === true || entered.has(index) };
   });
   return {
     endings: Object.fromEntries([...endings].map(([ending, journeys]) => [ending, journeys.size])),

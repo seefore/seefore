@@ -2,6 +2,8 @@ import { actsIn, actsOf, arrival, factOf, goesOn, isMap, list, outcomesOf, outsi
 import type { Act, Records } from './judge.ts';
 import type { Asked, Facts, Places, RuleTest, StartCase } from './answer.ts';
 import { STORE_VERBS } from './records.ts';
+import { fileSteps } from './steps.ts';
+import type { FileStep, Stage } from './steps.ts';
 
 /**
  * A scenario made ready to walk, and each thing a move of `spec/02-run.md` does, once: test a
@@ -29,9 +31,12 @@ export type Step = {
   id: string;
   /** Its own id in the scenario whose file it is written in: its `id`, else its flow's, or the scenario's it enters. */
   own: string;
-  /** That scenario, and the step's place among its steps, from 0. */
+  /** The source scenario, raw YAML index and index among its executable steps, both from 0. */
   home: string;
   at: number;
+  fileIndex: number;
+  /** The stage of the outer journey, including inside calls. */
+  stage?: Stage;
   /** The blocks it is inside, by their places in `blocks`, the outermost first. */
   inside: number[];
   in?: string;
@@ -223,7 +228,8 @@ export function courseOf(records: Records, scenarioId: string, rules: readonly s
   const blocks: Block[] = [];
   let missing: string | undefined;
   // Where a step of it enters a scenario, the course holds no more steps than a walk has configurations: a scenario of more cannot be walked whole, and no more are laid.
-  const entering = (Array.isArray(scenario['steps']) ? scenario['steps'] : []).some((raw) => isMap(raw) && typeof raw['scenario'] === 'string' && raw['flow'] === undefined);
+  const root = fileSteps(scenario['steps']);
+  const entering = root.some(({ step }) => typeof step['scenario'] === 'string' && step['flow'] === undefined);
   let tooLong = false;
   /**
    * Lays the steps of a scenario into the course: a step that runs a flow as it is, and a step that
@@ -231,16 +237,20 @@ export function courseOf(records: Records, scenarioId: string, rules: readonly s
    * holds the ids of the steps that entered the scenarios it is inside, `inside` their blocks, and
    * `laying` the scenarios being laid in: one that is among them is not laid in again.
    */
-  const lay = (home: string, path: readonly string[], inside: readonly number[], laying: readonly string[]) => {
-    const written = records.get(home) ?? {};
-    (Array.isArray(written['steps']) ? written['steps'] : []).forEach((raw, at) => {
+  const lay = (home: string, written: FileStep[], path: readonly string[], inside: readonly number[], laying: readonly string[], callerStage?: Stage) => {
+    written.forEach(({ step, at, index: fileIndex, stage: heading }) => {
       if (tooLong) return;
       if (entering && steps.length >= MOST_CONFIGURATIONS) {
         tooLong = true;
         return;
       }
-      const step = typeof raw === 'string' ? { flow: raw } : isMap(raw) ? raw : {};
-      const placed = { home, at, inside: [...inside], ...(isMap(step['when']) || Array.isArray(step['when']) ? { when: step['when'] } : {}), on: isMap(step['on']) ? step['on'] : {} };
+      const stage = inside.length === 0 ? heading : callerStage;
+      const placed = {
+        home, at, fileIndex, inside: [...inside],
+        ...(stage !== undefined ? { stage } : {}),
+        ...(isMap(step['when']) || Array.isArray(step['when']) ? { when: step['when'] } : {}),
+        on: isMap(step['on']) ? step['on'] : {},
+      };
       // A step that names a scenario and no flow enters it.
       if (typeof step['scenario'] === 'string' && step['flow'] === undefined) {
         const entered = step['scenario'];
@@ -249,8 +259,8 @@ export function courseOf(records: Records, scenarioId: string, rules: readonly s
         const enter: Step = { ...placed, flow: '', enters: entered, own, id: [...path, own].join('/'), part: '', outside: false, fields: {}, outcomes: [], acts: [], stored: [], uses: new Set(), touched: new Set() };
         steps.push(enter);
         // A scenario that is no record, that has no step, or that is being laid in already, cannot be walked: the course stops at it.
-        const inner = records.get(entered)?.['steps'];
-        if (!records.has(entered) || !Array.isArray(inner) || inner.length === 0 || laying.includes(entered)) {
+        const inner = fileSteps(records.get(entered)?.['steps']);
+        if (inner.length === 0 || laying.includes(entered)) {
           missing ??= enter.id;
           return;
         }
@@ -258,7 +268,7 @@ export function courseOf(records: Records, scenarioId: string, rules: readonly s
         const ends = isMap(records.get(entered)?.['ends']) ? (records.get(entered)?.['ends'] as Record<string, unknown>) : {};
         blocks.push({ enter: index, scenario: entered, after: index + 1, ends, kept: [] });
         enter.block = block;
-        lay(entered, [...path, own], [...inside, block], [...laying, entered]);
+        lay(entered, inner, [...path, own], [...inside, block], [...laying, entered], stage);
         (blocks[block] as Block).after = steps.length;
         // Its `when` is tested where the first flow of the scenario it enters is, looked for through a first step that enters one in turn.
         const first = steps.slice(index + 1, steps.length).find((each) => each.enters === undefined);
@@ -291,7 +301,7 @@ export function courseOf(records: Records, scenarioId: string, rules: readonly s
       });
     });
   };
-  lay(scenarioId, [], [], [scenarioId]);
+  lay(scenarioId, root, [], [], [scenarioId]);
   const ends = isMap(scenario['ends']) ? scenario['ends'] : {};
 
   // The facts the walk tracks: those the steps test and set, the endings ask, the rules it meets name, and the starting cases give.

@@ -368,3 +368,11 @@ test('a group follows its owner, and its members, context, picks, exclusions and
   expect(naming(result, 'group-boundary')).toHaveLength(7);
   expect(readModel(result).problems.filter((problem) => problem.severity === 'error')).toEqual([]);
 });
+
+test('a heading that looks like a flow id stays literal when the following step is renamed', () => {
+  const m = goldenModel();
+  (m['scenario-pay']['steps'] as unknown[]).splice(1, 0, { stage: 'flow-pass' });
+  const done = renamed(sources(m), 'flow-pass flow-forward');
+  const scenario = parse(textAt(done.files, 'scenarios/scenario-pay.yaml') as string);
+  expect(scenario.steps.slice(1, 3)).toEqual([{ stage: 'flow-pass' }, 'flow-forward']);
+});

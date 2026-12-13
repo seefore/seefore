@@ -20,6 +20,17 @@
   display: none;
 }
 
+.journey-stage {
+  margin: var(--space-5) var(--space-4) var(--space-1);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border-hairline);
+  color: var(--text-body);
+  font-size: var(--fs-body);
+  font-weight: var(--fw-semibold);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
 /* A row: a step with its number and its flow, and under it the result taken or why it was
    skipped; Ends with its words. The row where the reader stands is lit, its number filled. */
 .journey-row {

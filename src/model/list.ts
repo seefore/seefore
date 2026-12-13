@@ -5,6 +5,7 @@ import { FOLDER_NAMES, VERBS, ofModel } from './folders.ts';
 import { changeMark } from './mark.ts';
 import { list, nearest, quote } from './problem.ts';
 import { namesOf } from './references.ts';
+import { fileSteps } from './steps.ts';
 
 /**
  * What `seefore list` prints, worked out from what the check read: one line a record, so that a
@@ -73,7 +74,7 @@ function recordLine(record: ModelRecord): string {
   if (record.kind === 'scenarios') {
     if (fields.hidden === true) parts.push('hidden');
     if (text(fields.feature) !== undefined) parts.push(fields.feature as string);
-    const steps = Array.isArray(fields.steps) ? fields.steps.length : 0;
+    const steps = fileSteps(fields.steps).length;
     parts.push(steps === 1 ? '1 step' : `${steps} steps`);
   }
   if (text(fields.kind) !== undefined) parts.push(fields.kind as string);

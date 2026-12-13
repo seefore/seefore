@@ -40,18 +40,30 @@ function withBody(schema: { properties: Record<string, Record<string, unknown>> 
 
 /**
  * The scenario in JSON Schema: one that is not hidden needs its `feature`, and a hidden one holds
- * no `feature`, `trigger` or `init`; a step written whole runs one flow or enters one scenario,
+ * no `feature`, `trigger`, `init` or headings. A heading stands alone. A step runs a flow or enters a scenario,
  * and one that enters a scenario names no `in`. The check says each of these in its own words.
  */
 function withScenario(schema: { properties: Record<string, Record<string, unknown>> } & Record<string, unknown>): void {
   Object.assign(schema, {
     if: { required: ['hidden'] },
-    then: { not: { anyOf: [{ required: ['feature'] }, { required: ['trigger'] }, { required: ['init'] }] } },
+    then: {
+      not: { anyOf: [{ required: ['feature'] }, { required: ['trigger'] }, { required: ['init'] }] },
+      properties: { steps: { items: { not: { type: 'object', required: ['stage'] } } } },
+    },
     else: { required: ['feature'] },
   });
   const forms = (schema.properties['steps']?.['items'] as { anyOf?: Record<string, unknown>[] } | undefined)?.anyOf ?? [];
   const step = forms.find((form) => form['type'] === 'object');
-  if (step !== undefined) step['oneOf'] = [{ required: ['flow'], not: { required: ['scenario'] } }, { required: ['scenario'], not: { anyOf: [{ required: ['flow'] }, { required: ['in'] }] } }];
+  if (step !== undefined) {
+    step['if'] = { required: ['stage'] };
+    step['then'] = { maxProperties: 1 };
+    step['else'] = {
+      oneOf: [
+        { required: ['flow'], not: { required: ['scenario'] } },
+        { required: ['scenario'], not: { anyOf: [{ required: ['flow'] }, { required: ['in'] }] } },
+      ],
+    };
+  }
 }
 
 /**

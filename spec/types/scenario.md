@@ -1,17 +1,14 @@
 # Scenario
 > Status: `trial` | Folder: `scenarios/` | Out of scope: loops and jumps, steps side by side, two items of one Data, two scenarios at once
 
-One journey: what starts it, flows in order, each under a condition, and how it ends. How it is walked is in `02-run.md`; a step that enters another scenario, and `hidden`, in `03-enter.md`.
-
 - **`trigger` starts.** It is the one thing in a scenario that we do not do: who or what comes, and with what. Only its sentence is required. What it brings is at the part of the first step. A start that may itself be lost is a first step at someone outside (`flow.md`), and the trigger is then its sentence alone.
 - **`when` branches.** A step is skipped unless its state map holds, or one map of a list. Two steps with opposite conditions are a fork, and the step after them is where the paths meet.
-- **`in` names the host.** A flow at a component that is in several apps is written once; each step that names it says which app runs it there.
+- **`stage` labels** the steps up to the next heading or the end, including skipped steps. Steps before the first heading stand alone. Calls and their inner steps share the caller's stage. See `02-run.md` for the walk and `03-enter.md` for calls.
 - **`on` ends.** It sends an outcome to an ending of `ends`; to `next`, which lets a result that is not `ok` go on; or to `retry`, a mark that the step may be tried again: its `when` is not tested a second time, and nothing counts the tries. Beside a `retry`, `exhausted` says where the step goes once they are used up; with none, `review`.
 - **`review` is built in.** An outcome that is not `ok` and has no route ends there, and so does a journey that runs past the last step. A scenario is **complete** when it raises no error, no journey ends at `review`, and none is stuck.
 
 ## Shape
-- **Path:** `scenarios/<id>.yaml`
-- **`id`:** `^scenario-[a-z0-9]+(?:-[a-z0-9]+)*$` (≤ 80 chars)
+- `scenarios/<id>.yaml` uses `^scenario-[a-z0-9]+(?:-[a-z0-9]+)*$` for the id (≤ 80 chars).
 
 ```yaml
 name: string          # required: single line, 1..100 chars
@@ -23,7 +20,8 @@ trigger:              # optional, not with `hidden`: what starts it; or a list o
   over: id            # optional: existing connection-* from `by` to the part of the first step
   data: id | list     # optional: the data-* it brings; left out, all that `over` lists, none with no `over` or if it lists none
 init: map | list      # optional, not with `hidden`: state map of facts set at the start, or a list of them, each a starting case; a list of tags offers each
-steps:                # required: in order; each item is a flow id or this mapping; with `scenario: id` in place of `flow` and `in`, it enters a scenario
+steps:                # required, in order. A step is a flow id, the map below or a call with `scenario: id` replacing `flow` and `in`.
+  - stage: string     # optional heading on its own, single line, 1..100 chars, no leading or trailing whitespace
   - flow: id          # required: existing flow-* record; it may stand in more than one step
     id: tag           # optional: the step's own id in this scenario; left out, it is the flow's id
     in: id            # only for a flow at a component in several apps: the app-* that runs it here
@@ -43,6 +41,7 @@ ends:                 # optional: ending id → ending; `review` is never declar
 | `scenario-name` | error | **IF** `name` is missing on a Scenario, **REJECT**. | Add `name: <string>`. |
 | `scenario-feature` | error | **IF** `feature` is missing on a scenario that is not `hidden`, or is not an existing `feature-*` record, **REJECT**. | Name the feature the journey belongs to; write the feature first if it is not there. |
 | `scenario-steps` | error | **IF** `steps` is missing or empty, or a step written as an id, or its `flow`, names no existing `flow-*` record, **REJECT**. | List at least one existing flow. |
+| `stage-form` | error | **IF** a heading has another key, a non-string title, no step before the next heading or end, or belongs to a hidden scenario, **REJECT**. **ELSE** apply `string-format` to the title. Headings **MUST NOT** count as steps, change the walk or introduce references. | Write `- stage: Collect the fare` before a flow or call in a visible scenario. |
 | `trigger-form` | error | **IF** a trigger has no `name`, or `by` is not an existing `person-*`, `app-*` or `system-*`, or `over` is not an existing `connection-*` that starts at `by` (with no `by`: at a person, an app or a system) and ends at the part of the first step, or `data` names no existing `data-*` or one that `over` does not accept, or the first step is at someone outside and the trigger names `by`, `over` or `data`, **REJECT**. Where the first step enters a scenario, the first flow reached inside stands for it. | Keep the sentence; name only what is known. |
 | `step-host` | error | **IF** a step's flow is at a component in more than one app and the step has no `in`, or `in` is not one of those apps, or the flow's connection does not start in that app; or the flow's part is in one app, or is someone outside, and the step has `in`, **REJECT**. | Name the app that runs the shared component in this journey, and only there. |
 | `step-id` | error | **IF** two steps of a scenario have one id, or a step's `id` is not a `tag` or is the id of an ending, **REJECT**. | Give the second step of one flow an `id` of its own. |
@@ -54,6 +53,7 @@ ends:                 # optional: ending id → ending; `review` is never declar
 ## Golden Cases
 | Input | Expected |
 | :--- | :--- |
+| `{stage: Pay}` before a flow or call, repeated titles / alone, consecutive, hidden, with siblings or a non-string / blank, multiline, spaced or too long | `PASS` (same steps and journeys) / `ERROR: stage-form` / `ERROR: string-format` |
 | `steps: [flow-verify-card, {flow: flow-lock-voucher, when: {data-card: {status: active}}, on: {duplicate: stopped, timeout: retry}}]`, `ends: {stopped: {name: …}}`; with `exhausted: stopped`, `next` or `review` beside | `PASS` |
 | `steps: [flow-verify-card, flow-lock-voucher, {flow: flow-verify-card, id: verify-again}]`; then with no `id` on the third, or with `id: stopped`, an ending | `PASS` (one act twice, each step with its own id); `ERROR: step-id` |
 | `{flow: flow-acquire-lease, in: app-server}` in one scenario and `in: app-worker` in another, for a flow at a component that is in both | `PASS` (one flow, two hosts) |

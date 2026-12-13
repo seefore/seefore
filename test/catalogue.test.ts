@@ -192,3 +192,31 @@ test('scenario filtering counts the active hosts before drawing a frame or badge
   expect(stepLight(both, all, 'flow-take-cart-lock', 'app-server')).toBe('component-locks@app-server->store-cache');
   expect(stepLight(both, all, 'flow-release-cart-lock', 'app-worker')).toBe('component-locks@app-worker->store-cache');
 });
+
+test('headings leave the first host, diagram and flow step links in place', () => {
+  const m = goldenModel();
+  const written = m['scenario-pay']['steps'] as unknown[];
+  written.splice(1, 0, { stage: 'Pay' });
+  written.unshift({ stage: 'Check' });
+  const marked = records(m);
+  const c = catalogueOf(marked);
+  expect(c.stepsOf('flow-verify').map((s) => s.index)).toEqual([0]);
+  expect(c.stepsOf('flow-pass').map((s) => s.index)).toEqual([1]);
+  expect(scenarioView(marked, 'scenario-pay')).toEqual(scenarioView(records(), 'scenario-pay'));
+});
+
+test('Named by ignores headings and still finds the flow and nested Data references in the step', () => {
+  const m = goldenModel();
+  m['flow-unused'] = {
+    name: 'Unused flow', at: 'app-engine',
+    outcomes: { stage: { name: 'Card staged', set: { 'data-card': { status: 'active' } } } },
+  };
+  const written = m['scenario-pay']['steps'] as unknown[];
+  written.unshift({ stage: 'flow-unused' });
+  const catalogue = catalogueOf(records(m));
+  const names = (id: string) => catalogue.namedBy(id).map((record) => record.id);
+  expect(names('flow-unused')).toEqual([]);
+  expect(names('flow-verify')).toContain('scenario-pay');
+  expect(names('data-payment')).toContain('scenario-pay');
+  expect(names('data-card')).toContain('flow-unused'); // An outcome called stage is still scanned.
+});
