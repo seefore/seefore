@@ -75,7 +75,12 @@ test('the guide of rules gives the keys of each kind from the shape of that kind
   expect(rules.match(/^A selector: /gm)).toHaveLength(1);
   expect(rules.match(/^A pick: /gm)).toHaveLength(1);
   for (const key of ['id', 'kind', 'within', 'not', 'external', 'technology', 'access', 'from', 'to', 'via', 'data', 'connection']) expect(rules.split('\nA selector: ')[1], key).toMatch(new RegExp(`^ {2}${key} \\(may be left out\\)$`, 'm'));
-  expect(rules.split('\nA pick: ')[1]?.split('\nExample')[0]?.match(/^ {2}[a-z]+ /gm)).toEqual(['  id ', '  kind ', '  within ', '  not ', '  external ']);
+  const pick = rules.split('\nA pick: ')[1]?.split('\nExample')[0];
+  expect(pick?.match(/^ {2}[a-z]+ /gm)).toEqual(['  id ', '  kind ', '  within ', '  not ', '  external ']);
+  const words = pick?.replace(/\s+/g, ' ');
+  expect(words).toContain('It includes each selected thing and everything inside it, except what `not` excludes.');
+  expect(words).toContain('`not: {id: system-shop}` excludes only the system.');
+  expect(words).toContain('`not: {within: system-shop}` excludes the system and everything inside it.');
 });
 
 test('every key of every shape is in the guide of its folder, each with words, and every line of a guide has at most 100 characters', () => {

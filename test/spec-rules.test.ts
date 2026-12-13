@@ -301,6 +301,31 @@ test('way: `never` from people to `store-db`: broken, `person-shopper -> resourc
   expect(ruled(withRule(NEVER_DB))).toEqual(broken(1, ['person-shopper -> resource-vouchers']));
 });
 
+test('way: `not: {id: system-shop}` keeps internal starts and `not: {within: system-shop}` excludes them', () => {
+  const shop: Model = {
+    'system-shop': { name: 'Shop' },
+    'person-shopper': { name: 'Shopper' },
+    'app-web': { name: 'Web', in: 'system-shop', kind: 'browser' },
+    'app-api': { name: 'API', in: 'system-shop', kind: 'service' },
+    'component-orders': { name: 'Orders', in: 'app-api' },
+    'store-db': { name: 'Database', in: 'system-shop', kind: 'database' },
+    'connection-shopper-web': { from: 'person-shopper', to: 'app-web' },
+    'connection-web-api': { from: 'app-web', to: 'app-api' },
+    'connection-api-db': { from: 'app-api', to: 'store-db', access: 'write' },
+  };
+  const from = (pick: Record<string, unknown>) => ruled({ ...shop, 'rule-a': { ...NEVER_DB, from: pick } });
+  const inside = ['app-api -> store-db', 'app-web -> store-db', 'component-orders -> store-db'];
+  const shopper = 'person-shopper -> store-db';
+  expect(from({ id: 'system-shop' })).toEqual(broken(4, ['system-shop -> store-db', ...inside]));
+  expect(from({ not: { id: 'system-shop' } })).toEqual(broken(4, [shopper, ...inside]));
+  expect(from({ not: { within: 'system-shop' } })).toEqual(broken(1, [shopper]));
+
+  shop['app-worker'] = { name: 'Worker', in: 'system-shop', kind: 'worker' };
+  shop['connection-worker-db'] = { from: 'app-worker', to: 'store-db', access: 'write' };
+  expect(from({ not: { id: 'system-shop' } })).toEqual(broken(5, [shopper, ...inside, 'app-worker -> store-db']));
+  expect(from({ not: { within: 'system-shop' } })).toEqual(broken(1, [shopper]));
+});
+
 test('way: `never` from the engine to itself: holds; then with a connection from the engine to itself: broken', () => {
   const rule = R('way', { from: 'app-engine', to: 'app-engine', never: true });
   expect(ruled(withRule(rule))).toEqual(holds(1));
