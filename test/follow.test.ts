@@ -7,7 +7,7 @@ import { expect, test } from 'vitest';
 import type { Entered, Journey, Move, Path } from '../src/model/answer.ts';
 import type { Course } from '../src/model/course.ts';
 import { courseIn, factsOf, follow, itemsOf, looksOf, menuOrder } from '../src/model/follow.ts';
-import { CANCEL, RECIPES, changed, enteringModel, goldenModel, read, recipe, st, steps, unroute } from './golden.ts';
+import { CANCEL, RECIPES, changed, displayPayment, enteringModel, goldenModel, read, recipe, st, steps, unroute } from './golden.ts';
 import type { Files, Model } from './golden.ts';
 
 const course = (files: Files, id = 'scenario-pay'): Course => courseIn(read(files), id);
@@ -251,6 +251,29 @@ test('a step whose `when` does not hold is skipped, with each fact it asks: afte
   // The reader stands at `restore`, to choose.
   expect(entered(path.stops[5]).taken).toBeUndefined();
   expect(path.end).toBeUndefined();
+});
+
+test.each(['flow', 'scenario'])('preview and replay skip the gateway %s without fetching or requiring a reply', (kind) => {
+  const when = [{ 'data-payment': { status: 'declined' } }, { 'data-card': { status: 'expired' } }];
+  for (const accepts of [true, false]) {
+    const c = course(displayPayment(when, accepts, kind === 'scenario'));
+    const burn = c.steps.findIndex((step) => step.flow === 'flow-burn');
+    const path = follow(c, 0, ['ok', 'ok', 'ok', 'ok', 'ok']);
+    const pay = entered(path.stops[3]);
+    expect(pay.choices.find((choice) => choice.id === 'ok')?.leads).toEqual({ step: burn });
+    expect(path.stops[5]).toEqual({
+      step: 5,
+      absent: [],
+      facts: pay.taken?.facts,
+      where: pay.taken?.where,
+      skipped: [
+        { fact: 'data-payment.status', wants: ['declined'], is: 'approved', holds: false, way: 0 },
+        { fact: 'data-card.status', wants: ['expired'], is: 'active', holds: false, way: 1 },
+      ],
+    });
+    expect(path.stops[6]?.step).toBe(burn);
+    expect(path.end?.ending).toBe('paid');
+  }
 });
 
 test('an entered step says what holds on entry, its outcomes in file order, and where each offered one leads: on to the next step entered, to an ending, into the step again, or past skipped steps', () => {

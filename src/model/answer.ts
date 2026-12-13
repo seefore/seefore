@@ -205,9 +205,9 @@ export type Skipped = {
   step: number;
   /** Each fact its `when` asks: those that do not hold say why it is skipped. */
   skipped: Asked[];
-  /** Each Data its `when` names while it is at another part or store, and not at its own: `run-absent` on this path. */
+  /** Always empty. A skipped step requires no Data at its part. */
   absent: string[];
-  /** What holds after it: the facts as before; a Data its test found come back is at its part. */
+  /** Facts and locations stay as they were before the skip. */
   facts: Facts;
   where: Places;
 };
