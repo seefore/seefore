@@ -227,14 +227,14 @@ export const unroute = (step: Step, outcome?: string) => {
 export const RECIPES = fileURLToPath(new URL('../recipes/', import.meta.url));
 export type Expected = { static: string[] } & Record<string, unknown>;
 
-/** The records of a recipe of `recipes`, each of its YAML blocks by id, and what its `expect` block says. */
-export function recipe(name: string): { records: Record<string, Record<string, unknown>>; expected: Expected } {
+/** Read the recipe's `expect` block and its records, optionally from just the YAML block containing a given id. */
+export function recipe(name: string, blockContaining?: string): { records: Record<string, Record<string, unknown>>; expected: Expected } {
   const records: Record<string, Record<string, unknown>> = {};
   let expected: Expected = { static: [] };
   for (const [, block] of readFileSync(RECIPES + name, 'utf8').matchAll(/```yaml\n([\s\S]*?)```/g)) {
     const doc = parse(block as string, { uniqueKeys: true }) as Record<string, unknown>;
     if ('expect' in doc) expected = doc['expect'] as Expected;
-    else Object.assign(records, doc);
+    else if (blockContaining === undefined || blockContaining in doc) Object.assign(records, doc);
   }
   return { records, expected };
 }

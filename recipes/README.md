@@ -20,7 +20,7 @@ Some recipes hold a second scenario that makes the mistake the recipe guards aga
 | [work-that-nobody-waits-for.md](work-that-nobody-waits-for.md) | Work that is started and not waited for, and what may lean on it |
 | [hold-across-an-outside-call.md](hold-across-an-outside-call.md) | A thing that is locked while an outside system is asked, and never left locked |
 | [a-lost-reply.md](a-lost-reply.md) | Trying again, and finding out what the first try did |
-| [work-done-and-the-answer-lost.md](work-done-and-the-answer-lost.md) | A call that the far part carried out, and whose answer never came |
+| [work-done-and-the-answer-lost.md](work-done-and-the-answer-lost.md) | A lost reply after a card charge or a file upload, and what remains after cleanup |
 | [a-retry-that-runs-out.md](a-retry-that-runs-out.md) | Trying again until the tries are used up, and where the journey goes then |
 | [a-rollback-that-two-journeys-run.md](a-rollback-that-two-journeys-run.md) | Steps that two journeys share, written once and entered from each |
 | [a-thing-that-expires.md](a-thing-that-expires.md) | A thing that an outside system lets go by itself, found out when it is next used |
