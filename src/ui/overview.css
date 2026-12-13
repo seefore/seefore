@@ -1,182 +1,23 @@
-/* Scenario views share the same history and replay controls. */
-.overview-switch,
-.overview-switch nav {
-  position: relative;
+.scenario-views nav {
   display: flex;
   align-items: center;
 }
-.overview-copy-button {
-  min-height: 30px;
-  padding-inline: var(--space-4);
-}
-.overview-copy {
-  position: absolute;
-  top: calc(100% + var(--space-3));
-  left: 0;
-  padding: var(--space-4) var(--space-5);
-  border-radius: var(--radius-control);
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-float);
-  font-size: var(--fs-caption);
-  white-space: nowrap;
-}
-.overview-copy input {
-  display: block;
-  width: min(36ch, 50vw);
-  margin-top: var(--space-3);
-  padding: var(--space-3);
-}
-.overview-start {
-  display: grid;
-  max-width: var(--reading-width);
-  gap: var(--gap-related);
-  overflow-wrap: anywhere;
-}
-.overview-start h2 {
-  color: var(--text-strong);
-  font-size: var(--fs-heading);
-}
-.overview-start .panel > p {
-  margin: var(--space-3) 0 var(--space-5);
-}
-.journey-bar .overview-actions {
+.stage-more {
   margin-top: var(--space-4);
-}
-.overview-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--gap-controls);
-  overflow-wrap: anywhere;
-}
-.overview-stage {
-  padding-block: var(--space-5);
-}
-.overview-stage[aria-expanded='true'] {
-  outline: 1px solid var(--changed-border);
-  outline-offset: -1px;
-}
-.overview-stage > svg {
-  width: var(--space-6);
-  height: var(--space-6);
-  margin-top: var(--space-2);
-  color: var(--text-quiet);
-}
-.overview-stage[aria-expanded='true'] > svg {
-  color: var(--current);
-}
-.overview-stage .journey-step-flow {
-  font-weight: var(--fw-semibold);
-}
-.overview-line,
-.overview-wait,
-.overview-caption,
-.overview-issue {
-  display: block;
-  overflow-wrap: anywhere;
   font-size: var(--fs-caption);
   line-height: var(--lh-caption);
-}
-.overview-caption {
   color: var(--text-quiet);
 }
-.overview-wait {
-  color: var(--warning);
-}
-.overview-issue {
-  margin-top: var(--space-3);
-  font-weight: var(--fw-medium);
-  color: var(--danger);
-}
-.overview-picker,
-.overview-group {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: var(--space-2);
-  overflow-wrap: anywhere;
-}
-.overview-picker {
-  gap: var(--gap-related);
-}
-.overview-picker summary,
-.overview-group summary {
+.stage-more summary {
   cursor: pointer;
-  padding: var(--space-3) 0;
-  font-weight: var(--fw-medium);
 }
-.overview-group + .overview-group {
-  border-top: var(--divider);
-  padding-top: var(--space-5);
-}
-.overview-group h3,
-.overview-group h4 {
-  padding-bottom: var(--space-2);
-  color: var(--text-strong);
-}
-.overview-start .overview-group {
-  padding: var(--space-6);
-  border-radius: var(--radius-panel);
-  border: 1px solid var(--border-panel);
-  background: var(--surface-panel);
-}
-.overview-option,
-.overview-operation {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
-  width: 100%;
-  padding: var(--space-4);
-  border-radius: var(--radius-control);
-  overflow-wrap: anywhere;
-  text-align: left;
-}
-.overview-option {
-  background: var(--surface-soft);
-}
-.overview-option strong {
-  color: var(--text-strong);
-  font-weight: var(--fw-medium);
-}
-.overview-option:hover,
-.overview-operation[aria-current] {
-  background: var(--surface-selected);
-}
-.overview-option:hover .overview-caption {
+.overview-link {
   color: var(--text-body);
-}
-.overview-operation {
-  font-size: var(--fs-caption);
-  line-height: var(--lh-caption);
-}
-.overview-operation a {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  font-weight: var(--fw-semibold);
-  font-size: var(--fs-body);
-  color: var(--text-strong);
-}
-.overview-operation a:hover {
   text-decoration: underline;
-}
-.overview-operation svg {
-  width: var(--space-6);
-  height: var(--space-6);
-}
-.overview-inline {
-  margin-bottom: var(--space-6);
-}
-.overview-inline .journey-steps {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 30ch), 1fr));
-  padding-block: var(--space-3);
-  mask-image: none;
+  text-underline-offset: var(--underline-offset);
 }
 @media (width < 790px), (1000px <= width < 1150px) {
-  .overview-copy-button span,
-  .header-slot:has(.overview-switch) .journey-control span {
+  .header-slot:has(.scenario-views) .journey-control span {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -184,13 +25,13 @@
   }
 }
 @media (width < 600px) {
-  .top-header:has(.overview-switch) {
+  .top-header:has(.scenario-views) {
     flex-wrap: wrap;
     height: auto;
     background: var(--surface-page);
     padding-bottom: var(--space-3);
   }
-  .header-slot:has(.overview-switch) {
-    flex-wrap: wrap;
+  .header-slot:has(.scenario-views) {
+    display: contents;
   }
 }

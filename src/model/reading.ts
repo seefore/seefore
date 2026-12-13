@@ -248,12 +248,13 @@ export function resultButtons(c: Course, catalogue: Catalogue, stop: Entered): B
 }
 
 /** The starting cases at step 0, each with the step it leads to, or its ending where every step is passed. */
-export function startButtons(c: Course, catalogue: Catalogue, chosen: number | undefined): Button[] {
+export function startButtons(c: Course, catalogue: Catalogue, chosen: number | undefined, byStage = false): Button[] {
   const captions = caseWords(c, catalogue);
   return c.starts.map((_, index) => {
     const path = follow(c, index, []);
     const first = enteredOf(path)[0];
-    const lead = first !== undefined ? stepName(c, catalogue, first.step) : path.end !== undefined ? `Ends: ${endingWords(c, path.end.ending)}` : '';
+    const stage = byStage && first ? c.steps[first.step].stage?.title : undefined;
+    const lead = first ? stage ?? stepName(c, catalogue, first.step) : path.end ? `Ends: ${endingWords(c, path.end.ending)}` : '';
     return { id: String(index), caption: captions[index] as string, offered: path.cannot === undefined, lead, why: '', taken: chosen === index };
   });
 }
@@ -770,8 +771,7 @@ function operationLines(cat: Catalogue, event: Result, op: Operation): string[] 
   ];
 }
 
-/** The short form leaves connection IDs and location lists to Full. */
-export function resultRow(c: Course, cat: Catalogue, result: Result, { data, compact }: { data?: string; compact?: boolean } = {}): EvidenceRow {
+function resultRow(c: Course, cat: Catalogue, result: Result, data?: string): EvidenceRow {
   const details = [outcomeWords(c, result.step, result.outcome)];
   if (result.id.includes('/')) details.push(result.id);
   for (const { fact, from, to } of result.sets) {
@@ -779,12 +779,7 @@ export function resultRow(c: Course, cat: Catalogue, result: Result, { data, com
     details.push(`${factWords(cat, fact)} · ${from === to ? `still ${tagWords(to)}` : `${tagWords(from)} → ${tagWords(to)}`}`);
   }
   if (result.outcome === EXHAUSTED) details.push('No further operation');
-  for (const op of result.operations) {
-    if (data && !op.data.includes(data)) continue;
-    const lines = operationLines(cat, result, op);
-    if (compact) details.push(lines[0]);
-    else details.push(...lines);
-  }
+  for (const op of result.operations) if (!data || op.data.includes(data)) details.push(...operationLines(cat, result, op));
   return { title: `${position(result)} · ${actor(cat, result)} · ${result.outcome}`, details, ...(data ? { at: result.at } : {}) };
 }
 
@@ -910,7 +905,7 @@ function dataHistory(cat: Catalogue, reading: ReturnType<typeof replay>, data: s
   const rows = (event: Event): EvidenceRow[] => {
     const checks = event.tests.filter((test) => concerns(test, data)).map((test) => testRow(course, cat, event, test));
     if (event.kind !== 'result') return checks;
-    const row = resultRow(course, cat, event, { data });
+    const row = resultRow(course, cat, event, data);
     if (event.sets.some(({ fact }) => fact.startsWith(`${data}.`) && seen.sources.get(fact) === event)) row.title = `Source · ${row.title}`;
     return [row, ...checks];
   };

@@ -29,29 +29,22 @@ ride's life, from facts they assume.
 A test, `test/example.test.ts`, holds what the check says of the example, and that nothing in it
 stands alone.
 
-## Share a journey
+## Walk a journey in four stages
 
-Open **Finish the ride and pay**. In **Overview**, choose the example where the Payment service
-gives no answer and the Push service accepts the message. Billing leaves the charge for later.
-The driver is free. Delivery to the phone is still unknown.
+Open **Finish the ride and pay** and switch to **Overview**. Choose **Start**, then follow
+one possible journey through the four stages in
+[`scenario-finish-and-pay.yaml`](city-rides/scenarios/scenario-finish-and-pay.yaml).
 
-To group this journey, use a reader whose `seefore guide scenarios` shows `stage`. The published
-0.3.0 reader rejects headings, so the example on disk keeps plain steps. In a copy of
-[`scenario-finish-and-pay.yaml`](city-rides/scenarios/scenario-finish-and-pay.yaml), insert these
-lines at the same indentation as the other items in `steps`.
+1. **Finish the ride** — Choose **The ride is finished**.
+2. **Collect the fare** — Choose **No answer from the Payment service**. Billing runs out of
+   tries and saves the decision to charge later.
+3. **Free the driver** — Confirm that the driver is free again.
+4. **Send the update** — Choose the result where the Push service accepts the message.
+   Delivery to the phone remains unconfirmed.
 
-| Insert | Immediately before |
-| --- | --- |
-| `- stage: Finish the ride` | `- flow-ask-finish` |
-| `- stage: Collect the fare` | `- flow-ask-charge` |
-| `- stage: Free the driver` | `- flow-ask-free-driver` |
-| `- stage: Send the update` | `- flow-queue-event` |
+Select **Send the update** again and try the result where the Push service gives no answer.
+The earlier payment choices stay in place. **Undo** brings back the previous position.
 
-Open **Collect the fare** to see the unanswered attempt, exhaustion, the decision in step 6
-and the save in step 7. Select an operation to open **Full** at that exact occurrence.
-**Copy Overview link** shares that position and all the chosen results. Expanding a stage
-only changes what you see.
-
-Under **Send the update**, choose the alternative where the Push service gives no answer.
-The earlier payment choices stay in place. **Undo** brings back the original journey.
-Saved examples cover only some possible paths. **Explore in Full** lets you try other results.
+**Full** shows the individual steps, including retries. **Overview** groups them by stage.
+Switch views at any point, or use **Jump to** to open a complete journey. The browser address
+keeps your choices and position. Scenarios without stages work the same in both views.

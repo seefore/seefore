@@ -14,8 +14,10 @@ init:
   data-driver:
     status: busy
 steps:
+  - stage: Finish the ride
   - flow-ask-finish
   - flow-finish-ride
+  - stage: Collect the fare
   - flow-ask-charge
   - flow-find-hold
   - flow: flow-charge-hold
@@ -29,8 +31,10 @@ steps:
       data-hold:
         status: held
   - flow-update-hold
+  - stage: Free the driver
   - flow-ask-free-driver
   - flow-free-driver
+  - stage: Send the update
   - flow-queue-event
   - flow-take-event
   - flow: flow-push-message

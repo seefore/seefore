@@ -2,13 +2,13 @@ import { expect, test } from 'vitest';
 import { EXAMPLE } from '../scripts/example.ts';
 import type { Journey, ModelRead } from '../src/model/answer.ts';
 import { catalogueOf } from '../src/model/catalogue.ts';
-import { alternatives, byEnding, savedExamples } from '../src/model/examples.ts';
+import { alternatives, byEnding, savedExamples, stageButtons } from '../src/model/examples.ts';
 import { courseIn, follow } from '../src/model/follow.ts';
 import { issuesOf, outlineOf, replayFrom, scenarioSearch, stagesOf } from '../src/model/overview.ts';
 import { readModel } from '../src/model/read.ts';
 import { journeyPlace, standOf } from '../src/model/reading.ts';
 import { readTexts } from '../src/server/files.ts';
-import { enteringModel, goldenModel, read, withRideStages } from './golden.ts';
+import { enteringModel, goldenModel, read } from './golden.ts';
 
 function open(model: ModelRead, id = 'scenario-pay') {
   const cat = catalogueOf(model.records);
@@ -29,7 +29,7 @@ function open(model: ModelRead, id = 'scenario-pay') {
   return { c, cat, journeys, saved, show, replay, outline: outlineOf(c, cat) };
 }
 
-const rides = async () => open(readModel(withRideStages(await readTexts(EXAMPLE))), 'scenario-finish-and-pay');
+const rides = async () => open(readModel(await readTexts(EXAMPLE)), 'scenario-finish-and-pay');
 const unpaid = 'ok.ok.ok.ok.no-answer.exhausted.ok.ok.ok.ok.ok.ok.ok';
 
 test('the outline makes no selection, and a shared cursor does not truncate the story or shift the evidence', async () => {
@@ -201,8 +201,51 @@ test('success with outstanding work stays visible, and a same-tag save does not 
   const failed = show('ok.ok.ok.ok.failed');
   const delivery = failed.stages.at(-1)!;
   expect(delivery.summary).toEqual(['The service accepted the request', 'Recording failed and the app may get another copy', 'Vouchers · update not committed']);
-  expect(delivery.occurrences.at(-1)?.details).toContain('Attempted update at Vouchers · not committed');
+  expect(delivery.occurrences.at(-1)?.result?.operations).toMatchObject([{ verb: 'update', applied: false }]);
   const done = show('ok.ok.ok.ok.ok').stages.at(-1)!;
   expect(done.summary.join(' ')).not.toMatch(/failed|not committed/);
-  expect(done.occurrences.at(-1)?.details).toEqual(expect.arrayContaining(['Voucher · still locked', 'Updated in Vouchers']));
+  expect(done.occurrences.at(-1)?.result).toMatchObject({
+    sets: [{ from: 'locked', to: 'locked' }], operations: [{ verb: 'update', applied: true }],
+  });
+});
+
+test('each of the eight City Rides journeys can be chosen one stage at a time without committing any later choices', async () => {
+  const { c, cat, saved, show } = await rides();
+  expect(saved).toHaveLength(8);
+  for (const example of saved) {
+    const { start, taken } = example.place;
+    let prefix: string[] = [];
+    for (const stage of show(taken.join('.')).stages) {
+      const current = show(prefix.join('.'));
+      expect(current.path.end).toBeUndefined();
+      const last = current.stages.at(-1)!;
+      expect(last).toMatchObject({ waiting: true, key: stage.key });
+      const buttons = stageButtons(c, cat, saved, { start, taken: prefix }, current.stages, last);
+      const next = taken.slice(0, stage.occurrences.at(-1)!.at);
+      const matching = buttons.filter((button) => button.next.taken.join('.') === next.join('.'));
+      expect(matching).toHaveLength(1);
+      expect(matching[0].next).toEqual({ start, taken: next });
+      prefix = matching[0].next.taken;
+    }
+    expect(show(prefix.join('.')).path.end?.ending).toBe(example.ending);
+  }
+});
+
+test('changing the fare midway still leaves notification open, with completed journeys offering both distinct endings', async () => {
+  const { c, cat, saved, show } = await rides();
+  const paid = saved.find((example) => example.ending === 'paid')!.place;
+  const changeFare = (taken: string[]) => {
+    const { stages } = show(taken.join('.'));
+    const buttons = stageButtons(c, cat, saved, { start: 0, taken, at: 3 }, stages, stages[1]);
+    return buttons.filter((button) => button.caption === 'The card is declined');
+  };
+  const midway = changeFare(paid.taken.slice(0, -1));
+  expect(midway).toHaveLength(1);
+  expect(midway[0].lead).toBe('Free the driver');
+  expect(show(midway[0].next.taken.join('.')).stages.at(-1)).toMatchObject({ title: 'Free the driver', waiting: true });
+  const completed = changeFare(paid.taken);
+  expect(completed.map((button) => button.lead)).toEqual([
+    expect.stringContaining('no confirmed charge'), expect.stringContaining('did not confirm'),
+  ]);
+  expect(completed.map((button) => show(button.next.taken.join('.')).path.end?.ending)).toEqual(['unpaid', 'untold']);
 });

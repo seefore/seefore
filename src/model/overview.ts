@@ -5,8 +5,8 @@ import { isMet } from './course.ts';
 import { eventsOf, evidenceAt } from './evidence.ts';
 import type { Result } from './evidence.ts';
 import { goesOn } from './judge.ts';
-import { endingWords, enteredOf, outcomeWords, placeFrom, resultRow, searchOf, settle, stepName, whyWords } from './reading.ts';
-import type { EvidenceRow, Place } from './reading.ts';
+import { endingWords, enteredOf, outcomeWords, placeFrom, searchOf, settle, stepName, whyWords } from './reading.ts';
+import type { Place, Stand, StepRow } from './reading.ts';
 
 export const scenarioSearch = (place: Place, overview: boolean) => [searchOf(place), overview ? 'view=overview' : ''].filter(Boolean).join('&');
 
@@ -88,7 +88,7 @@ export function issuesOf(c: Course, cat: Catalogue, path: Path): string[] {
   return [...issues];
 }
 
-export type Occurrence = EvidenceRow & { at: number; step: number; result?: Result; pending?: boolean };
+type Occurrence = { at: number; step: number; result?: Result; pending?: boolean };
 export type StageRow = Section & { summary: string[]; occurrences: Occurrence[]; waiting: boolean };
 
 /** Keep decisions, failures and the final result in the short reading. Show a later
@@ -118,7 +118,7 @@ function summaryOf(c: Course, cat: Catalogue, points: Occurrence[], sources: Rea
 }
 
 /** Group only entered occurrences. The whole chosen path stays visible even when the
- * cursor points at an earlier attempt. Expansion uses the very same rows as Facts. */
+ * cursor points at an earlier attempt. The results are the same events as in Facts. */
 export function stagesOf(c: Course, cat: Catalogue, path: Path): StageRow[] {
   const grouped = new Map<number, Occurrence[]>();
   const events = eventsOf(c, path);
@@ -129,10 +129,9 @@ export function stagesOf(c: Course, cat: Catalogue, path: Path): StageRow[] {
     const points = grouped.get(key) ?? [];
     if (event.kind === 'entry') {
       const pending = !event.tests.some((test) => test.kind === 'stuck');
-      const retry = event.attempt > 1 ? ` · Attempt ${event.attempt}` : '';
-      points.push({ at: event.at, step: event.step, pending, title: `Step ${event.step + 1}${retry} · ${stepName(c, cat, event.step)}`, details: [pending ? 'Waiting for a choice' : 'No outcome available'] });
+      points.push({ at: event.at, step: event.step, pending });
     } else {
-      points[points.length - 1] = { ...resultRow(c, cat, event, { compact: true }), at: event.at, step: event.step, result: event };
+      points[points.length - 1] = { at: event.at, step: event.step, result: event };
     }
     grouped.set(key, points);
   }
@@ -142,4 +141,23 @@ export function stagesOf(c: Course, cat: Catalogue, path: Path): StageRow[] {
     const summary = summaryOf(c, cat, occurrences, sources).filter((line) => line !== section.title);
     return [{ ...section, occurrences, summary, waiting: occurrences.at(-1)?.pending === true }];
   });
+}
+
+/** The same sidebar as Full. While waiting, show upcoming sections without promising
+ * they will run. Once the replay has passed a section, only entered ones remain. */
+export function stageRows(c: Course, cat: Catalogue, path: Path | undefined, stand: Stand, stages: StageRow[]): StepRow[] {
+  const reached = new Map(stages.map((stage) => [stage.key, stage]));
+  const last = stages.at(-1)?.key ?? -1;
+  const current = stand.kind === 'stop' ? opening(c, stand.stop.step) : undefined;
+  const broken = new Set(enteredOf(path).filter((stop) => (stop.taken?.broken ?? stop.broken).length).map((stop) => opening(c, stop.step)));
+  return outlineOf(c, cat)
+    .filter(({ key }) => reached.has(key) || (!path?.end && key > last))
+    .map(({ key, title }, step) => {
+      const row = reached.get(key);
+      return {
+        step, name: title, state: key === current ? 'current' : row ? 'reached' : 'off',
+        breaks: broken.has(key), k: key === current && stand.kind === 'stop' ? stand.k : row?.occurrences[0].at,
+        result: row?.summary.join(' · ') || undefined,
+      };
+    });
 }

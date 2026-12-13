@@ -110,17 +110,19 @@ Requires **Node.js 24+**.
 npm install -g seefore
 ```
 
-The example model is in the repository:
+Use the example model from the same release as the installed CLI.
 
 ```sh
-git clone https://github.com/seefore/seefore.git && cd seefore
+version=$(seefore --version)
+git clone --branch "v${version#seefore }" https://github.com/seefore/seefore.git
+cd seefore
 seefore check --workdir=examples/city-rides
 seefore --server --workdir=examples/city-rides
 ```
 
 Open `http://127.0.0.1:4400` to explore the example.
 
-A scenario opens in **Full**. Switch to **Overview** to see its business stages and pick a saved example by ending. **Copy Overview link** keeps the starting case, choices and exact retry, including under an open change. Anyone opening the link needs access to the same viewer and model. See [the City Rides walkthrough](examples/README.md#share-a-journey).
+For the latest [City Rides walkthrough](examples/README.md#walk-a-journey-in-four-stages), run `npm ci` and `npm run dev` in a checkout of `main`. In **Finish the ride and pay**, switch between 13 steps in **Full** and four stages in **Overview**. Both views keep your place.
 
 To run seefore from the clone instead of the package: `npm install && npm run build && npm link`.
 

@@ -83,18 +83,18 @@ test.skipIf(SKIPPED)(
         await page.open(`${address}#/scenarios/scenario-cancel-a-ride`);
         await page.until(`document.querySelector('.journey-bar') !== null && ${SHOWS}`);
         expect((await page.value<Sidebar>(SIDEBAR)).entries).toEqual([]);
-        // The static site keeps the scenario after the hash, including in the shared link.
+        // The hash router restores the exact staged position from the browser address.
         const scenario = `${address}#/scenarios/scenario-finish-and-pay?case=1&at=0`;
         await page.open(scenario);
         await page.until(`document.querySelector('.sidebar-title')?.textContent === 'Finish the ride and pay'`);
-        await page.value(`Object.defineProperty(navigator, 'clipboard', { value: { writeText: async url => { window.copied = url; } } });
-          document.querySelector('[aria-label="Copy Overview link"]').click()`);
-        const copied = await page.value<string>('window.copied');
-        expect(copied).toBe(scenario + '&view=overview');
+        await page.value(`document.querySelector('[aria-label="Scenario view"] a:last-child').click()`);
+        const overview = scenario + '&view=overview';
+        await page.until(`document.querySelectorAll('.journey-step').length === 5`);
+        expect(await page.value('location.href')).toBe(overview);
         await page.open('about:blank');
-        await page.open(copied);
-        await page.until(`document.querySelector('.overview-wait') !== null`);
-        expect(await page.value('location.href')).toBe(copied);
+        await page.open(overview);
+        await page.until(`document.querySelectorAll('.journey-step').length === 5`);
+        expect(await page.value('location.href')).toBe(overview);
         expect(page.errors()).toEqual([]);
       });
     } finally {

@@ -13,7 +13,7 @@ import { EXAMPLE } from '../scripts/example.ts';
 import { changeMark } from '../src/model/mark.ts';
 import { readTexts } from '../src/server/files.ts';
 import { startServer } from '../src/server/server.ts';
-import { goldenModel, recipe, sources, withRideStages } from './golden.ts';
+import { goldenModel, recipe, sources } from './golden.ts';
 import type { Files } from './golden.ts';
 
 // The built page, served by the command, drawn in the Chrome that is installed and driven over
@@ -257,7 +257,7 @@ async function scrollAndClick(send: Send, selector: string, words = '') {
 }
 
 test.skipIf(SKIPPED).concurrent('Facts follows the same City Rides choices and keyboard focus, separating the decision from the save', async () => {
-  const records = Object.fromEntries(withRideStages(await readTexts(EXAMPLE)).filter((file) => file.path !== 'seefore.yaml').map((file) => [file.path, file.text]));
+  const records = Object.fromEntries((await readTexts(EXAMPLE)).filter((file) => file.path !== 'seefore.yaml').map((file) => [file.path, file.text]));
   await inChrome(async (send, address) => {
     const url = `${address}/scenarios/scenario-finish-and-pay`;
     const run = async (open: boolean) => {
@@ -1019,7 +1019,7 @@ test.skipIf(SKIPPED).concurrent('a scenario with its own blocking error shows th
     expect(read.says).toEqual(['Not walked: it has an error of its own.']);
     expect(read.lines).toContainEqual(expect.stringMatching(/^Error: .*undeclared/));
     expect(read.captions).not.toContain('Across the model');
-    await clickOn(send, '.overview-switch a', 'Overview');
+    await clickOn(send, '.scenario-views a', 'Overview');
     const blocked = await page(send, (r) => r.search === '?view=overview');
     expect(blocked.says).toEqual(read.says);
     expect(blocked.results).toEqual([]);
@@ -1145,104 +1145,92 @@ test.skipIf(SKIPPED).concurrent('stage headings leave the steps, skipped branche
   }, { records, name: 'Staged payments' });
 }, 60_000);
 
-/** Capture the address given to the browser without overwriting the user's clipboard. */
-async function reopenOverview(send: Send, expected: string) {
-  await send('Runtime.evaluate', { expression: `Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (url) => { window.copied = url; } } })` });
-  await click(send, 'button[aria-label="Copy Overview link"]');
-  const copy = await waitFor(send, 'window.copied');
-  expect(copy).toBe(expected);
-  await send('Page.navigate', { url: 'about:blank' });
-  await waitFor(send, 'location.href === "about:blank"');
-  await send('Page.navigate', { url: copy });
-  expect(await waitFor(send, 'document.querySelector(".overview-stage") && location.href')).toBe(expected);
-}
-
-test.skipIf(SKIPPED).concurrent('Overview shares the retry, opens its evidence, and changes only the notification with Back and Undo', async () => {
-  const records = Object.fromEntries(withRideStages(await readTexts(EXAMPLE)).filter((file) => file.path !== 'seefore.yaml').map((file) => [file.path, file.text]));
+test.skipIf(SKIPPED).concurrent('Overview walks four City Rides stages in the same bar and switches to Full at the exact retry', async () => {
+  const records = Object.fromEntries((await readTexts(EXAMPLE)).filter((file) => file.path !== 'seefore.yaml').map((file) => [file.path, file.text]));
   await inChrome(async (send, address) => {
     const url = `${address}/scenarios/scenario-finish-and-pay`;
-    const chosen = `${url}?case=1&took=${unpaid}&at=6`;
     await send('Page.navigate', { url });
-    await clickOn(send, '.overview-switch a', 'Overview');
-    expect(await visibleText(send, '.overview-start')).toContain('Saved examples');
+    expect((await page(send)).rows).toHaveLength(14);
+    await clickOn(send, '.scenario-views a', 'Overview');
+    const start = await page(send, (r) => r.rows.length === 5 && r.search === '?view=overview');
+    expect(start.title).toBe('A driver ends the ride');
+    expect(start.rows.slice(1)).toEqual(['- 1 · Finish the ride', '- 2 · Collect the fare', '- 3 · Free the driver', '- 4 · Send the update']);
+    expect(start.results).toEqual(['Start / Finish the ride']);
     await press(send, 'ArrowRight');
-    expect(await waitFor(send, 'location.search')).toBe('?view=overview');
-    expect(await waitFor(send, `[...document.querySelectorAll('.overview-stage:disabled .journey-step-flow')].map(e => e.textContent)`))
-      .toEqual(['Finish the ride', 'Collect the fare', 'Free the driver', 'Send the update']);
-    expect(await waitFor(send, `!document.querySelector('.overview-stage[aria-current]')`)).toBe(true);
-    await click(send, '.overview-picker summary');
-    await click(send, '.overview-picker details .overview-option');
-    expect(await visibleText(send, '.overview-wait')).toBe('Waiting for a choice');
+    expect((await page(send, (r) => r.title === 'Finish the ride')).search).toBe('?case=1&view=overview');
+    await clickOn(send, '.result', 'The ride is finished');
+    const fare = await page(send, (r) => r.title === 'Collect the fare');
+    expect(fare.search).toBe('?case=1&took=ok.ok&view=overview');
+    expect(fare.results).toHaveLength(4);
+    expect(fare.results.every((line) => line.endsWith(' / Free the driver'))).toBe(true);
+    expect(await waitFor(send, `!/Explore in Full|Steps in this stage|Copy Overview link|Saved examples/.test(document.body.innerText)`)).toBe(true);
+    await scrollAndClick(send, '.result', 'No answer from the Payment service');
+    const free = await page(send, (r) => r.title === 'Free the driver');
+    expect(free.search).toBe('?case=1&took=ok.ok.ok.ok.no-answer.exhausted.ok.ok&view=overview');
+    expect(free.rows[2]).toContain('The charge is left to a later try');
     await press(send, 'ArrowRight');
-    expect(await waitFor(send, 'location.search')).toBe('?case=1&view=overview');
-    await click(send, '[aria-label="Undo the last choice"]');
-    await scrollAndClick(send, '.overview-group .overview-option', 'No answer from the Payment service');
-    expect(await visibleText(send, '.journey-bar-title')).toContain('no confirmed charge');
-    expect(await waitFor(send, 'location.search')).toBe(`?case=1&took=${unpaid}&view=overview`);
-    await send('Page.navigate', { url: chosen });
-    await page(send, (read) => read.search.endsWith('at=6'));
-    await reopenOverview(send, `${chosen}&view=overview`);
-    const current = '.overview-stage[aria-current]';
-    expect(await visibleText(send, current)).toContain('Collect the fare');
-    expect(await visibleText(send, current)).toContain('The tries are used up');
-    expect(await waitFor(send, `document.querySelector('.react-flow__node') !== null && !document.querySelector('[data-item]')`)).toBe(true);
-    await send('Runtime.evaluate', { expression: `document.querySelector('${current}').focus()` });
-    for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: type === 'keyDown' ? '\r' : '' });
-    expect(await visibleText(send, '.panel-name')).toBe('Collect the fare');
-    expect(await waitFor(send, `[...document.querySelectorAll('.overview-operation a')].map(a => new URL(a.href).searchParams.get('at'))`)).toEqual(['3', '4', '5', '6', '7', '8']);
-    expect(await visibleText(send, '.overview-operation:has(a[href$="at=7"])')).toContain('held → charge-due');
-    expect(await visibleText(send, '.overview-operation:has(a[href$="at=8"])')).toContain('Updated in Card holds');
-    expect(await waitFor(send, 'location.href')).toBe(`${chosen}&view=overview`);
-    await press(send, 'Escape');
-    expect(await waitFor(send, `document.activeElement?.matches('${current}')`)).toBe(true);
-    await clickOn(send, '.overview-stage', 'Send the update');
-    await scrollAndClick(send, '.overview-option', 'No answer from the Push service');
+    expect((await page(send, (r) => r.title === 'Send the update')).results).toHaveLength(2);
+    await clickOn(send, '.result', 'The Push service accepts');
+    const end = await page(send, (r) => r.title.includes('no confirmed charge'));
+    expect(end.search).toBe(`?case=1&took=${unpaid}&view=overview`);
+
+    const chosen = `${url}?case=1&took=${unpaid}&at=6`;
+    await send('Page.navigate', { url: chosen + '&view=overview' });
+    const retry = await page(send, (r) => r.title === 'Collect the fare');
+    expect(retry.rows[2]).toMatch(/^> 2 · Collect the fare.*The tries are used up/);
+    expect(await waitFor(send, `!document.querySelector('[data-item]')`)).toBe(true);
+    await clickOn(send, '.journey-step', 'Collect the fare');
+    await clickOn(send, '.scenario-views a', 'Full');
+    const full = await page(send, (r) => r.rows.length === 15 && r.title === 'Charge the fare from the hold');
+    expect(full.search).toBe(`?case=1&took=${unpaid}&at=6`);
+    expect(full.results).toContainEqual(expect.stringContaining('* The tries are used up'));
+    expect(await waitFor(send, `!document.body.innerText.includes('Saved examples')`)).toBe(true);
+    await click(send, '[aria-label="Go back"]');
+    expect((await page(send, (r) => r.title === 'Collect the fare')).search).toBe(retry.search);
+
+    await scrollAndClick(send, '.journey-step', 'Send the update');
+    const notify = await page(send, (r) => r.title === 'Send the update');
+    expect(notify.search).toBe(`?case=1&took=${unpaid}&at=11&view=overview`);
+    await scrollAndClick(send, '.result', 'No answer from the Push service');
     const changed = `?case=1&took=${unpaid.split('.').slice(0, -1).join('.')}.no-answer.exhausted&view=overview`;
-    expect((await page(send, (r) => r.search === changed && r.title.includes('did not confirm'))).title).toContain('did not confirm');
+    expect((await page(send, (r) => r.title.includes('did not confirm'))).search).toBe(changed);
     expect(await visibleText(send, '.journey-steps')).toContain('The charge is left to a later try');
-    await click(send, '[aria-label="Go back"]');
-    expect(await waitFor(send, 'location.href === ' + JSON.stringify(chosen + '&view=overview'))).toBe(true);
-    await click(send, '[aria-label="Go forward"]');
-    expect(await until(send, 'location.search', (s) => s === changed)).toBe(changed);
     await press(send, 'ArrowLeft');
-    expect(await visibleText(send, current)).toContain('Collect the fare');
-    await clickOn(send, '.overview-switch a', 'Full');
-    expect((await page(send, (r) => r.search.endsWith('&at=6') && r.results.length > 0)).title).toBe('Charge the fare from the hold');
-    expect(await waitFor(send, 'location.href')).toBe(chosen);
-    await click(send, '[aria-label="Go back"]');
-    expect(await visibleText(send, current)).toContain('Collect the fare');
+    expect((await page(send, (r) => r.title === 'Send the update')).search).toBe(notify.search);
+    await press(send, 'ArrowRight');
+    expect((await page(send, (r) => r.title.includes('no confirmed charge'))).search).toBe(end.search);
   }, { name: 'Rides', records });
 }, 60_000);
 
-test.skipIf(SKIPPED).concurrent('change links keep a custom third attempt and offer the valid prefix of a stale replay', async () => {
+test.skipIf(SKIPPED).concurrent('without stages both views show the same steps, choices and diagram under a change, including custom retries', async () => {
   await inChrome(async (send, address) => {
     const route = `${address}/changes/change-refund/scenarios/scenario-pay`;
     const custom = `${route}?case=1&took=ok.ok.timeout.timeout.ok.ok.ok&at=5`;
     await send('Page.navigate', { url: custom });
-    await page(send, (r) => r.search.endsWith('&at=5'));
-    await reopenOverview(send, custom + '&view=overview');
+    const full = await page(send, (r) => r.title === 'Lock the voucher' && !!r.lit);
+    expect(full.search).toMatch(/&at=5$/);
+    await clickOn(send, '.scenario-views a', 'Overview');
+    const query = full.search + '&view=overview';
+    const overview = await page(send, (r) => r.search === query && !!r.lit);
+    expect(overview).toEqual({ ...full, search: query });
+    await send('Page.navigate', { url: 'about:blank' });
+    await waitFor(send, 'location.href === "about:blank"');
+    await send('Page.navigate', { url: custom + '&view=overview' });
+    expect(await page(send, (r) => r.title === 'Lock the voucher' && !!r.lit)).toEqual(overview);
     expect(await visibleText(send, '.sidebar-under')).toBe('Changed by Refunds');
-    expect(await visibleText(send, '.overview-stage[aria-current]')).toContain('Lock the voucher');
-    await clickOn(send, '.overview-stage', 'Charge the card');
-    expect(await visibleText(send, '.panel-body')).toContain('No other saved example');
-    await clickOn(send, '.side-panel a', 'Explore in Full');
-    expect((await page(send, (r) => r.search.endsWith('&at=5') && r.results.length > 0)).title).toBe('Lock the voucher');
-    expect(await waitFor(send, 'location.href')).toBe(custom);
+    await clickOn(send, '.scenario-views a', 'Full');
+    expect(await page(send, (r) => r.search === full.search && !!r.lit)).toEqual(full);
+
     const prefix = `${route}?case=1&took=ok.ok.ok.ok`;
     const stale = prefix + '.obsolete&view=overview';
     await send('Page.navigate', { url: stale });
-    expect(await visibleText(send, '.overview-start')).toContain('Choice 5 (obsolete)');
+    expect(await visibleText(send, '.bar-text')).toContain('Choice 5 (obsolete)');
     expect(await waitFor(send, 'location.href')).toBe(stale);
-    await clickOn(send, '.overview-start a', 'Open the valid part in Full');
-    expect((await page(send)).title).toBe('Burn the voucher');
-    expect(await waitFor(send, 'location.href')).toBe(prefix);
-    await clickOn(send, '.overview-switch a', 'Overview');
-    expect(await visibleText(send, '.overview-wait')).toBe('Waiting for a choice');
-    expect(await waitFor(send, 'location.href')).toBe(prefix + '&view=overview');
+    await clickOn(send, '.journey-bar a', 'Open the valid part in Full');
+    expect((await page(send, (r) => r.title === 'Burn the voucher')).search).toBe('?case=1&took=ok.ok.ok.ok');
     await send('Page.navigate', { url: route + '?case=9&view=overview' });
-    expect(await visibleText(send, '.overview-start')).toContain('Case 9 is unavailable');
-    expect(await visibleText(send, '.overview-picker details[open]')).toContain('Case 1');
+    expect(await visibleText(send, '.bar-text')).toContain('Case 9 is unavailable');
     await send('Page.navigate', { url: route + '?case=1&at=8&view=overview' });
-    expect(await waitFor(send, `document.querySelector('.overview-start')?.innerText.includes('Position 8 is outside')`)).toBe(true);
+    expect(await waitFor(send, `document.querySelector('.bar-text')?.innerText.includes('Position 8 is outside')`)).toBe(true);
   }, refundModel());
 }, 60_000);
