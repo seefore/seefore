@@ -1,6 +1,6 @@
 /** A direct parent may be a boundary. Its owner is always an app or a system.
  * Leave a broken boundary unresolved so its dependants do not guess a host. */
-export function ownerOf(parent: string, groupIn: (id: string) => unknown): string | undefined {
+function ownerOf(parent: string, groupIn: (id: string) => unknown): string | undefined {
   if (!parent.startsWith('group-')) return parent;
   const owner = groupIn(parent);
   return typeof owner === 'string' ? owner : undefined;

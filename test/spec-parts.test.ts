@@ -196,6 +196,28 @@ test('a boundary has one system or app as its owner, and each placement has a di
   each(['ERROR: store-in'], { ...SIGNING, 'store-db': { name: 'DB', kind: 'database', in: 'group-absent' } });
 });
 
+test('a connected component still counts for its app when its description or another placement is faulty', () => {
+  const shop = { ...SHOP, ...API, 'connection-serve': { from: 'component-serve', to: 'system-shop' } };
+  const direct = read({ ...shop, 'component-serve': { name: 'Serve', in: 'app-api', description: '   ' } });
+  expect(direct.problems.map((p) => [p.rule, p.record])).toEqual([['string-format', 'component-serve']]);
+  const grouped = read({
+    ...shop,
+    'group-api': { name: 'Handlers', in: 'app-api' },
+    'group-bad': { name: 'Other handlers', in: 'app-missing' },
+    'component-serve': { name: 'Serve', in: ['group-api', 'group-bad'] },
+  });
+  expect(grouped.problems.map((p) => [p.rule, p.record])).toEqual([['group-in', 'group-bad']]);
+});
+
+test('a group alone does not connect its app or its component', () => {
+  const model = read({
+    ...SHOP, ...API,
+    'group-api': { name: 'Handlers', in: 'app-api' },
+    'component-serve': { name: 'Serve', in: 'group-api' },
+  });
+  expect(model.problems.map((p) => [p.rule, p.record])).toEqual([['part-alone', 'app-api'], ['part-alone', 'component-serve']]);
+});
+
 test('only membership uses a group and a connection to a grouped component reaches its app', () => {
   const m = read({ ...SHOP, ...API, 'group-api': { name: 'API group', in: 'app-api' }, 'group-empty': { name: 'Empty', in: 'system-shop' },
     'context-note': { must: 'Keep one owner.', why: 'The service contract requires it.', about: 'group-empty' },

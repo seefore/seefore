@@ -248,6 +248,25 @@ test("a store's box is as tall as its rows need, and two views that differ in th
   expect(kept.get(withRows(plain, [{ store: 'store-ledger' }, { store: 'store-ledger' }, { store: 'store-ledger' }]), 'containers')).toBeDefined();
 });
 
+test('a badge leaves room for a two-line name on a closed app, component or store without rows', async () => {
+  const { records } = read({
+    'system-shop': { name: 'Shop' },
+    'group-orders': { name: 'Orders', in: 'system-shop' },
+    'app-orders': { name: 'Order Fulfillment Service', kind: 'service', in: 'group-orders' },
+    'group-payments': { name: 'Payments', in: 'app-orders' },
+    'component-egress': { name: 'External Payment Egress Proxy', in: 'group-payments' },
+    'component-cart': { name: 'Cart', in: 'app-orders' },
+    'group-storage': { name: 'Storage', in: 'system-shop' },
+    'store-db': { name: 'Order Fulfillment Database', kind: 'database', in: 'group-storage' },
+  });
+  const containers = await layOut(viewOf(records, 'containers'), 'containers', elk);
+  const components = await layOut(viewOf(records, 'components'), 'components', elk);
+  expect(placeOf(containers, 'app-orders')).toMatchObject({ height: 108, box: { frame: false, badge: { id: 'group-orders' } } });
+  expect(placeOf(containers, 'store-db')?.height).toBe(108);
+  expect(placeOf(components, 'component-egress')?.height).toBe(108);
+  expect(placeOf(components, 'component-cart')?.height).toBe(84);
+});
+
 test('nested groups lay out four frames deep and keep a bypass at its actual endpoints', async () => {
   const m = read({ ...SIGNING, 'connection-bypass': { from: 'component-auth', to: 'component-corpo-signer' } });
   const scene = viewOf(m.records, 'components');

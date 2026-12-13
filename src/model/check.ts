@@ -1030,7 +1030,17 @@ function unused(model: Model): void {
     if (!parents.has(group.id)) model.fault('record-unused', group, undefined, `No member names ${quote(group.id)} in \`in\`.`, 'Put a member in the group, or remove it.');
   const reached = new Set<string>();
   for (const entry of model.entries.filter((each) => each.folder === 'connections')) for (const id of [entry.fields['from'], entry.fields['to'], ...strings(entry.fields['via'])]) if (typeof id === 'string') reached.add(id);
-  const within = (entry: Entry, folder: string): boolean => model.entries.some((inner) => inner.folder === folder && reached.has(inner.id) && (folder === 'components' ? model.hosts.get(inner.id)?.includes(entry.id) === true : inner.fields['in'] === entry.id));
+  // Each known placement counts for connectivity, even if another placement prevents a walk.
+  const within = (entry: Entry, folder: string): boolean =>
+    model.entries.some((inner) => {
+      if (inner.folder !== folder || !reached.has(inner.id)) return false;
+      if (folder === 'resources') return inner.fields['in'] === entry.id;
+      return strings(inner.fields['in']).some((parent) => {
+        if (parent === entry.id) return true;
+        const group = model.one(parent);
+        return group?.folder === 'groups' && group.fields['in'] === entry.id;
+      });
+    });
   for (const entry of model.entries.filter((each) => ['apps', 'stores', 'components'].includes(each.folder))) {
     if (reached.has(entry.id) || (entry.folder === 'apps' && within(entry, 'components')) || (entry.folder === 'stores' && within(entry, 'resources'))) continue;
     model.fault('part-alone', entry, undefined, `No connection names ${quote(entry.id)}${entry.folder === 'apps' ? ', nor a component of it' : entry.folder === 'stores' ? ', nor a resource of it' : ''}.`, 'Draw the connection it has, or remove it.');

@@ -27,7 +27,7 @@ export const SIZES: Record<string, { width: number; height: number }> = {
  * them from 52 pixels below the box's top, each 24 high with 4 between, and leaves 12 at its foot.
  */
 export const ROWS = { top: 52, row: 24, gap: 4, foot: 12 };
-/** Space for the group label above a frame heading or the rows of a store. */
+/** Space for the group label above the name of a box or frame. */
 const BADGE_HEIGHT = 24;
 
 /** The height of a box that holds rows; one with none keeps its size. */
@@ -107,7 +107,7 @@ function graphOf(view: View, partition: Partition, turned: Set<string>): ElkNode
       };
     }
     const least = SIZES[box.kind] ?? { width: 200, height: 84 };
-    const size = { width: least.width, height: heightFor(least.height, box.rows) + (box.badge && box.rows ? BADGE_HEIGHT : 0) };
+    const size = { width: least.width, height: heightFor(least.height, box.rows) + (box.badge ? BADGE_HEIGHT : 0) };
     return {
       id: box.id,
       ...size,

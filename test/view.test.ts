@@ -424,6 +424,23 @@ test('depth and focus skip boundaries, and a collapsed boundary leaves a badge i
   expect(focus.boxes.find((b) => b.record === 'component-kms')?.id).toBe('component-kms@app-person');
 });
 
+test.each(['nested', 'misnamed'])('a %s group keeps its member under the app and the app in the focus menu', (fault) => {
+  const nested = fault === 'nested';
+  const model = read({
+    'system-shop': { name: 'Shop' },
+    'app-api': { name: 'API', kind: 'service', in: 'system-shop' },
+    ...(nested
+      ? { 'group-inner': { name: 'Inner', in: 'group-outer' }, 'group-outer': { name: 'Outer', in: 'app-api' } }
+      : { 'groups/kernel.yaml': { name: 'Kernel', in: 'app-api' } }),
+    'component-cart': { name: 'Cart', in: nested ? 'group-inner' : 'kernel' },
+  });
+  expect(model.problems.filter((p) => p.severity === 'error').map((p) => p.rule)).toEqual([nested ? 'group-in' : 'group-id']);
+  const view = viewOf(model.records, 'components');
+  expect(view.boxes.find((box) => box.id === 'component-cart')?.in).toBe('app-api');
+  expect(view.boxes.find((box) => box.id === 'app-api')).toMatchObject({ frame: true, in: 'system-shop' });
+  expect(focusesOf(model.records, 'components').map((choice) => choice.id)).toEqual(['system-shop', 'app-api']);
+});
+
 test('one visible member keeps its app and its arrow even when both group levels are badges', () => {
   const m = read({
     'system-signing': SIGNING['system-signing'],

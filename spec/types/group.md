@@ -37,6 +37,7 @@ description: Checks calls. # optional, 1..2000 chars
 | Two groups called Crypto in different apps, a component in both | `PASS` |
 | `groups/kernel.yaml` or no `name` | `ERROR: group-id` or `ERROR: group-name` |
 | `in: group-signing`, `component-auth`, `app-absent` or `[app-person]` | `ERROR: group-in` |
+| A component inside a nested or misnamed group with an app above it | `ERROR: group-in` or `ERROR: group-id`. The app still contains the component on the diagram and remains a focus choice. |
 | Empty group named by a rule or context | `INFO: record-unused` |
 | A component placed directly and through a group in the same app | `ERROR: component-in` |
 | Two apps in a system group, one active in the scenario | A label on the active app. Both active give one frame. |

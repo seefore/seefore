@@ -965,13 +965,20 @@ test.skipIf(SKIPPED)('group badges on open and closed boxes, frames and record l
     'component-decide': { name: 'Decide', in: 'group-kernel' },
     'component-egress': { name: 'Egress', in: 'group-kernel' },
     'group-entry': { name: 'Entry', in: 'app-core' },
-    'component-start': { name: 'Start', in: 'group-entry' },
+    'component-start': { name: 'External Payment Egress Proxy', in: 'group-entry' },
     'connection-check': { from: 'component-start', to: 'component-decide' },
     'context-entry': { must: 'Keep one owner.', why: 'Support needs one contact.', about: 'group-entry' },
   };
   await inChrome(async (send, address) => {
     await send('Page.navigate', { url: `${address}/?depth=components` });
     await waitFor(send, BOXES('component-start'));
+    expect(await waitFor(send, `(() => {
+      const box = document.querySelector('.architecture-node[data-id="component-start"]');
+      const title = box.querySelector('strong');
+      const style = getComputedStyle(box);
+      const room = box.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+      return { wrapped: title.offsetHeight > parseFloat(getComputedStyle(title).lineHeight), fits: box.querySelector('.architecture-node-heading').offsetHeight <= room };
+    })()`)).toEqual({ wrapped: true, fits: true });
     const pick = async (selector: string, id: string) => {
       await click(send, selector);
       const open = `/models/${id}`;

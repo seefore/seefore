@@ -68,6 +68,7 @@ A component is in its app or apps, an app in its system, a resource in its store
 | `flow/flow-pay.yaml`, or `notes/todo.yaml` | `ERROR: unknown-folder` |
 | `technologies/tech-go.yaml` and `data/data-receipt.yaml`, which no other record names | `INFO: record-unused`, for each |
 | An empty group named in context, and an app reached only by a connection to a grouped component | `INFO: record-unused` on the group alone |
+| An app reached through a component with a blank description or a second placement in a group with a missing owner | `ERROR: string-format` or `ERROR: group-in` alone. The connection still counts for the app. |
 | An app whose component alone a connection names, and a store whose table alone one names; then a second component of that app, which none names | `PASS`; `INFO: part-alone` (the component) |
 | Record with unrecognized key `color: red` | `ERROR: unknown-key` |
 | `name: " Stripe "` or `name: "Line 1\nLine 2"` or `description: "   "` | `ERROR: string-format` |
