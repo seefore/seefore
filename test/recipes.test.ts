@@ -109,18 +109,20 @@ test('a second send with unchanged facts breaks the place rule only if the first
   }
 });
 
-/** The second charge deliberately breaks a rule. Leave it out of the upload checks. */
+/** Use just the upload block, as a reader copying it from the guide would. */
 function upload() {
-  const { records } = recipe(LOST_REPLY);
-  delete records['scenario-charge-again-without-asking'];
+  const { records } = recipe(LOST_REPLY, 'scenario-upload');
   const steps = records['scenario-upload']['steps'] as { on: Record<string, string> }[];
   const ends = records['scenario-upload']['ends'] as Record<string, { require: Record<string, Record<string, string>> }>;
   return { records, steps, ends };
 }
 
 test('the bucket holds the file exactly after a committed put and before a successful delete', () => {
-  const model = read(upload().records);
+  const { records } = upload();
+  expect(Object.keys(records)).toHaveLength(11);
+  const model = read(records);
   expect(model.problems).toEqual([]);
+  expect(model.walks?.['scenario-upload']?.review).toEqual([]);
   expect(model.rulings?.['rule-stored-in-bucket']).toEqual({ state: 'holds', looked: 1, breaks: [], debt: [] });
   const c = courseIn(model, 'scenario-upload');
   expect(c.steps[0]?.on['ok-answer-lost']).toBe('next');
@@ -148,6 +150,16 @@ test('the bucket holds the file exactly after a committed put and before a succe
   }
 });
 
+test('a lost upload reply cannot go straight to the ending that promises cleanup failed', () => {
+  const { records, steps, ends } = upload();
+  steps[0].on['ok-answer-lost'] = 'stored-though-failed';
+  expect(read(records).problems).toMatchObject([
+    { severity: 'error', rule: 'run-ending', record: 'scenario-upload', message: expect.stringContaining('`stored-though-failed`') },
+  ]);
+  delete ends['stored-though-failed'].require['data-upload']['cleanup'];
+  expect(read(records).problems).toEqual([]);
+});
+
 test.each([
   { fact: 'put', data: 'data-upload', step: 0, first: 'ok', second: 'failed-stored' },
   { fact: 'status', data: 'data-object', step: 1, first: 'failed-empty', second: 'failed-stored' },
@@ -159,6 +171,11 @@ test.each([
   [left[first], right[second]] = [right[second], left[first]];
   const { problems } = read(records);
   expect(problems).toHaveLength(2);
+  if (fact === 'put') {
+    // A confirmed put also skips cleanup. The put result alone must still catch both wrong routes.
+    delete ends['stored-though-failed'].require['data-upload']['cleanup'];
+    expect(read(records).problems).toEqual(problems);
+  }
   for (const ending of [left[first], right[second]]) {
     expect(problems).toContainEqual(expect.objectContaining({ rule: 'run-ending', record: 'scenario-upload', message: expect.stringContaining(`\`${ending}\``) }));
     const required = ends[ending].require;

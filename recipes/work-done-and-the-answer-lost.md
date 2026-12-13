@@ -221,8 +221,8 @@ scenario-upload:
       name: The bucket stored the file and the API received confirmation.
       require: {data-object: {status: stored}, data-upload: {put: confirmed}}
     stored-though-failed:
-      name: The API saw the upload fail but the file is in the bucket.
-      require: {data-object: {status: stored}, data-upload: {put: failed}}
+      name: The API saw both operations fail and the file remains in the bucket.
+      require: {data-object: {status: stored}, data-upload: {put: failed, cleanup: failed}}
     cleanup-failed-empty:
       name: The API saw both operations fail and the key is empty.
       require: {data-object: {status: absent}, data-upload: {put: failed, cleanup: failed}}
@@ -270,11 +270,13 @@ Start with the upload records alone so the deliberate second charge stays out of
 
 | Exchange the targets of | What stays the same | What catches the mistake |
 | --- | --- | --- |
-| Put `ok` and delete `failed-stored` | The file is stored | The API's `put` result |
+| Put `ok` and delete `failed-stored` | The file is stored | The API's `put` result at both endings and `cleanup` at `stored-though-failed` |
 | Delete `failed-stored` and `failed-empty` | The API saw both operations fail | The file's `status` |
 | Delete `ok` and `failed-empty` | The API saw the upload fail and the key is empty | The API's `cleanup` result |
 
-Try the first swap again with just `require: {data-object: {status: stored}}` on both `uploaded` and `stored-though-failed`. The mistake now passes because neither ending checks the API's result.
+For the first swap, remove only `cleanup: failed` from `stored-though-failed`. Both errors remain because each ending checks the API's `put` result. Leave just `require: {data-object: {status: stored}}` on both endings and the mistake passes.
+
+In a fresh copy, route `ok-answer-lost` straight to `stored-though-failed`. The ending fails its check because skipping cleanup leaves its result `unset`. Remove `cleanup: failed` from that ending and the shortcut passes.
 
 ## What it cannot show
 
