@@ -5,9 +5,11 @@ import { expect, test } from 'vitest';
 import { parse } from 'yaml';
 import { z } from 'zod';
 import { FOLDER_NAMES } from '../src/model/folders.ts';
+import { courseIn } from '../src/model/follow.ts';
 import { EXAMPLES, TOPICS, guideText } from '../src/model/guide.ts';
 import { changeMark } from '../src/model/mark.ts';
 import { readModel } from '../src/model/read.ts';
+import { endingWords } from '../src/model/reading.ts';
 import { SHAPES } from '../src/model/records.ts';
 
 const text = (topic?: string): string => {
@@ -136,6 +138,17 @@ test('every example is a file of its folder, and all seventeen read together as 
   expect(model.problems).toEqual([]);
   expect(model.records.map((record) => record.kind).sort()).toEqual([...FOLDER_NAMES].sort());
   expect(Object.entries(model.rulings ?? {}).map(([id, ruling]) => [id, ruling.state])).toEqual([['rule-orders-saved-by-checkout', 'holds']]);
-  expect(model.walks?.['scenario-place-an-order']?.endings).toEqual({ placed: 1, refused: 1 });
+  const order = model.walks?.['scenario-place-an-order'];
+  expect(order?.endings).toEqual({ placed: 1, refused: 1 });
+  const course = courseIn(model, 'scenario-place-an-order');
+  const results = order?.journeys.map(({ moves, ending }) => {
+    const save = moves.at(-1);
+    const saved = save?.where['data-order']?.includes('resource-order-table');
+    return [ending, { outcome: save?.outcome, status: save?.facts['data-order.status'], saved, words: endingWords(course, ending) }];
+  });
+  expect(Object.fromEntries(results ?? [])).toEqual({
+    placed: { outcome: 'ok', status: 'placed', saved: true, words: 'The order was saved.' },
+    refused: { outcome: 'full', status: 'refused', saved: false, words: 'The order was refused.' },
+  });
   expect(model.laid?.map((laid) => laid.change)).toEqual(['change-api-on-node']);
 });

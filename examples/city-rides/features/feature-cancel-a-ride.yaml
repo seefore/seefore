@@ -1,2 +1,2 @@
 name: Cancel a ride
-description: A rider who no longer needs a ride takes it back, and the hold on the card is released.
+description: A rider can cancel before pickup, freeing the driver to take another ride.

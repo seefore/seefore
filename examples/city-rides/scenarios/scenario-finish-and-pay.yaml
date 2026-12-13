@@ -1,5 +1,5 @@
 name: Finish the ride and pay
-description: The driver ends the ride, the fare is charged from the hold, the driver is free again, and the rider gets a receipt. A card that is declined, a hold that has expired, or a charge left to a later try leaves the fare unpaid for now, and the rider is told.
+description: The driver ends the ride and Billing tries to charge the fare. The driver is free again. The Notifier submits a receipt to the Push service for a confirmed charge, or a message for the rider if the card was declined, the hold expired or Billing got no answer.
 feature: feature-take-a-ride
 trigger:
   name: A driver ends the ride
@@ -56,7 +56,7 @@ steps:
       exhausted: untold
 ends:
   paid:
-    name: The ride is finished and paid, the driver is free, and the rider has a receipt.
+    name: The ride is finished, the fare is paid and the driver is free. The Push service accepted the receipt for the rider.
     require:
       data-ride:
         status: finished
@@ -67,7 +67,7 @@ ends:
       data-event:
         status: sent
   unpaid:
-    name: The ride is finished and the driver is free. The card is declined, the hold had expired or the charge is left to a later try, so the fare is not taken now, and the rider is told.
+    name: The ride is finished and the driver is free. Billing has no confirmed charge for the fare. The Push service accepted the message for the rider.
     require:
       data-ride:
         status: finished
@@ -81,7 +81,7 @@ ends:
       data-event:
         status: sent
   untold:
-    name: The ride is finished and the driver is free, but the message to the rider cannot be delivered.
+    name: The ride is finished and the driver is free. The Push service did not confirm the message for the rider.
     require:
       data-ride:
         status: finished

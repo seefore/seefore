@@ -83,7 +83,7 @@ const REPLACED: Record<string, string> = {
   // holds the rule.
   'scenarios/scenario-cancel-a-ride.yaml': `
 name: Cancel a ride
-description: A rider takes back a ride that a driver has taken. The driver is free again, the hold is released, and the driver is told. If the driver has just picked the rider up, it is too late. If no try to release the hold gets an answer, the cancel stops there.
+description: A rider can cancel until the ride starts. Cancelling frees the driver. If the Payment service never answers the request to release the hold, the scenario stops there. Otherwise the Notifier asks the Push service to send the driver a message.
 feature: feature-cancel-a-ride
 trigger:
   name: A rider cancels the ride
@@ -128,7 +128,7 @@ steps:
       exhausted: untold
 ends:
   cancelled:
-    name: The ride is cancelled, the driver is free, the hold is released or has expired, and the driver is told.
+    name: The ride is cancelled and the driver is free. Billing released the hold or found it expired. The Push service accepted the message for the driver.
     require:
       data-ride:
         status: cancelled
@@ -147,7 +147,7 @@ ends:
       - data-hold
       - data-driver
   untold:
-    name: The ride is cancelled and the driver is free, but the message to the driver cannot be delivered.
+    name: The ride is cancelled and the driver is free. The Push service did not confirm the message for the driver.
     require:
       data-ride:
         status: cancelled
@@ -156,7 +156,7 @@ ends:
       data-event:
         status: queued
   hold-left:
-    name: The ride is cancelled, but the hold stays on the card.
+    name: The ride is cancelled. Billing still shows the fare as held.
     require:
       data-ride:
         status: cancelled
@@ -166,7 +166,7 @@ ends:
   // The review of the fuller change: the example's ten points, six of them answered, so that one
   // stands in each status, with the comments each needs. Two blocks and two notes are still open.
   'reviews/review-late-cancel-fee.yaml': `
-read: "43dce992"
+read: "7f76e0e0"
 points:
   fee-never-reaches-driver:
     name: "Nothing takes the fee to the driver, though the need asks for it."
@@ -184,8 +184,8 @@ points:
       - "scenarios/scenario-cancel-a-ride#cancelled-with-fee"
       - "scenarios/scenario-cancel-a-ride#tell-driver-of-fee"
       - "need"
-    finding: "The cancel goes from \`flow-ask-cancel\` straight on to the charge. No step tells the rider that a fee applies before they confirm, and the only messages after it, \`tell-driver\`, \`tell-driver-of-fee\` and \`tell-driver-fee-later\`, go to the driver. A fare charged in \`scenario-finish-and-pay\` sends the rider a receipt. The change also takes out the line of context that promised a free cancel, and nothing says where the rider agrees to a fee from the hold."
-    recommendation: "Ask the person: must the rider be told of the fee, and be able to keep the ride, before a late cancel goes through? Do they agree to it before a driver takes the ride? Do they get a receipt for it, as for a fare?"
+    finding: "No step warns the rider of a fee before \`flow-ask-cancel\`. The messages after it, \`tell-driver\`, \`tell-driver-of-fee\` and \`tell-driver-fee-later\`, are all for the driver. In \`scenario-finish-and-pay\`, the Notifier submits a receipt for the rider to the Push service after a confirmed charge. The change removes the promise of a free cancel without saying where the rider agrees to a fee from the hold."
+    recommendation: "Ask the person: must the rider be told of the fee, and be able to keep the ride, before a late cancel goes through? Do they agree to it before a driver takes the ride? Should the Notifier also send a receipt for the fee to the Push service?"
     status: reopened
     comments:
       - "Fixed: the step \`tell-driver-of-fee\` sends a message after a late cancel."
@@ -200,13 +200,13 @@ points:
     finding: "\`data-fee\` travels over \`connection-api-billing\` alone, between two services. No connection to a store carries it: \`flow-update-hold\` saves \`data-hold\` alone to \`resource-holds\`. After a late cancel the one trace is a hold that is \`charged\`, or \`charge-due\` for a later try, as after a fare. A rider who disputes the charge, and whoever pays the driver, find nothing that says it was a fee, or for which ride."
     recommendation: "The fee's outcome for each ride, charged or refused, is kept in a named store by a named part, and a hold charged for a fee can be told from one charged for a fare."
   declined-fee-is-lost:
-    name: "When the card declines the fee, the driver loses it and is told the same as for a free cancel."
+    name: "A declined fee leaves the driver unpaid and looks like a free cancel in the message."
     severity: block
     about:
       - "flows/flow-charge-fee#declined"
       - "scenarios/scenario-cancel-a-ride#cancelled"
       - "need"
-    finding: "\`assumed\` says that a fee the card declines is lost, and the cancel goes on free. \`flow-charge-fee#declined\` sets the fee \`refused\`, the journey goes on to release the whole hold, and it ends at \`cancelled\`, \\"cancelled with no fee\\", which takes a fee \`waived\` or \`refused\` alike. \`given\` says the whole fee goes to the driver. The driver gets nothing, and cannot tell this from a cancel within two minutes."
+    finding: "\`assumed\` says that a fee the card declines is lost, and the cancel goes on free. \`flow-charge-fee#declined\` sets the fee \`refused\`, the journey goes on to release the whole hold, and it ends at \`cancelled\`, \\"cancelled with no fee\\", which takes a fee \`waived\` or \`refused\` alike. \`given\` says the whole fee goes to the driver. The driver gets nothing. Both paths use \`tell-driver\`, with no sign in the event of a declined fee."
     recommendation: "Ask the person: when the card declines the fee, does the driver still get it, and who carries the loss? And is the driver told that a fee was due and not paid?"
     status: settled
     comments:
@@ -250,7 +250,7 @@ points:
     comments:
       - "Fixed: the contract with the Payment service is read. It takes part of a hold, frees the rest, and takes a charge with the same number once."
   driver-message-has-no-fee:
-    name: "The message that tells the driver of the fee is made from an event that carries no fee."
+    name: "The message for the driver about the fee comes from an event that carries no fee."
     severity: note
     about:
       - "scenarios/scenario-cancel-a-ride#tell-driver-of-fee"

@@ -64,7 +64,7 @@ add:
         name: No answer from the Payment service
   flows/flow-fee-later:
     name: Leave the fee to a later try
-    description: The Payment service did not answer any try to take the fee. The hold is kept, and a later try takes the fee from it and frees the rest, within the seven days the bank keeps it.
+    description: The Payment service did not answer. Billing marks the fee for another try within the seven days the bank keeps the hold.
     at: app-billing
     outcomes:
       ok:
@@ -90,7 +90,7 @@ update:
       - data-hold
       - data-fee
   scenarios/scenario-cancel-a-ride:
-    description: A rider takes back a ride that a driver has taken. The driver is free again, and the driver is told. A rider who cancels more than two minutes after the take pays a fee from the hold, and the rest is freed; otherwise the hold is released, or its release is left to a later try. If the driver has just picked the rider up, it is too late.
+    description: A rider can cancel until the ride starts. Cancelling frees the driver. If more than two minutes have passed since the driver took the ride, Billing tries to take a fee from the hold. If the fee is waived or declined, Billing tries to release the hold. The Notifier asks the Push service to send the driver a message.
     steps:
       - flow-ask-cancel
       - flow: flow-cancel-ride
@@ -162,7 +162,7 @@ update:
           exhausted: untold
     ends:
       cancelled:
-        name: The ride is cancelled with no fee. The driver is free, the hold is released, has expired or is left to a later try, and the driver is told.
+        name: The ride is cancelled with no fee. The driver is free. Billing released the hold, found it expired or marked it for another try. The Push service accepted the message for the driver.
         require:
           data-ride:
             status: cancelled
@@ -180,7 +180,7 @@ update:
           data-event:
             status: sent
       cancelled-with-fee:
-        name: The ride is cancelled late. The fee is taken from the hold, the driver is free, and the driver is told.
+        name: The ride is cancelled late and the driver is free. The fee was taken from the hold. The Push service accepted the message for the driver.
         require:
           data-ride:
             status: cancelled
@@ -193,7 +193,7 @@ update:
           data-event:
             status: sent
       fee-later:
-        name: The ride is cancelled late, and no try to take the fee got an answer, so a later try takes it and frees the rest of the hold. The driver is free, and the driver is told.
+        name: The ride is cancelled late and the driver is free. The Payment service did not answer. Billing marked the fee for another try. The Push service accepted the message for the driver.
         require:
           data-ride:
             status: cancelled
@@ -212,7 +212,7 @@ update:
           - data-hold
           - data-driver
       untold:
-        name: The ride is cancelled and the driver is free, but the message to the driver cannot be delivered.
+        name: The ride is cancelled and the driver is free. The Push service did not confirm the message for the driver.
         require:
           data-ride:
             status: cancelled

@@ -12,6 +12,8 @@ import { expect, test } from 'vitest';
 import { EXAMPLE } from '../scripts/example.ts';
 import type { ModelAnswer } from '../src/model/answer.ts';
 import { asItWouldBe } from '../src/model/diff.ts';
+import { courseIn } from '../src/model/follow.ts';
+import { endingWords } from '../src/model/reading.ts';
 import { run } from '../src/server/command.ts';
 import { readFolder } from '../src/server/files.ts';
 
@@ -49,6 +51,46 @@ test('each of its four scenarios is walked to three endings or more, none at `re
   expect(Object.values(answer.walks ?? {}).flatMap((walk) => walk.review)).toEqual([]);
   expect(Object.values(answer.walks ?? {}).flatMap((walk) => walk.broken)).toEqual([]);
   expect(Object.values(answer.rulings ?? {}).map((ruling) => ruling.state)).toEqual(['holds', 'holds', 'holds', 'holds']);
+});
+
+test('a message can be accepted or unconfirmed, even when Billing has no answer about a fare or fee', async () => {
+  const answer = await rides();
+  const proposed = asItWouldBe(answer, 'change-late-cancel-fee');
+  expect(proposed).toBeDefined();
+  if (!proposed) return;
+
+  const messages = (model: ModelAnswer, scenario: string, recipient: string) => {
+    const course = courseIn(model, scenario);
+    const seen = new Set<string>();
+    for (const { moves, ending } of model.walks?.[scenario]?.journeys ?? []) {
+      const last = moves.at(-1);
+      if (!last || course.steps[last.step]?.flow !== 'flow-push-message') continue;
+      const words = endingWords(course, ending);
+      const event = last.facts['data-event.status'];
+      if (ending === 'untold') {
+        expect([last.outcome, event]).toEqual(['exhausted', 'queued']);
+        expect(words).toContain(`The Push service did not confirm the message for the ${recipient}.`);
+      } else {
+        expect([last.outcome, event]).toEqual(['ok', 'sent']);
+        expect(words).toContain(`The Push service accepted the ${ending === 'paid' ? 'receipt' : 'message'} for the ${recipient}.`);
+      }
+      seen.add(ending);
+    }
+    return [...seen].sort();
+  };
+  expect(messages(answer, 'scenario-ask-for-a-ride', 'rider')).toEqual(['matched', 'no-driver', 'untold']);
+  expect(messages(answer, 'scenario-cancel-a-ride', 'driver')).toEqual(['cancelled', 'untold']);
+  expect(messages(answer, 'scenario-start-the-ride', 'rider')).toEqual(['started', 'untold']);
+  expect(messages(answer, 'scenario-finish-and-pay', 'rider')).toEqual(['paid', 'unpaid', 'untold']);
+  expect(messages(proposed, 'scenario-cancel-a-ride', 'driver')).toEqual(['cancelled', 'cancelled-with-fee', 'fee-later', 'untold']);
+
+  const unpaid = answer.walks?.['scenario-finish-and-pay']?.journeys.filter((journey) => journey.ending === 'unpaid');
+  expect(unpaid?.map((journey) => journey.moves.at(-1)?.facts['data-hold.status']).sort()).toEqual(['charge-due', 'expired', 'refused']);
+  expect(endingWords(courseIn(answer, 'scenario-finish-and-pay'), 'unpaid')).toContain('Billing has no confirmed charge for the fare.');
+
+  const later = proposed.walks?.['scenario-cancel-a-ride']?.journeys.find((journey) => journey.ending === 'fee-later');
+  expect(later?.moves.at(-1)?.facts).toMatchObject({ 'data-hold.status': 'charge-due', 'data-fee.status': 'due' });
+  expect(endingWords(courseIn(proposed, 'scenario-cancel-a-ride'), 'fee-later')).toContain('Billing marked the fee for another try.');
 });
 
 test('nothing in the example stands alone: every part is reached by a connection, every connection is used by a flow or a trigger, and every flow is run by a scenario', async () => {

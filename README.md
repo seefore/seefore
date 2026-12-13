@@ -39,12 +39,12 @@ Architecture diagrams usually rot in wikis, and prose RFCs miss edge cases. **se
 
 ## See what the check catches
 
-In the ride-hailing example (`examples/city-rides`), a team rule states: **no journey may end with the rider's card still held, unless a ride is active or a later try will charge or release it.**
+In the ride-hailing example (`examples/city-rides`), the team has a rule for card holds. **When a ride ends, Billing must record what happened to the hold or mark the charge or release for another try.**
 
-If cancelling a ride stops once the payment service has failed to answer every try — instead of leaving the release to a later try — `seefore check` walks every branch and flags the exact failing path:
+Suppose the Payment service never answers a request to release the hold. If cancellation ends without marking the release for another try, `seefore check` flags that path.
 
 <p align="center">
-  <img alt="The scenario Cancel a ride followed step by step: each step is lit on the diagram, the payment service answers none of the tries to release the hold, and the journey ends with the hold still on the card, which breaks a rule." src="docs/cancel-a-ride.webp" width="880">
+  <img alt="Cancel a ride, step by step. The Payment service never confirms the release. Billing still shows the fare as held after cancellation, which breaks the rule." src="docs/cancel-a-ride.webp" width="880">
 </p>
 
 ```text
@@ -60,7 +60,7 @@ The team rule (`rules/rule-no-hold-left.yaml`):
 ```yaml
 kind: end
 name: No journey ends with the card still held, unless the ride is matched or started, or a later try is to charge or release it.
-description: A hold that nobody charges or releases keeps the rider's money back for days. A hold left to a later try is charged or released then, and one that has expired keeps nothing back.
+description: A hold that nobody charges or releases keeps the rider's money back for days. When a charge or release gets no answer, Billing marks it for another try. An expired hold keeps nothing back.
 must:
   - data-hold:
       status:

@@ -1,5 +1,5 @@
 name: Leave the release of the hold to a later try
-description: The Payment service did not answer any try to release the hold. A later try releases it, within the seven days the bank keeps it; saving how the hold ended tells that try where to look.
+description: The Payment service did not answer. Billing marks the release for another try within the seven days the bank keeps the hold.
 at: app-billing
 outcomes:
   ok:

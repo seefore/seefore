@@ -1,5 +1,5 @@
 name: Ask for a ride
-description: The fare is held on the card, the ride is saved, and the ride is offered to free drivers near until one takes it. Every way out with no driver releases the hold, finds it expired, or leaves the release to a later try.
+description: Once the fare is held on the card, the ride is saved and offered to nearby drivers. If no driver takes it, the ride is cancelled and Billing tries to release the hold. In either case the Notifier asks the Push service to send the result to the rider.
 feature: feature-take-a-ride
 trigger:
   name: A rider asks for a ride
@@ -91,7 +91,7 @@ steps:
       exhausted: untold
 ends:
   matched:
-    name: A driver has taken the ride, the fare is held, and the rider is told.
+    name: A driver has taken the ride and the fare is held. The Push service accepted the message for the rider.
     require:
       data-ride:
         status: matched
@@ -102,7 +102,7 @@ ends:
       data-event:
         status: sent
   no-driver:
-    name: No driver took the ride. It is cancelled, the hold is released, has expired or is left to a later try, and the rider is told.
+    name: No driver took the ride, so it was cancelled. Billing released the hold, found it expired or marked it for another try. The Push service accepted the message for the rider.
     require:
       data-ride:
         status: cancelled
@@ -123,7 +123,7 @@ ends:
     name: A service the ride needs does not answer, so no ride is saved.
     unchanged: data-ride
   untold:
-    name: The message to the rider cannot be delivered, so the rider is not told how the ask ended.
+    name: The Push service did not confirm the message for the rider.
     require:
       data-event:
         status: queued

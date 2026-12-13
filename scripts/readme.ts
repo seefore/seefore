@@ -95,7 +95,7 @@ try {
           await shot();
         }
         const end = await read();
-        if (!/hold stays on the card/.test(end.title)) throw new Error(`The journey did not end where the rule breaks: it stands at "${end.title}".`);
+        if (!/Billing still shows the fare as held/.test(end.title)) throw new Error(`The journey did not end where the rule breaks: it stands at "${end.title}".`);
       },
       { width: 1100, height: 650 },
     ),
