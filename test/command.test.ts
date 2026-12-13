@@ -474,8 +474,12 @@ test('a timeout in an open change counts only once applied, then counts by journ
   expect(open.result.review).toBe(0);
   expect(open.result.problems).toContainEqual(expect.objectContaining({ file: 'changes/change-timeout.yaml', rule: 'scenario-incomplete', severity: 'info', message: expect.stringMatching(/^With this change/) }));
   expect(open.lines.join('\n')).not.toContain('--allow-review');
-  expect((await runIn(folder, ['apply', 'change-timeout', '--dry-run'])).code).toBe(0);
-  expect((await runIn(folder, ['apply', 'change-timeout'])).code).toBe(0);
+  for (const options of [['--dry-run'], []]) {
+    const result = await runIn(folder, ['apply', 'change-timeout', ...options]);
+    expect(result.code).toBe(0);
+    expect(result.out.join('\n')).not.toContain('No problem.');
+    expect(result.out).toContainEqual(expect.stringContaining('0 errors, 0 warnings.'));
+  }
 
   const applied = await checkExits(folder, 1, 0);
   const reason = 'scenario-roll-back/flow-release.timeout';

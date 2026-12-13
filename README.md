@@ -157,7 +157,7 @@ Run `seefore --help` for all commands (`init`, `check`, `list`, `guide`, `apply`
 
 ## Checking a model in CI
 
-`seefore check` now exits with 1 on errors or when any journey in the base model ends at `review`. A payment refusal with a declared ending can pass. A timeout with no route fails because the next step is unknown. A gap introduced only by an open change counts once you apply it.
+`seefore check` exits with 1 on errors or when any journey in the base model ends at `review`. A payment refusal with a declared ending can pass. A timeout with no route fails because the next step is unknown. A gap introduced only by an open change counts once you apply it.
 
 To fail on warnings too and save the report even when the check fails, run
 
@@ -165,7 +165,7 @@ To fail on warnings too and save the report even when the check fails, run
 seefore check --fail-on=warning --json > seefore-report.json
 ```
 
-For drafts, `seefore check --allow-review` keeps the previous exit behaviour. It reports the same unfinished journeys and still fails on errors and any warnings selected by `--fail-on=warning`.
+While drafting, use `seefore check --allow-review` to allow unfinished journeys. The report stays the same. Errors and warnings selected by `--fail-on=warning` still fail the check.
 
 ## Good to know
 

@@ -657,7 +657,7 @@ function problemLines(problem: Problem): string[] {
  * The line the check ends its problems with: how many records were read, and how many errors and
  * warnings.
  */
-function summaryLine(model: ModelRead, review = 0): string {
+function summaryLine(model: ModelRead, review = atReview(model)): string {
   const { errors, warnings, infos } = counts(model);
   const many = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
   const said = errors + warnings === 0 && review === 0 ? 'No problem.' : `${many(errors, 'error')}, ${many(warnings, 'warning')}.`;
