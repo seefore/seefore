@@ -44,9 +44,12 @@ test('what the readme says the check says is what it says, when that one line of
   expect(errors.length).toBe(1);
   const [said] = errors;
   expect(blocks.find((block) => block.kind === 'text' && block.text.includes('error:'))?.text).toBe(`${said?.file}:${said?.line}:${said?.column}: error: ${said?.message}\n  Mend: ${said?.fix}\n`);
-  // The one warning, which the readme names: the step that leaves the release to a later try is entered by no journey now.
-  expect(problems.filter((problem) => problem.severity === 'warning').map((problem) => `${problem.rule} ${problem.message}`)).toEqual(['step-never-entered The step `flow-release-later` is skipped in every journey that reaches it, or none reaches it.']);
+  expect(problems.filter((problem) => problem.severity === 'warning').map((problem) => `${problem.rule} ${problem.message}`)).toEqual([
+    'change-ending Removed ending `scenario-cancel-a-ride#hold-left`.',
+    'step-never-entered The step `flow-release-later` is skipped in every journey that reaches it, or none reaches it.',
+  ]);
   expect(README).toContain('The check also warns that the step after it, `flow-release-later`, is now entered by no journey.');
+  expect(README).toContain('the check flags the removal of `hold-left` in that proposal.');
   // And the example as it is has no such fault: the readme's first command says so.
   expect(readModel(await readTexts(EXAMPLE)).problems.filter((problem) => problem.severity !== 'info')).toEqual([]);
 });
