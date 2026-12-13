@@ -285,3 +285,11 @@ test('a review is read and written as `reviews/review-<name>.yaml`, never by the
   // In v1 a scenario has the steps, and a flow has results.
   expect(await skill('review')).toContain('| `seefore:failure` | The steps of each scenario the change moves, and each result of their flows');
 });
+
+test('model and context agree on where a group belongs and how to use it', async () => {
+  const skill = async (name: string) => (await readFile(root(`plugin/skills/${name}/SKILL.md`), 'utf8')).replace(/\s+/g, ' ');
+  expect(await skill('model')).toContain('Write each `groups/` record after its system or app and before its members.');
+  const context = await skill('context');
+  expect(context).toContain('`about`, `within`, `through`, `at` or `outside`');
+  expect(context).toContain('Keep an approved list of IDs explicit if a new member needs approval.');
+});

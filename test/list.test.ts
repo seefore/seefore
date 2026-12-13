@@ -120,7 +120,7 @@ test('some folders alone; a folder that is not there is an error that names the 
     'connections/connection-customer-api  Places an order  person-customer -> app-api via system-bank',
   ]);
   expect(error({ folders: ['apps', 'app'] })).toBe(
-    '`app` is not a folder of the model. The nearest is `apps`. The folders are `features`, `systems`, `people`, `apps`, `components`, `stores`, `resources`, `connections`, `technologies`, `data`, `flows`, `scenarios`, `rules`, `context` and `repositories`, and `changes` lists the changes.',
+    '`app` is not a folder of the model. The nearest is `apps`. The folders are `features`, `systems`, `people`, `groups`, `apps`, `components`, `stores`, `resources`, `connections`, `technologies`, `data`, `flows`, `scenarios`, `rules`, `context` and `repositories`, and `changes` lists the changes.',
   );
   // A review is no record of the model; the folder `changes` alone is the list of the changes.
   expect(error({ folders: ['reviews'] })).toMatch(/^`reviews` holds no records of the model\./);

@@ -21,6 +21,7 @@ One file a kind, each with its shape, its rules and its golden cases.
 | :--- | :--- | :--- |
 | [System](types/system.md) | `systems/` | Software seen as one whole, ours or outside (C4 Software System). |
 | [Person](types/person.md) | `people/` | A role of person who uses or runs the software (C4 Person). |
+| [Group](types/group.md) | `groups/` | A named boundary in a system or app, shared by diagrams, rules and context. |
 | [App](types/app.md) | `apps/` | A unit that runs, deployed or scaled apart from the rest (C4 Container). |
 | [Component](types/component.md) | `components/` | A module or responsibility inside one or more apps (C4 Component). |
 | [Store](types/store.md) | `stores/` | Data or messages kept, in a system or private to one app (C4 Container). |

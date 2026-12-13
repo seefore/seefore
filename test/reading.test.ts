@@ -42,9 +42,10 @@ import {
   whyWords,
 } from '../src/model/reading.ts';
 import type { Panel, Place, Scene, Words } from '../src/model/reading.ts';
-import { litBy, scenarioView, stepLight, thingsOf, withRows } from '../src/model/view.ts';
+import { viewOf, litBy, scenarioView, stepLight, thingsOf, withRows } from '../src/model/view.ts';
 import { DIRTY, changed, enteringModel, goldenModel, read, recipe, steps } from './golden.ts';
 import type { Files } from './golden.ts';
+import { SIGNING } from './groups.ts';
 
 /** A model read, its catalogue and the course of one of its scenarios. */
 function open(files: Files, scenario: string): { model: ModelRead; catalogue: Catalogue; c: Course } {
@@ -545,4 +546,25 @@ test('at a step inside a scenario entered, the bar shows a problem a walk found 
 
 test('a step that enters a scenario acts at no part of its own: its part is the empty text', () => {
   expect(open(enteringModel(), 'scenario-refund').c.steps.map(partOf)).toEqual(['app-shop', '', 'app-shop', 'app-shop']);
+});
+
+test('a badge opens the group, with context, visible direct members and the total, while Runs in resolves hosts', () => {
+  const { records } = read({
+    ...SIGNING,
+    'context-reason': { must: 'Keep one owner.', why: 'The service contract requires it.', about: 'group-person-crypto' },
+  });
+  const catalogue = catalogueOf(records);
+  const things = thingsOf(records);
+  const view = viewOf(records, 'components', 'app-person');
+  const scene = { catalogue, things, view, kindWords: (r: ModelRecord) => r.kind };
+  expect(thingPanel(scene, 'group-person-crypto')).toMatchObject({
+    open: 'group-person-crypto',
+    description: 'Handles personal signatures.',
+    group: { total: 2, visible: 2, context: [{ id: 'context-reason', strength: 'Must', text: 'Keep one owner.', why: 'The service contract requires it.' }] },
+  });
+  const runs = thingPanel(scene, 'component-kms').facts.find((line) => line.label === 'Runs in');
+  expect(textOf(runs!.value)).toBe('Person here; also in Corporate');
+  const single = viewOf(records.filter((r) => r.id !== 'component-person-signer'), 'components', 'app-person');
+  expect(opens({ catalogue, view: single, data: false }, 'group-person-crypto')).toBe('group-person-crypto');
+  expect(thingPanel({ ...scene, view: single }, 'group-person-crypto').group).toMatchObject({ visible: 1, total: 2, members: [{ id: 'component-kms', name: 'Keys' }] });
 });

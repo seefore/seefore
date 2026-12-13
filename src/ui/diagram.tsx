@@ -58,12 +58,12 @@ const BoxCard = memo(function BoxCard({ data: { box, rows } }: NodeProps<BoxNode
   const inside = box.opens !== undefined ? INSIDE[box.opens] : undefined;
   const drawn = useRef(0);
   drawn.current += 1;
-  return <ThingBox id={box.id} kind={box.kind} name={box.name} words={kindWords(box)} inside={inside} rows={rows} drawn={drawn.current} ends={<Ends />} />;
+  return <ThingBox id={box.id} kind={box.kind} name={box.name} badge={box.badge} words={kindWords(box)} inside={inside} rows={rows} drawn={drawn.current} ends={<Ends />} />;
 });
 
 /** An opened system or app, that holds its boxes. */
 const FrameCard = memo(function FrameCard({ data: { box } }: NodeProps<BoxNode>) {
-  return <FrameBox id={box.id} kind={box.kind} name={box.name} words={kindWords(box)} ends={<Ends />} />;
+  return <FrameBox id={box.id} kind={box.kind} name={box.name} badge={box.badge} words={kindWords(box)} ends={<Ends />} />;
 });
 
 /** A zone at the Systems depth, behind its boxes. */
@@ -134,9 +134,9 @@ const REST = 100;
 const SMALL = 0.6;
 /**
  * The lift of a bright line over the faded ones. React Flow lifts a line by the depth of the boxes
- * it joins, which are at most two frames deep, so a bright line lies over every faded one.
+ * it joins, which are at most four frames deep, so a bright line lies over every faded one.
  */
-const LIFT = 3;
+const LIFT = 5;
 /** The label stands this far right of and below the mouse, and this far inside the field's edge. */
 const LABEL = { offset: 14, edge: 8 };
 /** How far from a line the mouse still means it, on each side, in the diagram's own pixels. */
@@ -353,7 +353,8 @@ export function Diagram({
       const held = said === '' ? data : rowLook(`${node.id} ${said}`, () => ({ ...data, rows: shown }));
       // What is in focus is the box's class. The pick is a box, or a record with all its boxes.
       const chosen = picked !== undefined && (node.id === picked || data.box.record === picked);
-      const className = [chosen ? 'picked' : '', bright && !bright.has(node.id) ? 'faded' : ''].filter((each) => each !== '').join(' ');
+      const badge = picked !== undefined && data.box.badge?.id === picked;
+      const className = [chosen ? 'picked' : '', badge ? 'picked-group' : '', bright && !bright.has(node.id) ? 'faded' : ''].filter((each) => each !== '').join(' ');
       return className === '' && held === data ? node : nodeLook(`${node.id} ${className} ${said}`, (): BoxNode => ({ ...(node as BoxNode), ...(className !== '' ? { className } : {}), data: held }));
     });
   }, [placed, nodeLook, rowLook, rows, lit, picked]);
@@ -404,6 +405,8 @@ export function Diagram({
     if (!(target instanceof Element) || target.closest('.react-flow') === null || target.closest('.react-flow__panel') !== null) return undefined;
     const node = target.closest('.react-flow__node');
     const id = node?.getAttribute('data-id') ?? undefined;
+    const group = target.closest('[data-group]')?.getAttribute('data-group');
+    if (group) return { kind: 'frame', id: group };
     const row = target.closest('[data-item]')?.getAttribute('data-item');
     if (row !== null && row !== undefined && id !== undefined) return { kind: 'row', id: row, box: id };
     if (id !== undefined && node?.classList.contains('react-flow__node-box')) return { kind: 'box', id };
@@ -477,7 +480,7 @@ export function Diagram({
   const kept = useMemo(() => {
     const frames = new Set(view.boxes.filter((box) => box.frame).map((box) => box.id));
     const boxes = (own?.boxes ?? []).filter((id) => !frames.has(id));
-    return boxes.length > 0 ? boxes : view.boxes.filter((box) => picked !== undefined && (box.id === picked || box.record === picked)).map((box) => box.id);
+    return boxes.length > 0 ? boxes : view.boxes.filter((box) => picked !== undefined && (box.id === picked || box.record === picked || box.badge?.id === picked)).map((box) => box.id);
   }, [view, own, picked]);
   const keptKey = kept.join(' ');
   useEffect(() => {

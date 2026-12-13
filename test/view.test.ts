@@ -4,6 +4,8 @@ import type { ModelRecord } from '../src/model/answer.ts';
 import type { SourceFile } from '../src/model/read.ts';
 import { depthOf, diagramAt, focusesOf, focusFor, litBy, litByItem, viewOf, withRows } from '../src/model/view.ts';
 import type { Depth, View } from '../src/model/view.ts';
+import { SIGNING } from './groups.ts';
+import { read } from './golden.ts';
 
 /** A shop and a partner: one system with parts, one with none, and an app with parts of its own. */
 const SHOP: SourceFile[] = [
@@ -390,4 +392,50 @@ test("a row of a store's box lights the store and the lines that carry its Data 
   ];
   const lit = litByItem(view('containers', ...files), records(...files), 'store-orders', 'resource-orders', 'data-order');
   expect(lit).toEqual({ boxes: ['system-shop', 'app-api', 'store-orders'], arrows: ['app-api->store-orders'] });
+});
+
+test('depth and focus skip boundaries, and a collapsed boundary leaves a badge inside the open owner', () => {
+  const model = read({
+    ...SIGNING,
+    'group-empty': { name: 'Empty', in: 'system-signing' },
+    'group-private': { name: 'Private', in: 'app-person' },
+    'store-db': { name: 'DB', in: 'group-private', kind: 'database' },
+    'store-stream': { name: 'Broker', in: 'group-signing', kind: 'broker' },
+    'app-third': { name: 'Third', kind: 'service', in: 'group-signing' },
+    'connection-a': { from: 'app-person', to: 'app-third' },
+    'connection-b': { from: 'app-person', to: 'app-corporate' },
+  }).records;
+  expect(boxesIn(viewOf(model, 'systems'))).toEqual(['system-signing']);
+  const containers = boxesIn(viewOf(model, 'containers'));
+  expect(containers).toContain('store-stream in group-signing');
+  expect(containers).toContain('app-person in group-signing');
+  expect(containers.join()).not.toMatch(/private|store-db|crypto|empty/);
+  const all = viewOf(model, 'components');
+  expect(all.boxes.find((b) => b.id === 'store-db')).toMatchObject({ in: 'app-person', badge: { id: 'group-private', name: 'Private' } });
+  expect(all.boxes.filter((b) => b.record === 'component-kms').map((b) => [b.id, b.in])).toEqual([
+    ['component-kms@app-person', 'group-person-crypto'], ['component-kms@app-corporate', 'group-corporate-crypto'],
+  ]);
+  expect(focusesOf(model, 'components').map((f) => f.id)).toEqual(['system-signing', 'app-corporate', 'app-person']);
+  expect(focusFor(model, 'containers', 'app-person')).toBe('system-signing');
+  const focus = viewOf(model, 'components', 'app-person');
+  expect(focus.boxes.filter((b) => b.in === undefined).map((b) => b.id).sort()).toEqual(['app-corporate', 'app-person', 'app-third']);
+  expect(focus.boxes.some((b) => b.badge?.id === 'group-signing' || b.id === 'group-signing')).toBe(false);
+  expect(focus.arrows).toHaveLength(2);
+  expect(focus.boxes.find((b) => b.record === 'component-kms')?.id).toBe('component-kms@app-person');
+});
+
+test('one visible member keeps its app and its arrow even when both group levels are badges', () => {
+  const m = read({
+    'system-signing': SIGNING['system-signing'],
+    'group-signing': SIGNING['group-signing'],
+    'app-person': SIGNING['app-person'],
+    'group-person-crypto': SIGNING['group-person-crypto'],
+    'component-auth': SIGNING['component-auth'],
+    'component-kms': { name: 'Keys', in: 'group-person-crypto' },
+    'connection-ask': { from: 'component-auth', to: 'component-kms' },
+  }).records;
+  const result = viewOf(m, 'components');
+  expect(result.boxes.find((b) => b.id === 'app-person')).toMatchObject({ frame: true, in: 'system-signing', badge: { id: 'group-signing' } });
+  expect(result.boxes.find((b) => b.id === 'component-kms')).toMatchObject({ frame: false, in: 'app-person', badge: { id: 'group-person-crypto' } });
+  expect(arrowsIn(result)).toEqual(['component-auth > component-kms: connection-ask']);
 });

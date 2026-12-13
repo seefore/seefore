@@ -1,4 +1,4 @@
-import { actsOf, arrival, factOf, goesOn, isMap, list, outcomesOf, outsider, pairs, prefix, strings, whereFits } from './judge.ts';
+import { actsIn, actsOf, arrival, factOf, goesOn, isMap, list, outcomesOf, outsider, pairs, prefix, strings, whereFits } from './judge.ts';
 import type { Act, Records } from './judge.ts';
 import type { Asked, Facts, Places, StartCase } from './answer.ts';
 import { STORE_VERBS } from './records.ts';
@@ -159,7 +159,7 @@ export type Leave = { block: number; ending: string; why: string };
 export type Onward = ({ step: number; again: boolean } | { ending: string; why: string; cause?: { step: number; said: string } }) & { left?: Leave[] };
 
 /** The app a part acts in: an app is its own, a component its first app. */
-const appOf = (records: Records, id: unknown): string => (prefix(String(id)) === 'component' ? (strings(records.get(String(id))?.['in'])[0] ?? String(id)) : String(id));
+const appOf = (records: Records, id: unknown): string => (prefix(String(id)) === 'component' ? (actsIn(records, id)[0] ?? String(id)) : String(id));
 /** The store of a resource; a store is its own. */
 export const storeOf = (records: Records, id: string): string => (prefix(id) === 'resource' ? String(records.get(id)?.['in']) : id);
 /** The same shelf: the very place, or a store and a resource in it. */

@@ -230,7 +230,7 @@
               }
             }
           ],
-          "description": "The places, of one kind: apps, systems, components, stores, resources or connections."
+          "description": "Choose one kind of place. Groups are parts like apps, systems and components. For writes, name stores or resources. For transit, name connections."
         },
         "outside": {
           "anyOf": [
@@ -435,7 +435,7 @@
               }
             }
           ],
-          "description": "Only changes that happen here: people, apps, systems, components, stores, resources or connections. In a store a fact changes only by a write that ends `ok`."
+          "description": "Only changes here, at people, apps, systems, components, groups, stores, resources or connections. In a store a fact changes only by a write that ends `ok`."
         },
         "outside": {
           "anyOf": [
@@ -856,7 +856,7 @@
         },
         "within": {
           "type": "string",
-          "description": "This thing, and everything in it at any depth."
+          "description": "This thing and its contents, or the members of a group at any depth. Use `within` for a group."
         },
         "not": {
           "$ref": "#/definitions/__schema0"
@@ -1045,7 +1045,7 @@
         },
         "within": {
           "type": "string",
-          "description": "This thing, and everything in it at any depth."
+          "description": "This thing and its contents, or the members of a group at any depth. Use `within` for a group."
         },
         "not": {
           "$ref": "#/definitions/__schema6"
@@ -1056,7 +1056,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "A pick: an id, a list of ids, or a selector of `id`, `kind`, `within`, `not` and `external` alone. It includes each selected thing and everything inside it, except what `not` excludes."
+      "description": "A pick: an id, a list of ids, or a selector of `id`, `kind`, `within`, `not` and `external` alone. It includes each selected thing and everything inside it, except what `not` excludes. A group ID alone or in a list picks its members. In a selector use `within` for a group."
     },
     "__schema6": {
       "description": "Excludes what the nested selector matches. `not: {id: system-shop}` excludes only the system. `not: {within: system-shop}` excludes the system and everything inside it.",

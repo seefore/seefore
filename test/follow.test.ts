@@ -9,6 +9,7 @@ import type { Course } from '../src/model/course.ts';
 import { courseIn, factsOf, follow, itemsOf, looksOf, menuOrder } from '../src/model/follow.ts';
 import { CANCEL, RECIPES, changed, displayPayment, enteringModel, goldenModel, read, recipe, st, steps, unroute } from './golden.ts';
 import type { Files, Model } from './golden.ts';
+import { payment } from './groups.ts';
 
 const course = (files: Files, id = 'scenario-pay'): Course => courseIn(read(files), id);
 
@@ -421,4 +422,18 @@ test('the order of the journeys for a menu: those whose every outcome goes on fi
   const journey = (...taken: (string | undefined)[]): Journey => ({ case: 0, start: { facts: {}, where: {} }, moves: taken.map((outcome, step) => ({ step, ...(outcome !== undefined ? { outcome } : {}), facts: {}, where: {}, broken: [] })), ending: 'review', why: '', broken: [] });
   expect(menuOrder([journey('ok', 'ok', 'expired'), journey('ok', 'ok'), journey('ok', 'ok-corporate', 'ok'), journey('expired'), journey('ok', undefined, 'ok', 'ok'), journey(undefined), journey('ok-corporate', 'declined')])).toEqual([2, 4, 1, 5, 3, 6, 0]);
   expect(menuOrder(read(goldenModel()).walks?.['scenario-pay']?.journeys ?? [])).toEqual([0, 1, 2, 3, 4]);
+});
+
+test('regrouping preserves every choice, fact, action, location and ending in replay', () => {
+  const a = read(payment(false));
+  const b = read(payment(true));
+  expect(b.problems.filter((p) => p.severity === 'error')).toEqual([]);
+  expect(b.walks).toEqual(a.walks);
+  expect(b.rulings).toEqual(a.rulings);
+  const journeys = a.walks!['scenario-pay']!.journeys;
+  expect(journeys.length).toBeGreaterThan(1);
+  for (const journey of journeys) {
+    const replay = (model: typeof a) => follow(courseIn(model, 'scenario-pay'), journey.case, outcomes(journey));
+    expect(replay(b)).toEqual(replay(a));
+  }
 });

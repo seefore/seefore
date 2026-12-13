@@ -9,7 +9,7 @@ A logical responsibility or module running inside one or more Apps (C4 Component
 
 ```yaml
 name: string          # required: single line, 1..100 chars
-in: id | list         # required: existing app-* id, or unique list of app-* ids
+in: id | list         # required: app-* or group-* under an app, once per host app
 technology: id | list # optional: existing tech-* record(s)
 description: string   # optional: 1..2000 chars
 ```
@@ -19,7 +19,7 @@ description: string   # optional: 1..2000 chars
 | :--- | :--- | :--- | :--- |
 | `component-id` | error | **WHERE** a file is in `components/`, its `id` **MUST** match `^component-[a-z0-9]+(?:-[a-z0-9]+)*$` (≤ 80 chars). | Rename to `component-<name>.yaml`. |
 | `component-name` | error | **IF** `name` is missing on a Component, **REJECT**. | Add `name: <string>`. |
-| `component-in` | error | **IF** `in` is missing or contains an unknown or non-`app-*` id, **REJECT**. | Reference one or more existing `app-*` ids. |
+| `component-in` | error | **IF** `in` is missing or names anything other than an existing app or a group under one, or distinct placements resolve to the same app, **REJECT**. | Name each host app once, directly or through one of its groups. |
 
 ## Golden Cases
 | Input | Expected |
@@ -28,4 +28,7 @@ description: string   # optional: 1..2000 chars
 | `components/component-pay.yaml` (`name: Payments`, `in: [app-router, app-scheduler-consumer]`) | `PASS` |
 | `components/auth.yaml` (`name: Auth`, `in: app-api`) | `ERROR: component-id` |
 | `components/component-auth.yaml` (`name: Auth`, `in: system-shop`) | `ERROR: component-in` |
+| `in: [group-person-crypto, app-corporate]` with Crypto under Person | `PASS` |
+| `in: [app-person, group-person-crypto]` or two groups under Person | `ERROR: component-in` |
+| `in: [group-person-crypto, group-person-crypto]` | `ERROR: list-unique` |
 | `components/component-auth.yaml` (`name: Auth`, `in: []`) | `ERROR: list-unique` |

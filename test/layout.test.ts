@@ -7,6 +7,8 @@ import { viewOf, withRows } from '../src/model/view.ts';
 import type { Depth } from '../src/model/view.ts';
 import { heightFor, keeper, layOut, nearestRoute, ROWS } from '../src/ui/layout.ts';
 import type { Engine, Layout } from '../src/ui/layout.ts';
+import { SIGNING } from './groups.ts';
+import { read } from './golden.ts';
 
 // The layout of the page, run with ELK in Node on small models written inline. The bundled ELK
 // is a CommonJS module that is its own default.
@@ -244,4 +246,19 @@ test("a store's box is as tall as its rows need, and two views that differ in th
   await kept.lay(three, 'containers', engine);
   expect(kept.get(plain, 'containers')).toBeUndefined();
   expect(kept.get(withRows(plain, [{ store: 'store-ledger' }, { store: 'store-ledger' }, { store: 'store-ledger' }]), 'containers')).toBeDefined();
+});
+
+test('nested groups lay out four frames deep and keep a bypass at its actual endpoints', async () => {
+  const m = read({ ...SIGNING, 'connection-bypass': { from: 'component-auth', to: 'component-corpo-signer' } });
+  const scene = viewOf(m.records, 'components');
+  const layout = await layOut(scene, 'components', elk);
+  const chain = ['system-signing', 'group-signing', 'app-corporate', 'group-corporate-crypto', 'component-corpo-signer'];
+  for (let i = 1; i < chain.length; i++) {
+    const outer = placeOf(layout, chain[i - 1])!;
+    const child = placeOf(layout, chain[i])!;
+    expect(child.box.in).toBe(outer.box.id);
+    expect(child.x + child.width).toBeLessThanOrEqual(outer.width);
+    expect(child.y + child.height).toBeLessThanOrEqual(outer.height);
+  }
+  expect(scene.arrows[0]).toMatchObject({ from: 'component-auth', to: 'component-corpo-signer', connections: ['connection-bypass'] });
 });

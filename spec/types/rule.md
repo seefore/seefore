@@ -1,7 +1,7 @@
 # Rule
 > Status: `trial` | Folder: `rules/` | Out of scope: counting, time, telling two items of one Data apart, two journeys at once
 
-One sentence a team holds the model to, with what the checker needs to judge it. The keys of its kind name parts and Data only, never a flow or a scenario; only `debt` names what breaks it. Each kind has a file of its own, `types/rule-<kind>.md`.
+One sentence a team holds the model to, with what the checker needs to judge it. Rules can name groups alongside parts and Data. Only `debt` names what breaks a rule. Each kind has a file of its own, `types/rule-<kind>.md`.
 
 | `kind` | It watches | Judged on | `debt` names |
 | :--- | :--- | :--- | :--- |

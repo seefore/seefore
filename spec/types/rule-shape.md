@@ -3,7 +3,7 @@
 
 A rule about records and single connections: nothing a selector chooses may be there, or each record it chooses also matches a second selector. It looks at people, systems, apps, components, stores, resources and connections, and at no other record.
 
-- **A selector chooses the same records wherever it stands,** under `never`, `each` or `must`.
+- **A selector chooses the same records wherever it stands.** `within: group-kernel` follows membership. `kind: groups` and `id: group-kernel` are invalid, even inside `not`.
 - **`any` and `none` ask whether the record has the key.** `data: none` chooses a connection that lists no `data`, and such a connection accepts any Data.
 - **`connection` asks for the end its selector leaves open.** `{connection: {from: …}}` chooses what such a connection ends at, `{connection: {to: …}}` what it starts at, and a selector with both or neither either end.
 - **`data: <id>` asks what a connection can carry.** One that lists no `data` can carry it, so it matches. To ask for a listing, add `not: {data: none}`.
@@ -20,7 +20,7 @@ must: selector      # … also matches this one
 # each of the two words stands alone, never in a list
 id: id | list           # this record, or one of these
 kind: enum | list       # a folder (apps, stores, people) or a record's own kind (service, table, desktop)
-within: id              # this thing, and everything in it at any depth
+within: id              # this thing and its descendants, or all descendants of a group
 not: selector           # what the selector given here does not choose
 external: true | false  # an outside system, or a thing in one
 technology: id | list   # with one of these; or `any`, `none`
@@ -35,7 +35,7 @@ connection: selector    # a thing at the open end of a connection it chooses; or
 ## Rules (EARS)
 | ID | Sev | Rule | Fix |
 | :--- | :--- | :--- | :--- |
-| `rule-shape` | error | **IF** a rule of shape holds neither `never` nor `each` with `must`, or holds `never` beside them, or a selector holds a key that is not listed above, or a value of another form than its line gives (`not`, `from` and `to` hold a selector alone; `any` and `none` stand in no list), or a `kind` or an `access` that no record can have, or a `data` that names a record that is no Data, or a `technology` one that is no technology, or an `id` that names a record it does not look at, or a `within` that names such a record or a connection, **REJECT**. | Write one form, with known keys and values, naming what it looks at. |
+| `rule-shape` | error | **IF** a rule of shape holds neither `never` nor `each` with `must`, or holds `never` beside them, or a selector holds a key that is not listed above, or a value of another form than its line gives (`not`, `from` and `to` hold a selector alone; `any` and `none` stand in no list), or a `kind` or an `access` that no record can have, or a `data` that names a record that is no Data, or a `technology` one that is no technology, or an `id` that names a record it does not look at, or a `within` that names neither a thing nor a group, **REJECT**. | Write one form, with known keys and values, naming what it looks at. |
 | `rules/<id>` | error | **WHERE** the rule holds `never`, **IF** it chooses a record; **WHERE** it holds `each`, **IF** a record it chooses does not match `must`, **REJECT**, naming each such record, and the lines of `must` it does not match. | Mend the record, or list it in `debt`. |
 | `rule-looks-at-nothing` | warn | **WHERE** the rule holds `never`, **IF** a `from`, `to`, `via` or `connection` in it, outside a `not`, chooses no record, **WARN**; its state is `nothing`. | Mend the selector, or drop the rule: as written it cannot break. |
 
@@ -46,6 +46,8 @@ Given the model of the Golden Cases of `02-run.md`.
 
 | Input | Expected |
 | :--- | :--- |
+| `each: {kind: components, within: group-entries}` requires an authentication connection. Add a component without one, then connect it. | `broken` at that component, then `holds`. A grouped store has no such duty. |
+| `{id: group-kernel}` or `{kind: groups}` in a selector | `not-judged`, `ERROR: rule-shape` |
 | `each: {to: {id: resource-vouchers}, access: [write, read-write]}`, `must: {from: {id: app-engine}}` | `holds` (looked at 1) |
 | The same, with a connection from the gateway that writes the voucher table | `broken`: that connection, which does not match `from` of `must` |
 | `never: {from: {kind: people}, to: {within: store-db}}`; then with a connection from the shopper to the voucher table | `holds`; `broken`: that connection |

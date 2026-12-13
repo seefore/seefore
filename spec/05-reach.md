@@ -8,11 +8,12 @@ An error in one record stops only what needs that record. Every scenario that ne
 - **Nothing needs a feature, a technology or a repository:** no walk and no judging reads them, so an error in one stops nothing. An id that such a file holds beside a record of another folder is held twice all the same, and that record has an error.
 - **A rule needs** what the keys of its kind name. `debt` is held against ids alone, and needs nothing.
 - **Nothing is read past a record that has an error,** and no walk goes through one: the check does not guess what a broken file meant.
-- **A rule of shape or of ways looks at the whole picture,** every part and every connection. Left out, one of them can hide a break, or make one. So the rule waits for each part and each connection that has an error, and for a file that lies where no record does (`unknown-folder`), which may be one.
-- **A rule of place with `never`, and one of state with `never` and no `after`, reads every flow** and every connection, and the steps of every scenario, which say where a flow at a shared component runs. That reading waits for each part, connection, flow and scenario that has an error.
+- **A rule of shape or of ways looks at the whole picture,** every part, group and connection. Left out, one of them can hide a break, or make one. So the rule waits for each part, group and connection that has an error, and for a file that lies where no record does (`unknown-folder`), which may be one.
+- **A rule of place with `never`, and one of state with `never` and no `after`, reads every flow** and every connection, and the steps of every scenario, which say where a flow at a shared component runs. That reading waits for each part, group, connection, flow and scenario that has an error.
 - **A scenario is walked whole** when it was walked and no error of the walk cut it short (`rule-not-judged`, `types/rule.md`).
 - **A rule that needs a journey** and found no break says neither `holds` nor `nothing` while a scenario was not walked whole: it is `not-judged`, with the scenarios it waits for and how many were walked whole.
 - **A break that a journey shows is told all the same,** whatever was kept back: every record it rests on is sound.
+- **Check a group before its members.** A faulty or duplicate group leaves placements through it unresolved. Suppress errors that depend on the missing level or host, including `flow-verb`, `trigger-form` and `step-host`. Keep independent errors. A scenario that needs the group waits for the group itself.
 
 ## Shape
 What `seefore check --json` holds of it, and the page reads.
@@ -58,6 +59,7 @@ Given the model of `02-run.md`, `rule-burn` of `types/rule.md`, and beside `scen
 | The same, and a rule of end that `scenario-check` breaks | `broken`: `scenario-check at fine` (a break that a journey shows is told all the same) |
 | The same rule with `debt: scenario-pay` | `broken`, and no `rule-debt-paid` |
 | The same fault, and a rule of shape; a rule of ways | `not-judged`, each: it waits for `system-payment` |
+| A component of the payment scenario in a group with a missing owner, files read in either order | `ERROR: group-in` alone. The payment scenario and picture rules wait for the group. Independent scenarios still run. |
 | A fault in a spare Data, in `flow-pay`, or in `scenario-pay` itself; the same two rules | `holds`, each: they look at no Data, no flow and no scenario |
 | `flow-pay` `at` a store, and a rule of place with `never`; then a fault in a spare Data in its place | `not-judged`: it waits for `flow-pay`; `holds` |
 | A fault in `data-payment`, and a rule of state that names it | `not-judged`: "it needs `data-payment`, which has an error"; no walk notes it |

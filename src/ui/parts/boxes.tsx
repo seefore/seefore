@@ -45,6 +45,11 @@ function Rows({ rows }: { rows: readonly Row[] }) {
   );
 }
 
+type Badge = { id: string; name: string };
+function GroupBadge({ badge }: { badge: Badge }) {
+  return <button type="button" className="diagram-group" data-group={badge.id} title={badge.name} aria-label={`Group: ${badge.name}`}>{badge.name}</button>;
+}
+
 /**
  * The box of a thing: its icon and its name; its kind is in its label, in `words`, for a reader of
  * the screen. A closed box that a deeper view opens has a small stack at its lower right, which
@@ -58,6 +63,7 @@ export function ThingBox({
   name,
   words,
   inside,
+  badge,
   rows,
   drawn,
   ends,
@@ -67,6 +73,7 @@ export function ThingBox({
   name: string;
   words: string;
   inside?: string | undefined;
+  badge?: Badge | undefined;
   rows?: readonly Row[] | undefined;
   drawn?: number;
   ends?: ReactNode;
@@ -83,6 +90,7 @@ export function ThingBox({
       <div className="architecture-node-heading">
         <IconTile icon={iconOf(kind)} />
         <div>
+          {badge && <GroupBadge badge={badge} />}
           <strong>{name}</strong>
         </div>
       </div>
@@ -92,13 +100,14 @@ export function ThingBox({
 }
 
 /** The frame of an opened system or app: a dashed outline that names itself and holds its boxes; its kind is in its label, in `words`. */
-export function FrameBox({ id, kind, name, words, ends }: { id: string; kind: string; name: string; words: string; ends?: ReactNode }) {
+export function FrameBox({ id, kind, name, words, badge, ends }: { id: string; kind: string; name: string; words: string; badge?: Badge | undefined; ends?: ReactNode }) {
   return (
-    <div className="architecture-node architecture-boundary" data-id={id} role="group" aria-label={`${name}, ${words}`}>
+    <div className={`architecture-node architecture-boundary architecture-boundary-${kind}`} data-id={id} role="group" aria-label={`${name}, ${words}`}>
       {ends}
       <div className="architecture-node-heading">
         <IconTile icon={iconOf(kind)} />
         <div>
+          {badge && <GroupBadge badge={badge} />}
           <strong>{name}</strong>
         </div>
       </div>

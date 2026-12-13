@@ -27,6 +27,8 @@ export const SIZES: Record<string, { width: number; height: number }> = {
  * them from 52 pixels below the box's top, each 24 high with 4 between, and leaves 12 at its foot.
  */
 export const ROWS = { top: 52, row: 24, gap: 4, foot: 12 };
+/** Space for the group label above a frame heading or the rows of a store. */
+const BADGE_HEIGHT = 24;
 
 /** The height of a box that holds rows; one with none keeps its size. */
 export const heightFor = (least: number, rows = 0): number => (rows > 0 ? Math.max(least, ROWS.top + rows * ROWS.row + (rows - 1) * ROWS.gap + ROWS.foot) : least);
@@ -100,12 +102,12 @@ function graphOf(view: View, partition: Partition, turned: Set<string>): ElkNode
       return {
         id: box.id,
         // Room at the top for the frame's name.
-        layoutOptions: { ...COMMON, 'elk.padding': '[top=56,left=60,bottom=20,right=60]', ...column },
+        layoutOptions: { ...COMMON, 'elk.padding': `[top=${56 + (box.badge ? BADGE_HEIGHT : 0)},left=60,bottom=20,right=60]`, ...column },
         children: (inside.get(box.id) ?? []).map(node),
       };
     }
     const least = SIZES[box.kind] ?? { width: 200, height: 84 };
-    const size = { width: least.width, height: heightFor(least.height, box.rows) };
+    const size = { width: least.width, height: heightFor(least.height, box.rows) + (box.badge && box.rows ? BADGE_HEIGHT : 0) };
     return {
       id: box.id,
       ...size,

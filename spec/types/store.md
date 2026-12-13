@@ -12,7 +12,7 @@ Addressable data or messaging persistence inside a System or private to one App 
 
 ```yaml
 name: string          # required: single line, 1..100 chars
-in: id                # required: existing system-* or app-* record
+in: id                # required: existing system-*, app-* or group-*
 kind: enum            # required: database | kv | broker | files | search
 technology: id | list # optional: existing tech-* record(s)
 description: string   # optional: 1..2000 chars
@@ -23,12 +23,14 @@ description: string   # optional: 1..2000 chars
 | :--- | :--- | :--- | :--- |
 | `store-id` | error | **WHERE** a file is in `stores/`, its `id` **MUST** match `^store-[a-z0-9]+(?:-[a-z0-9]+)*$` (≤ 80 chars). | Rename to `store-<name>.yaml`. |
 | `store-name` | error | **IF** `name` is missing on a Store, **REJECT**. | Add `name: <string>`. |
-| `store-in` | error | **IF** `in` is missing or does not reference an existing `system-*` or `app-*` record, **REJECT**. | Set `in` to an existing `system-*` or `app-*` id. |
+| `store-in` | error | **IF** `in` is missing or does not reference an existing system, app or group, **REJECT**. | Name a system, an app or a group of either. |
 | `store-kind` | error | **IF** `kind` is missing or not in `database \| kv \| broker \| files \| search`, **REJECT**. | Use one of the allowed store kinds. |
 
 ## Golden Cases
 | Input | Expected |
 | :--- | :--- |
+| Store in a group under a system or an app | `PASS` |
+| Store in `group-absent` | `ERROR: store-in` |
 | `stores/store-orders.yaml` (`name: Orders DB`, `in: system-shop`, `kind: database`) | `PASS` |
 | `stores/store-file-index.yaml` (`name: File Index`, `in: app-syncthing`, `kind: database`) | `PASS` |
 | `stores/store-catalog-cache.yaml` (`name: Catalog Cache`, `in: system-shop`, `kind: kv`, `description: Reloads from PostgreSQL on miss.`) | `PASS` |

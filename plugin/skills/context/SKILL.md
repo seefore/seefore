@@ -84,6 +84,9 @@ coming that they have a part in.
      `way`: what every path from one thing to another passes (`through`), or that there is
      none. `place`: where a Data may not arrive, or what must hold when it does. `state`:
      when a fact may change. `end`: what must hold at every ending of a journey.
+   - For a named boundary, use its group in `about`, `within`, `through`, `at` or `outside`.
+     A shared component acts in the group of the app running that step. Name a store or
+     resource for a write. Keep an approved list of IDs explicit if a new member needs approval.
    - Run `seefore check`. Mend the form of what you wrote. Where a record breaks the
      person's rule today, never bend the rule: tell them which record, and ask whether it
      stands for now. Only on their word does its id go into `debt`.

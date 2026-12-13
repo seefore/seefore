@@ -215,7 +215,7 @@ const Technology = refs('tech-ref', 'The ids of the records of technologies/ it 
 export const AppSchema = z
   .strictObject({
     name: Name('app-name'),
-    in: ref('app-in', 'The id of the system it is in.'),
+    in: ref('app-in', 'The system it is in, directly or through a group of that system.'),
     kind: z.enum(APP_KINDS).meta({ rule: 'app-kind', description: `How it runs: ${APP_KINDS.join(', ')}.` }),
     technology: Technology.optional(),
     repository: ref('app-repository', 'The id of the record of repositories/ that holds its code.').optional(),
@@ -223,10 +223,18 @@ export const AppSchema = z
   })
   .meta({ description: 'A unit that runs, deployed or scaled apart from the rest (C4 Container).' });
 
+export const GroupSchema = z
+  .strictObject({
+    name: Name('group-name'),
+    in: ref('group-in', 'One system or app. An app in a system group can have groups of its own.'),
+    description: Description.optional(),
+  })
+  .meta({ description: 'A named boundary. Members name it in `in`. A system group holds apps and stores, an app group holds components and private stores. A group never acts or connects.' });
+
 export const ComponentSchema = z
   .strictObject({
     name: Name('component-name'),
-    in: refs('component-in', 'The id of the app it runs in, or a list of such ids.'),
+    in: refs('component-in', 'An app or a group of that app, or a list of these. Name each host app only once.'),
     technology: Technology.optional(),
     description: Description.optional(),
   })
@@ -235,7 +243,7 @@ export const ComponentSchema = z
 export const StoreSchema = z
   .strictObject({
     name: Name('store-name'),
-    in: ref('store-in', 'The id of the system or the app it is in.'),
+    in: ref('store-in', 'The system or app it is in, directly or through a group of that owner.'),
     kind: z.enum(STORE_KINDS).meta({ rule: 'store-kind', description: `What it keeps: ${STORE_KINDS.join(', ')}.` }),
     technology: Technology.optional(),
     description: Description.optional(),
@@ -435,7 +443,7 @@ export const RULE_KEYS: Readonly<Record<RuleKind, Readonly<Record<string, { hold
   },
   place: {
     data: { holds: 'data', says: 'The ids of the Data it is about; left out, anything that arrives.' },
-    at: { holds: 'places', says: 'The places, of one kind: apps, systems, components, stores, resources or connections.' },
+    at: { holds: 'places', says: 'Choose one kind of place. Groups are parts like apps, systems and components. For writes, name stores or resources. For transit, name connections.' },
     outside: { holds: 'places', says: 'Or: every place of that kind that is none of these, nor inside one.' },
     by: { holds: 'verbs', says: 'Only these verbs: send, create, read, update, delete.' },
     must: { holds: 'states', says: 'The demand: a state map that must hold on arrival, or a list of them, any of which.' },
@@ -444,7 +452,7 @@ export const RULE_KEYS: Readonly<Record<RuleKind, Readonly<Record<string, { hold
   state: {
     change: { holds: 'fact', says: 'The fact, as `{<data id>: <group>}`.', needed: true },
     to: { holds: 'tags', says: 'Only changes to these tags of the group.' },
-    at: { holds: 'places', says: 'Only changes that happen here: people, apps, systems, components, stores, resources or connections. In a store a fact changes only by a write that ends `ok`.' },
+    at: { holds: 'places', says: 'Only changes here, at people, apps, systems, components, groups, stores, resources or connections. In a store a fact changes only by a write that ends `ok`.' },
     outside: { holds: 'places', says: 'Or: only changes that happen nowhere here.' },
     after: { holds: 'state', says: 'Only once this state map has held.' },
     must: { holds: 'states', says: 'The demand: a state map that must hold just before the change, or a list of them.' },
@@ -496,7 +504,7 @@ export const SelectorSchema: z.ZodType = nonEmpty(
   z.strictObject({
     id: someIds('This record, or one of these.').optional(),
     kind: someOf(SELECTOR_KINDS, "A folder, as `apps` or `people`, or a record's own kind, as `service` or `table`.").optional(),
-    within: anId('This thing, and everything in it at any depth.').optional(),
+    within: anId('This thing and its contents, or the members of a group at any depth. Use `within` for a group.').optional(),
     get not(): z.ZodType {
       return SelectorSchema.meta({ rule: 'rule-shape', description: 'What the selector given here does not choose.' }).optional();
     },
@@ -525,7 +533,7 @@ export const PickSchema: z.ZodType = nonEmpty(
   z.strictObject({
     id: someIds('This thing, or one of these.').optional(),
     kind: someOf(PICK_KINDS, "A folder of things, as `apps` or `people`, or a thing's own kind, as `service` or `table`.").optional(),
-    within: anId('This thing, and everything in it at any depth.').optional(),
+    within: anId('This thing and its contents, or the members of a group at any depth. Use `within` for a group.').optional(),
     get not(): z.ZodType {
       return PickSchema.meta({
         rule: 'rule-shape',
@@ -537,7 +545,7 @@ export const PickSchema: z.ZodType = nonEmpty(
   'list-unique',
 ).meta({
   keys: 'rule-shape',
-  description: 'A pick: an id, a list of ids, or a selector of `id`, `kind`, `within`, `not` and `external` alone. It includes each selected thing and everything inside it, except what `not` excludes.',
+  description: 'A pick: an id, a list of ids, or a selector of `id`, `kind`, `within`, `not` and `external` alone. It includes each selected thing and everything inside it, except what `not` excludes. A group ID alone or in a list picks its members. In a selector use `within` for a group.',
 });
 
 /** The shape of a key of a rule, by what it holds. */
@@ -611,7 +619,7 @@ export const ContextSchema = z
     must: line('must', LINE_MAX, { description: 'A line that binds a design.' }).optional(),
     prefer: line('prefer', LINE_MAX, { description: 'A line that decides between designs that are allowed.' }).optional(),
     why: line('why', LINE_MAX, { rule: 'context-why', description: 'Its reason and its source; for `prefer`, also when it yields.' }),
-    about: refs('context-about', 'The ids of the records it concerns.').optional(),
+    about: refs('context-about', 'The ids of the records it concerns, including groups.').optional(),
   })
   .meta({ description: 'One sentence a design must obey or should prefer, that no rule can judge, with its reason.' });
 
@@ -685,6 +693,7 @@ export const SHAPES: Readonly<Record<string, z.ZodType>> = {
   features: FeatureSchema,
   systems: SystemSchema,
   people: PersonSchema,
+  groups: GroupSchema,
   apps: AppSchema,
   components: ComponentSchema,
   stores: StoreSchema,

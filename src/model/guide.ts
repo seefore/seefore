@@ -15,7 +15,7 @@ const WIDTH = 100;
 
 /** The folders each skill writes, in the order its guide gives them. */
 const SKILLS: Readonly<Record<string, readonly string[]>> = {
-  model: ['people', 'systems', 'apps', 'components', 'stores', 'resources', 'connections', 'technologies', 'repositories'],
+  model: ['people', 'systems', 'groups', 'apps', 'components', 'stores', 'resources', 'connections', 'technologies', 'repositories'],
   flows: ['features', 'data', 'flows', 'scenarios'],
   context: ['context', 'rules'],
   change: ['changes'],
@@ -42,7 +42,7 @@ export const RECIPES_OF: Readonly<Record<string, readonly string[]>> = {
   rules: ['only-one-part-may-change-a-fact', 'only-one-app-reaches-the-database', 'a-batch-tried-again-whole', 'a-fork-by-kind'],
 };
 
-/** The topics: the seventeen folders, then the six skills. A skill shares its name with a folder twice, `flows` and `context`: its guide holds that folder's. */
+/** The topics: the record folders, then the six skills. A skill shares its name with a folder twice, `flows` and `context`: its guide holds that folder's. */
 export const TOPICS: readonly string[] = [...FOLDER_NAMES, ...Object.keys(SKILLS)];
 
 /** One example file of each folder: one small shop, whose files are true to one another. The review's `read` is the mark of the example change, which a test holds. */
@@ -54,7 +54,8 @@ export const EXAMPLES: Readonly<Record<string, { path: string; text: string }>> 
     path: 'apps/app-order-api.yaml',
     text: ['name: Order API', 'in: system-shop', 'kind: service', 'repository: repo-shop', 'description: Takes the orders that customers place, and keeps them.'].join('\n'),
   },
-  components: { path: 'components/component-checkout.yaml', text: ['name: Checkout', 'in: app-order-api', 'description: Checks an order, works out what it costs, and saves it.'].join('\n') },
+  groups: { path: 'groups/group-ordering.yaml', text: ['name: Ordering', 'in: app-order-api', 'description: Checks and records orders.'].join('\n') },
+  components: { path: 'components/component-checkout.yaml', text: ['name: Checkout', 'in: group-ordering', 'description: Checks an order, works out what it costs, and saves it.'].join('\n') },
   stores: { path: 'stores/store-orders.yaml', text: ['name: Orders', 'in: system-shop', 'kind: database', 'technology: [tech-postgres]', 'description: Every order, from the moment it is placed.'].join('\n') },
   resources: { path: 'resources/resource-order-table.yaml', text: ['name: Order table', 'in: store-orders', 'kind: table', 'description: One row for each order.'].join('\n') },
   connections: {

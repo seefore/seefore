@@ -955,3 +955,36 @@ test.skipIf(SKIPPED).concurrent(
     }, faultyModel()),
   60_000,
 );
+
+test.skipIf(SKIPPED)('group badges on open and closed boxes, frames and record links are separate picks', async () => {
+  const records = {
+    'system-shop': { name: 'Shop' },
+    'group-platform': { name: 'Platform', in: 'system-shop' },
+    'app-core': { name: 'Core', in: 'group-platform', kind: 'service' },
+    'group-kernel': { name: 'Kernel', in: 'app-core' },
+    'component-decide': { name: 'Decide', in: 'group-kernel' },
+    'component-egress': { name: 'Egress', in: 'group-kernel' },
+    'group-entry': { name: 'Entry', in: 'app-core' },
+    'component-start': { name: 'Start', in: 'group-entry' },
+    'connection-check': { from: 'component-start', to: 'component-decide' },
+    'context-entry': { must: 'Keep one owner.', why: 'Support needs one contact.', about: 'group-entry' },
+  };
+  await inChrome(async (send, address) => {
+    await send('Page.navigate', { url: `${address}/?depth=components` });
+    await waitFor(send, BOXES('component-start'));
+    const pick = async (selector: string, id: string) => {
+      await click(send, selector);
+      const open = `/models/${id}`;
+      const details = await panel(send, (p) => p !== 'closed' && p.open === open);
+      expect(details).toMatchObject({ open });
+      return details;
+    };
+    await pick('.architecture-boundary [data-group="group-platform"]', 'group-platform');
+    await pick('[data-id="app-core"] .architecture-node-heading strong', 'app-core');
+    expect(await pick('[data-id="group-kernel"] .architecture-node-heading strong', 'group-kernel')).toMatchObject({ sections: [['Members (2 of 2)']] });
+    await pick('[data-id="component-start"] .architecture-node-heading strong', 'component-start');
+    expect(await pick('[data-group="group-entry"]', 'group-entry')).toMatchObject({ sections: [['Members (1 of 1)'], ['Context']] });
+    await click(send, '.panel-open');
+    expect(await waitFor(send, `location.pathname === '/models/group-entry' && ['app-core', 'component-start'].every(id => document.querySelector('a[href="/models/' + id + '"]')) && !!document.querySelector('a[href="/context/context-entry"]')`)).toBe(true);
+  }, { name: 'Groups', records });
+}, 30000);

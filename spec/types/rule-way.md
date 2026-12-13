@@ -3,7 +3,7 @@
 
 A rule about where the connections can lead: from the things one end picks to the things the other picks, connection after connection, joined at their ends. It reads no flow.
 
-- **pick:** an id, a list of ids, or a selector of `rule-shape.md` with only `id`, `kind`, `within`, `not` and `external`. Its `kind` is a kind of things: never `connections`.
+- **pick:** an id, a list of ids, or a selector of `rule-shape.md` with only `id`, `kind`, `within`, `not` and `external`. A group id alone or in a list picks its members and their descendants. `within: group-kernel` does the same. A group never joins two paths.
 - **A way is one connection at least.** A thing does not reach itself without one.
 - **A pick includes each selected thing and everything inside it.** A way that ends at a table ends at its store, and one that passes a component passes its app.
 - **`not` excludes what its selector matches.** `not: {id: system-shop}` excludes only the system. `not: {within: system-shop}` excludes the system and everything inside it.
@@ -25,7 +25,7 @@ never: true         # or: there is no such way
 ## Rules (EARS)
 | ID | Sev | Rule | Fix |
 | :--- | :--- | :--- | :--- |
-| `rule-shape` | error | **IF** a rule of ways holds neither `from` nor `to`, or `through` beside `never`, or neither, or `never` is not `true`, or a pick holds a key that is not for picks, or a `kind` that no thing can have, as `connections`, or names a record that is no person, system, app, component, store or resource, **REJECT**. | Name one end at least, one demand, and things alone. |
+| `rule-shape` | error | **IF** a rule of ways holds neither `from` nor `to`, or `through` beside `never`, or neither, or `never` is not `true`, or a pick holds a key that is not for picks, or a `kind` that no thing can have, as `connections`, or names anything except a person, system, app, component, store or resource (also a group in a bare pick, list or `within`, never in selector `id`, even under `not`), **REJECT**. | Name an end and one demand. Use `within` to select by group. |
 | `rules/<id>` | error | **WHERE** the rule holds `never`, **IF** a way joins a start and an end it picks; **WHERE** it holds `through`, **IF** such a way passes none of the picked things, **REJECT** at the rule, once for each start: naming the start, its nearest end, the connections of the shortest such way, and how many more ends ways from it break the rule at. | Take the connection away, lead it through, or list it in `debt`. |
 | `rule-looks-at-nothing` | warn | **IF** `from` or `to` picks no thing, or every start or every end it picks is itself in `through`, or the rule holds `through` and no way joins what `from` and `to` pick, **WARN**. | Mend the picks, or drop the rule: as written it cannot break. |
 
@@ -36,6 +36,7 @@ Given the model of the Golden Cases of `02-run.md`.
 
 | Input | Expected |
 | :--- | :--- |
+| `through: group-kernel` on a path through a member, then a direct bypass | `holds`, then `broken` on the bypass. `through: {id: group-kernel}` gives `ERROR: rule-shape`. |
 | `from: {kind: people}`, `to: app-engine`, `through: app-gateway` | `holds` (looked at 1 pair) |
 | The same, with a connection from the shopper straight to the engine | `broken`: `person-shopper -> app-engine` |
 | The same, with that connection in `debt` | `holds`, 1 in debt |

@@ -26,7 +26,7 @@
           "type": "string",
           "maxLength": 80,
           "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-          "description": "The ids of the records it concerns."
+          "description": "The ids of the records it concerns, including groups."
         },
         {
           "minItems": 1,
@@ -35,11 +35,11 @@
             "type": "string",
             "maxLength": 80,
             "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-            "description": "The ids of the records it concerns."
+            "description": "The ids of the records it concerns, including groups."
           }
         }
       ],
-      "description": "The ids of the records it concerns."
+      "description": "The ids of the records it concerns, including groups."
     }
   },
   "required": [

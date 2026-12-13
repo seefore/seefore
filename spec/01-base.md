@@ -2,7 +2,7 @@
 > Status: `trial` | Out of scope: record-specific fields, cross-record references
 
 ## Model Root (`seefore.yaml`)
-A model directory MUST contain `seefore.yaml` at its root, with record files in `<folder>/<id>.yaml` (filename without `.yaml` is its `id`). The folders are `features`, `systems`, `people`, `apps`, `components`, `stores`, `resources`, `connections`, `technologies`, `data`, `flows`, `scenarios`, `rules`, `context`, `repositories`, `changes` and `reviews`.
+A model directory MUST contain `seefore.yaml` at its root, with record files in `<folder>/<id>.yaml` (filename without `.yaml` is its `id`). The folders are `features`, `systems`, `people`, `groups`, `apps`, `components`, `stores`, `resources`, `connections`, `technologies`, `data`, `flows`, `scenarios`, `rules`, `context`, `repositories`, `changes` and `reviews`.
 
 ```yaml
 # seefore.yaml (strict YAML, no unknown keys)
@@ -28,7 +28,7 @@ tag:     string   # YAML string, ≤ 40 chars, ^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$; 
 - **`id` and `tag` are checked by the rule of the type that uses them** (`<type>-id`, `data-states`, `flow-outcomes`, `ending-form`).
 
 ## Inside
-A component is in its app or apps, an app in its system, a resource in its store, and a store in a system or an app. Three questions rest on that, and each has one answer.
+A component is in its app or apps, an app in its system, a resource in its store, and a store in a system or an app. A group may stand between a system and its apps or stores, or between an app and its components or stores. Follow `in` through the group to find the owner ([Group](types/group.md)).
 
 | Question | Answer | Asked by |
 | :--- | :--- | :--- |
@@ -47,13 +47,13 @@ A component is in its app or apps, an app in its system, a resource in its store
 | `marker-missing` | error | **IF** `seefore.yaml` is missing from the model root, **REJECT**, and read no record. | Add `seefore.yaml` with `format: 2` and `name`. |
 | `marker-format` | error | **IF** `seefore.yaml` does not read, is missing `name`, or `format` is not integer `2`, **REJECT**, and read no record. | Set `format: 2` and `name: <string>`. A model that says `format: 1` is of the earlier format: migrate it, do not renumber it. |
 | `yaml-strict` | error | **IF** a file is not one plain YAML mapping (or has comments, anchors, aliases, custom tags, directives, duplicate keys, or a key that is not a string), **REJECT**. | Rewrite as one plain YAML mapping. |
-| `unknown-folder` | error | **IF** a `.yaml` file lies in a folder of the model root that is not one of the seventeen, **REJECT**. | Move the record to the folder of its type, or remove it. The fix names the seventeen. |
+| `unknown-folder` | error | **IF** a `.yaml` file lies in a folder of the model root that is not one of the eighteen, **REJECT**. | Move the record to the folder of its type, or remove it. The fix names the eighteen. |
 | `unknown-key` | error | **IF** a file contains a key not defined in its spec, **REJECT**. | Remove the key or fix its spelling. |
 | `id-unique` | error | **IF** two records across any folders share one `id`, **REJECT** at each file; what names that `id` is not faulted until one of them goes. | Give each record a globally unique `id`. |
 | `string-format` | error | **IF** a `string` is blank, exceeds its max length, has outer spaces, or has a line break (`\n`, `\r`, U+0085, U+2028 or U+2029) on a single-line field, **REJECT**. | Trim text, keep within limit, or omit if empty. |
 | `list-unique` | error | **IF** a `list` or a `map` is empty, or a `list` repeats an item, **REJECT**. | Keep ≥ 1 unique items, or ≥ 1 key, or omit the key. |
-| `record-unused` | info | **WHERE** every file reads, **IF** no other record names a technology or a Data, **REPORT** it. | Name it where it is used, or remove it. |
-| `part-alone` | info | **WHERE** every file reads, **IF** no connection names an app, a store or a component at `from`, `to` or `via`, nor a component of that app or a resource of that store, **REPORT** it. | Draw the connection it has, or remove it. |
+| `record-unused` | info | **WHERE** every file reads, **IF** no other record names a technology or a Data, or a group has no direct members, **REPORT** it. | Name it where it is used, put members in the group or remove the unused record. |
+| `part-alone` | info | **WHERE** every file reads, **IF** no connection names an app, a store or a component at `from`, `to` or `via`, nor a component of that app (including one in a group) or a resource of that store, **REPORT** it. | Draw the connection it has, or remove it. |
 
 ## Golden Cases
 | Input | Expected |
@@ -67,6 +67,7 @@ A component is in its app or apps, an app in its system, a resource in its store
 | A key `1: x` or `true: x`, or a `%YAML 1.2` directive | `ERROR: yaml-strict` |
 | `flow/flow-pay.yaml`, or `notes/todo.yaml` | `ERROR: unknown-folder` |
 | `technologies/tech-go.yaml` and `data/data-receipt.yaml`, which no other record names | `INFO: record-unused`, for each |
+| An empty group named in context, and an app reached only by a connection to a grouped component | `INFO: record-unused` on the group alone |
 | An app whose component alone a connection names, and a store whose table alone one names; then a second component of that app, which none names | `PASS`; `INFO: part-alone` (the component) |
 | Record with unrecognized key `color: red` | `ERROR: unknown-key` |
 | `name: " Stripe "` or `name: "Line 1\nLine 2"` or `description: "   "` | `ERROR: string-format` |

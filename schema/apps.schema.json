@@ -12,7 +12,7 @@
       "type": "string",
       "maxLength": 80,
       "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-      "description": "The id of the system it is in."
+      "description": "The system it is in, directly or through a group of that system."
     },
     "kind": {
       "type": "string",

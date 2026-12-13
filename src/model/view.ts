@@ -1,4 +1,5 @@
 import type { ModelRecord } from './answer.ts';
+import { ownerOf } from './containment.ts';
 import { VERBS } from './folders.ts';
 
 /** How far a view opens the model: the systems alone, their parts, or the parts of apps too. */
@@ -27,6 +28,8 @@ export type Box = {
   /** The folder of its record. */
   kind: string;
   name: string;
+  /** A group with just this member visible, even when the member is an open app. */
+  badge?: { id: string; name: string };
   /** The id of the frame it is drawn inside. */
   in?: string;
   /** Opened: it holds other boxes. */
@@ -61,7 +64,7 @@ const PASSING_STORES: readonly unknown[] = ['broker'];
 const PASSING_RESOURCES: readonly unknown[] = ['queue', 'topic', 'stream'];
 
 /** The folders whose records are drawn, in the order a view takes them. The others never are. */
-const DRAWN: readonly string[] = ['people', 'systems', 'apps', 'stores', 'components'];
+const DRAWN: readonly string[] = ['people', 'systems', 'apps', 'stores', 'components', 'groups'];
 
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 /** The place of a folder in the order of a view: those not drawn after those that are. */
@@ -98,14 +101,21 @@ export function thingsOf(records: readonly ModelRecord[]): Things {
     if (known !== undefined) return known;
     const holder = (things.get(id) ?? resources.get(id))?.fields.in;
     const ups = holder === undefined ? [{ chain: [], up: [] }] : holdersOf(holder).flatMap((up) => (!things.has(up) || up === id || below.includes(up) ? [] : placesOf(up, [...below, id]).map((place) => ({ chain: [up, ...place.chain], up: [place.box, ...place.up] }))));
-    // One place keeps the record's id; several are each named by the box they stand in.
-    const found = ups.map((each) => ({ box: ups.length === 1 ? id : `${id}@${each.up[0]}`, record: id, ...each }));
+    // A group can change without changing the box of a shared component. Even while
+    // fixing duplicate placements, give each host at most one box.
+    const byHost = new Map(ups.map((each) => [parentOf(each.chain), each]));
+    const found = [...byHost].map(([host, each]) => ({ box: byHost.size === 1 ? id : `${id}@${host}`, record: id, ...each }));
     places.set(id, found);
     return found;
   };
   for (const id of [...things.keys(), ...resources.keys()]) placesOf(id, []);
   const at = new Map([...places.values()].flat().map((place) => [place.box, place]));
   return { sorted, things, places, at };
+}
+
+/** Groups keep their place in the catalogue and breadcrumbs but consume no depth or focus. */
+function parentOf(chain: readonly string[] | undefined): string | undefined {
+  return chain?.[0] === undefined ? undefined : ownerOf(chain[0], () => chain[1]);
 }
 
 /** What a thing is in, upwards, in its first place: a system or an app has one. */
@@ -133,7 +143,8 @@ function focusable({ things, at }: Things, depth: Depth): Set<string> {
   const found = new Set<string>();
   if (depth === 'systems') return found;
   for (const { record, chain } of at.values()) {
-    const holder = chain[0];
+    if (things.get(record)?.kind === 'groups') continue;
+    const holder = parentOf(chain);
     const kind = holder === undefined ? undefined : things.get(holder)?.kind;
     if (kind === 'systems' || (depth === 'components' && kind === 'apps' && things.get(record)?.kind === 'components')) found.add(holder as string);
   }
@@ -170,7 +181,9 @@ export function viewOf(records: readonly ModelRecord[], depth: Depth, focus?: st
   const { sorted, things, places, at } = base;
 
   const deepest = DEPTHS.indexOf(depth);
-  const whole = [...things.keys()].flatMap((id) => (places.get(id) ?? []).filter((place) => place.chain.length <= deepest));
+  const whole = [...things.keys()].flatMap((id) =>
+    (places.get(id) ?? []).filter((place) => place.chain.filter((up) => things.get(up)?.kind !== 'groups').length <= deepest),
+  );
 
   // The focus, when it can be one at this depth. Within it is the focus and what it holds; with
   // no focus, everything is.
@@ -179,9 +192,9 @@ export function viewOf(records: readonly ModelRecord[], depth: Depth, focus?: st
   const within = (box: string): boolean => inside(at.get(box));
   // Around a focus stand, closed, the things beside it and beside each thing it is in. The things
   // it is in are not drawn.
-  const above = into === undefined ? [] : [into, ...(chainOf(base, into) ?? [])];
-  const beside = new Set(above.map((id) => chainOf(base, id)?.[0]));
-  const drawn = whole.filter((place) => inside(place) || (!above.includes(place.record) && beside.has(place.chain[0]))).map((place) => place.box);
+  const above = into === undefined ? [] : [into, ...(chainOf(base, into) ?? []).filter((up) => things.get(up)?.kind !== 'groups')];
+  const beside = new Set(above.map((id) => parentOf(chainOf(base, id))));
+  const drawn = whole.filter((place) => inside(place) || (!above.includes(place.record) && beside.has(parentOf(place.chain)))).map((place) => place.box);
   const view = drawingOf(base, drawn, sorted.filter((record) => record.kind === 'connections'), within);
   // The depth each box opens at, when it can be a focus there and this view is not that one.
   const opened = new Map(DEPTHS.map((each) => [each, focusable(base, each)]));
@@ -204,7 +217,7 @@ export function viewOf(records: readonly ModelRecord[], depth: Depth, focus?: st
  * a box that is not within only when an arrow touches it. `hosts` are the apps a journey uses each
  * connection in: an end that stands in one of them is drawn there alone.
  */
-export function drawingOf(base: Things, drawn: readonly string[], connections: readonly ModelRecord[], within: (box: string) => boolean = () => true, hosts: ReadonlyMap<string, readonly (string | undefined)[]> = new Map()): View {
+export function drawingOf(base: Things, selected: readonly string[], connections: readonly ModelRecord[], within: (box: string) => boolean = () => true, hosts: ReadonlyMap<string, readonly (string | undefined)[]> = new Map()): View {
   const { sorted, things, places, at } = base;
   // The zone of each thing at the top, worked out on the connections themselves, so that it is
   // the same at every depth. "Ours" is a system that is not external, or anything in one.
@@ -227,16 +240,19 @@ export function drawingOf(base: Things, drawn: readonly string[], connections: r
     return calls.has(id) && !called.has(id) ? { zone: 'people', caller: true } : { zone: 'external' };
   };
 
+  // Project endpoints and prune neighbours before adding any frames for groups.
+  const drawn = selected.filter((id) => things.get(id)?.kind !== 'groups');
   const isDrawn = new Set(drawn);
   // A frame holds what is drawn: around a focus, a closed box has nothing drawn in it.
-  const holders = new Set(drawn.map((box) => at.get(box)?.up[0]));
+  const holders = new Set(drawn.map((box) => parentOf(at.get(box)?.up)));
 
   const boxes = drawn.map((id): Box => {
     const { record, up } = at.get(id) as Place;
     const thing = things.get(record) as ModelRecord;
     const { kind, fields } = thing;
     // A box around a focus may be in a thing that is not drawn: it stands at the top.
-    const parent = up[0] !== undefined && isDrawn.has(up[0]) ? up[0] : undefined;
+    const owner = parentOf(up);
+    const parent = owner !== undefined && isDrawn.has(owner) ? owner : undefined;
     return {
       id,
       ...(record !== id ? { record } : {}),
@@ -294,7 +310,35 @@ export function drawingOf(base: Things, drawn: readonly string[], connections: r
   }
   // A box around a focus is drawn only when an arrow touches it.
   const touched = new Set(both.flatMap((arrow) => [arrow.from, arrow.to]));
-  return { boxes: boxes.filter((box) => within(box.id) || touched.has(box.id)), arrows: both };
+  const visible = boxes.filter((box) => within(box.id) || touched.has(box.id));
+  return { boxes: grouped(base, visible), arrows: both };
+}
+
+/** A group can appear only in its open owner. In particular, neighbours outside
+ * the focus do not bring back any of the frames above it. */
+function grouped({ at, things }: Things, boxes: Box[]): Box[] {
+  const members = new Map<string, Box[]>();
+  for (const box of boxes) {
+    if (box.in === undefined) continue;
+    const direct = at.get(box.id)?.chain[0];
+    if (direct === undefined || things.get(direct)?.kind !== 'groups') continue;
+    const list = members.get(direct) ?? [];
+    list.push(box);
+    members.set(direct, list);
+  }
+  if (members.size === 0) return boxes;
+  const before = new Map<string, Box>();
+  for (const [id, list] of members) {
+    const first = list[0] as Box;
+    const label = things.get(id)?.fields.name;
+    const name = typeof label === 'string' ? label : id;
+    if (list.length === 1) first.badge = { id, name };
+    else {
+      before.set(first.id, { id, name, kind: 'groups', frame: true, in: first.in as string });
+      for (const member of list) member.in = id;
+    }
+  }
+  return boxes.flatMap((box) => (before.has(box.id) ? [before.get(box.id) as Box, box] : [box]));
 }
 
 /**
@@ -312,7 +356,7 @@ export function focusesOf(records: readonly ModelRecord[], depth: Depth): Focus[
     })
     .sort((a, b) => compare(a.name.toLowerCase(), b.name.toLowerCase()) || compare(a.id, b.id));
   const systems = named.filter((choice) => things.get(choice.id)?.kind === 'systems');
-  return systems.flatMap((system) => [system, ...named.filter((choice) => things.get(choice.id)?.kind === 'apps' && chainOf(base, choice.id)?.[0] === system.id).map((app) => ({ ...app, in: system.id }))]);
+  return systems.flatMap((system) => [system, ...named.filter((choice) => things.get(choice.id)?.kind === 'apps' && parentOf(chainOf(base, choice.id)) === system.id).map((app) => ({ ...app, in: system.id }))]);
 }
 
 /**

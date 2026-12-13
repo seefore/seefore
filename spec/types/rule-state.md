@@ -9,12 +9,14 @@ A rule about how a thing's state may change: "F changes only while S holds", or 
 - **`after` is memory.** It is met once its state map has held at some time in the journey, the start included.
 - **A rule with `never` and no `after` needs no journey.** Each flow alone breaks it.
 
+- **A group names the acting side.** For a shared component follow only the placement of the app running this step, including its system group. To ask where a write changes stored Data, name the store or resource.
+
 ## Shape
 ```yaml
 kind: state
 change: map         # required: the fact, as {<data id>: <group>}
 to: tag | list      # optional: only changes to these tags
-at: id | list       # optional: only changes that happen here: person-*, app-*, system-*, component-*, store-*, resource-* or connection-*
+at: id | list       # optional: only changes that happen here: person-*, app-*, system-*, group-*, component-*, store-*, resource-* or connection-*
 outside: id | list  # optional: only changes that happen nowhere here; never beside `at`
 after: map          # optional: only once this state map has held
 must: map | list    # the demand: the state map that must hold just before; a list means any of
@@ -35,6 +37,7 @@ Given the model of the Golden Cases of `02-run.md`.
 
 | Input | Expected |
 | :--- | :--- |
+| A shared component sets a fact in its gateway placement, `never: true` at its gateway group, then at its engine group | `broken` at that flow, then `holds` |
 | `change: {data-voucher: status}`, `to: burned`, `must: {data-voucher: {status: locked}}` | `holds` (looked at 1) |
 | The same, with the `lock` step removed | `broken`: `flow-burn` |
 | `change: {data-voucher: status}`, `after: {data-voucher: {status: burned}}`, `never: true` | `holds` |
