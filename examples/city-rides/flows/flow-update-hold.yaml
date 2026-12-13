@@ -4,4 +4,4 @@ update: connection-billing-holds
 data: data-hold
 outcomes:
   ok:
-    name: The table says how the hold ended
+    name: Billing saves the status of the hold

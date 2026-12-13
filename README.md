@@ -120,6 +120,8 @@ seefore --server --workdir=examples/city-rides
 
 Open `http://127.0.0.1:4400` to explore the example.
 
+A scenario opens in **Full**. Switch to **Overview** to see its business stages and pick a saved example by ending. **Copy Overview link** keeps the starting case, choices and exact retry, including under an open change. Anyone opening the link needs access to the same viewer and model. See [the City Rides walkthrough](examples/README.md#share-a-journey).
+
 To run seefore from the clone instead of the package: `npm install && npm run build && npm link`.
 
 ### 2. Start a model in your own repository

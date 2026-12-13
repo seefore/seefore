@@ -28,3 +28,30 @@ ride's life, from facts they assume.
 
 A test, `test/example.test.ts`, holds what the check says of the example, and that nothing in it
 stands alone.
+
+## Share a journey
+
+Open **Finish the ride and pay**. In **Overview**, choose the example where the Payment service
+gives no answer and the Push service accepts the message. Billing leaves the charge for later.
+The driver is free. Delivery to the phone is still unknown.
+
+To group this journey, use a reader whose `seefore guide scenarios` shows `stage`. The published
+0.3.0 reader rejects headings, so the example on disk keeps plain steps. In a copy of
+[`scenario-finish-and-pay.yaml`](city-rides/scenarios/scenario-finish-and-pay.yaml), insert these
+lines at the same indentation as the other items in `steps`.
+
+| Insert | Immediately before |
+| --- | --- |
+| `- stage: Finish the ride` | `- flow-ask-finish` |
+| `- stage: Collect the fare` | `- flow-ask-charge` |
+| `- stage: Free the driver` | `- flow-ask-free-driver` |
+| `- stage: Send the update` | `- flow-queue-event` |
+
+Open **Collect the fare** to see the unanswered attempt, exhaustion, the decision in step 6
+and the save in step 7. Select an operation to open **Full** at that exact occurrence.
+**Copy Overview link** shares that position and all the chosen results. Expanding a stage
+only changes what you see.
+
+Under **Send the update**, choose the alternative where the Push service gives no answer.
+The earlier payment choices stay in place. **Undo** brings back the original journey.
+Saved examples cover only some possible paths. **Explore in Full** lets you try other results.

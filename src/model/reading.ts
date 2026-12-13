@@ -770,7 +770,8 @@ function operationLines(cat: Catalogue, event: Result, op: Operation): string[] 
   ];
 }
 
-function resultRow(c: Course, cat: Catalogue, result: Result, data?: string): EvidenceRow {
+/** The short form leaves connection IDs and location lists to Full. */
+export function resultRow(c: Course, cat: Catalogue, result: Result, { data, compact }: { data?: string; compact?: boolean } = {}): EvidenceRow {
   const details = [outcomeWords(c, result.step, result.outcome)];
   if (result.id.includes('/')) details.push(result.id);
   for (const { fact, from, to } of result.sets) {
@@ -778,7 +779,12 @@ function resultRow(c: Course, cat: Catalogue, result: Result, data?: string): Ev
     details.push(`${factWords(cat, fact)} · ${from === to ? `still ${tagWords(to)}` : `${tagWords(from)} → ${tagWords(to)}`}`);
   }
   if (result.outcome === EXHAUSTED) details.push('No further operation');
-  for (const op of result.operations) if (!data || op.data.includes(data)) details.push(...operationLines(cat, result, op));
+  for (const op of result.operations) {
+    if (data && !op.data.includes(data)) continue;
+    const lines = operationLines(cat, result, op);
+    if (compact) details.push(lines[0]);
+    else details.push(...lines);
+  }
   return { title: `${position(result)} · ${actor(cat, result)} · ${result.outcome}`, details, ...(data ? { at: result.at } : {}) };
 }
 
@@ -904,7 +910,7 @@ function dataHistory(cat: Catalogue, reading: ReturnType<typeof replay>, data: s
   const rows = (event: Event): EvidenceRow[] => {
     const checks = event.tests.filter((test) => concerns(test, data)).map((test) => testRow(course, cat, event, test));
     if (event.kind !== 'result') return checks;
-    const row = resultRow(course, cat, event, data);
+    const row = resultRow(course, cat, event, { data });
     if (event.sets.some(({ fact }) => fact.startsWith(`${data}.`) && seen.sources.get(fact) === event)) row.title = `Source · ${row.title}`;
     return [row, ...checks];
   };

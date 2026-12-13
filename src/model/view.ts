@@ -464,7 +464,7 @@ function appOf(all: Things, at: unknown, host?: string): string | undefined {
  * of the first step. The steps of a scenario a step enters are drawn as its own, and the first
  * flow reached inside stands for the first step.
  */
-export function scenarioView(records: readonly ModelRecord[], scenarioId: string): View {
+export function scenarioView(records: readonly ModelRecord[], scenarioId: string, depth: 'containers' | 'components' = 'components'): View {
   const all = thingsOf(records);
   const byId = new Map(records.map((record) => [record.id, record]));
   const scenario = byId.get(scenarioId);
@@ -512,7 +512,10 @@ export function scenarioView(records: readonly ModelRecord[], scenarioId: string
       return [id, here.length > 0 ? here : list];
     }),
   );
-  return drawingOf({ ...all, places }, ordered, [...used.values()], () => true, hosts);
+  // Resolve the shared placements before lifting endpoints to apps. Keep stores,
+  // including private ones, and let drawingOf project their resources as usual.
+  const selected = depth === 'components' ? ordered : ordered.filter((box) => all.things.get(all.at.get(box)?.record ?? '')?.kind !== 'components');
+  return drawingOf({ ...all, places }, selected, [...used.values()], () => true, hosts);
 }
 
 /**
@@ -561,4 +564,27 @@ export function stepLight(view: View, records: readonly ModelRecord[], flowId: s
     if (found !== undefined) return found;
   }
   return undefined;
+}
+
+/** At app depth light only the operations on the selected path. An internal
+ * connection can collapse into its host, just like work with no connection. */
+export function pathLight(view: View, work: { host: string; connections: string[] }[]) {
+  const parents = new Map(view.boxes.map((box) => [box.id, box.in]));
+  const boxes = new Set<string>();
+  const arrows = new Set<string>();
+  const light = (id: string) => {
+    for (let at: string | undefined = id; at && parents.has(at) && !boxes.has(at); at = parents.get(at)) boxes.add(at);
+  };
+  for (const { host, connections } of work) {
+    light(host);
+    for (const connection of connections) {
+      const id = arrowOf(view, connection, host);
+      if (id) arrows.add(id);
+    }
+  }
+  for (const arrow of view.arrows) if (arrows.has(arrow.id)) {
+    light(arrow.from);
+    light(arrow.to);
+  }
+  return boxes.size ? { boxes: [...boxes], arrows: [...arrows] } : undefined;
 }

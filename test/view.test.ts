@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { parse } from 'yaml';
 import type { ModelRecord } from '../src/model/answer.ts';
 import type { SourceFile } from '../src/model/read.ts';
-import { depthOf, diagramAt, focusesOf, focusFor, litBy, litByItem, viewOf, withRows } from '../src/model/view.ts';
+import { depthOf, diagramAt, focusesOf, focusFor, litBy, litByItem, pathLight, scenarioView, viewOf, withRows } from '../src/model/view.ts';
 import type { Depth, View } from '../src/model/view.ts';
 import { SIGNING } from './groups.ts';
 import { read } from './golden.ts';
@@ -455,4 +455,34 @@ test('one visible member keeps its app and its arrow even when both group levels
   expect(result.boxes.find((b) => b.id === 'app-person')).toMatchObject({ frame: true, in: 'system-signing', badge: { id: 'group-signing' } });
   expect(result.boxes.find((b) => b.id === 'component-kms')).toMatchObject({ frame: false, in: 'app-person', badge: { id: 'group-person-crypto' } });
   expect(arrowsIn(result)).toEqual(['component-auth > component-kms: connection-ask']);
+});
+
+test('Overview lifts both placements of a shared component to their own apps and keeps only the used stores and groups', () => {
+  const { records } = read({
+    ...SIGNING,
+    'system-cloud': { name: 'Cloud', external: true },
+    'person-operator': { name: 'Operator' },
+    'store-db': { name: 'Keys', kind: 'database', in: 'system-signing' },
+    'store-spare': { name: 'Spare', kind: 'database', in: 'system-signing' },
+    'connection-cloud': { from: 'component-kms', to: 'system-cloud' },
+    'connection-keys': { from: 'component-kms', to: 'store-db', access: 'read' },
+    'flow-refresh': { name: 'Refresh', at: 'component-kms', send: 'connection-cloud' },
+    'flow-read': { name: 'Read', at: 'component-kms', read: 'connection-keys' },
+    'feature-sign': { name: 'Sign' },
+    'scenario-sign': { name: 'Sign', feature: 'feature-sign', trigger: { name: 'Start', by: 'person-operator' }, steps: [
+      { flow: 'flow-refresh', in: 'app-person', id: 'personal' },
+      { flow: 'flow-refresh', in: 'app-corporate', id: 'business' },
+      { flow: 'flow-read', in: 'app-corporate', on: { ok: 'done' } },
+    ], ends: { done: { name: 'Signed.' } } },
+  });
+  const full = scenarioView(records, 'scenario-sign');
+  const view = scenarioView(records, 'scenario-sign', 'containers');
+  expect(full.boxes.filter((box) => box.record === 'component-kms')).toHaveLength(2);
+  expect(view.boxes.map((box) => box.id).sort()).toEqual(['app-corporate', 'app-person', 'group-signing', 'person-operator', 'store-db', 'system-cloud', 'system-signing']);
+  expect(view.boxes.find((box) => box.id === 'group-signing')?.frame).toBe(true);
+  expect(view.boxes.every((box) => box.rows === undefined)).toBe(true);
+  const lit = pathLight(view, [{ host: 'app-corporate', connections: ['connection-cloud', 'connection-keys'] }]);
+  expect(lit?.arrows.sort()).toEqual(['app-corporate->store-db', 'app-corporate->system-cloud']);
+  expect(lit?.boxes).not.toContain('app-person');
+  expect(pathLight(view, [{ host: 'app-person', connections: [] }])).toEqual({ boxes: ['app-person', 'group-signing', 'system-signing'], arrows: [] });
 });

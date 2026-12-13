@@ -24,11 +24,8 @@ import {
   linePanel,
   momentsOf,
   opens,
-  placeFrom,
   problemsAt,
   resultButtons,
-  searchOf,
-  settle,
   shelfOf,
   standOf,
   startButtons,
@@ -39,6 +36,8 @@ import {
 } from '../model/reading.ts';
 import type { Button as Choice, Place, Scene, Stand, Words } from '../model/reading.ts';
 import { arrowOf, litByItem, recordOf, scenarioView, stepLight, thingsOf, withRows } from '../model/view.ts';
+import { replayFrom, scenarioSearch } from '../model/overview.ts';
+import { Overview, ViewSwitch } from './overview.tsx';
 import { RecordLink, RecordLinks, useModel } from './common.tsx';
 import { Diagram } from './diagram.tsx';
 import { recordKind, SidePanel } from './panel.tsx';
@@ -107,15 +106,7 @@ export function ScenarioPage() {
  * reload, the browser's back and a copied link keep the place; each change of the path is an entry
  * of the browser's history, which keeps the addresses before it for Undo.
  */
-function ScenarioBody({
-  scenario,
-  answer,
-  catalogue,
-  header,
-  slot,
-  folded,
-  change,
-}: {
+type ScenarioProps = {
   scenario: ModelRecord;
   answer: ModelAnswer;
   catalogue: Catalogue;
@@ -123,25 +114,21 @@ function ScenarioBody({
   slot: HTMLElement | null;
   folded: boolean;
   change?: string | undefined;
-}) {
+};
+
+function ScenarioBody(props: ScenarioProps) {
+  const { scenario, answer, catalogue, header, slot, folded, change } = props;
   const walk = answer.walks?.[scenario.id];
   const journeys = useMemo(() => walk?.journeys ?? [], [walk]);
   // The scenario made ready to follow: one pass over the records, for this answer.
   const course = useMemo(() => courseIn(answer, scenario.id), [answer, scenario.id]);
-  const items = useMemo(() => itemsOf(course), [course]);
-  const facts = useMemo(() => factsOf(course), [course]);
-  const view = useMemo(() => withRows(scenarioView(answer.records, scenario.id), items), [answer.records, scenario.id, items]);
-  const things = useMemo(() => thingsOf(answer.records), [answer.records]);
-
-  // The place the address names, followed; an older address, or one the path cannot follow as far, is written anew.
   const location = useLocation();
   const navigate = useNavigate();
-  const asked = useMemo(() => {
-    const params = new URLSearchParams(location.search);
-    return placeFrom((name) => params.get(name), journeys, course.steps);
-  }, [location.search, journeys, course]);
-  const { place, path } = useMemo((): { place: Place; path?: Path } => (walk !== undefined ? settle(course, asked.place) : { place: { taken: [] } }), [walk, course, asked]);
-  const search = searchOf(place);
+  const params = useMemo(() => new URLSearchParams(location.search), [location.search]);
+  const overview = params.get('view') === 'overview';
+  const { place, path, stale } = useMemo((): ReturnType<typeof replayFrom> =>
+    walk ? replayFrom(course, journeys, (name) => params.get(name)) : { place: { taken: [] } }, [walk, course, journeys, params]);
+  const search = stale || (overview && !walk) ? location.search.slice(1) : scenarioSearch(place, overview);
   const written = search === '' ? '' : `?${search}`;
   useEffect(() => {
     if (written !== location.search) void navigate({ pathname: location.pathname, search: written }, { replace: true, state: location.state });
@@ -151,11 +138,11 @@ function ScenarioBody({
   const undo = useMemo(() => keptOf(location.state), [location.state]);
   const go = useCallback(
     (next: Place) => {
-      const to = searchOf(next);
+      const to = scenarioSearch(next, overview);
       if (to === search) return;
       void navigate({ pathname: location.pathname, search: to === '' ? '' : `?${to}` }, { state: { undo: [...undo, search].slice(-MOST) } satisfies Kept });
     },
-    [navigate, location.pathname, search, undo],
+    [navigate, location.pathname, search, undo, overview],
   );
   const back = useCallback(() => {
     const before = undo.at(-1);
@@ -163,6 +150,44 @@ function ScenarioBody({
     void navigate({ pathname: location.pathname, search: before === '' ? '' : `?${before}` }, { state: { undo: undo.slice(0, -1) } satisfies Kept });
   }, [navigate, location.pathname, undo]);
 
+  const controls = (
+    <>
+      <ViewSwitch overview={overview} place={place} stale={!!stale || !walk} />
+      <UndoRestart canUndo={undo.length > 0} canRestart={place.start !== undefined} onUndo={back} onRestart={() => go({ taken: [] })} />
+    </>
+  );
+  const under = change !== undefined ? { says: underWords(catalogue, change, scenario.id), back: { to: `/changes/${change}/scenarios`, title: 'Back to the change' } } : undefined;
+  if (overview && walk && course.steps.length) {
+    return (
+      <>
+        {header && createPortal(controls, header)}
+        <Overview course={course} catalogue={catalogue} records={answer.records} slot={slot} folded={folded} under={under}
+          journeys={journeys} place={place} path={path} stale={stale} go={go} onUndo={undo.length ? back : undefined}
+          problems={problemsOf(answer.problems, scenario.file)} />
+      </>
+    );
+  }
+  return <FullScenario {...props} course={course} journeys={journeys} place={place} path={path} search={search}
+    controls={controls} go={go} onUndo={undo.length ? back : undefined} under={under} />;
+}
+
+/** Full keeps its controls and the per-step drawing. A blocked walk uses its explanation in either view. */
+function FullScenario({ scenario, answer, catalogue, header, slot, folded, course, journeys, place, path, search, controls, go, onUndo, under }: ScenarioProps & {
+  course: Course;
+  journeys: Journey[];
+  place: Place;
+  path?: Path;
+  search: string;
+  controls: ReactNode;
+  go: (next: Place) => void;
+  onUndo?: () => void;
+  under?: { says: string; back: { to: string; title: string } };
+}) {
+  const walk = answer.walks?.[scenario.id];
+  const items = useMemo(() => itemsOf(course), [course]);
+  const facts = useMemo(() => factsOf(course), [course]);
+  const view = useMemo(() => withRows(scenarioView(answer.records, scenario.id), items), [answer.records, scenario.id, items]);
+  const things = useMemo(() => thingsOf(answer.records), [answer.records]);
   const stand = useMemo(() => standOf(path, place), [path, place]);
   const last = enteredOf(path).length + (path?.end !== undefined ? 1 : 0);
   /** A place on this path, `at` none where it is the last. */
@@ -254,7 +279,7 @@ function ScenarioBody({
   useLayoutEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [role="menu"]') !== null)) return;
-      if (event.key === 'ArrowLeft' && undo.length > 0) back();
+      if (event.key === 'ArrowLeft' && onUndo) onUndo();
       else if (event.key === 'ArrowRight' && offered.length === 1) take(offered[0] as Choice);
       else if (event.key === 'Escape' && pick !== undefined) setPick(undefined);
       else return;
@@ -262,7 +287,7 @@ function ScenarioBody({
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [undo, back, offered, take, pick]);
+  }, [onUndo, offered, take, pick]);
 
   const problems = problemsOf(answer.problems, scenario.file);
   // What keeps it from being walked: the records with an error that it needs, itself among them where the error is its own.
@@ -288,8 +313,8 @@ function ScenarioBody({
       {header !== null &&
         createPortal(
           <>
+            {controls}
             <JumpMenu entries={entries} on={on} onChoose={(index) => go(journeyPlace(journeys[index] as Journey))} />
-            <UndoRestart canUndo={undo.length > 0} canRestart={place.start !== undefined} onUndo={back} onRestart={() => go({ taken: [] })} />
             <FactsButton on={pick?.kind === 'facts'} onClick={() => setPick(pick?.kind === 'facts' ? undefined : { kind: 'facts' })} />
           </>,
           header,
@@ -302,7 +327,7 @@ function ScenarioBody({
             stand={stand}
             steps={steps}
             ending={path?.end !== undefined ? { words: endingWords(course, path.end.ending), breaks: path.end.broken.length > 0 } : undefined}
-            under={change !== undefined ? { says: underWords(catalogue, change, scenario.id), back: { to: `/changes/${change}/scenarios`, title: 'Back to the change' } } : undefined}
+            under={under}
             onZero={() => place.start !== undefined && go(toAt(0))}
             onStep={(k) => go(toAt(k))}
             onEnd={() => go(toAt(last))}
