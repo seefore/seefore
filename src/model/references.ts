@@ -1,5 +1,6 @@
 
 import { RULE_KEYS, isRuleKind } from './records.ts';
+import { isStage } from './steps.ts';
 
 /**
  * Every place a record of the v1 format names another, by the record's folder: a value that is an
@@ -115,6 +116,7 @@ export function referencesOf(folder: string, fields: Readonly<Record<string, unk
       stateMaps(['init'], fields.init);
       if (Array.isArray(fields.steps))
         fields.steps.forEach((step, index) => {
+          if (isStage(step)) return;
           if (typeof step === 'string') out.push({ path: ['steps', index], id: step, kinds: ['flows'] });
           else if (isMap(step)) {
             ids(['steps', index, 'flow'], step.flow, ['flows']);

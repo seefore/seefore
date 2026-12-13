@@ -243,8 +243,8 @@ const unpaid = 'ok.ok.ok.ok.no-answer.exhausted.ok.ok.ok.ok.ok.ok.ok';
 const holdEntry = '.facts-entry[data-data="data-hold"]';
 const visibleText = (send: Send, selector: string) => waitFor(send, `document.querySelector(${JSON.stringify(selector)})?.innerText`);
 
-/** A history or a preceding result may be taller than the panel's scrollable body. */
-async function clickInPanel(send: Send, selector: string, words = '') {
+/** Long journeys and histories can put the desired row outside the visible part of the list. */
+async function scrollAndClick(send: Send, selector: string, words = '') {
   const found = await waitFor(send, `(() => {
     const row = [...document.querySelectorAll(${JSON.stringify(selector)})].find((item) => item.textContent.includes(${JSON.stringify(words)}));
     if (!row) return false;
@@ -298,19 +298,19 @@ test.skipIf(SKIPPED).concurrent('Facts follows the same City Rides choices and k
     expect(await run(true)).toEqual(closed);
     expect(closed.at(-1)?.[0]).toContain('The ride is finished');
     for (const [at, step] of [[7, 'Leave the charge'], [8, 'Save how the hold ended'], [9, 'Ask the Matching service']] as const) {
-      await clickOn(send, '.journey-row', step);
+      await scrollAndClick(send, '.journey-row', step);
       const read = await page(send, (each) => each.search.endsWith(`&at=${at}`) && each.title.startsWith(step));
       expect(read.search).toBe(`?case=1&took=${unpaid}&at=${at}`);
       expect(await visibleText(send, holdEntry)).toContain(at === 7 ? 'held' : 'Billing service · Step 6');
       expect(await visibleText(send, holdEntry)).toContain(at === 9 ? 'updated · Step 7' : 'only read · Step 4');
       expect(await visibleText(send, '[aria-label="Chosen here · after entry"]')).toContain(`Step ${at - 1}`);
     }
-    await clickInPanel(send, holdEntry);
+    await scrollAndClick(send, holdEntry);
     expect(await visibleText(send, '[aria-label="History on this path"]')).toContain('Source · Step 6');
     expect(await visibleText(send, '[aria-label="Next use on this path"]')).toContain('Step 10');
     await click(send, '.panel-back');
     expect(await visibleText(send, holdEntry)).toContain('updated · Step 7');
-    await clickOn(send, '.journey-row', 'Charge the fare from the hold');
+    await scrollAndClick(send, '.journey-row', 'Charge the fare from the hold');
     await clickOn(send, '.result', 'The fare is charged');
     expect((await page(send, (read) => read.title === 'Save how the hold ended')).search).toBe('?case=1&took=ok.ok.ok.ok.ok');
     expect(await visibleText(send, holdEntry)).toContain('Billing service · Step 5 · Attempt 1');
@@ -332,9 +332,9 @@ test.skipIf(SKIPPED).concurrent('a source opens the exact retry on the chosen ch
     await send('Page.navigate', { url: `${address}${route}&at=6` });
     await page(send, (read) => read.search.endsWith('&at=6'));
     await clickOn(send, 'button.journey-control', 'Facts');
-    await clickInPanel(send, '.facts-entry[data-data="data-voucher"]');
+    await scrollAndClick(send, '.facts-entry[data-data="data-voucher"]');
     expect(await visibleText(send, '[aria-label="History on this path"]')).toContain('Source · Step 3 · Attempt 3');
-    await clickInPanel(send, 'button.evidence-title', 'Source · Step 3 · Attempt 3');
+    await scrollAndClick(send, 'button.evidence-title', 'Source · Step 3 · Attempt 3');
     expect((await page(send, (read) => read.title === 'Lock the voucher')).search).toMatch(/&at=5$/);
     expect(await waitFor(send, 'location.pathname + location.search')).toBe(`${route}&at=5`);
     await click(send, '.panel-back');
@@ -1108,3 +1108,34 @@ test.skipIf(SKIPPED)('group badges on open and closed boxes, frames and record l
     expect(await waitFor(send, `location.pathname === '/models/group-entry' && ['app-core', 'component-start'].every(id => document.querySelector('a[href="/models/' + id + '"]')) && !!document.querySelector('a[href="/context/context-entry"]')`)).toBe(true);
   }, { name: 'Groups', records });
 }, 30000);
+
+test.skipIf(SKIPPED).concurrent('stage headings leave the steps, skipped branches and a rule break at their original positions', async () => {
+  const records = goldenModel();
+  const steps = records['scenario-pay']['steps'] as unknown[];
+  steps.splice(5, 0, { stage: 'Restore' });
+  steps.splice(4, 0, { stage: 'Redeem' });
+  steps.unshift({ stage: 'Check' });
+  records['rule-no-burn'] = { name: 'Keep the voucher', kind: 'state', change: { 'data-voucher': 'status' }, to: 'burned', must: { 'data-card': { status: 'expired' } } };
+  await inChrome(async (send, address) => {
+    const url = `${address}/scenarios/scenario-pay`;
+    const headings = `[...document.querySelectorAll('nav[aria-label="Steps"] h2')].map(h => [h.textContent, h.tabIndex, h.nextElementSibling.querySelector('.journey-step-number').textContent])`;
+    const expected = [['Check', -1, '1'], ['Redeem', -1, '5'], ['Restore', -1, '6']];
+    await send('Page.navigate', { url });
+    const first = await page(send);
+    expect(first.rows).toHaveLength(7);
+    expect(await waitFor(send, headings)).toEqual(expected);
+    expect(await waitFor(send, "document.querySelector('.journey-stage').previousElementSibling.querySelector('.journey-step-number').textContent")).toBe('0');
+    await send('Page.navigate', { url: `${url}?case=1&took=ok.ok.ok.declined` });
+    const skipped = await page(send, (read) => read.title === 'Put the voucher back');
+    expect(skipped.rows[5]).toContain('Skipped');
+    expect(await waitFor(send, headings)).toEqual(expected);
+
+    await send('Page.navigate', { url: `${address}/rules/rule-no-burn` });
+    const link = 'section[aria-label="Where a journey breaks it"] a';
+    expect(await visibleText(send, link)).toContain('Burn the voucher');
+    await click(send, link);
+    const broken = await page(send, (read) => read.title === 'Burn the voucher');
+    expect(broken.search).toBe('?case=1&took=ok.ok.ok.ok.ok&at=5');
+    expect(await waitFor(send, headings)).toEqual(expected);
+  }, { records, name: 'Staged payments' });
+}, 60_000);

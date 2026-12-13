@@ -706,7 +706,11 @@ test('where the path comes out of a scenario entered, the bar says at which endi
 });
 
 test('a step from a flow\'s page is found by its place in its scenario\'s own file, past the steps of a scenario entered', () => {
-  const { model, c } = open(enteringModel(), 'scenario-refund');
+  const records = enteringModel();
+  const written = records['scenario-refund']['steps'] as unknown[];
+  written.splice(2, 0, { stage: 'Finish' });
+  written.unshift({ stage: 'Return' });
+  const { model, c } = open(records, 'scenario-refund');
   const journeys = model.walks?.['scenario-refund']?.journeys ?? [];
   const params = (search: string) => (name: string) => new URLSearchParams(search).get(name);
   // `pay-back` is the third step of the file, and the fourth the journey takes.
@@ -760,4 +764,37 @@ test('a badge opens the group, with context, visible direct members and the tota
   const single = viewOf(records.filter((r) => r.id !== 'component-person-signer'), 'components', 'app-person');
   expect(opens({ catalogue, view: single, data: false }, 'group-person-crypto')).toBe('group-person-crypto');
   expect(thingPanel({ ...scene, view: single }, 'group-person-crypto').group).toMatchObject({ visible: 1, total: 2, members: [{ id: 'component-kms', name: 'Keys' }] });
+});
+
+test('only the outer headings appear in Full, once per opening, across two calls of the same visible scenario', () => {
+  const m = enteringModel();
+  m['scenario-note'] = {
+    name: 'Note', feature: 'feature-refund',
+    steps: [{ stage: 'Inner' }, { flow: 'flow-pay-back', on: { ok: 'done' } }], ends: { done: { name: 'Done.' } },
+  };
+  m['scenario-refund']['steps'] = [
+    'flow-hold', { stage: 'Check' }, { scenario: 'scenario-note', id: 'first', on: { done: 'next' } },
+    { stage: 'Check' }, { scenario: 'scenario-note', id: 'second', on: { done: 'refunded' } },
+  ];
+  const { c, catalogue } = open(m, 'scenario-refund');
+  const rows = stepRows(c, catalogue, undefined, { kind: 'zero' });
+  expect(rows.map((row) => row.stage)).toEqual([undefined, 'Check', undefined, 'Check', undefined]);
+  expect(c.steps.map((s) => [s.id, s.stage?.at])).toEqual([
+    ['flow-hold', undefined], ['first', 1], ['first/flow-pay-back', 1], ['second', 3], ['second/flow-pay-back', 3],
+  ]);
+  const inner = open(m, 'scenario-note');
+  expect(stepRows(inner.c, inner.catalogue, undefined, { kind: 'zero' })[0].stage).toBe('Inner');
+});
+
+test('a skipped opener still groups the reached steps and a wholly skipped stage keeps its label in Full', () => {
+  const { c, catalogue } = golden((m) => {
+    const written = m['scenario-pay']['steps'] as unknown[];
+    written.splice(4, 0, { stage: 'Settle' });
+    written.push({ stage: 'Later' }, { flow: 'flow-pass', id: 'again' });
+  });
+  const place = { start: 0, taken: ['ok', 'ok', 'ok', 'declined', 'ok'] };
+  const path = follow(c, place.start, place.taken);
+  const rows = stepRows(c, catalogue, path, standOf(path, place));
+  expect(rows.slice(4).map((row) => [row.state, row.stage])).toEqual([['skipped', 'Settle'], ['reached', undefined], ['off', 'Later']]);
+  expect(c.steps[5].stage).toBe(c.steps[4].stage);
 });

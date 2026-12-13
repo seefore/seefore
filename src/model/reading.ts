@@ -313,7 +313,7 @@ export function journeyPlace(journey: Journey, at?: number): Place {
  * first journey that enters that step, at it. That `n` counts the steps of the scenario's own file:
  * where `steps`, the course's, lay those of a scenario entered among them, it is found there.
  */
-export function placeFrom(get: (name: string) => string | null, journeys: readonly Journey[], steps?: readonly Pick<Step, 'inside' | 'at'>[]): { place: Place; old: boolean } {
+export function placeFrom(get: (name: string) => string | null, journeys: readonly Journey[], steps?: readonly Pick<Step, 'inside' | 'fileIndex'>[]): { place: Place; old: boolean } {
   const journey = get('journey');
   if (journey !== null) {
     const found = journeys[Math.min(Math.max(Number(journey) - 1, 0), journeys.length - 1)];
@@ -322,7 +322,7 @@ export function placeFrom(get: (name: string) => string | null, journeys: readon
   }
   const step = get('step');
   if (step !== null) {
-    const index = steps === undefined ? Number(step) - 1 : steps.findIndex((each) => each.inside.length === 0 && each.at === Number(step) - 1);
+    const index = steps === undefined ? Number(step) - 1 : steps.findIndex((each) => each.inside.length === 0 && each.fileIndex === Number(step) - 1);
     for (const each of journeys) {
       const move = each.moves.findIndex((one) => one.step === index && one.outcome !== undefined);
       if (move >= 0) return { place: journeyPlace(each, move + 1), old: true };
@@ -474,7 +474,7 @@ export function factEntries(catalogue: Catalogue, facts: readonly DataFacts[], n
  * A step that enters a scenario is named by it, leads to its page, `to`, and has for its result
  * the ending of it that the path left at.
  */
-export type StepRow = { step: number; name: string; state: 'current' | 'reached' | 'skipped' | 'off'; k?: number; result?: string; why?: string; breaks: boolean; depth?: number; enters?: true; to?: string };
+export type StepRow = { step: number; stage?: string; name: string; state: 'current' | 'reached' | 'skipped' | 'off'; k?: number; result?: string; why?: string; breaks: boolean; depth?: number; enters?: true; to?: string };
 
 /** Where a path is at a step: the reader stands there, the path entered it, passed it, or has not come to it. */
 function stateOf(path: Path | undefined, stand: Stand, step: number): StepRow['state'] {
@@ -500,6 +500,7 @@ export function stepRows(c: Course, catalogue: Catalogue, path: Path | undefined
     return {
       step: index,
       name: stepName(c, catalogue, index),
+      ...(step.stage !== undefined && step.stage.at !== c.steps[index - 1]?.stage?.at ? { stage: step.stage.title } : {}),
       state,
       ...(first !== undefined ? { k: entered.indexOf(first) + 1 } : {}),
       // A flow of one result is named by it, unless its tries were used up.

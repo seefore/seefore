@@ -707,3 +707,13 @@ test('rule of end: `debt: scenario-roll-back`, a hidden scenario: rule-shape, an
   });
   expect(read(m).rulings?.['rule-a']?.state).toBe('not-judged');
 });
+
+test('a change can add a heading without changing a walk, and a malformed heading is blamed on the change', () => {
+  const change = (heading: unknown) => CHANGE({ update: { 'scenarios/scenario-order': {
+    steps: [heading, { flow: 'flow-save-order', on: { ok: 'placed' } }],
+  } } });
+  const model = read(change({ stage: 'Place an order' }));
+  expect(model.laid?.[0]?.walks['scenario-order']).toEqual(model.walks?.['scenario-order']);
+  expect(model.problems.filter((p) => p.file === 'changes/change-refund.yaml')).toEqual([]);
+  expect(atChange(change({ stage: 'Place an order', flow: 'flow-save-order' }))).toEqual(['ERROR: stage-form']);
+});

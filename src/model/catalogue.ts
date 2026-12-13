@@ -1,5 +1,6 @@
 import type { ModelRecord, Problem } from './answer.ts';
 import { VERBS } from './folders.ts';
+import { fileSteps } from './steps.ts';
 
 /**
  * What the pages of the records ask of the model, worked out once from the records of
@@ -194,10 +195,9 @@ export function catalogueOf(records: readonly ModelRecord[]): Catalogue {
     flowsOn: (id) => flows.filter((flow) => verbsOf(flow).includes(id)),
     stepsOf: (id) =>
       scenarios.flatMap((scenario) =>
-        (Array.isArray(scenario.fields.steps) ? scenario.fields.steps : []).flatMap((step, index): StepOf[] => {
-          const flow = typeof step === 'string' ? step : isMap(step) ? (step.flow ?? step.scenario) : undefined;
-          if (flow !== id) return [];
-          const own = isMap(step) && typeof step.id === 'string' ? step.id : id;
+        fileSteps(scenario.fields.steps).flatMap(({ step, index }): StepOf[] => {
+          if ((step['flow'] ?? step['scenario']) !== id) return [];
+          const own = typeof step['id'] === 'string' ? step['id'] : id;
           return [{ scenario, index, id: own }];
         }),
       ),

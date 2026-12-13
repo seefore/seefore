@@ -1,5 +1,6 @@
 import type { ModelRecord } from './answer.ts';
 import { VERBS } from './folders.ts';
+import { fileSteps } from './steps.ts';
 
 /** How far a view opens the model: the systems alone, their parts, or the parts of apps too. */
 export type Depth = 'systems' | 'containers' | 'components';
@@ -430,11 +431,8 @@ export function litByItem(view: View, records: readonly ModelRecord[], store: st
  * entered, and `seen` holds those laid in already, the scenario itself among them.
  */
 function stepsOf(byId: ReadonlyMap<string, ModelRecord>, scenario: ModelRecord | undefined, seen = new Set(scenario === undefined ? [] : [scenario.id])): { flow: string; in?: string }[] {
-  const steps = Array.isArray(scenario?.fields.steps) ? scenario.fields.steps : [];
-  return steps.flatMap((step) => {
-    if (typeof step === 'string') return [{ flow: step }];
-    if (typeof step !== 'object' || step === null) return [];
-    const { flow, in: host, scenario: entered } = step as { flow?: unknown; in?: unknown; scenario?: unknown };
+  return fileSteps(scenario?.fields.steps).flatMap(({ step }) => {
+    const { flow, in: host, scenario: entered } = step;
     if (typeof flow === 'string') return [{ flow, ...(typeof host === 'string' ? { in: host } : {}) }];
     const inner = flow === undefined && typeof entered === 'string' ? byId.get(entered) : undefined;
     if (inner?.kind !== 'scenarios' || seen.has(inner.id)) return [];

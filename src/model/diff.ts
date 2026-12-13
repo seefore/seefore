@@ -4,6 +4,7 @@ import type { Catalogue } from './catalogue.ts';
 import { pathOf, writtenBy } from './change.ts';
 import { isMap } from './judge.ts';
 import { canonical } from './mark.ts';
+import { isStage } from './steps.ts';
 
 /**
  * What a change writes, for its pages: each record it adds, updates and removes, with what the
@@ -126,7 +127,7 @@ export function keyWritten(key: string, now: unknown, before: Fields | undefined
 // ---- lists and maps of entries
 
 /** An entry of a list or a map: as its file writes it, what makes two the same, and, for one in a list, what it is known by. */
-type Entry = { text: string; same: string; by?: string; whole: boolean };
+type Entry = { text: string; same: string; by?: string; whole: boolean; heading?: true };
 
 /** One step of two lists set side by side: an entry as before, one that changed, one gone, or one put in. */
 type Step<T> = { same: T } | { changed: [T, T] } | { gone: T } | { put: T };
@@ -173,6 +174,8 @@ export function linesBetween(before: string, after: string): Line[] {
 
 /** An entry of a list: as the list writes it, and known by itself where it is a string, else by its `id`, its `flow`, its `scenario` or its `name`. */
 function listEntry(value: unknown): Entry {
+  // Equal headings align in source order. A title never identifies a flow, call or step id.
+  if (isStage(value)) return { text: yamlOf([value]), same: JSON.stringify(value), whole: true, heading: true };
   const by = typeof value === 'string' ? value : isMap(value) ? [value['id'], value['flow'], value['scenario'], value['name']].find((each): each is string => typeof each === 'string') : undefined;
   return { text: yamlOf([value]), same: JSON.stringify(value), ...(by !== undefined ? { by } : {}), whole: isMap(value) || Array.isArray(value) };
 }
@@ -202,7 +205,7 @@ function listSteps(before: readonly unknown[], after: readonly unknown[]): Step<
     }
     const lone = gone.filter((entry) => !partner.has(entry));
     const free = put.filter((entry) => ![...partner.values()].includes(entry));
-    if (lone.length === 1 && free.length === 1 && lone[0]?.whole === true && free[0]?.whole === true) partner.set(lone[0], free[0]);
+    if (lone.length === 1 && free.length === 1 && lone[0]?.whole === true && free[0]?.whole === true && lone[0].heading === free[0].heading) partner.set(lone[0], free[0]);
     const taken = new Set(partner.values());
     for (const step of run) {
       if ('gone' in step) {
@@ -269,8 +272,9 @@ export function entriesBetween(key: string, before: unknown, after: unknown): Pi
   const pieces: Piece[] = [];
   let quiet: Entry[] = [];
   const say = () => {
-    if (quiet.length === 1) pieces.push({ same: (quiet[0] as Entry).text });
-    else if (quiet.length > 1) pieces.push({ asBefore: asBeforeWords(quiet.length, key) });
+    const count = key === 'steps' ? quiet.filter((entry) => !entry.heading).length : quiet.length;
+    if (quiet.length === 1 || count === 0) quiet.forEach((entry) => pieces.push({ same: entry.text }));
+    else pieces.push({ asBefore: asBeforeWords(count, key) });
     quiet = [];
   };
   steps.forEach((step, at) => {

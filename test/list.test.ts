@@ -193,7 +193,9 @@ test('a decided change says applied or rejected in place of who is next, is not 
 });
 
 test('a hidden scenario says so in its line, in the place of a feature; and a scenario is near each it enters', () => {
-  const entering = readModel(sources(enteringModel()));
+  const records = enteringModel();
+  (records['scenario-refund']['steps'] as unknown[]).unshift({ stage: 'Return the money' });
+  const entering = readModel(sources(records));
   const said = listLines(entering, { folders: ['scenarios'] });
   expect('lines' in said && said.lines).toEqual(['scenarios/scenario-refund  Refund an order  feature-refund  3 steps', 'scenarios/scenario-roll-back  Roll an order back  hidden  1 step']);
   const near = listLines(entering, { near: 'scenario-roll-back', folders: ['scenarios'] });

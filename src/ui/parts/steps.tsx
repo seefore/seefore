@@ -1,7 +1,7 @@
 // Steps: the steps of a scenario in the sidebar's place under its name, with the row where the
 // path ends; a step as a side panel lists it; the red dot where a move breaks a rule; and the red
 // dot on a row of a list where a journey breaks one.
-import { useEffect, useRef } from 'react';
+import { Fragment, useEffect, useRef } from 'react';
 import type { CSSProperties } from 'react';
 import { CornerDownRight } from 'lucide-react';
 import { SideBack } from './frame.tsx';
@@ -20,7 +20,7 @@ export type StepState = 'current' | 'reached' | 'skipped' | 'off';
  * is set in, `depth`, once for each scenario it is inside. A step that enters a scenario, `enters`,
  * is named by it and leads to its page, `to`; its result is the ending of it the path left at.
  */
-export type ListedStep = { step: number; name: string; state: StepState; k?: number; result?: string; why?: string; breaks: boolean; depth?: number; enters?: true; to?: string };
+export type ListedStep = { step: number; stage?: string; name: string; state: StepState; k?: number; result?: string; why?: string; breaks: boolean; depth?: number; enters?: true; to?: string };
 
 /** How far a step is set in: by the indent of a level of a list, once for each scenario entered that it is inside. */
 const setIn = (depth: number | undefined): CSSProperties | undefined =>
@@ -103,8 +103,8 @@ export function StepsList({
         </button>
         {steps.map((row) => {
           const look = `journey-row journey-step${row.state === 'off' ? ' journey-step-off' : row.state === 'skipped' ? ' journey-step-skipped' : ''}`;
-          return row.enters === true ? (
-            <div key={row.step} className={look} style={setIn(row.depth)}>
+          const item = row.enters === true ? (
+            <div className={look} style={setIn(row.depth)}>
               <span className="journey-step-number">{row.step + 1}</span>
               <span className="journey-step-words">
                 <span className="journey-step-flow">
@@ -115,7 +115,6 @@ export function StepsList({
             </div>
           ) : (
             <button
-              key={row.step}
               type="button"
               className={look}
               style={setIn(row.depth)}
@@ -130,6 +129,12 @@ export function StepsList({
               </span>
               {row.breaks && <BreakDot />}
             </button>
+          );
+          return (
+            <Fragment key={row.step}>
+              {row.stage !== undefined && <h2 className="journey-stage">{row.stage}</h2>}
+              {item}
+            </Fragment>
           );
         })}
         {ending !== undefined && (

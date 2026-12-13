@@ -102,7 +102,7 @@ export type CourseStep = {
   flow?: string;
   /** The scenario it enters, in place of a flow. */
   scenario?: string;
-  /** The scenario whose file it is written in, and its place among that file's steps, from 0. */
+  /** The scenario whose file it is written in, and its raw index in that file's `steps`, including headings. */
   home: string;
   at: number;
   /** The steps that entered the scenarios it is inside, by their places in these steps, the outermost first. */

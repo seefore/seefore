@@ -6,6 +6,7 @@ import type { Position, Problem } from './problem.ts';
 import { keyPosition } from './yaml.ts';
 import type { YamlFile } from './yaml.ts';
 import type { FieldMeta } from './records.ts';
+import { fileSteps, isStage } from './steps.ts';
 
 /** The outcome of holding a file against the shape it should have. */
 export interface Checked<T> {
@@ -26,15 +27,31 @@ export function checkShape<T>(file: string, yaml: YamlFile, schema: z.ZodType<T>
   const { doc, map } = yaml;
   if (!doc || !map) return { problems: [] };
 
-  const result = schema.safeParse(doc.toJS());
-  if (result.success) return { value: result.data, problems: [] };
-
+  const input = doc.toJS();
   const problems: Problem[] = [];
+  const items: unknown[] = shapeOf(schema)?.['steps'] !== undefined && Array.isArray(input.steps) ? input.steps : [];
+  // A sibling of a heading is wrong even when it would be a valid step key. Do not validate
+  // its contents as a flow or call and report unrelated faults about them.
+  items.forEach((item, at) => {
+    if (!isStage(item)) return;
+    const sibling = Object.keys(item).find((key) => key !== 'stage');
+    if (sibling === undefined) return;
+    const parent = doc.getIn(['steps', at], true);
+    const where = isMap(parent) ? keyPosition(yaml, parent, sibling) : yaml.at(parent);
+    problems.push({ ...error(file, where, 'stage-form', `A stage heading holds only \`stage\`. It also holds ${quote(sibling)}.`, 'Put the flow or call on a separate line after the heading.'), field: 'steps' });
+    items[at] = { stage: item.stage };
+  });
+  const result = schema.safeParse(input);
+  if (result.success) return problems.length ? { problems } : { value: result.data, problems };
+
+  const label = labelsFor(items);
   const issues = [...result.error.issues];
   for (let index = 0; index < issues.length; index++) {
     const issue = issues[index] as z.core.$ZodIssue;
     const path: Path = issue.path;
     const first = problems.length;
+    // The title's minimum length and its whitespace check both reject the empty string.
+    if (issue.code === 'custom' && path[0] === 'steps' && path[2] === 'stage' && doc.getIn(path) === '') continue;
     // A key that is not there, of a value of one kind or of a few: told as missing.
     const missing = path.length > 0 && (issue.code === 'invalid_type' || issue.code === 'invalid_union' || issue.code === 'invalid_value') && !doc.hasIn(path);
     const rule = ruleOf(schema, issue, missing);
@@ -43,7 +60,7 @@ export function checkShape<T>(file: string, yaml: YamlFile, schema: z.ZodType<T>
     if ((issue.code === 'too_big' || issue.code === 'too_small') && issues.some(sameSpot)) continue;
     // A value that may be a word or a mapping, and is a mapping: its own faults are told, at their places.
     if (issue.code === 'invalid_union' && isMap(nodeAt(doc, path))) {
-      const inner = mappingIssues(schema, path, doc.toJS());
+      const inner = mappingIssues(schema, path, input);
       if (inner.length > 0) {
         issues.push(...inner);
         continue;
@@ -76,7 +93,8 @@ export function checkShape<T>(file: string, yaml: YamlFile, schema: z.ZodType<T>
       }
       case 'unrecognized_keys': {
         const parent = nodeAt(doc, path);
-        const known = knownKeys(schema, path);
+        // A heading stands alone, so it is never a suggested key on a flow or call.
+        const known = knownKeys(schema, path).filter((key) => path[0] !== 'steps' || key !== 'stage');
         for (const key of issue.keys) {
           const where = isMap(parent) ? keyPosition(yaml, parent, key) : yaml.at(parent);
           const hint = known.length > 0 ? ` Its keys are ${list(known)}.` : '';
@@ -165,7 +183,7 @@ export function checkShape<T>(file: string, yaml: YamlFile, schema: z.ZodType<T>
         // a list is said here, where the whole path is known: "`a` is in `data` of the first step twice."
         const params = issue.code === 'custom' ? issue.params : undefined;
         const twice = params?.['twice'];
-        const says = params?.['says'];
+        const says = issue.code === 'invalid_format' && path[0] === 'steps' ? issue.message : params?.['says'];
         const message = typeof twice === 'string' ? `${quote(twice)} is in ${label(path.slice(0, -1))} twice. Keep one.` : typeof says === 'string' ? `${capital(label(path))} ${says}` : issue.message;
         // A fault that has a mend of its own says it: a reserved word, by its fault; a name of another form than its field takes, by its field.
         const mend = typeof params?.['mend'] === 'string' ? params['mend'] : issue.code === 'invalid_format' ? mendOf(schemaAt(schema, path)) : undefined;
@@ -176,6 +194,17 @@ export function checkShape<T>(file: string, yaml: YamlFile, schema: z.ZodType<T>
     if (path.length > 0) for (const problem of problems.slice(first)) problem.field ??= String(path[0]);
   }
   return { problems };
+}
+
+/** Keep the raw path for source positions. Only human step numbers skip headings. */
+function labelsFor(items: unknown[]): typeof label {
+  if (!items.some(isStage)) return label;
+  const numbers = new Map(fileSteps(items).map(({ at, index }) => [at, index]));
+  return (path) => {
+    if (path[0] !== 'steps' || typeof path[1] !== 'number') return label(path);
+    const index = numbers.get(path[1]);
+    return index === undefined ? 'the stage title' : label(['steps', index, ...path.slice(2)]);
+  };
 }
 
 /** The metadata of a schema, or of the schema inside its `optional`. */

@@ -26,7 +26,7 @@ export type Finding = { rule: string; home: string; path: string; message: strin
 const recipe = (name: string): string => `\`seefore guide ${name}\``;
 
 /** What a walk reached of each scenario it laid in, its own among them, by id: whether it entered each of its steps, by their places, and whether it reached each of its declared endings. */
-export type Reach = Record<string, { steps: { own: string; entered: boolean }[]; ends: Record<string, boolean> }>;
+export type Reach = Record<string, { steps: { own: string; at: number; entered: boolean }[]; ends: Record<string, boolean> }>;
 
 /** What the walk of one scenario came to. */
 export type Walked = {
@@ -396,7 +396,7 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
   });
   steps.forEach((step, index) => {
     const own = (reach[step.home] as Reach[string]).steps;
-    own[step.at] = { own: step.own, entered: own[step.at]?.entered === true || entered.has(index) };
+    own[step.fileIndex] = { own: step.own, at: step.at, entered: own[step.fileIndex]?.entered === true || entered.has(index) };
   });
   return {
     endings: Object.fromEntries([...endings].map(([ending, journeys]) => [ending, journeys.size])),

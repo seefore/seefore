@@ -1160,3 +1160,11 @@ test('a group cannot be a runtime actor, endpoint, hop, host or trigger', () => 
   expect(rules((m) => { (steps(m)[0] as Step).in = 'group-card'; })).toContain('step-host');
   expect(rules((m) => { (m['scenario-pay'].trigger as Record<string, unknown>).by = 'group-card'; })).toContain('trigger-form');
 });
+
+test('even a forced walk stops at a call with only a heading in its target', () => {
+  const m = enteringModel();
+  m['scenario-roll-back']['steps'] = [{ stage: 'Empty' }];
+  const records = new Map(Object.entries(m));
+  expect(courseOf(records, 'scenario-refund').missing).toBe('scenario-roll-back');
+  expect(() => walk(records, 'scenario-refund')).toThrow('The step `scenario-roll-back` names no flow it can run');
+});

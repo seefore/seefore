@@ -4,6 +4,7 @@ import type { ModelAnswer, ModelRecord, Ruling } from '../model/answer.ts';
 import type { Catalogue } from '../model/catalogue.ts';
 import { byName } from '../model/catalogue.ts';
 import { journeyAddress } from '../model/reading.ts';
+import { fileSteps } from '../model/steps.ts';
 import { NameOf, Problems, RecordLink, RecordLinks, RuleTile, StateMark, useModel } from './common.tsx';
 import { KindTile } from './parts/kinds.tsx';
 import { Code, Missing, NameLink } from './parts/links.tsx';
@@ -210,7 +211,7 @@ function BrokenOn({ rule, answer, catalogue }: { rule: ModelRecord; answer: Mode
 }
 
 /** The flows of a scenario's steps, in order. */
-const steps = (scenario: ModelRecord | undefined): string[] => (Array.isArray(scenario?.fields.steps) ? scenario.fields.steps : []).map((step) => (typeof step === 'string' ? step : isMap(step) && typeof step.flow === 'string' ? step.flow : ''));
+const steps = (scenario: ModelRecord | undefined): string[] => fileSteps(scenario?.fields.steps).map(({ step }) => (typeof step['flow'] === 'string' ? step['flow'] : ''));
 
 /** The keys of a rule that say what it watches, as its file writes them: all but its name, its description and its debt. */
 export function written(fields: Record<string, unknown>): string {

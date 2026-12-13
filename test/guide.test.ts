@@ -74,6 +74,9 @@ test('the flow guide gives limits for nested fields and explains what a missing 
   for (const topic of ['flows', 'scenarios']) {
     const guide = text(topic).replace(/\s+/g, ' ');
     expect(guide.match(/Tags follow the same spelling as ids and have at most 40 characters/g)).toHaveLength(1);
+    expect(guide).toContain('stage (may be left out) A heading on one line of 1 to 100 characters. Write it alone before a flow or a scenario call.');
+    expect(guide).toContain('- stage: Collect the fare - flow-ask-charge');
+    expect(guide).toContain('- stage: Place the order - flow: flow-save-order');
     expect(guide).toContain('The start as one sentence on one line of 1 to 200 characters');
     expect(guide).toContain('The ending as one sentence on one line of 1 to 200 characters');
     expect(guide).toContain('Omission brings everything listed on `over`, otherwise nothing');

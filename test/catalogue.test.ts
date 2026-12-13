@@ -192,3 +192,15 @@ test('scenario filtering counts the active hosts before drawing a frame or badge
   expect(stepLight(both, all, 'flow-take-cart-lock', 'app-server')).toBe('component-locks@app-server->store-cache');
   expect(stepLight(both, all, 'flow-release-cart-lock', 'app-worker')).toBe('component-locks@app-worker->store-cache');
 });
+
+test('headings leave the first host, diagram and flow step links in place', () => {
+  const m = goldenModel();
+  const written = m['scenario-pay']['steps'] as unknown[];
+  written.splice(1, 0, { stage: 'Pay' });
+  written.unshift({ stage: 'Check' });
+  const marked = records(m);
+  const c = catalogueOf(marked);
+  expect(c.stepsOf('flow-verify').map((s) => s.index)).toEqual([0]);
+  expect(c.stepsOf('flow-pass').map((s) => s.index)).toEqual([1]);
+  expect(scenarioView(marked, 'scenario-pay')).toEqual(scenarioView(records(), 'scenario-pay'));
+});

@@ -396,3 +396,16 @@ test('a duplicate or misnamed group cannot create phantom hosts, even beside a d
     expect(model.notWalked).toEqual({ 'scenario-pay': [group] });
   }
 });
+
+test('reach counts executable steps, joins repeated calls and points to the skipped call in the file', () => {
+  const m = enteringModel();
+  const written = m['scenario-refund']['steps'] as unknown[];
+  const skip = { scenario: 'scenario-roll-back', id: 'early', when: { 'data-order': { status: 'shipped' } } };
+  written.splice(1, 0, { stage: 'Release' }, skip, { stage: 'Release' });
+  written.unshift({ stage: 'Reserve' });
+  const result = walk(new Map(Object.entries(m)), 'scenario-refund');
+  expect(result.reach['scenario-refund'].steps.map(({ at, entered }) => [at, entered])).toEqual([[1, true], [3, false], [5, true], [6, true]]);
+  expect(result.reach['scenario-roll-back'].steps).toEqual([{ own: 'flow-release', at: 0, entered: true }]);
+  const skipped = read(m).problems.filter((p) => p.rule === 'step-never-entered');
+  expect(skipped).toMatchObject([{ file: 'scenarios/scenario-refund.yaml', field: 'steps', line: 9, message: expect.stringContaining('early') }]);
+});

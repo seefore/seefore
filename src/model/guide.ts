@@ -93,6 +93,7 @@ export const EXAMPLES: Readonly<Record<string, { path: string; text: string }>> 
       '  name: The customer presses Buy',
       '  by: person-customer',
       'steps:',
+      '  - stage: Place the order',
       '  - flow: flow-save-order',
       '    on: {ok: placed, full: refused}',
       'ends:',
@@ -305,6 +306,7 @@ function folderGuide(folder: string, shared?: Map<string, string>): string {
   if (folder === 'data' || (folder === 'scenarios' && first)) {
     lines.push('', ...wrap(`Tags follow the same spelling as ids and have at most ${TAG_MAX} characters. Reserved tags include ${joined([...RESERVED])}. A condition can test for \`unset\`, but no result may set it.`, 0));
   }
+  if (folder === 'scenarios') lines.push('', 'A heading before a flow written by id:', '  - stage: Collect the fare', '  - flow-ask-charge');
   if (example !== undefined) lines.push('', `Example, ${example.path}:`, ...example.text.split('\n').map((line) => `  ${line}`));
   const recipes = RECIPES_OF[folder];
   if (recipes !== undefined) lines.push('', ...wrap(`Recipes that show it in use, each printed whole by \`seefore guide <its name>\`: ${joined(recipes)}.`, 0));

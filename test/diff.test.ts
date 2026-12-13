@@ -342,3 +342,17 @@ test('a change that updates a scenario touches each scenario that enters it, str
   expect(touched('flows/flow-release', { name: 'Free the order' })?.map((each) => each.id)).toEqual(['scenario-outer', 'scenario-refund', 'scenario-roll-back', 'scenario-middle']);
   expect(touched('flows/flow-pay-back', { name: 'Pay back' })).toEqual([{ id: 'scenario-refund', verb: 'update' }]);
 });
+
+test('scenario headings stay distinct from steps even with the same title as a flow id', () => {
+  const heading = { stage: 'flow-save' };
+  const step = { flow: 'flow-save' };
+  const diff = (before: unknown[], after: unknown[]) => entriesBetween('steps', before, after);
+  expect(diff([step], [heading, step])).toEqual([{ put: '- stage: flow-save' }, { same: '- flow: flow-save' }]);
+  expect(diff([step], [heading])).toEqual([{ gone: '- flow: flow-save' }, { put: '- stage: flow-save' }]);
+  expect(diff([heading], [step])).toEqual([{ gone: '- stage: flow-save' }, { put: '- flow: flow-save' }]);
+  const repeated = [heading, 'flow-check', heading, 'flow-save'];
+  expect(diff(repeated, repeated)).toEqual([{ asBefore: '2 steps as before' }]);
+  expect(diff([heading, 'flow-check'], [heading, 'flow-check', heading, 'flow-save'])).toEqual([
+    { same: '- stage: flow-save' }, { same: '- flow-check' }, { put: '- stage: flow-save' }, { put: '- flow-save' },
+  ]);
+});
