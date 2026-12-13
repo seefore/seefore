@@ -112,12 +112,11 @@ expect:
     issues: []
 ```
 
-- **The first scenario is told as unfinished:** `flow-ask-for-address.ok` ends at `review`, and the last lines of the check count the journey. Its description says what it waits for.
+- **The first scenario is unfinished.** `flow-ask-for-address.ok` ends at `review`. The description names the missing bucket. `seefore check` exits with 1 even though `scenario-incomplete` is informational. While drafting, `seefore check --allow-review` reports the same gap and exits with 0 here.
 - **The second raises nothing, and is wrong.** Its name says a photo is uploaded, and no step uploads one. It reads as a whole journey.
 
 ## What it cannot show
 
 - **Why a journey stops.** The check says only that nothing is decided there. The `description` says the rest, and no rule reads a description.
 - **That a journey was written with a part left out.** The second scenario passes: nothing in a model says what its journeys ought to pass.
-- **A check that fails on it.** A journey that ends at `review` is told for information.
 - **The journey whole.** With its bucket it is the recipe `the-client-is-an-app.md`.

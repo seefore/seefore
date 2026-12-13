@@ -18,7 +18,7 @@ import { HOST, startServer } from './server.ts';
 import { ARCHITECTURE, init } from './init.ts';
 
 /** What the command was asked to do. */
-export type Options = { server: boolean; check: boolean; json: boolean; open: boolean; workdir: string; port: number; failOn: 'error' | 'warning' };
+export type Options = { server: boolean; check: boolean; json: boolean; open: boolean; workdir: string; port: number; failOn: 'error' | 'warning'; allowReview: boolean };
 
 /** Where the command writes its lines. */
 export type Io = { out: (line: string) => void; err: (line: string) => void };
@@ -85,12 +85,13 @@ const VERBS: readonly Verb[] = [
   },
   {
     verb: 'check',
-    call: 'seefore check [--workdir=<dir>] [--json] [--fail-on=<severity>]',
-    what: 'Checks the model and lists each problem with its mend',
+    call: 'seefore check [--workdir=<dir>] [--json] [--fail-on=<severity>] [--allow-review]',
+    what: 'Checks the model and lists each problem with its mend. Exits with 1 on errors or when a journey in the base model ends at review',
     options: [
       WORKDIR,
       ['--json', 'One line of JSON: the problems, how many of each severity, how many journeys end at review, what each walk came to, the state of each rule, and how much is held to something'],
-      ['--fail-on=<severity>', 'With warning, it ends with 1 on a warning too, not only on an error; error is the default'],
+      ['--fail-on=<severity>', 'Use warning to fail on warnings too. Defaults to error'],
+      ['--allow-review', 'Allow unfinished journeys in drafts. Errors still fail the check, as do warnings with --fail-on=warning'],
     ],
   },
   {
@@ -243,7 +244,7 @@ export function readRenameOptions(args: readonly string[], cwd: string): RenameO
 
 /** Reads the options, or says what is wrong with them. `cwd` is the folder without `--workdir`. */
 export function readOptions(args: readonly string[], cwd: string): Options | { error: string } {
-  const options: Options = { server: false, check: false, json: false, open: false, workdir: cwd, port: PORT, failOn: 'error' };
+  const options: Options = { server: false, check: false, json: false, open: false, workdir: cwd, port: PORT, failOn: 'error', allowReview: false };
   let workdir: string | undefined;
   for (const arg of args) {
     if (arg === '--server') {
@@ -252,6 +253,8 @@ export function readOptions(args: readonly string[], cwd: string): Options | { e
       options.check = true;
     } else if (arg === '--json') {
       options.json = true;
+    } else if (arg === '--allow-review') {
+      options.allowReview = true;
     } else if (arg === '--open') {
       options.open = true;
     } else if (arg.startsWith('--workdir=')) {
@@ -306,6 +309,7 @@ export async function run(given: readonly string[], cwd: string, io: Io): Promis
   if (options.server === options.check) return fail(USAGE);
   if (options.json && !options.check) return fail('--json goes with "check" and "list"');
   if (options.failOn !== 'error' && !options.check) return fail('--fail-on goes with "check"');
+  if (options.allowReview && !options.check) return fail('--allow-review goes with "check"');
   if (options.open && !options.server) return fail('--open goes with "--server"');
 
   let model: ModelAnswer;
@@ -315,7 +319,7 @@ export async function run(given: readonly string[], cwd: string, io: Io): Promis
     return fail(`cannot read the folder "${options.workdir}"`);
   }
   if (!existsSync(join(options.workdir, 'seefore.yaml'))) return fail(`"${options.workdir}" is not a model: it has no seefore.yaml`);
-  if (options.check) return check(model, options.json, options.failOn, io);
+  if (options.check) return check(model, options, io);
   if (!existsSync(join(PAGE, 'index.html'))) return fail('the page is not built; run "npm run build"');
 
   let address: string;
@@ -653,10 +657,10 @@ function problemLines(problem: Problem): string[] {
  * The line the check ends its problems with: how many records were read, and how many errors and
  * warnings.
  */
-function summaryLine(model: ModelRead): string {
+function summaryLine(model: ModelRead, review = atReview(model)): string {
   const { errors, warnings, infos } = counts(model);
   const many = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
-  const said = errors + warnings === 0 ? 'No problem.' : `${many(errors, 'error')}, ${many(warnings, 'warning')}.`;
+  const said = errors + warnings === 0 && review === 0 ? 'No problem.' : `${many(errors, 'error')}, ${many(warnings, 'warning')}.`;
   return `${many(model.records.length, 'record')} read. ${said}${infos > 0 ? ` ${infos} for information.` : ''}`;
 }
 
@@ -728,20 +732,21 @@ function counts(model: ModelRead): { errors: number; warnings: number; infos: nu
   return { errors: of('error'), warnings: of('warning'), infos: of('info') };
 }
 
-/** Prints the problems of a model, and gives 1 when there is an error; with `--fail-on=warning`, when there is a warning too. */
-function check(model: ModelAnswer, json: boolean, failOn: Options['failOn'], io: Io): number {
+/** Only the base walks count towards completion. Problems also include diagnostics from open changes. */
+function check(model: ModelAnswer, { json, failOn, allowReview }: Options, io: Io): number {
   const { errors, warnings, infos } = counts(model);
-  const failed = errors > 0 || (failOn === 'warning' && warnings > 0) ? 1 : 0;
+  const review = atReview(model);
+  const failed = errors > 0 || (failOn === 'warning' && warnings > 0) || (review > 0 && !allowReview) ? 1 : 0;
   if (json) {
     const { folder, name, records, problems, walks, notWalked, rulings, held } = model;
     // The journeys, and the steps they take through the scenarios entered, are for the page to follow: the check says what each walk came to without them.
     const ended = walks === undefined ? undefined : Object.fromEntries(Object.entries(walks).map(([id, { journeys: _journeys, steps: _steps, ...walk }]) => [id, walk]));
-    io.out(JSON.stringify({ folder, name, records: records.length, errors, warnings, infos, problems, ...(ended !== undefined ? { review: atReview(model), walks: ended } : {}), ...(notWalked !== undefined ? { notWalked } : {}), ...(rulings !== undefined ? { rulings } : {}), ...(held !== undefined ? { held } : {}) }));
+    io.out(JSON.stringify({ folder, name, records: records.length, errors, warnings, infos, problems, ...(ended !== undefined ? { review, walks: ended } : {}), ...(notWalked !== undefined ? { notWalked } : {}), ...(rulings !== undefined ? { rulings } : {}), ...(held !== undefined ? { held } : {}) }));
     return failed;
   }
   for (const problem of model.problems) for (const line of problemLines(problem)) io.out(line);
   if (model.problems.length > 0) io.out('');
-  io.out(summaryLine(model));
+  io.out(summaryLine(model, review));
   // Each open change is laid over the model and read with it. A clean check that says nothing of it leaves its writer unsure that the change was held.
   const open = model.records.filter((record) => record.kind === 'changes' && record.fields.status === undefined).length;
   const laid = model.laid?.length ?? 0;
@@ -750,10 +755,18 @@ function check(model: ModelAnswer, json: boolean, failOn: Options['failOn'], io:
   const scenarios = new Set([...model.records.filter((record) => record.kind === 'scenarios' && record.fields.hidden !== true).map((record) => record.id), ...Object.keys(model.notWalked ?? {})]).size;
   // One that is too large to walk has no walk, and its error says why.
   const walked = Object.keys(model.walks ?? {}).length;
-  // A clean check that says nothing of the journeys that end at `review` reads as a model with nothing left to decide.
-  const review = atReview(model);
-  const undecided = review === 0 ? '' : ` ${review} ${review === 1 ? 'journey ends' : 'journeys end'} at \`review\`: nothing is decided there yet.`;
+  const undecided = review === 0 ? '' : ` ${review} ${review === 1 ? 'journey ends' : 'journeys end'} at \`review\`.`;
   if (model.walks !== undefined && scenarios > 0) io.out(`${walked === scenarios ? `${scenarios} ${scenarios === 1 ? 'scenario' : 'scenarios'} walked.` : `${walked} of ${scenarios} scenarios walked.`}${undecided}`);
+  if (review > 0) {
+    // One reason can leave several journeys unfinished, even in different callers of a hidden scenario.
+    for (const [id, walk] of Object.entries(model.walks ?? {})) {
+      const count = walk.endings['review'] ?? 0;
+      if (count === 0) continue;
+      io.out(`  ${quote(id)} (${count} ${count === 1 ? 'journey' : 'journeys'})`);
+      for (const reason of walk.review) io.out(`    ${reason}`);
+    }
+    io.out('Unfinished journeys fail the check by default. Use `--allow-review` while drafting.');
+  }
   const kept = notWalkedLine(model);
   if (kept !== undefined) io.out(kept);
   const rules = rulesLine(model);
