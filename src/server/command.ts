@@ -18,7 +18,7 @@ import { HOST, startServer } from './server.ts';
 import { ARCHITECTURE, init } from './init.ts';
 
 /** What the command was asked to do. */
-export type Options = { server: boolean; check: boolean; json: boolean; open: boolean; workdir: string; port: number; failOn: 'error' | 'warning'; allowReview: boolean };
+export type Options = { server: boolean; check: boolean; json: boolean; open: boolean; workdir: string; against?: string; port: number; failOn: 'error' | 'warning'; allowReview: boolean };
 
 /** Where the command writes its lines. */
 export type Io = { out: (line: string) => void; err: (line: string) => void };
@@ -85,10 +85,11 @@ const VERBS: readonly Verb[] = [
   },
   {
     verb: 'check',
-    call: 'seefore check [--workdir=<dir>] [--json] [--fail-on=<severity>] [--allow-review]',
+    call: 'seefore check [--workdir=<dir>] [--against=<dir>] [--json] [--fail-on=<severity>] [--allow-review]',
     what: 'Checks the model and lists each problem with its mend. Exits with 1 on errors or when a journey in the base model ends at review',
     options: [
       WORKDIR,
+      ['--against=<dir>', 'Compare the base model with an earlier folder containing seefore.yaml. Warn about lost ending checks, calls, writes, removed rules and added exceptions'],
       ['--json', 'One line of JSON: the problems, how many of each severity, how many journeys end at review, what each walk came to, the state of each rule, and how much is held to something'],
       ['--fail-on=<severity>', 'Use warning to fail on warnings too. Defaults to error'],
       ['--allow-review', 'Allow unfinished journeys in drafts. Errors still fail the check, as do warnings with --fail-on=warning'],
@@ -255,6 +256,10 @@ export function readOptions(args: readonly string[], cwd: string): Options | { e
       options.json = true;
     } else if (arg === '--allow-review') {
       options.allowReview = true;
+    } else if (arg.startsWith('--against=')) {
+      const folder = arg.slice('--against='.length);
+      if (!folder) return { error: 'give a reference folder, as in --against=<dir>' };
+      options.against = resolve(cwd, folder);
     } else if (arg === '--open') {
       options.open = true;
     } else if (arg.startsWith('--workdir=')) {
@@ -310,11 +315,20 @@ export async function run(given: readonly string[], cwd: string, io: Io): Promis
   if (options.json && !options.check) return fail('--json goes with "check" and "list"');
   if (options.failOn !== 'error' && !options.check) return fail('--fail-on goes with "check"');
   if (options.allowReview && !options.check) return fail('--allow-review goes with "check"');
+  if (options.against && !options.check) return fail('--against goes with "check"');
   if (options.open && !options.server) return fail('--open goes with "--server"');
 
+  let reference;
+  if (options.against) {
+    try {
+      reference = { folder: options.against, files: await readTexts(options.against) };
+    } catch {
+      return fail(`cannot read the reference folder "${options.against}"`);
+    }
+  }
   let model: ModelAnswer;
   try {
-    model = await readFolder(options.workdir);
+    model = await readFolder(options.workdir, reference);
   } catch {
     return fail(`cannot read the folder "${options.workdir}"`);
   }

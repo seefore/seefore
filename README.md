@@ -87,7 +87,7 @@ The one-line change in `scenarios/scenario-cancel-a-ride.yaml` that stops once t
       exhausted: hold-left
 ```
 
-The check also warns that the step after it, `flow-release-later`, is now entered by no journey.
+The check also warns that the step after it, `flow-release-later`, is now entered by no journey. The open late-fee proposal replaces the endings, so the check flags the removal of `hold-left` in that proposal.
 
 </details>
 
@@ -166,6 +166,14 @@ seefore check --fail-on=warning --json > seefore-report.json
 ```
 
 While drafting, use `seefore check --allow-review` to allow unfinished journeys. The report stays the same. Errors and warnings selected by `--fail-on=warning` still fail the check.
+
+Each open change is compared with the current model. To catch edits made directly to the model files, give the check an earlier model folder containing `seefore.yaml`. The path is relative to the directory you run the command from.
+
+```sh
+seefore check --workdir=architecture --against=../previous/architecture --fail-on=warning
+```
+
+The comparison reports lost or changed ending checks, missing or replaced calls and writes, lost payload items, removed rules and new exceptions in `debt`. It compares records by ID, so a rename can appear as a removal. The two folders contribute their base records only. Current open changes still get their own checks. Warnings invite review and leave `seefore apply` available.
 
 ## Good to know
 

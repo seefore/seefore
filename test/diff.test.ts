@@ -8,11 +8,81 @@
 import { expect, test } from 'vitest';
 import type { ModelRecord } from '../src/model/answer.ts';
 import { catalogueOf } from '../src/model/catalogue.ts';
+import { compareModels } from '../src/model/compare.ts';
 import { asBeforeWords, asItWouldBe, changeWrites, entriesBetween, keyWritten, linesBetween, outcomesOf, outcomesWritten, scenariosTouched } from '../src/model/diff.ts';
 import { readModel } from '../src/model/read.ts';
 import type { SourceFile } from '../src/model/read.ts';
 import { SAMPLE, SAMPLE_FILES } from '../src/ui/demo/sample.ts';
 import { enteringModel, sources } from './golden.ts';
+
+test('ending alternatives keep all the earlier demands even when the spelling, order or number of choices changes', () => {
+  const model = (require: unknown, unchanged: unknown = 'data-order') =>
+    new Map([['scenario-pay', { hidden: true, ends: { paid: { require, unchanged } } }]]);
+  const card = { 'data-card': { status: ['held', 'charged'], answer: 'yes-received' } };
+  const cash = { 'data-order': { method: 'cash' } };
+  const original = model([card, cash]);
+  const reordered = { 'data-card': { answer: ['yes-received'], status: ['charged', 'held'] } };
+  expect(compareModels(original, model([cash, reordered], ['data-order']))).toEqual([]);
+  expect(compareModels(original, model({ ...cash, ...card }))).toEqual([]);
+  expect(compareModels(original, model({ 'data-card': { status: 'charged', answer: 'yes-received' } }))).toEqual([]);
+  expect(compareModels(model(undefined), original)).toEqual([]);
+  const wider = { 'data-card': { status: ['held', 'charged', 'released'], answer: 'yes-received' } };
+  expect(compareModels(original, model([cash, wider]))).toMatchObject([{ rule: 'change-ending', message: expect.stringContaining('released') }]);
+  const dropped = compareModels(original, new Map([['scenario-pay', { hidden: true, ends: { paid: {} } }]]));
+  expect(dropped).toMatchObject([{ rule: 'change-ending', message: expect.stringMatching(/scenario-pay#paid.*data-card.answer.*no requirement.*unchanged.*data-order/) }]);
+});
+
+test('dropping a fact from one or both alternatives produces one finding for the ending', () => {
+  const model = (count: number) => {
+    const require = ['saved', 'sent'].map((row, i) => ({ 'data-notice': { row, ...(i < count ? { answer: 'accepted' } : {}) } }));
+    return new Map([['scenario-notify', { ends: { done: { require } } }]]);
+  };
+  for (const count of [1, 0]) expect(compareModels(model(2), model(count))).toMatchObject([{ rule: 'change-ending', message: expect.stringContaining('data-notice.answer: accepted') }]);
+});
+
+test('a removed scenario is one finding, losing the ends key alone leaves the scenario in place', () => {
+  const original = new Map([['scenario-called', { hidden: true, ends: { done: {}, refused: {} } }]]);
+  expect(compareModels(original, new Map())).toMatchObject([{ rule: 'change-ending', message: expect.stringMatching(/scenario-called.*done.*refused/) }]);
+  expect(compareModels(original, new Map([['scenario-called', { hidden: true }]])).map((diff) => diff.field)).toEqual(['ends.done', 'ends.refused']);
+});
+
+test('operations compare the Data that pass on each connection, including actions carrying nothing', () => {
+  const model = (flow: Record<string, unknown>, data?: string[], to = 'resource-orders') => new Map([
+    ['flow-save', flow],
+    ['connection-orders', { to, data }],
+    ['connection-events', { to: 'resource-events' }],
+  ]);
+  const write = { create: ['connection-orders', 'connection-events'] };
+  const reordered = { create: ['connection-events', 'connection-orders'] };
+  const original = model(write, ['data-order', 'data-note']);
+  expect(compareModels(original, model(reordered, ['data-note', 'data-order', 'data-more']))).toEqual([]);
+  expect(compareModels(original, model(write, ['data-order']))).toMatchObject([
+    { rule: 'change-operation', connection: 'connection-orders', message: expect.stringMatching(/data-note.*to .*data-order/) },
+  ]);
+  expect(compareModels(original, model({ create: 'connection-orders' }, ['data-order', 'data-note']))).toMatchObject([
+    { rule: 'change-operation', message: expect.stringMatching(/create.*connection-events.*no Data/) },
+  ]);
+  const send = { send: 'connection-orders' };
+  const explicit = model({ ...send, data: 'data-order' }, ['data-order'], 'app-orders');
+  const inherited = model(send, ['data-order'], 'app-orders');
+  expect(compareModels(explicit, inherited)).toEqual([]);
+  expect(compareModels(inherited, explicit)).toEqual([]);
+  expect(compareModels(inherited, model(send, ['data-order'], 'app-archive'))).toMatchObject([
+    { rule: 'change-operation', field: 'to', connection: 'connection-orders', message: expect.stringMatching(/app-orders.*app-archive/) },
+  ]);
+  expect(compareModels(model({ read: 'connection-orders' }), new Map())).toEqual([]);
+});
+
+test('debt is compared as declared IDs even if the number of exceptions stays the same', () => {
+  const model = (debt?: string | string[]) => new Map([['rule-end', { debt }]]);
+  const original = model(['scenario-a', 'scenario-b']);
+  expect(compareModels(original, model(['scenario-b', 'scenario-a']))).toEqual([]);
+  expect(compareModels(original, model('scenario-a'))).toEqual([]);
+  expect(compareModels(model('scenario-a'), model(['scenario-a']))).toEqual([]);
+  expect(compareModels(new Map(), model())).toEqual([]);
+  expect(compareModels(original, model(['scenario-b', 'scenario-c']))).toMatchObject([{ rule: 'change-rule', message: 'Rule `rule-end` adds `scenario-c` to debt.' }]);
+  expect(compareModels(new Map(), original)).toMatchObject([{ rule: 'change-rule', message: expect.stringMatching(/scenario-a.*scenario-b/) }]);
+});
 
 /** A record's file, a line an argument. */
 const file = (path: string, ...lines: string[]): SourceFile => ({ path: `${path}.yaml`, text: `${lines.join('\n')}\n` });

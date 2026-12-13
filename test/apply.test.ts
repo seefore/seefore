@@ -10,6 +10,7 @@ import { EXAMPLES } from '../src/model/guide.ts';
 import { changeMark } from '../src/model/mark.ts';
 import { readModel } from '../src/model/read.ts';
 import type { SourceFile } from '../src/model/read.ts';
+import { recipe, sources } from './golden.ts';
 
 /** A record's file, a line an argument, ending with a line break. */
 const file = (path: string, ...lines: string[]): SourceFile => ({ path: `${path}.yaml`, text: `${lines.join('\n')}\n` });
@@ -48,6 +49,32 @@ const written = (done: Applied, path: string): string | undefined => done.writte
 
 test('the shop reads with no error and no warning', () => {
   expect(faults(readModel(SHOP).problems)).toEqual([]);
+});
+
+test('apply keeps each loss warning once and writes the change without changing the ending counts', () => {
+  const { records } = recipe('one-boundary-in-two-apps.md');
+  records['rule-answered'] = { name: 'Only definite answers', kind: 'end', must: { 'data-payment': { answer: ['accepted', 'refused'] } } };
+  const files = sources({
+    ...records,
+    'change-a': {
+      name: 'Record an exception',
+      prompt: 'Allow the worker to finish without an answer.',
+      update: { 'flows/flow-submit-charge': { send: null, data: null }, 'rules/rule-answered': { debt: 'scenario-worker-charge' } },
+      remove: ['rules/rule-shop-through-billing'],
+    },
+  });
+  const before = readModel(files);
+  expect(before.rulings?.['rule-answered']?.state).toBe('broken');
+  const done = applied(files);
+  expect(done.warnings).toEqual(before.problems.filter((p) => p.file === 'changes/change-a.yaml' && p.severity === 'warning'));
+  expect(done.warnings).toMatchObject([
+    { rule: 'change-operation', message: expect.stringContaining('send') },
+    { rule: 'change-rule', message: expect.stringMatching(/rule-answered.*scenario-worker-charge.*debt/) },
+    { rule: 'change-rule', message: expect.stringContaining('rule-shop-through-billing') },
+  ]);
+  expect(done.after.rulings?.['rule-answered']).toMatchObject({ state: 'holds', debt: ['scenario-worker-charge'] });
+  expect(done.after.walks?.['scenario-worker-charge'].endings).toEqual(before.walks?.['scenario-worker-charge'].endings);
+  expect(faults(done.after.problems)).toEqual([]);
 });
 
 test('an apply names the files of the records it adds, which must be new, and no other file it writes or takes away', () => {

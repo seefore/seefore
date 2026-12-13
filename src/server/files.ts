@@ -2,7 +2,7 @@ import { lstat, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises
 import { basename, dirname, join, resolve } from 'node:path';
 import type { ModelAnswer } from '../model/answer.ts';
 import { readModel } from '../model/read.ts';
-import type { SourceFile } from '../model/read.ts';
+import type { Reference, SourceFile } from '../model/read.ts';
 
 /**
  * The `.yaml` and `.yml` files under a folder, at any depth, relative to it with `/`, in
@@ -32,8 +32,8 @@ export async function readTexts(folder: string): Promise<SourceFile[]> {
 }
 
 /** Reads the folder anew: the text of each YAML file goes into the reader of `src/model/`. */
-export async function readFolder(folder: string): Promise<ModelAnswer> {
-  return { folder: basename(resolve(folder)), ...readModel(await readTexts(folder)) };
+export async function readFolder(folder: string, against?: Reference): Promise<ModelAnswer> {
+  return { folder: basename(resolve(folder)), ...readModel(await readTexts(folder), against) };
 }
 
 /** Takes the files of removed records away. */

@@ -3,7 +3,8 @@
 // would say with it. The states a rule is judged to be in are in spec-rules.test.ts.
 import { expect, test } from 'vitest';
 import { changeMark } from '../src/model/mark.ts';
-import { enteringModel, goldenModel, read, told, verdict, verdictBut } from './golden.ts';
+import { readModel } from '../src/model/read.ts';
+import { enteringModel, goldenModel, read, sources, told, verdict, verdictBut } from './golden.ts';
 import type { Files } from './golden.ts';
 
 const each = (expected: string[], ...models: Files[]) => {
@@ -189,10 +190,73 @@ test('change, laid: `remove: [flows/flow-save-order]`, which a scenario still na
 /** `placed` asks for the order refunded: an ending that fails today. */
 const failing = (m: Record<string, Record<string, unknown>>) => ((m['scenario-order']['ends'] as Record<string, Record<string, unknown>>)['placed'] = { name: 'The order is saved.', require: { 'data-order': { status: 'refunded' } } });
 
-test('change, laid: an ending of the model that fails today, and a change that does not touch it; then a change that mends it: nothing is laid on either change', () => {
+test('change, laid: fixing a failing ending by changing its demand warns about the new promise alone', () => {
   expect(atChange(withChanges({ 'change-refund': { update: { 'apps/app-api': { name: 'Orders API' } } } }, failing))).toEqual(['PASS']);
   const mend = { update: { 'scenarios/scenario-order': { ends: { placed: { name: 'The order is saved.', require: { 'data-order': { status: 'saved' } } } } } } };
-  expect(atChange(withChanges({ 'change-refund': mend }, failing))).toEqual(['PASS']);
+  const m = withChanges({ 'change-refund': mend }, failing);
+  expect(atChange(m)).toEqual(['WARN: change-ending']);
+  expect(read(m).problems.find((p) => p.rule === 'change-ending')?.message).toMatch(/scenario-order#placed.*refunded.*saved/);
+});
+
+test('change, laid: only the proposal dropping a check is warned, independently of other proposals and the base walks', () => {
+  const drop = { ...INPUT, update: { 'scenarios/scenario-order': { ends: { placed: { name: 'The order was placed.' } } } } };
+  const keep = { ...INPUT, update: { 'scenarios/scenario-order': { ends: { placed: { name: 'Saved.', require: [{ 'data-order': { status: ['saved'] } }] } } } } };
+  const result = read({ ...ORDERS, 'change-drop': drop, 'change-keep': keep, 'change-done': { ...drop, status: 'applied' }, 'change-no': { ...drop, status: 'rejected', why: 'Keep it.' } });
+  expect(result.problems.filter((p) => p.rule === 'change-ending')).toMatchObject([
+    { file: 'changes/change-drop.yaml', record: 'change-drop', field: 'update', line: 6, column: 7, message: expect.stringMatching(/scenario-order#placed.*data-order.status: saved.*no requirement/) },
+  ]);
+  expect(result.laid).toHaveLength(2);
+  expect(result.walks).toEqual(read(ORDERS).walks);
+  expect(result.held).toEqual(read(ORDERS).held);
+});
+
+test('change, laid: dropping the verb warns at the key. An inherited payload loss points at the connection edit', () => {
+  const drop = read(CHANGE({ update: { 'flows/flow-save-order': { create: null } } }));
+  expect(drop.problems.filter((p) => p.rule === 'change-operation')).toMatchObject([
+    { file: 'changes/change-refund.yaml', line: 5, column: 5, message: expect.stringMatching(/flow-save-order.*create.*connection-api-orders.*resource-orders.*data-order/) },
+  ]);
+  const shrink = read(CHANGE({ update: { 'connections/connection-api-orders': { data: null } } }));
+  expect(shrink.problems.filter((p) => p.rule === 'change-operation')).toMatchObject([
+    { file: 'changes/change-refund.yaml', line: 5, column: 5, message: expect.stringMatching(/flow-save-order.*data-order.*no Data/) },
+  ]);
+});
+
+test('change, laid: an invalid flow or connection prevents comparison without reporting a lost write', () => {
+  for (const [path, edit] of Object.entries({ 'flows/flow-save-order': { create: 5 }, 'connections/connection-api-orders': { to: null } })) {
+    const result = read(CHANGE({ update: { [path]: edit } }));
+    const problems = result.problems.filter((p) => p.file === 'changes/change-refund.yaml');
+    expect(problems.some((p) => p.severity === 'error')).toBe(true);
+    expect(problems.filter((p) => p.rule.startsWith('change-'))).toMatchObject([
+      { rule: 'change-incomplete', severity: 'info', field: 'update', message: expect.stringContaining(path.split('/')[1]) },
+    ]);
+  }
+});
+
+test('change, laid: a delete can still pass a rule about the store that performed the update', () => {
+  const m = {
+    ...CHANGE({ update: { 'flows/flow-save-order': { update: null, delete: 'connection-api-orders' } } }),
+    'flow-save-order': { name: 'Save the order', at: 'app-api', update: 'connection-api-orders', outcomes: ORDERS['flow-save-order'].outcomes },
+    'rule-saved-at-orders': { kind: 'state', name: 'Saved at Orders', change: { 'data-order': 'status' }, to: 'saved', outside: 'resource-orders', never: true },
+  };
+  const result = read(m);
+  expect(result.rulings?.['rule-saved-at-orders']?.state).toBe('holds');
+  expect(result.laid?.[0].rulings?.['rule-saved-at-orders']?.state).toBe('holds');
+  expect(result.problems.filter((p) => p.rule === 'change-operation')).toMatchObject([{ line: 6, column: 5, message: expect.stringMatching(/update.*delete/) }]);
+  const { update, ...flow } = m['flow-save-order'];
+  const current = sources({ ...ORDERS, 'flow-save-order': { ...flow, delete: update } });
+  const against = readModel(current, { folder: 'before', files: sources({ ...ORDERS, 'flow-save-order': m['flow-save-order'] }) });
+  expect(against.problems.filter((p) => p.rule === 'change-operation')).toMatchObject([
+    { file: 'flows/flow-save-order.yaml', field: 'delete', line: 9, column: 1, message: expect.stringMatching(/update.*delete/) },
+  ]);
+});
+
+test('change, laid: a removed flow and rule point to their own removal items, with one warning for the rule', () => {
+  const result = read(CHANGE({ remove: ['scenarios/scenario-order', 'flows/flow-save-order', 'rules/rule-refund-needs-a-saved-order'] }));
+  expect(result.problems.filter((p) => p.file === 'changes/change-refund.yaml' && p.severity === 'warning')).toMatchObject([
+    { rule: 'change-ending', line: 4, column: 5, message: expect.stringMatching(/scenario-order.*placed/) },
+    { rule: 'change-operation', line: 5, column: 5, message: expect.stringContaining('flow-save-order') },
+    { rule: 'change-rule', line: 6, column: 5, message: expect.stringContaining('rule-refund-needs-a-saved-order') },
+  ]);
 });
 
 /** A rule of shape broken today and not judged: the app is in a system that is not there, an error, and a rule of shape waits for every part. */

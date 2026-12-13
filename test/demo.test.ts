@@ -41,10 +41,12 @@ test('the sample model of the demo is the example as it is on disk, with four fi
   expect([...onDisk.keys()].filter((path) => !SAMPLE_FILES.some((file) => file.path === path))).toEqual([]);
 });
 
-test('the sample model of the demo reads with a broken rule, a flow no scenario names, a store no connection names and the starts the example assumes, and nothing else; both changes are laid, and the fuller one mends the rule', () => {
+test('the demo has a broken rule and unused parts, and the late fee mends the rule while changing two endings', () => {
   expect(SAMPLE.name).toBe('City rides');
   expect(SAMPLE.records).toHaveLength(99);
   expect(SAMPLE.problems.map((problem) => `${problem.severity} ${problem.rule} ${problem.file}`)).toEqual([
+    'warning change-ending changes/change-late-cancel-fee.yaml',
+    'warning change-ending changes/change-late-cancel-fee.yaml',
     'warning flow-unused flows/flow-refund-no-show.yaml',
     'info scenario-assumes scenarios/scenario-cancel-a-ride.yaml',
     'error rules/rule-no-hold-left scenarios/scenario-cancel-a-ride.yaml',
@@ -63,11 +65,13 @@ test('the sample model of the demo reads with a broken rule, a flow no scenario 
   expect(endingWords(cancel, 'cancelled')).toContain('The Push service accepted the message for the driver.');
   expect(endingWords(cancel, 'untold')).toContain('The Push service did not confirm the message for the driver.');
   expect(endingWords(cancel, 'hold-left')).toBe('The ride is cancelled. Billing still shows the fare as held.');
-  // Both open changes are laid over the model, and neither brings anything new.
+  // The demo's broken base differs from the example. The proposal removes its extra ending and permits a later release.
   expect(SAMPLE.laid?.map((laid) => laid.change)).toEqual(['change-cache-sessions', 'change-late-cancel-fee']);
-  expect(SAMPLE.problems.filter((problem) => problem.file.startsWith('changes/'))).toEqual([]);
+  const warnings = SAMPLE.problems.filter((problem) => problem.file.startsWith('changes/'));
+  expect(warnings.map((problem) => problem.message)).toEqual(expect.arrayContaining([expect.stringMatching(/#cancelled.*release-due/), expect.stringContaining('#hold-left')]));
   // The model as the fuller one would make it has no error: the rule that today's model breaks holds there, and the scenario it rewrites ends no more with the card held.
   const fee = applyChange(SAMPLE_FILES, 'change-late-cancel-fee');
+  expect('warnings' in fee && fee.warnings).toEqual(warnings);
   expect('after' in fee && fee.after.problems.filter((problem) => problem.severity === 'error')).toEqual([]);
   expect('after' in fee && fee.after.rulings?.['rule-no-hold-left']?.state).toBe('holds');
   expect('after' in fee && fee.after.walks?.['scenario-cancel-a-ride']?.endings).toEqual({ cancelled: 6, 'cancelled-with-fee': 1, 'fee-later': 1, 'too-late': 1, untold: 8 });

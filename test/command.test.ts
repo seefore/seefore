@@ -56,6 +56,7 @@ test('the options read right', () => {
   expect(readOptions(['--server', '--port=0', '--open'], '/here')).toMatchObject({ server: true, port: 0, open: true });
   expect(readOptions(['check', '--fail-on=warning'], '/here')).toHaveProperty('failOn', 'warning');
   expect(readOptions(['check', '--allow-review'], '/here')).toHaveProperty('allowReview', true);
+  expect(readOptions(['check', '--against=earlier'], '/here')).toHaveProperty('against', join('/here', 'earlier'));
 });
 
 test('the options read wrong', () => {
@@ -89,6 +90,7 @@ test('an option that takes a value takes it after a space as after =, one that t
     [['--server', '--port'], 'give --port a value, as in --port=<n>'],
     [['init', '--name', '-h'], 'give --name a value, as in --name=<name>'],
     [['check', '--fail-on'], 'give --fail-on a value, as in --fail-on=<severity>'],
+    [['check', '--against'], 'give --against a value, as in --against=<dir>'],
   ] as const) {
     expect(await runIn(folder, [...args]), args.join(' ')).toEqual({ code: 1, out: [], err: [`seefore: ${said}`] });
   }
@@ -274,9 +276,9 @@ test('--help says the verbs, a line each, and the options of one', async () => {
 
   const check = await runIn('/here', ['check', '--help']);
   expect(check.code).toBe(0);
-  expect(check.out[0]).toBe('seefore check [--workdir=<dir>] [--json] [--fail-on=<severity>] [--allow-review]');
+  expect(check.out[0]).toBe('seefore check [--workdir=<dir>] [--against=<dir>] [--json] [--fail-on=<severity>] [--allow-review]');
   expect(check.out[1]).toContain('Exits with 1 on errors or when a journey in the base model ends at review');
-  expect(check.out.filter((line) => line.startsWith('  ')).map((line) => line.trim().split(' ')[0])).toEqual(['--workdir=<dir>', '--json', '--fail-on=<severity>', '--allow-review']);
+  expect(check.out.filter((line) => line.startsWith('  ')).map((line) => line.trim().split(' ')[0])).toEqual(['--workdir=<dir>', '--against=<dir>', '--json', '--fail-on=<severity>', '--allow-review']);
   // What `--json` gives: the problems, the counts, how many journeys end at `review` (its key `review`, there whenever the walks are), the walks, the rulings, and how much is held to something (its key `held`).
   expect(check.out.find((line) => line.trim().startsWith('--json'))).toMatch(/the problems, how many of each severity, how many journeys end at review, what each walk came to, the state of each rule, and how much is held to something$/);
   expect(check.out.find((line) => line.trim().startsWith('--fail-on'))).toContain('Use warning to fail on warnings too. Defaults to error');
@@ -437,6 +439,107 @@ test('the server with port 0 takes a free port and says which; with --open it gi
 test('--version prints the version of package.json and ends with 0', async () => {
   const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as { version: string };
   expect(await runIn('/here', ['--version'])).toEqual({ code: 0, out: [`seefore ${version}`], err: [] });
+});
+
+test('check --against compares the two bases, keeping the open proposal and current walks separate', async () => {
+  const { records } = recipe('one-boundary-in-two-apps.md');
+  const ref = await modelFolder({ ...records, 'change-skip': '[', 'review-skip': '[' });
+  const flow = records['flow-submit-charge'];
+  delete flow['send'];
+  delete flow['data'];
+  const base = await modelFolder(records);
+  const alone = await checkExits(base, 0, 0);
+  expect(alone.result.warnings).toBe(0);
+  const against = `--against=${ref}`;
+  const compared = await checkExits(base, 0, 0, against);
+  expect(compared.result).toMatchObject({ warnings: 1, errors: 0, walks: alone.result.walks, held: alone.result.held, rulings: alone.result.rulings });
+  expect(compared.result.problems).toMatchObject([{ file: 'flows/flow-submit-charge.yaml', rule: 'change-operation', severity: 'warning', message: expect.stringMatching(/flow-submit-charge.*send.*system-processor.*data-payment/) }]);
+  expect(compared.lines.join('\n')).toContain(ref);
+  expect(compared.lines.join('\n')).toContain('Mend: Confirm');
+  expect(await checkExits(base, 1, 1, against, '--fail-on=warning')).toEqual(compared);
+  // The reference is relative to the invocation, even with an explicit target elsewhere.
+  expect(await runIn(ref, ['check', '--against', '.', `--workdir=${base}`])).toEqual({ code: 0, out: compared.lines, err: [] });
+  const ends = structuredClone(records['scenario-worker-charge']['ends']) as Record<string, Record<string, unknown>>;
+  delete ends['accepted']['require'];
+  const folder = await modelFolder({ ...records, 'change-drop': { name: 'Drop the check', prompt: 'Try it.', update: { 'scenarios/scenario-worker-charge': { ends } } } });
+  const both = await checkExits(folder, 0, 0, against);
+  expect(both.result.problems.filter((p: { severity: string }) => p.severity === 'warning')).toMatchObject([
+    { file: 'changes/change-drop.yaml', rule: 'change-ending', message: expect.stringMatching(/#accepted.*answer: accepted/) },
+    { file: 'flows/flow-submit-charge.yaml', rule: 'change-operation' },
+  ]);
+});
+
+test('check --against still compares a scenario with a journey left at review', async () => {
+  const { records } = recipe('a-part-the-model-lacks.md');
+  const ref = await modelFolder(records);
+  const ends = records['scenario-upload-a-photo']['ends'] as Record<string, Record<string, unknown>>;
+  delete ends['no-address']['require'];
+  const folder = await modelFolder(records);
+  const against = `--against=${ref}`;
+  const compared = await checkExits(folder, 1, 0, against);
+  expect(compared.result).toMatchObject({ review: 1, errors: 0, warnings: 1 });
+  expect(compared.result.problems).toContainEqual(expect.objectContaining({ rule: 'change-ending', message: expect.stringMatching(/#no-address.*address: refused/) }));
+  expect(await checkExits(folder, 1, 1, against, '--fail-on=warning')).toEqual(compared);
+});
+
+test('dry run and apply show each exception once and the directory comparison still sees it after apply', async () => {
+  const { records } = recipe('one-boundary-in-two-apps.md');
+  const ref = await modelFolder(records);
+  const rule = { kind: 'end', name: 'Definite answers', must: { 'data-payment': { answer: ['accepted', 'refused'] } }, debt: 'scenario-worker-charge' };
+  const folder = await modelFolder({ ...records, 'change-excuse': { name: 'Allow silence', prompt: 'Allow silence.', add: { 'rules/rule-answered': rule } } });
+  const warnings = (lines: string[]) => lines.filter((line) => line.includes(': warning:'));
+  const before = await checkExits(folder, 0, 0);
+  expect(before.result.problems).toMatchObject([{ rule: 'change-rule', file: 'changes/change-excuse.yaml', message: expect.stringContaining('scenario-worker-charge') }]);
+  for (const flags of [['--dry-run'], []]) {
+    const done = await runIn(folder, ['apply', 'change-excuse', ...flags]);
+    expect(done.code).toBe(0);
+    expect(warnings(done.out)).toEqual(warnings(before.lines));
+  }
+  expect((await checkExits(folder, 0, 0)).result.warnings).toBe(0);
+  const checked = await checkExits(folder, 0, 0, `--against=${ref}`);
+  expect(checked.result.problems).toMatchObject([{ rule: 'change-rule', file: 'rules/rule-answered.yaml', field: 'debt', message: expect.stringContaining('scenario-worker-charge') }]);
+});
+
+test('a deleted declaration points to the current marker and names its old path', async () => {
+  const { records } = recipe('one-boundary-in-two-apps.md');
+  const ref = await modelFolder(records);
+  delete records['rule-shop-through-billing'];
+  delete records['scenario-worker-charge'];
+  delete records['flow-submit-charge'];
+  const { result } = await checkExits(await modelFolder(records), 0, 0, `--against=${ref}`);
+  const losses = result.problems.filter((p: { rule: string }) => p.rule.startsWith('change-'));
+  expect(losses).toMatchObject([
+    { rule: 'change-ending', message: expect.stringMatching(/scenario-worker-charge.yaml.*accepted.*refused.*unconfirmed/) },
+    { rule: 'change-operation', message: expect.stringMatching(/flow-submit-charge.yaml.*send/) },
+    { rule: 'change-rule', message: expect.stringContaining('rules/rule-shop-through-billing.yaml') },
+  ]);
+  for (const loss of losses) expect(loss).toMatchObject({ file: 'seefore.yaml', line: 1, column: 1 });
+});
+
+test('an unreadable flow or connection prevents comparison on either side without inventing a removal', async () => {
+  const { records } = recipe('one-boundary-in-two-apps.md');
+  const valid = await modelFolder(records);
+  for (const id of ['flow-submit-charge', 'connection-charges-processor']) {
+    const invalid = await modelFolder({ ...records, [id]: 'name: [' });
+    for (const [current, ref] of [[valid, invalid], [invalid, valid]]) {
+      const { result } = await checkExits(current, 1, 1, `--against=${ref}`);
+      expect(result.problems).toContainEqual(expect.objectContaining({ rule: 'change-incomplete', message: expect.stringContaining(id) }));
+      expect(result.problems).not.toContainEqual(expect.objectContaining({ rule: 'change-operation' }));
+    }
+  }
+});
+
+test('only check accepts --against and the reference must name a readable format 2 model', async () => {
+  const folder = await modelFolder({});
+  expect((await runIn(folder, ['--server', '--against=.'])).err).toEqual(['seefore: --against goes with "check"']);
+  expect((await runIn(folder, ['check', '--against='])).code).toBe(1);
+  expect((await runIn(folder, ['check', '--against=missing'])).err[0]).toContain('missing');
+  const ref = await modelFolder({});
+  await rm(join(ref, 'seefore.yaml'));
+  const option = `--against=${ref}`;
+  expect((await checkExits(folder, 1, 1, option)).result.problems).toMatchObject([{ rule: 'change-incomplete', message: expect.stringContaining('seefore.yaml') }]);
+  await writeFile(join(ref, 'seefore.yaml'), 'format: 1\nname: Old\n');
+  expect((await checkExits(folder, 1, 1, option)).result.problems).toMatchObject([{ rule: 'change-incomplete', message: expect.stringContaining('format 2') }]);
 });
 
 test('only check takes --allow-review', async () => {
