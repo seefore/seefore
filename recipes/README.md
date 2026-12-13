@@ -21,7 +21,8 @@ Some recipes hold a second scenario that makes the mistake the recipe guards aga
 | [hold-across-an-outside-call.md](hold-across-an-outside-call.md) | A thing that is locked while an outside system is asked, and never left locked |
 | [a-lost-reply.md](a-lost-reply.md) | Trying again, and finding out what the first try did |
 | [work-done-and-the-answer-lost.md](work-done-and-the-answer-lost.md) | A lost reply after a card charge or a file upload, and what remains after cleanup |
-| [a-retry-that-runs-out.md](a-retry-that-runs-out.md) | Trying again until the tries are used up, and where the journey goes then |
+| [a-retry-that-runs-out.md](a-retry-that-runs-out.md) | Trying the same call again within one run and handling exhaustion |
+| [a-job-that-runs-again-later.md](a-job-that-runs-again-later.md) | A worker saves a job for a later run or records it for a person on the last try |
 | [a-rollback-that-two-journeys-run.md](a-rollback-that-two-journeys-run.md) | Steps that two journeys share, written once and entered from each |
 | [a-thing-that-expires.md](a-thing-that-expires.md) | A thing that an outside system lets go by itself, found out when it is next used |
 | [a-crash-after-taking-a-job.md](a-crash-after-taking-a-job.md) | A worker that fails between taking a job and doing it, and a queue that keeps the job until the work is done |
@@ -123,7 +124,7 @@ What stays unsaid:
 | The case | Written as | Recipe |
 | :--- | :--- | :--- |
 | A thing that ends by itself after a while | A state such as `expired`, and a result for it on the step that next uses the thing | [a-thing-that-expires.md](a-thing-that-expires.md) |
-| Tries that are counted | `retry`, and `exhausted` for where the journey goes once they are used up | [a-retry-that-runs-out.md](a-retry-that-runs-out.md) |
+| Another attempt | Use `retry` and `exhausted` for one step. If a worker saves the job and exits, a fresh scenario claims it on a later run. | [a-retry-that-runs-out.md](a-retry-that-runs-out.md), [a-job-that-runs-again-later.md](a-job-that-runs-again-later.md) |
 | A limit, a size or another number | Words in a description | [a-setting-that-switches-a-feature.md](a-setting-that-switches-a-feature.md) |
 | Going back to an earlier step | A `retry` of the same step. Steps that run again are a scenario, entered again. | [a-rollback-that-two-journeys-run.md](a-rollback-that-two-journeys-run.md) |
 | A fact put back to "nothing known" | A tag of its own for the start, given in `init` and set again by the step that puts it back | [refused-and-nothing-changed.md](refused-and-nothing-changed.md) |
