@@ -1168,3 +1168,13 @@ test('even a forced walk stops at a call with only a heading in its target', () 
   expect(courseOf(records, 'scenario-refund').missing).toBe('scenario-roll-back');
   expect(() => walk(records, 'scenario-refund')).toThrow('The step `scenario-roll-back` names no flow it can run');
 });
+
+test('a forced walk of an empty or heading-only root explains why it cannot start', () => {
+  for (const written of [[], [{ stage: 'Empty' }]]) {
+    const m = goldenModel();
+    m['scenario-pay']['steps'] = written;
+    expect(() => walk(new Map(Object.entries(m)), 'scenario-pay')).toThrow('The scenario `scenario-pay` has no executable steps.');
+    const errors = read(m).problems.filter((p) => p.severity === 'error');
+    expect(errors).toMatchObject([{ rule: written.length ? 'stage-form' : 'scenario-steps', field: 'steps' }]);
+  }
+});

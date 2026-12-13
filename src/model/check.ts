@@ -11,7 +11,7 @@ import { label } from './shape.ts';
 import { fileSteps, isStage } from './steps.ts';
 import { goesOn, judge } from './judge.ts';
 import type { Back, Judged, Noted } from './judge.ts';
-import { referencesOf } from './references.ts';
+import { recordsNaming, referencesOf } from './references.ts';
 import { walk } from './walk.ts';
 import type { Finding, Reach } from './walk.ts';
 
@@ -1015,19 +1015,9 @@ function about(model: Model, entry: Entry, points: Record<string, unknown>, theC
  * that app or a resource of that store.
  */
 function unused(model: Model): void {
-  const named = new Map<string, Set<string>>();
-  const walk = (value: unknown, by: string): void => {
-    if (typeof value === 'string') named.set(value, (named.get(value) ?? new Set()).add(by));
-    else if (Array.isArray(value)) for (const item of value) walk(item, by);
-    else if (isMap(value))
-      for (const [key, inner] of Object.entries(value)) {
-        named.set(key, (named.get(key) ?? new Set()).add(by));
-        walk(inner, by);
-      }
-  };
-  for (const entry of model.entries) if (ofModel(entry.folder)) walk(entry.fields, entry.id);
+  const named = recordsNaming(model.entries.filter((entry) => ofModel(entry.folder)));
   for (const entry of model.entries.filter((each) => each.folder === 'technologies' || each.folder === 'data')) {
-    if ([...(named.get(entry.id) ?? [])].some((by) => by !== entry.id)) continue;
+    if (named.has(entry.id)) continue;
     model.fault('record-unused', entry, undefined, `No other record names ${quote(entry.id)}.`, 'Name it where it is used, or remove it.');
   }
   const parents = new Set(model.entries.filter((entry) => ['apps', 'components', 'stores'].includes(entry.folder)).flatMap((entry) => strings(entry.fields['in'])));

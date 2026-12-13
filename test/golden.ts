@@ -8,6 +8,20 @@ import { folderOfId } from '../src/model/folders.ts';
 import { readModel } from '../src/model/read.ts';
 import type { SourceFile } from '../src/model/read.ts';
 
+/** Exercise headings in City Rides while the published reader still needs the plain example. */
+export function withRideStages(files: readonly SourceFile[]): SourceFile[] {
+  const titles = new Map([[1, 'Finish the ride'], [3, 'Collect the fare'], [8, 'Free the driver'], [10, 'Send the update']]);
+  return files.map((file) => {
+    if (file.path !== 'scenarios/scenario-finish-and-pay.yaml') return file;
+    const scenario = parse(file.text) as { steps: unknown[] };
+    scenario.steps = scenario.steps.flatMap((step, index) => {
+      const stage = titles.get(index + 1);
+      return stage === undefined ? [step] : [{ stage }, step];
+    });
+    return { ...file, text: stringify(scenario, { lineWidth: 0 }) };
+  });
+}
+
 /** The records of a model: by id, as `app-api`, or by the path of its file, as `apps/api.yaml`; each a mapping, or the text of its file. */
 export type Files = Record<string, string | Record<string, unknown>>;
 

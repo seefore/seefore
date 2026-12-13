@@ -70,6 +70,7 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
   const c = courseOf(records, scenarioId, rules);
   // A walk asks that the records its scenario needs have no error. Read by force, a model may have a step that names no flow, or enters no scenario or one it is inside already, which no walk can take.
   if (c.missing !== undefined) throw new Error(`The step ${quote(c.missing)} names no flow it can run, nor a scenario it can enter, so the scenario ${quote(scenarioId)} cannot be walked.`);
+  if (c.steps.length === 0) throw new Error(`The scenario ${quote(scenarioId)} has no executable steps.`);
   const { steps, blocks, ends, names, starts } = c;
   /** What is said of a scenario that is not walked, at the field that makes it so large; `laid`, where the steps of the scenarios it enters, laid in, are already more than a walk takes. */
   const tooLarge = (path: string, configurations: number, laid = false): Walked => ({

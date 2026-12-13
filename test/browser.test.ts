@@ -13,7 +13,7 @@ import { EXAMPLE } from '../scripts/example.ts';
 import { changeMark } from '../src/model/mark.ts';
 import { readTexts } from '../src/server/files.ts';
 import { startServer } from '../src/server/server.ts';
-import { goldenModel, recipe, sources } from './golden.ts';
+import { goldenModel, recipe, sources, withRideStages } from './golden.ts';
 import type { Files } from './golden.ts';
 
 // The built page, served by the command, drawn in the Chrome that is installed and driven over
@@ -257,12 +257,13 @@ async function scrollAndClick(send: Send, selector: string, words = '') {
 }
 
 test.skipIf(SKIPPED).concurrent('Facts follows the same City Rides choices and keyboard focus, separating the decision from the save', async () => {
-  const records = Object.fromEntries((await readTexts(EXAMPLE)).filter((file) => file.path !== 'seefore.yaml').map((file) => [file.path, file.text]));
+  const records = Object.fromEntries(withRideStages(await readTexts(EXAMPLE)).filter((file) => file.path !== 'seefore.yaml').map((file) => [file.path, file.text]));
   await inChrome(async (send, address) => {
     const url = `${address}/scenarios/scenario-finish-and-pay`;
     const run = async (open: boolean) => {
       await send('Page.navigate', { url });
       await page(send, (read) => read.search === '' && read.results.length === 1);
+      expect(await waitFor(send, "[...document.querySelectorAll('.journey-stage')].map(h => h.textContent)")).toEqual(['Finish the ride', 'Collect the fare', 'Free the driver', 'Send the update']);
       if (open) {
         await clickOn(send, 'button.journey-control', 'Facts');
         expect(await visibleText(send, '.path-scope')).toBe('Preview · Case 1');

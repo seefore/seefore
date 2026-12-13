@@ -1,5 +1,6 @@
 import type { ModelRecord, Problem } from './answer.ts';
 import { VERBS } from './folders.ts';
+import { recordsNaming } from './references.ts';
 import { fileSteps } from './steps.ts';
 
 /**
@@ -41,7 +42,7 @@ export type Catalogue = {
   scenariosOf: (id: string) => ModelRecord[];
   /** For each group of a Data and each of its tags, the flows whose outcomes set it. */
   setters: (id: string) => Map<string, Map<string, ModelRecord[]>>;
-  /** The records that name an id anywhere in their fields, but itself, in the order of the folders, then by name. */
+  /** The other records that name an id outside stage headings, in the order of the folders, then by name. */
   namedBy: (id: string) => ModelRecord[];
 };
 
@@ -113,17 +114,6 @@ export function addressOf(kind: string, id: string): string | undefined {
   return PAGES[kind] !== undefined ? `/${PAGES[kind]}/${id}` : undefined;
 }
 
-/** Each id a value names: a text, and each text and key inside a list or a mapping. */
-function named(value: unknown, into: Set<string>): void {
-  if (typeof value === 'string') into.add(value);
-  else if (Array.isArray(value)) for (const item of value) named(item, into);
-  else if (isMap(value))
-    for (const [key, inner] of Object.entries(value)) {
-      into.add(key);
-      named(inner, into);
-    }
-}
-
 export function catalogueOf(records: readonly ModelRecord[]): Catalogue {
   // An id names the first record that has it; a second one is a problem of `seefore check`.
   const byId = new Map<string, ModelRecord>();
@@ -164,13 +154,7 @@ export function catalogueOf(records: readonly ModelRecord[]): Catalogue {
   const scenarios = of('scenarios');
   const verbsOf = (flow: ModelRecord) => VERBS.flatMap((verb) => ids(flow.fields[verb]));
 
-  const names = new Map<string, Set<string>>();
-  for (const record of kept) {
-    const found = new Set<string>();
-    named(record.fields, found);
-    found.delete(record.id);
-    for (const id of found) names.set(id, (names.get(id) ?? new Set()).add(record.id));
-  }
+  const names = recordsNaming(kept);
   const folderOrder = (record: ModelRecord) => FOLDER_ORDER.indexOf(record.kind);
 
   return {

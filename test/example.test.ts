@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { EXAMPLE } from '../scripts/example.ts';
+import { withRideStages } from './golden.ts';
 import type { ModelAnswer } from '../src/model/answer.ts';
 import { asItWouldBe } from '../src/model/diff.ts';
 import { courseIn, follow } from '../src/model/follow.ts';
@@ -174,8 +175,8 @@ test('one quote left open in the file of the Maps service, which one scenario of
 test('Finish and pay with and without stage headings has the same walk and every choice replays identically', async () => {
   const id = 'scenario-finish-and-pay';
   const files = await readTexts(EXAMPLE);
-  const staged = readModel(files);
-  const plain = readModel(files.map((file) => file.path === `scenarios/${id}.yaml` ? { ...file, text: file.text.replace(/^  - stage: .*\n/gm, '') } : file));
+  const plain = readModel(files);
+  const staged = readModel(withRideStages(files));
   const c = courseIn(staged, id);
   const before = courseIn(plain, id);
   expect(c.steps).toHaveLength(13);

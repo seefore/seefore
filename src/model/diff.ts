@@ -262,7 +262,8 @@ export function asBeforeWords(count: number, key: string): string {
 /**
  * The entries of a key whose list or map the change writes anew, as the page shows them: each
  * that differs, with one entry as before at each side of it, and each other run of two or more
- * entries as before said in words. None where the two are not both lists or both maps.
+ * entries as before said in words. In a step list only executable steps count towards the two.
+ * None where the two are not both lists or both maps.
  */
 export function entriesBetween(key: string, before: unknown, after: unknown): Piece[] | undefined {
   const steps = Array.isArray(before) && Array.isArray(after) ? listSteps(before, after) : isMap(before) && isMap(after) ? mapSteps(before, after) : undefined;
@@ -273,7 +274,7 @@ export function entriesBetween(key: string, before: unknown, after: unknown): Pi
   let quiet: Entry[] = [];
   const say = () => {
     const count = key === 'steps' ? quiet.filter((entry) => !entry.heading).length : quiet.length;
-    if (quiet.length === 1 || count === 0) quiet.forEach((entry) => pieces.push({ same: entry.text }));
+    if (count <= 1) quiet.forEach((entry) => pieces.push({ same: entry.text }));
     else pieces.push({ asBefore: asBeforeWords(count, key) });
     quiet = [];
   };
