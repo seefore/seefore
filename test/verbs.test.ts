@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, test } from 'vitest';
-import { EXAMPLES } from '../src/model/guide.ts';
+import { EXAMPLES, RECIPES_OF } from '../src/model/guide.ts';
 import { readRenameOptions, run } from '../src/server/command.ts';
 import { listFiles, readFolder } from '../src/server/files.ts';
 
@@ -212,9 +212,20 @@ test('guide recipes lists the recipes, a line each with what it shows, and guide
   expect(recipes.code).toBe(0);
   expect(recipes.out[0]).toMatch(/^seefore guide <recipe>: /);
   expect(recipes.out).toContainEqual(expect.stringMatching(/^ {2}a-lost-reply +Trying again, and finding out what the first try did$/));
-  expect(recipes.out.filter((line) => line.startsWith('  '))).toHaveLength(30);
+  const listed = recipes.out.filter((line) => line.startsWith('  ')).map((line) => line.trim().split(/\s+/)[0]);
+  expect(listed.sort()).toEqual([...new Set(Object.values(RECIPES_OF).flat())].sort());
   const one = await runIn(process.cwd(), 'guide', 'a-lost-reply');
   expect([one.code, one.out[0]]).toEqual([0, '# A lost reply']);
   expect(one.out).toContain('expect:');
   expect((await runIn(process.cwd(), 'guide')).out.at(-1)).toBe('Recipes, common situations written in the format: `seefore guide recipes`.');
+});
+
+test('each retry recipe points to the command for the other', async () => {
+  const retry = 'a-retry-that-runs-out';
+  const worker = 'a-job-that-runs-again-later';
+  for (const [topic, other] of [[retry, worker], [worker, retry]]) {
+    const guide = await runIn(process.cwd(), 'guide', topic);
+    expect(guide.code).toBe(0);
+    expect(guide.out).toContainEqual(expect.stringContaining(`\`seefore guide ${other}\``));
+  }
 });

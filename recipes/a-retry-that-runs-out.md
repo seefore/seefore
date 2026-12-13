@@ -1,12 +1,12 @@
 # A retry that runs out
 
-A call is tried again when it fails, but not for ever. Once the tries are used up, the journey must still go somewhere.
+The order service tries a call again before it returns. Once the tries are used up, the journey must still go somewhere.
 
 **The way to write it**
-- Route the result that is tried again to `retry`, and give the step an `exhausted`: where the journey goes once the tries are used up. It is offered only after a retry, and it sets nothing.
-- `exhausted` to an ending, where nothing more is done: here the customer is not told, and the ending says so.
-- `exhausted` to `next`, where a step follows that marks the task as given up: here a mark in the table, for a person to see to. That step runs under `when` the fact the call would have set is as it was, so that it is skipped once a try worked.
-- One `exhausted` a step: it serves every result of that step that is tried again.
+- Route a failed call to `retry`. Its `set` takes effect before the same step runs again. Only then can the walk offer `exhausted` alongside the usual outcomes. Exhaustion changes no facts and moves no data.
+- Route `exhausted` to an ending when the caller stops there. After an unanswered mail request, the order service still lacks confirmation.
+- Route `exhausted` to `next` when work remains. Here a separate step marks the order for a person. It runs only while the order is still `paid`, so a successful warehouse call skips it.
+- One `exhausted` route serves every result of the step that is tried again.
 
 ```yaml
 feature-shipping:
@@ -56,7 +56,7 @@ connection-orders-mail:
 
 data-order:
   name: Order
-  states: {status: [paid, shipping, given-up], mail: [sent, unsent]}
+  states: {status: [paid, shipping, given-up], mail: [accepted, unconfirmed]}
 ```
 
 ```yaml
@@ -91,21 +91,21 @@ flow-give-up-order:
       set: {data-order: {status: given-up}}
 
 flow-mail-customer:
-  name: Tell the customer the order is on its way
+  name: Ask the mail service to send a shipping notice
   at: app-orders
   send: connection-orders-mail
   outcomes:
     ok:
-      name: The mail service takes the mail
-      set: {data-order: {mail: sent}}
+      name: The mail service accepts the notice
+      set: {data-order: {mail: accepted}}
     failed:
       name: The mail service does not answer
-      set: {data-order: {mail: unsent}}
+      set: {data-order: {mail: unconfirmed}}
 ```
 
 ```yaml
 scenario-ship-a-paid-order:
-  name: Send a paid order to the warehouse, and tell the customer
+  name: Send a paid order to the warehouse and request a shipping notice
   feature: feature-shipping
   steps:
     - flow-save-order
@@ -118,11 +118,11 @@ scenario-ship-a-paid-order:
       on: {ok: shipping, failed: retry, exhausted: untold}
   ends:
     shipping:
-      name: The warehouse has the order, and the customer is told.
-      require: {data-order: {status: shipping, mail: sent}}
+      name: The warehouse has the order and the mail service accepted the notice.
+      require: {data-order: {status: shipping, mail: accepted}}
     untold:
-      name: The warehouse has the order, but the customer is not told.
-      require: {data-order: {status: shipping, mail: unsent}}
+      name: The warehouse has the order. The mail service never confirmed the notice.
+      require: {data-order: {status: shipping, mail: unconfirmed}}
     given-up:
       name: The warehouse never answered, and the order waits for a person.
       require: {data-order: {status: given-up}}
@@ -139,11 +139,11 @@ scenario-no-way-out:
       on: {ok: shipping, failed: retry, exhausted: untold}
   ends:
     shipping:
-      name: The warehouse has the order, and the customer is told.
-      require: {data-order: {status: shipping, mail: sent}}
+      name: The warehouse has the order and the mail service accepted the notice.
+      require: {data-order: {status: shipping, mail: accepted}}
     untold:
-      name: The warehouse has the order, but the customer is not told.
-      require: {data-order: {status: shipping, mail: unsent}}
+      name: The warehouse has the order. The mail service never confirmed the notice.
+      require: {data-order: {status: shipping, mail: unconfirmed}}
 ```
 
 ## What it must give
@@ -161,12 +161,12 @@ expect:
     issues: [scenario-incomplete]
 ```
 
-- **The first scenario is complete.** A failed send is tried again; once the tries are used up, the order is marked as given up. The mark is skipped where a try worked, since the order is `shipping` then.
-- **The mail ends the journey either way.** Sent, it ends at `shipping`; once its tries are used up, at `untold`, which requires that the mail is still unsent.
-- **The second is not.** The walk offers `exhausted` all the same, and with nothing in `on` for it, the journey ends at `review`: "the tries at the step … are used up, and nothing says what follows".
+- **The first scenario is complete.** Once the warehouse tries run out, the next step writes the mark for a person. A successful try skips that write.
+- **Try the mail step twice.** Choose `failed` to set `mail: unconfirmed`. Choosing `ok` next changes it to `accepted` and ends at `shipping`. Choosing `exhausted` instead leaves it `unconfirmed` and ends at `untold`.
+- **The second scenario has a gap.** The warehouse step has no route for `exhausted`, so the journey ends at `review`.
 
 ## What it cannot show
 
-- **How many tries are made, and how long the step waits between them.** `exhausted` says that the tries end, not when. Say the number in the flow's description.
-- **Tries across later runs.** `exhausted` covers the tries of one step in one journey, not a schedule of tries across later runs.
-- **Whether the last try got through.** A try with no answer may have reached the warehouse. `a-lost-reply.md` shows how to find out.
+- **How many tries are made, and how long the step waits between them.** Give the count and delays in the flow's description.
+- **Tries across later runs.** When a worker saves a job and exits, use a fresh scenario for the next run. See `seefore guide a-job-that-runs-again-later`.
+- **Whether the customer received the notice.** Even an unanswered request may have reached the mail service. A retry could send a duplicate. `a-lost-reply.md` shows how to check what an earlier call did.

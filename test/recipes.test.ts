@@ -226,6 +226,125 @@ test('the state rule alone cannot prove a put or a cleanup', () => {
   }
 });
 
+test('retrying the mail call can confirm acceptance, while exhaustion leaves the first failure unchanged', () => {
+  const model = read(recipe('a-retry-that-runs-out.md').records);
+  for (const id of ['scenario-ship-a-paid-order', 'scenario-no-way-out']) {
+    const c = courseIn(model, id);
+    for (const [result, ending, mail] of [['ok', 'shipping', 'accepted'], ['exhausted', 'untold', 'unconfirmed']] as const) {
+      const path = follow(c, 0, ['ok', 'ok', 'failed', result]);
+      expect(path.cannot).toBeUndefined();
+      const failed = path.stops.at(-2);
+      const retry = path.stops.at(-1);
+      expect(failed).toMatchObject({ taken: { outcome: 'failed', facts: { 'data-order.mail': 'unconfirmed' } } });
+      expect(retry).toMatchObject({ step: failed?.step, again: true, taken: { outcome: result, facts: { 'data-order.mail': mail } } });
+      if (result === 'exhausted') expect(retry).toMatchObject({ taken: { facts: retry?.facts, where: retry?.where } });
+      expect(path.end).toMatchObject({ ending, require: expect.arrayContaining([expect.objectContaining({ fact: 'data-order.mail', is: mail, holds: true })]) });
+    }
+  }
+});
+
+const WORKER = 'a-job-that-runs-again-later.md';
+const runs = [
+  { scenario: 'scenario-first-run', start: 0, status: 'queued', tries: 'left' },
+  { scenario: 'scenario-later-run', start: 0, status: 'due', tries: 'left' },
+  { scenario: 'scenario-later-run', start: 1, status: 'due', tries: 'last' },
+] as const;
+
+test('only the two callers report starting assumptions and both recovery rules hold without debt', () => {
+  const model = read(recipe(WORKER).records);
+  expect(model.problems).toMatchObject([
+    { severity: 'info', rule: 'scenario-assumes', record: 'scenario-first-run' },
+    { severity: 'info', rule: 'scenario-assumes', record: 'scenario-later-run' },
+  ]);
+  const holds = { state: 'holds', looked: 1, breaks: [], debt: [] };
+  expect(model.rulings).toEqual({ 'rule-manual-on-last-try': holds, 'rule-recovery-in-jobs': holds });
+});
+
+test.each(runs)('$scenario with tries $tries claims the job, submits once and records recovery only after a timeout', ({ scenario, start, status, tries }) => {
+  const model = read(recipe(WORKER).records);
+  const c = courseIn(model, scenario);
+  expect(c.starts[start]?.facts).toEqual({ 'data-job.status': status, 'data-job.tries': tries, 'data-job.reply': 'unset' });
+  const update = [{ verb: 'update', connection: 'connection-worker-jobs', data: ['data-job'] }];
+  expect(c.steps.map((step) => step.acts)).toMatchObject([update, [], [{ verb: 'send', connection: 'connection-worker-provider', data: ['data-job'] }], update]);
+
+  const paths = [
+    { choices: ['ok', 'ok'], ending: 'accepted', reply: 'accepted', saved: 'claimed' },
+    { choices: ['ok', 'timeout', 'failed'], ending: 'stranded', reply: 'unknown', saved: 'claimed' },
+    tries === 'left'
+      ? { choices: ['ok', 'timeout', 'ok-scheduled'], ending: 'rescheduled', reply: 'unknown', saved: 'due' }
+      : { choices: ['ok', 'timeout', 'ok-manual'], ending: 'manual', reply: 'unknown', saved: 'manual' },
+  ];
+  const walked = model.walks?.[scenario]?.journeys.filter((journey) => journey.case === start);
+  expect(walked?.map((journey) => journey.ending).sort()).toEqual(paths.map((path) => path.ending).sort());
+  for (const { choices, ending, reply, saved } of paths) {
+    const path = follow(c, start, choices);
+    expect(path.cannot).toBeUndefined();
+    expect(path.stops[0]).toMatchObject({ taken: { facts: { 'data-job.status': 'claimed', 'data-job.reply': 'unset' }, where: { 'data-job': ['app-worker', 'store-jobs'] } } });
+    const required = [{ fact: 'data-job.reply', is: reply, holds: true }];
+    if (ending !== 'accepted') required.push({ fact: 'data-job.status', is: saved, holds: true });
+    expect(path.stops.at(-1)).toMatchObject({ taken: { facts: { 'data-job.status': saved, 'data-job.reply': reply }, left: [{ ending, require: required }] } });
+    expect(path.end).toMatchObject({ ending, require: required });
+  }
+});
+
+test('a later run cannot use the old due mark to claim it rescheduled after a failed write', () => {
+  const { records } = recipe(WORKER);
+  const steps = records['scenario-later-run']['steps'] as { on: Record<string, string> }[];
+  steps[1].on['stranded'] = 'rescheduled';
+  const errors = read(records).problems.filter((problem) => problem.severity === 'error');
+  expect(errors).toMatchObject([{ rule: 'run-ending', record: 'scenario-later-run', message: expect.stringContaining('`rescheduled`') }]);
+});
+
+test('a wrong requirement inside dispatch is reported once at the hidden file for both callers', () => {
+  const { records } = recipe(WORKER);
+  const ends = records['scenario-dispatch-job']['ends'] as Record<string, { require: Record<string, Record<string, string>> }>;
+  ends['rescheduled'].require['data-job']['status'] = 'manual';
+  const errors = read(records).problems.filter((problem) => problem.severity === 'error');
+  expect(errors).toMatchObject([
+    { rule: 'run-ending', file: 'scenarios/scenario-dispatch-job.yaml', message: expect.stringContaining('`rescheduled`'), shownIn: ['scenario-first-run', 'scenario-later-run'] },
+  ]);
+});
+
+test('without the manual outcome guard both runs with tries left break the rule, and the last try still holds', () => {
+  const { records } = recipe(WORKER);
+  const outcomes = records['flow-save-recovery']['outcomes'] as Record<string, Record<string, unknown>>;
+  delete outcomes['ok-manual']['when'];
+  const model = read(records);
+  const rule = 'rule-manual-on-last-try';
+  expect(model.rulings?.[rule]).toMatchObject({ state: 'broken', breaks: ['flow-save-recovery'], debt: [] });
+  for (const { scenario, start, tries } of runs) {
+    const path = follow(courseIn(model, scenario), start, ['ok', 'timeout', 'ok-manual']);
+    expect(path.cannot).toBeUndefined();
+    expect(path.stops.at(-1)).toMatchObject({ taken: { broken: tries === 'left' ? [rule] : [] } });
+  }
+});
+
+test('setting the recovery mark without the update breaks the store rule even though the claim put the job there', () => {
+  const { records } = recipe(WORKER);
+  delete records['flow-save-recovery']['update'];
+  const model = read(records);
+  expect(model.problems.map((problem) => problem.rule).filter((rule) => rule !== 'scenario-assumes')).toEqual(['rules/rule-recovery-in-jobs']);
+  expect(model.rulings?.['rule-recovery-in-jobs']).toMatchObject({ state: 'broken', breaks: ['flow-save-recovery'], debt: [] });
+  const path = follow(courseIn(model, 'scenario-later-run'), 0, ['ok', 'timeout', 'ok-scheduled']);
+  expect(path.stops.at(-1)).toMatchObject({ taken: { facts: { 'data-job.status': 'due' }, where: { 'data-job': ['app-worker', 'store-jobs'] } } });
+});
+
+test('an end rule sees stranded jobs in both callers unless they send the return to review', () => {
+  const { records } = recipe(WORKER);
+  const rule = 'rule-recover-job';
+  records[rule] = { kind: 'end', name: 'Save a next action after a timeout', after: { 'data-job': { reply: 'unknown' } }, must: { 'data-job': { status: ['due', 'manual'] } } };
+  const callers = ['scenario-first-run', 'scenario-later-run'];
+  expect(read(records).rulings?.[rule]).toEqual({ state: 'broken', looked: 6, breaks: callers.map((id) => `${id} at stranded`), debt: [] });
+  for (const id of callers) {
+    const steps = records[id]['steps'] as { on: Record<string, string> }[];
+    steps[1].on['stranded'] = 'review';
+    delete (records[id]['ends'] as Record<string, unknown>)['stranded'];
+  }
+  const unfinished = read(records);
+  expect(unfinished.rulings?.[rule]).toEqual({ state: 'holds', looked: 3, breaks: [], debt: [] });
+  for (const id of callers) expect(unfinished.walks?.[id]?.review).toEqual(['scenario-dispatch-job.stranded']);
+});
+
 test('the rule of state that the recipe start-three-then-wait names holds in a row with a stop, and breaks where the three are started together', () => {
   const { records } = recipe('start-three-then-wait.md');
   const rule = { kind: 'state', name: 'A card is charged only once the stock is reserved', change: { 'data-order': 'payment' }, to: 'charged', must: { 'data-order': { stock: 'reserved' } } };
