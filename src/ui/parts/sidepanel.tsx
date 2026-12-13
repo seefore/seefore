@@ -3,7 +3,7 @@
 // way back to Facts, a description, sections with their rows and connections, the list Facts under
 // the heads of where its facts are kept, a Data's tags, and the button that leads to a record's
 // page. Its facts are FactRows of lists.tsx, as a record's page sets them.
-import { Fragment, useRef } from 'react';
+import { Fragment, useLayoutEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { ArrowUpRight, ChevronLeft, X } from 'lucide-react';
 import { Button, ButtonLink } from './buttons.tsx';
@@ -28,10 +28,14 @@ export const SHEET_SHARE = 0.5;
  * the field and at the most half as tall. The `tile` is a KindTile, in the colour of the kind of
  * thing the panel is of, or an IconTile.
  */
-export function PanelFrame({ tile, name, kind, back, sheet = false, onClose, children }: { tile: ReactNode; name: string; kind?: string | undefined; back?: ReactNode; sheet?: boolean; onClose: () => void; children?: ReactNode }) {
+export function PanelFrame({ tile, name, kind, scope, back, sheet = false, onClose, children }: { tile: ReactNode; name: string; kind?: string | undefined; scope?: string | undefined; back?: ReactNode; sheet?: boolean; onClose: () => void; children?: ReactNode }) {
   // Where one thing replaces another in the panel, as a Data the list of facts, the button that
   // was pressed is gone: the panel takes the focus. Where the panel closes, what opened it does.
   const frame = useRef<HTMLElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (scope && body.current && !body.current.contains(document.activeElement)) body.current.scrollTop = 0;
+  }, [name, scope]);
   useFocusKept(frame, name);
   useFocusBack();
   return (
@@ -42,12 +46,13 @@ export function PanelFrame({ tile, name, kind, back, sheet = false, onClose, chi
         <div className="panel-title">
           <h3 className="panel-name">{name}</h3>
           {kind !== undefined && <span className="panel-kind">{kind}</span>}
+          {scope && <span className="path-scope">{scope}</span>}
         </div>
         <Button size="icon" aria-label="Close the panel" onClick={onClose}>
           <X aria-hidden="true" />
         </Button>
       </div>
-      <div className="panel-body">{children}</div>
+      <div ref={body} className="panel-body">{children}</div>
     </aside>
   );
 }
@@ -104,7 +109,7 @@ export function Connection({ name, far }: { name: ReactNode; far: ReactNode }) {
 }
 
 /** One line of a Data: a group, where the Data has several, and its tag; none where it is not set; and whether the last result set it. */
-export type FactLine = { group?: string; value?: string; changed: boolean };
+export type FactLine = { group?: string; value?: string; changed: boolean; source?: string };
 
 /** A tag of a Data where the reader stands: plain; the one the last result set is the bright one; one not set, a quiet dash or words. */
 export function Tag({ line, unset = '—' }: { line: FactLine; unset?: string }) {
@@ -189,11 +194,11 @@ export function FactsList({ entries, onOpen }: { entries: readonly FactEntry[]; 
  * and each place in full.
  */
 export function Entry({ entry, store, onOpen }: { entry: FactEntry; store: string | undefined; onOpen: (data: string) => void }) {
-  const said = entry.lines.map((line) => `${line.group !== undefined ? `${line.group} ` : ''}${line.value ?? 'not set yet'}`).join(', ');
+  const said = entry.lines.map((line) => `${line.group !== undefined ? `${line.group} ` : ''}${line.value ?? 'not set yet'}${line.source ? `, ${line.source}` : ''}`).join(', ');
   const where = entry.kept.length > 0 ? entry.kept.map(placeWords).join('; ') : 'No store in this scenario';
   const grouped = entry.lines.some((line) => line.group !== undefined);
   return (
-    <button type="button" className="facts-entry" aria-label={`${entry.name}: ${said}. ${where}`} data-data={entry.data} onClick={() => onOpen(entry.data)}>
+    <button type="button" className="facts-entry" aria-label={`${entry.name}${said ? `: ${said}` : ''}. ${where}`} data-data={entry.data} onClick={() => onOpen(entry.data)}>
       <span className={join('fact-name', grouped && 'fact-name-over')}>{entry.name}</span>
       {grouped ? (
         entry.lines.map((line, index) => (
@@ -202,6 +207,7 @@ export function Entry({ entry, store, onOpen }: { entry: FactEntry; store: strin
             <span className="fact-value">
               <Tag line={line} unset="not set yet" />
             </span>
+            {line.source && <span className="fact-source">{line.source}</span>}
           </Fragment>
         ))
       ) : (
@@ -214,6 +220,7 @@ export function Entry({ entry, store, onOpen }: { entry: FactEntry; store: strin
           ))}
         </span>
       )}
+      {!grouped && entry.lines[0]?.source && <span className="fact-source">{entry.lines[0].source}</span>}
       {entry.kept.map((place, index) => (
         <span key={index} className="facts-where">
           {place.store === store ? `${place.resource !== undefined ? `${place.resource} · ` : ''}${place.did}` : placeWords(place)}

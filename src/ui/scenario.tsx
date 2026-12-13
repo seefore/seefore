@@ -15,8 +15,7 @@ import {
   endingWords,
   endLists,
   enteredOf,
-  factEntries,
-  factsPanel,
+  pathFacts,
   itemKey,
   itemRows,
   journeyEntries,
@@ -227,8 +226,8 @@ function ScenarioBody({
     if (pick.kind === 'line') return linePanel(scene, pick.id);
     if (pick.kind === 'data') return dataPanel(scene, pick.id, undefined, pick.back);
     if (pick.kind === 'row') return rowItem === undefined ? undefined : dataPanel(scene, rowItem.data, shelfOf(rowItem));
-    return factsPanel(factEntries(catalogue, facts, moments.now, moments.changed));
-  }, [pick, scene, rowItem, catalogue, facts, moments]);
+    return scene.reading && pathFacts(catalogue, scene.reading, facts);
+  }, [pick, scene, rowItem, catalogue, facts]);
 
   // The steps of the sidebar, and where a step in a panel takes the reader: to its place on the
   // path, or else to the first journey of the check that enters it.
@@ -339,7 +338,7 @@ function ScenarioBody({
           <>
             {shown !== undefined && startWords(catalogue, shown).length > 0 && <BarText>{said(startWords(catalogue, shown))}</BarText>}
             {typeof scenario.fields.description === 'string' && <BarQuiet>{scenario.fields.description}</BarQuiet>}
-            <ProblemLines problems={problems.filter((problem) => problem.severity !== 'info' || problem.rule === 'scenario-incomplete')} />
+            <ProblemLines title="Across the model" problems={problems.filter((problem) => problem.severity !== 'info' || problem.rule === 'scenario-incomplete')} />
             <Results choices={choices} onTake={take} />
           </>
         ) : stand.kind === 'stop' ? (
@@ -347,7 +346,7 @@ function ScenarioBody({
             <BarText>{said(stepWords(course, catalogue, stand.stop.step))}</BarText>
             <LeftLines left={left} said={said} />
             <Breaks rules={brokenAt(stand)} catalogue={catalogue} />
-            <ProblemLines problems={stepProblems} />
+            <ProblemLines title="Across the model" problems={stepProblems} />
             <Results choices={choices} onTake={take} />
           </>
         ) : (
@@ -378,6 +377,7 @@ function ScenarioBody({
               opens={opener}
               onOpen={onOpen}
               onStep={stepTo}
+              onAt={(at) => at === (place.at ?? last) ? undefined : () => go(toAt(at))}
               onEntry={(data) => setPick({ kind: 'data', id: data, back: true })}
               onBack={() => setPick({ kind: 'facts' })}
               onClose={() => setPick(undefined)}
@@ -423,7 +423,7 @@ function EndLines({ course, catalogue, end, path, problems, left, said }: { cour
       <LeftLines left={left} said={said} />
       {end.end.ending === 'review' && <BarQuiet>No route says what happens here: the journey ends where nobody decided.</BarQuiet>}
       <Breaks rules={end.end.broken} catalogue={catalogue} />
-      <ProblemLines problems={problems.filter((problem) => problem.field === 'ends' && problem.message.includes(`\`${end.end.ending}\``))} />
+      <ProblemLines title="Across the model" problems={problems.filter((problem) => problem.field === 'ends' && problem.message.includes(`\`${end.end.ending}\``))} />
       <EndLists require={require} unchanged={unchanged} said={said} />
     </>
   );

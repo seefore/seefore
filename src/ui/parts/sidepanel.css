@@ -59,10 +59,12 @@
   color: var(--text-strong);
   overflow-wrap: anywhere;
 }
-.panel-kind {
+.panel-kind,
+.path-scope {
   font-size: var(--fs-caption);
   line-height: var(--lh-caption);
   color: var(--text-quiet);
+  overflow-wrap: anywhere;
 }
 .panel-body {
   display: flex;
@@ -196,12 +198,41 @@
   color: var(--current);
   font-weight: var(--fw-semibold);
 }
+.fact-source,
 .facts-where {
   grid-column: 1 / -1;
   font-size: var(--fs-caption);
   line-height: var(--lh-caption);
   color: var(--text-quiet);
   overflow-wrap: anywhere;
+}
+.fact-source {
+  color: var(--text-body);
+}
+.path-evidence {
+  overflow-wrap: anywhere;
+}
+.evidence-row {
+  margin-top: var(--space-2);
+  color: var(--text-quiet);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}
+.evidence-row + .evidence-row {
+  border-top: var(--divider);
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+}
+.evidence-title {
+  display: block;
+  text-align: left;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-medium);
+  line-height: var(--lh-body);
+  color: var(--text-strong);
+}
+.evidence-row.is-broken .evidence-title {
+  color: var(--danger);
 }
 /* The way back from a Data to Facts, at the panel's head: a plain button, shorter than a small
    one and set in closer at its arrow, with no edge. */

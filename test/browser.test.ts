@@ -9,7 +9,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 import { findChrome, skipsChrome } from '../scripts/chrome.ts';
+import { EXAMPLE } from '../scripts/example.ts';
 import { changeMark } from '../src/model/mark.ts';
+import { readTexts } from '../src/server/files.ts';
 import { startServer } from '../src/server/server.ts';
 import { goldenModel, recipe, sources } from './golden.ts';
 import type { Files } from './golden.ts';
@@ -205,6 +207,7 @@ const READ = `(() => {
   return {
     title: [...bar.querySelectorAll('.journey-bar-title > span')].map(text).join(' '),
     says: [...bar.querySelectorAll(':scope > .bar-text')].map(text),
+    captions: [...bar.querySelectorAll('h3.bar-caption')].map(text),
     results: [...bar.querySelectorAll('.result')].map((button) => (button.disabled ? '- ' : '') + (button.getAttribute('aria-pressed') === 'true' ? '* ' : '') + text(button.querySelector('.result-caption')) + ' / ' + text(button.querySelector('.result-lead, .result-why'))),
     lines: [...bar.querySelectorAll('.journey-line')].map((line) => text(line.querySelector('.journey-label')) + ': ' + text(line.querySelector('.journey-value'))),
     rows: [...document.querySelectorAll('nav[aria-label="Steps"] .journey-row')].map((row) => (row.getAttribute('aria-current') ? '> ' : '') + (row.disabled ? '- ' : '') + (row.querySelector('.journey-dot') ? '! ' : '') + [...row.querySelectorAll('.journey-step-number, .journey-end-label, .journey-step-flow, .journey-end-text, .journey-step-result, .journey-step-why')].map(text).join(' · ')),
@@ -212,7 +215,7 @@ const READ = `(() => {
     search: location.search,
   };
 })()`;
-type Page = { title: string; says: string[]; results: string[]; lines: string[]; rows: string[]; lit: string | null; search: string };
+type Page = { title: string; says: string[]; captions: string[]; results: string[]; lines: string[]; rows: string[]; lit: string | null; search: string };
 /** The page once `holds` holds of it. */
 const page = (send: Send, holds: (read: Page) => boolean = () => true) => until<Page>(send, READ, holds);
 
@@ -235,6 +238,108 @@ const PANEL = `(() => {
 })()`;
 type Panel = { back: boolean; head: string; facts: string[]; sections: string[][]; entries: string[]; open: string | null };
 const panel = (send: Send, holds: (read: Panel | 'closed') => boolean) => until<Panel | 'closed'>(send, PANEL, holds);
+
+const unpaid = 'ok.ok.ok.ok.no-answer.exhausted.ok.ok.ok.ok.ok.ok.ok';
+const holdEntry = '.facts-entry[data-data="data-hold"]';
+const visibleText = (send: Send, selector: string) => waitFor(send, `document.querySelector(${JSON.stringify(selector)})?.innerText`);
+
+/** A history or a preceding result may be taller than the panel's scrollable body. */
+async function clickInPanel(send: Send, selector: string, words = '') {
+  const found = await waitFor(send, `(() => {
+    const row = [...document.querySelectorAll(${JSON.stringify(selector)})].find((item) => item.textContent.includes(${JSON.stringify(words)}));
+    if (!row) return false;
+    row.scrollIntoView({ block: 'center' });
+    const box = row.getBoundingClientRect();
+    return row.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+  })()`);
+  expect(found, `${selector} ${words}`).toBe(true);
+  await clickOn(send, selector, words);
+}
+
+test.skipIf(SKIPPED).concurrent('Facts follows the same City Rides choices and keyboard focus, separating the decision from the save', async () => {
+  const records = Object.fromEntries((await readTexts(EXAMPLE)).filter((file) => file.path !== 'seefore.yaml').map((file) => [file.path, file.text]));
+  await inChrome(async (send, address) => {
+    const url = `${address}/scenarios/scenario-finish-and-pay`;
+    const run = async (open: boolean) => {
+      await send('Page.navigate', { url });
+      await page(send, (read) => read.search === '' && read.results.length === 1);
+      if (open) {
+        await clickOn(send, 'button.journey-control', 'Facts');
+        expect(await visibleText(send, '.path-scope')).toBe('Preview · Case 1');
+      }
+      await send('Runtime.evaluate', { expression: `document.querySelector('.result').focus()` });
+      const trail = [];
+      const outcomes = unpaid.split('.');
+      for (const [i, id] of ['start', ...outcomes].entries()) {
+        if (id === 'no-answer') await clickOn(send, '.result', 'No answer from the Payment service');
+        else if (id === 'exhausted') await clickOn(send, '.result', 'The tries are used up');
+        else if (i === outcomes.length) await clickOn(send, '.result', 'The Push service accepts');
+        else await press(send, 'ArrowRight');
+        const search = '?case=1' + (i ? `&took=${outcomes.slice(0, i).join('.')}` : '');
+        const step = [1, 2, 3, 4, 5, 5, 6, 7, 8, 9, 10, 11, 13, 'Ends'][i];
+        const read = await page(send, (read) => read.search === search && read.rows.some((row) => row.startsWith(`> ${step} ·`)) && (i !== 5 || read.results.length === 5));
+        expect(read.search).toBe(search);
+        const focus = await waitFor(send, `document.activeElement?.className || 'page'`);
+        trail.push([read.title, read.results, read.lines, focus]);
+        const state = await waitFor(send, `document.querySelector('.side-panel') ? 'open' : 'closed'`);
+        expect(state).toBe(open ? 'open' : 'closed');
+        if (!open || i < 6 || i > 8) continue;
+        const hold = await visibleText(send, holdEntry);
+        const last = await visibleText(send, '[aria-label="Latest result"]');
+        expect(hold).toContain(i === 6 ? 'held' : 'charge-due');
+        expect(hold).toContain(i === 6 ? 'Assumed · Case 1' : 'Billing service · Step 6 · ok');
+        expect(hold).toContain(i < 8 ? 'only read · Step 4' : 'updated · Step 7');
+        expect(last).toContain(['No further operation', 'held → charge-due', 'connection-billing-holds'][i - 6]);
+        if (i < 8) expect(last).not.toContain('Updated');
+      }
+      return trail;
+    };
+    const closed = await run(false);
+    expect(await run(true)).toEqual(closed);
+    expect(closed.at(-1)?.[0]).toContain('The ride is finished');
+    for (const [at, step] of [[7, 'Leave the charge'], [8, 'Save how the hold ended'], [9, 'Ask the Matching service']] as const) {
+      await clickOn(send, '.journey-row', step);
+      const read = await page(send, (each) => each.search.endsWith(`&at=${at}`) && each.title.startsWith(step));
+      expect(read.search).toBe(`?case=1&took=${unpaid}&at=${at}`);
+      expect(await visibleText(send, holdEntry)).toContain(at === 7 ? 'held' : 'Billing service · Step 6');
+      expect(await visibleText(send, holdEntry)).toContain(at === 9 ? 'updated · Step 7' : 'only read · Step 4');
+      expect(await visibleText(send, '[aria-label="Chosen here · after entry"]')).toContain(`Step ${at - 1}`);
+    }
+    await clickInPanel(send, holdEntry);
+    expect(await visibleText(send, '[aria-label="History on this path"]')).toContain('Source · Step 6');
+    expect(await visibleText(send, '[aria-label="Next use on this path"]')).toContain('Step 10');
+    await click(send, '.panel-back');
+    expect(await visibleText(send, holdEntry)).toContain('updated · Step 7');
+    await clickOn(send, '.journey-row', 'Charge the fare from the hold');
+    await clickOn(send, '.result', 'The fare is charged');
+    expect((await page(send, (read) => read.title === 'Save how the hold ended')).search).toBe('?case=1&took=ok.ok.ok.ok.ok');
+    expect(await visibleText(send, holdEntry)).toContain('Billing service · Step 5 · Attempt 1');
+    expect(await visibleText(send, holdEntry)).not.toContain('charge-due');
+    expect(await visibleText(send, holdEntry)).toContain('only read · Step 4');
+    await press(send, 'ArrowLeft');
+    await page(send, (read) => read.search.endsWith('&at=5') && read.title === 'Charge the fare from the hold');
+    expect(await visibleText(send, holdEntry)).toContain('Assumed · Case 1');
+    await click(send, 'button[aria-label="Restart at step 0"]');
+    await page(send, (read) => read.search === '' && read.results[0]?.startsWith('Start'));
+    expect(await visibleText(send, '.path-scope')).toBe('Preview · Case 1');
+    expect(await visibleText(send, '.panel-body')).not.toContain('Latest result');
+  }, { name: 'City rides', records });
+}, 60_000);
+
+test.skipIf(SKIPPED).concurrent('a source opens the exact retry on the chosen change route without substituting a menu journey', () =>
+  inChrome(async (send, address) => {
+    const route = '/changes/change-refund/scenarios/scenario-pay?case=1&took=ok.ok.timeout.timeout.ok.ok.ok';
+    await send('Page.navigate', { url: `${address}${route}&at=6` });
+    await page(send, (read) => read.search.endsWith('&at=6'));
+    await clickOn(send, 'button.journey-control', 'Facts');
+    await clickInPanel(send, '.facts-entry[data-data="data-voucher"]');
+    expect(await visibleText(send, '[aria-label="History on this path"]')).toContain('Source · Step 3 · Attempt 3');
+    await clickInPanel(send, 'button.evidence-title', 'Source · Step 3 · Attempt 3');
+    expect((await page(send, (read) => read.title === 'Lock the voucher')).search).toMatch(/&at=5$/);
+    expect(await waitFor(send, 'location.pathname + location.search')).toBe(`${route}&at=5`);
+    await click(send, '.panel-back');
+    expect(await visibleText(send, '.facts-entry[data-data="data-voucher"]')).toContain('not set yet');
+  }, refundModel()), 60_000);
 
 test.skipIf(SKIPPED).concurrent(
   !SKIPPED ? 'the built page, served by the command, draws the parts of a recipe and their connections in Chrome' : 'skipped: there is no Chrome',
@@ -273,6 +378,7 @@ test.skipIf(SKIPPED).concurrent(
       // The rule the ending breaks, and the check's problem there, each label of the kind of an
       // error: its mark, which a screen reader does not hear, and its red; what follows in the ink
       // of a text. Then what the check says of the ending for information: it asks nothing.
+      expect(read.captions).toContain('Across the model');
       expect(read.lines).toEqual([
         'Breaks: No journey ends with a locked voucher, unless a person has the case',
         'Error: A journey of scenario-forget-the-restore that ends at stopped breaks the rule rule-no-voucher-left-locked, “No journey ends with a locked voucher, unless a person has the case”.',
@@ -399,18 +505,12 @@ test.skipIf(SKIPPED).concurrent(
           back: true,
           head: 'Configuration, Data',
           facts: ['In: No store in this scenario'],
-          sections: [
-            ['State', 'answer pending', 'build done'],
-            [
-              'Steps that set or test it',
-              '1 Ask for the configuration sets answer pending',
-              '2 Start building the configuration sets build started',
-              '3 Finish building the configuration sets build done',
-              '> 4 Ask again and take the configuration tests build done or started; sets answer complete',
-              '5 Apply the configuration tests answer complete',
-            ],
-          ],
+          sections: [['State', 'answer pending', 'build done']],
         });
+        const history = await waitFor(send, `document.querySelector('[aria-label="History on this path"]')?.innerText`);
+        expect(history).toContain('Source · Step 3');
+        expect(history).toContain('Configuration build expected started, saw done');
+        expect(history).not.toContain('Apply the configuration');
         await clickOn(send, '.panel-back', 'Facts');
         expect(await panel(send, (each) => each !== 'closed' && each.head === 'Facts')).toMatchObject({ back: false, head: 'Facts' });
         // A reload keeps the place, and what Undo takes back.
@@ -519,7 +619,7 @@ test.skipIf(SKIPPED).concurrent(
       await click(send, `[data-item="${KEY}"]`);
       expect(await panel(send, (each) => each !== 'closed' && each.head.startsWith('Lock on a cart'))).toMatchObject({
         head: 'Lock on a cart, Data',
-        facts: ['In: Cache › Cart locks', 'This path: Taken out at step 3', 'State: released'],
+        facts: ['In: Cache › Cart locks', 'This path: deleted · Step 3', 'State: released'],
         sections: [['Steps that act on it here', '1 Take the lock on the cart creates in Cart locks', '3 Release the lock on the cart deletes from Cart locks']],
       });
       expect(await waitFor(send, ROW(KEY))).toBe('taken-out changed picked');
@@ -872,6 +972,7 @@ test.skipIf(SKIPPED).concurrent(
       await click(send, 'nav[aria-label="Steps"] a[href="/scenarios/scenario-give-back-stock"]');
       read = await page(send, (each) => each.title === 'Give back the stock an order holds');
       // A problem in it is told on it.
+      expect(read.captions).not.toContain('Across the model');
       expect(read).toMatchObject({
         results: [],
         lines: ['Warning: No journey reaches the ending gone.', 'Warning: No route names the ending gone.', 'Entered from: Cancel an order, Pay for an order'],
@@ -907,6 +1008,18 @@ test.skipIf(SKIPPED).concurrent(
     }, rollbackModel()),
   60_000,
 );
+
+test.skipIf(SKIPPED).concurrent('a scenario with its own blocking error shows the problem without a model-wide heading', async () => {
+  const records = goldenModel();
+  records['scenario-pay'].steps = [{ flow: 'flow-verify', on: { ok: 'undeclared', expired: 'stopped' } }];
+  await inChrome(async (send, address) => {
+    await send('Page.navigate', { url: `${address}/scenarios/scenario-pay` });
+    const read = await page(send, (each) => each.says.length > 0);
+    expect(read.says).toEqual(['Not walked: it has an error of its own.']);
+    expect(read.lines).toContainEqual(expect.stringMatching(/^Error: .*undeclared/));
+    expect(read.captions).not.toContain('Across the model');
+  }, { name: 'Shop', records });
+}, 60_000);
 
 /** The golden model with a second scenario that only verifies the card, a rule of state on the card, and the file of the payment service left open: `scenario-pay` needs it, `scenario-check` does not. */
 function faultyModel(): { records: Files; name: string } {
