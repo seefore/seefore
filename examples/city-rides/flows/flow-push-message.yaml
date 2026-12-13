@@ -1,10 +1,10 @@
-name: Send the message to the phone
+name: Send the message to the Push service
 at: app-notifier
 send: connection-notifier-push
 data: data-event
 outcomes:
   ok:
-    name: The Push service takes the message
+    name: The Push service accepts the message
     set:
       data-event:
         status: sent

@@ -7,6 +7,8 @@ import { skipsChrome, withChrome } from '../scripts/chrome.ts';
 import type { Page } from '../scripts/chrome.ts';
 import { serve } from '../scripts/serve.ts';
 import { applyChange } from '../src/model/apply.ts';
+import { courseIn } from '../src/model/follow.ts';
+import { endingWords } from '../src/model/reading.ts';
 import { SAMPLE, SAMPLE_FILES } from '../src/ui/demo/sample.ts';
 
 // The demo: its sample model, read as the command reads a model; the demo as built into
@@ -57,6 +59,10 @@ test('the sample model of the demo reads with a broken rule, a flow no scenario 
     'rule-payment-through-billing': 'holds',
   });
   expect(SAMPLE.walks?.['scenario-cancel-a-ride']?.endings).toEqual({ cancelled: 2, 'too-late': 1, untold: 2, 'hold-left': 1 });
+  const cancel = courseIn(SAMPLE, 'scenario-cancel-a-ride');
+  expect(endingWords(cancel, 'cancelled')).toContain('The Push service accepted the message for the driver.');
+  expect(endingWords(cancel, 'untold')).toContain('The Push service did not confirm the message for the driver.');
+  expect(endingWords(cancel, 'hold-left')).toBe('The ride is cancelled. Billing still shows the fare as held.');
   // Both open changes are laid over the model, and neither brings anything new.
   expect(SAMPLE.laid?.map((laid) => laid.change)).toEqual(['change-cache-sessions', 'change-late-cancel-fee']);
   expect(SAMPLE.problems.filter((problem) => problem.file.startsWith('changes/'))).toEqual([]);

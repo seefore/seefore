@@ -11,13 +11,13 @@ export const EXAMPLE = fileURLToPath(new URL('../examples/city-rides', import.me
 const FAULT = {
   path: 'scenarios/scenario-cancel-a-ride.yaml',
   step: ['  - flow: flow-release-hold\n    on:\n      expired: next\n      no-answer: retry\n      exhausted: next\n', '  - flow: flow-release-hold\n    on:\n      expired: next\n      no-answer: retry\n      exhausted: hold-left\n'],
-  ending: ['  too-late:\n', '  hold-left:\n    name: The ride is cancelled, but the hold stays on the card.\n  too-late:\n'],
+  ending: ['  too-late:\n', '  hold-left:\n    name: The ride is cancelled. Billing still shows the fare as held.\n  too-late:\n'],
 } as const;
 
 /**
  * The files of the example with one line changed, for the readme: in "Cancel a ride", once the
  * tries to release the hold have had no answer, the cancel ends, where the example leaves the
- * release to a later try. The hold then stays on the card, and a rule of the team
+ * release to a later try. Billing still shows the fare as held, and a rule of the team
  * breaks. The readme quotes what the check says of it, and its clip follows that journey. It
  * throws where the example no longer has the line.
  */

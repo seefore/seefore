@@ -3,4 +3,4 @@ in: system-rides
 kind: worker
 technology: tech-go
 repository: repo-services
-description: Takes ride events off the queue, and sends each to a phone as a message.
+description: Takes ride events off the queue and sends them to the Push service as messages.

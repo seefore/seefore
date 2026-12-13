@@ -1,5 +1,5 @@
 name: Start the ride
-description: The driver picks the rider up, and the rider is told that the ride has started. If the rider has just cancelled, nothing changes.
+description: When the driver picks up the rider, the ride starts and the Notifier asks the Push service to send the rider a message. If the rider has already cancelled, nothing changes.
 feature: feature-take-a-ride
 trigger:
   name: A driver picks the rider up
@@ -26,7 +26,7 @@ steps:
       exhausted: untold
 ends:
   started:
-    name: The ride has started, and the rider is told.
+    name: The ride has started. The Push service accepted the message for the rider.
     require:
       data-ride:
         status: started
@@ -36,7 +36,7 @@ ends:
     name: The rider had cancelled, so nothing changes.
     unchanged: data-ride
   untold:
-    name: The ride has started, but the message to the rider cannot be delivered.
+    name: The ride has started. The Push service did not confirm the message for the rider.
     require:
       data-ride:
         status: started

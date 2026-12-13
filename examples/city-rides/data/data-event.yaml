@@ -1,5 +1,5 @@
 name: Ride event
-description: What happened to a ride, put on the queue for the Notifier to send as a message.
+description: What happened to a ride. The status stays queued after the Notifier takes the event off the queue. It changes to sent when the Push service accepts the message. Delivery to the phone is unknown.
 states:
   status:
     - queued

@@ -46,7 +46,7 @@ export const TOPICS: readonly string[] = [...FOLDER_NAMES, ...Object.keys(SKILLS
 
 /** One example file of each folder: one small shop, whose files are true to one another. The review's `read` is the mark of the example change, which a test holds. */
 export const EXAMPLES: Readonly<Record<string, { path: string; text: string }>> = {
-  features: { path: 'features/feature-ordering.yaml', text: ['name: Ordering', 'description: A customer buys tea, and knows that the shop has the order.'].join('\n') },
+  features: { path: 'features/feature-ordering.yaml', text: ['name: Ordering', 'description: A customer orders tea. The shop saves or refuses the order.'].join('\n') },
   systems: { path: 'systems/system-shop.yaml', text: ['name: Shop', 'description: Sells tea online and sends the orders out.'].join('\n') },
   people: { path: 'people/person-customer.yaml', text: ['name: Customer', 'description: Somebody who buys tea from the shop on its website.'].join('\n') },
   apps: {
@@ -94,10 +94,10 @@ export const EXAMPLES: Readonly<Record<string, { path: string; text: string }>> 
       '    on: {ok: placed, full: refused}',
       'ends:',
       '  placed:',
-      '    name: The customer sees the number of the order.',
+      '    name: The order was saved.',
       '    require: {data-order: {status: placed}}',
       '  refused:',
-      '    name: The customer is asked to come back later.',
+      '    name: The order was refused.',
       '    require: {data-order: {status: refused}}',
     ].join('\n'),
   },

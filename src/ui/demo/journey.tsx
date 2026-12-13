@@ -185,7 +185,7 @@ ends:
           - released
           - expired
   left:
-    name: The hold stays on the card.
+    name: Billing still shows the fare as held.
 `;
 
 /**
