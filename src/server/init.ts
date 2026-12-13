@@ -43,7 +43,7 @@ export function claudeLines(folder: string): string[] {
     `This system's architecture is a seefore model in \`${folder}\`: one YAML file a record.`,
     'Before you add, remove or join parts, read its records, and the lines in its `context/`.',
     'When the parts of the code change, offer `/seefore:model`. For a design, offer `/seefore:change`.',
-    'After the model changes, `seefore check` must show no error.',
+    'Run `seefore check` after model changes. Keep unknown paths at `review` and use `--allow-review` only while drafting.',
   ];
 }
 

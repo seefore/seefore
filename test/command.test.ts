@@ -3,13 +3,13 @@ import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, test, vi } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import type { ModelAnswer } from '../src/model/answer.ts';
 import { readModel } from '../src/model/read.ts';
 import { findModel, opener, readOptions, run } from '../src/server/command.ts';
 import { readFolder } from '../src/server/files.ts';
 import { markerText } from '../src/server/init.ts';
-import { changed, sources } from './golden.ts';
+import { CANCEL, changed, enteringModel, recipe, sources } from './golden.ts';
 import type { Files } from './golden.ts';
 
 /**
@@ -41,7 +41,7 @@ vi.mock('node:fs/promises', async (original) => reads.recording(await original<R
 vi.mock('node:fs', async (original) => reads.recording(await original<Record<string, unknown>>(), ['existsSync', 'readFileSync', 'readdirSync', 'statSync', 'lstatSync', 'accessSync', 'realpathSync', 'opendirSync']));
 
 test('the options read right', () => {
-  expect(readOptions([], '/here')).toEqual({ server: false, check: false, json: false, open: false, workdir: '/here', port: 4400, failOn: 'error' });
+  expect(readOptions([], '/here')).toEqual({ server: false, check: false, json: false, open: false, workdir: '/here', port: 4400, failOn: 'error', allowReview: false });
   expect(readOptions(['--server', '--workdir=models/shop', '--port=4411'], '/here')).toEqual({
     server: true,
     check: false,
@@ -50,10 +50,12 @@ test('the options read right', () => {
     workdir: 'models/shop',
     port: 4411,
     failOn: 'error',
+    allowReview: false,
   });
   // Port 0 is any free port, and is taken as the server takes it.
   expect(readOptions(['--server', '--port=0', '--open'], '/here')).toMatchObject({ server: true, port: 0, open: true });
   expect(readOptions(['check', '--fail-on=warning'], '/here')).toHaveProperty('failOn', 'warning');
+  expect(readOptions(['check', '--allow-review'], '/here')).toHaveProperty('allowReview', true);
 });
 
 test('the options read wrong', () => {
@@ -120,6 +122,29 @@ async function runIn(cwd: string, args: string[]): Promise<{ code: number; out: 
   return { code, out, err };
 }
 
+async function modelFolder(files: Files): Promise<string> {
+  const folder = await mkdtemp(join(tmpdir(), 'seefore-check-'));
+  onTestFinished(() => rm(folder, { recursive: true, force: true }));
+  for (const file of sources(files)) {
+    await mkdir(join(folder, file.path, '..'), { recursive: true });
+    await writeFile(join(folder, file.path), file.text);
+  }
+  return folder;
+}
+
+/** Both output modes give the same exit. Allowing review can change only that exit. */
+async function checkExits(folder: string, strict: number, draft: number, ...options: string[]) {
+  const args = ['check', `--workdir=${folder}`, ...options];
+  const text = await runIn('/here', args);
+  expect(text).toMatchObject({ code: strict, err: [] });
+  expect(await runIn('/here', [...args, '--allow-review'])).toEqual({ ...text, code: draft });
+  const json = await runIn('/here', [...args, '--json']);
+  expect(json).toMatchObject({ code: strict, err: [] });
+  expect(json.out).toHaveLength(1);
+  expect(await runIn('/here', ['--allow-review', '--json', ...args])).toEqual({ ...json, code: draft });
+  return { lines: text.out, result: JSON.parse(json.out[0]) };
+}
+
 test('every verb finds the model: the folder given, else this folder, else architecture/ in it, else the nearest above that has either', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'seefore-find-'));
   expect(findModel(folder)).toBe(folder);
@@ -172,10 +197,11 @@ test('every verb finds the model: the folder given, else this folder, else archi
   await writeFile(join(architecture, 'flows/flow-take.yaml'), 'name: Take the order\nat: app-api\n');
   await mkdir(join(architecture, 'scenarios'));
   await writeFile(join(architecture, 'scenarios/scenario-order.yaml'), 'name: Order\nfeature: feature-ordering\nsteps: [flow-take]\n');
-  // Its journey runs past its one step to `review`: the check says so beside the scenarios walked, since "No problem" leaves that unsaid.
-  // Its one step does nothing, and the last line says so: a count that falls short is said, and no other.
-  expect((await runIn(folder, ['check'])).out.slice(-3)).toEqual(['6 records read. No problem. 4 for information.', '1 scenario walked. 1 journey ends at `review`: nothing is decided there yet.', 'Flows that do something: 0 of 1.']);
-  expect(JSON.parse((await runIn(folder, ['check', '--json'])).out[0] as string)).toMatchObject({ review: 1, walks: { 'scenario-order': { endings: { review: 1 } } }, held: { endings: { held: 0, of: 0 }, flows: { held: 0, of: 1 }, connections: { held: 0, of: 0 }, facts: { held: 0, of: 0, not: [] } } });
+  // Its journey runs past its one step to `review`. The step does nothing, and the last line says so.
+  const unfinished = await checkExits(architecture, 1, 0);
+  const review = ['  `scenario-order` (1 journey)', '    flow-take.ok, past the last step', 'Unfinished journeys fail the check by default. Use `--allow-review` while drafting.'];
+  expect(unfinished.lines.slice(-6)).toEqual(['6 records read. 0 errors, 0 warnings. 4 for information.', '1 scenario walked. 1 journey ends at `review`.', ...review, 'Flows that do something: 0 of 1.']);
+  expect(unfinished.result).toMatchObject({ review: 1, walks: { 'scenario-order': { endings: { review: 1 } } }, held: { endings: { held: 0, of: 0 }, flows: { held: 0, of: 1 }, connections: { held: 0, of: 0 }, facts: { held: 0, of: 0, not: [] } } });
   await writeFile(join(architecture, 'scenarios/scenario-order.yaml'), 'name: Order\nfeature: feature-ordering\nsteps: [{flow: flow-take, on: {ok: taken}}]\nends: {taken: {name: Taken.}}\n');
   // Routed to an ending, the step ends the journey, and does something; the ending asks nothing.
   expect((await runIn(folder, ['check'])).out.slice(-3)).toEqual(['6 records read. No problem. 3 for information.', '1 scenario walked.', 'Endings that ask something: 0 of 1.']);
@@ -184,9 +210,10 @@ test('every verb finds the model: the folder given, else this folder, else archi
   await mkdir(join(architecture, 'rules'));
   await writeFile(join(architecture, 'rules/rule-api-in-the-shop.yaml'), 'kind: shape\nname: Every app is in the shop\neach: {kind: apps}\nmust: {within: system-shop}\n');
   await writeFile(join(architecture, 'rules/rule-no-queue.yaml'), 'kind: shape\nname: Every queue is in the shop\neach: {kind: queue}\nmust: {within: system-shop}\n');
-  const judged = await runIn(folder, ['check']);
-  expect(judged.out.slice(-4)).toEqual(['8 records read. 0 errors, 1 warning. 4 for information.', '1 scenario walked. 1 journey ends at `review`: nothing is decided there yet.', '2 rules: 1 holds, 1 looks at nothing.', 'Flows that do something: 0 of 1.']);
-  expect(judged.out).toContain('rules/rule-no-queue.yaml:1:1: warning: The rule `rule-no-queue`, “Every queue is in the shop” looks at nothing: as written it cannot break.');
+  const judged = await checkExits(architecture, 1, 0);
+  expect(await checkExits(architecture, 1, 1, '--fail-on=warning')).toEqual(judged);
+  expect(judged.lines.slice(-7)).toEqual(['8 records read. 0 errors, 1 warning. 4 for information.', '1 scenario walked. 1 journey ends at `review`.', ...review, '2 rules: 1 holds, 1 looks at nothing.', 'Flows that do something: 0 of 1.']);
+  expect(judged.lines).toContain('rules/rule-no-queue.yaml:1:1: warning: The rule `rule-no-queue`, “Every queue is in the shop” looks at nothing: as written it cannot break.');
   // A scenario too large to walk is told so, and the check says how many it walked.
   const flags = Array.from({ length: 14 }, (_, index) => `flag-${index}: [raised, lowered]`);
   await mkdir(join(architecture, 'data'));
@@ -195,7 +222,7 @@ test('every verb finds the model: the folder given, else this folder, else archi
   const large = await runIn(folder, ['check']);
   expect(large.code).toBe(1);
   expect(large.out).toContain('scenarios/scenario-many.yaml:4:3: error: The scenario has more than 10 000 configurations in its starting cases alone: each combination of the tags `init` lists is one. It is not walked.');
-  expect(large.out.slice(-3)).toEqual(['1 of 2 scenarios walked. 1 journey ends at `review`: nothing is decided there yet.', '2 rules: 1 holds, 1 looks at nothing.', 'Flows that do something: 0 of 1.']);
+  expect(large.out.slice(-6)).toEqual(['1 of 2 scenarios walked. 1 journey ends at `review`.', ...review, '2 rules: 1 holds, 1 looks at nothing.', 'Flows that do something: 0 of 1.']);
   await rm(join(architecture, 'scenarios/scenario-many.yaml'));
   await rm(join(architecture, 'data'), { recursive: true });
   // A hidden scenario is walked inside the scenario that enters it, not by itself: it is not counted among those walked.
@@ -208,20 +235,12 @@ test('every verb finds the model: the folder given, else this folder, else archi
   await writeFile(join(architecture, 'apps/app-api.yaml'), 'name: API\nin: system-shop\n');
   // A scenario that needs a record with an error is not walked, and the check says which and why.
   expect((await runIn(folder, ['check'])).out.slice(-4)).toEqual(['0 of 1 scenarios walked.', 'Not walked: `scenario-order`, which needs `app-api`.', '2 rules: 2 not judged.', 'Flows that do something: 0 of 1.']);
-  expect(JSON.parse((await runIn(folder, ['check', '--json'])).out[0] as string)).toMatchObject({ walks: {}, notWalked: { 'scenario-order': ['app-api'] } });
+  expect((await checkExits(architecture, 1, 1)).result).toMatchObject({ review: 0, walks: {}, notWalked: { 'scenario-order': ['app-api'] } });
   await rm(folder, { recursive: true, force: true });
 });
 
 test('the last lines name the first three records a scenario waits for, and say `walked whole` where a walk was cut short', async () => {
-  const folder = await mkdtemp(join(tmpdir(), 'seefore-reach-'));
-  const lay = async (files: Files): Promise<string[]> => {
-    await rm(folder, { recursive: true, force: true });
-    for (const file of sources(files)) {
-      await mkdir(join(folder, file.path, '..'), { recursive: true });
-      await writeFile(join(folder, file.path), file.text);
-    }
-    return (await runIn(folder, ['check'])).out;
-  };
+  const lay = async (files: Files) => (await runIn(await modelFolder(files), ['check'])).out;
   // Five files that `scenario-pay` needs, each with a quote left open.
   const open = Object.fromEntries(['system-payment', 'app-engine', 'store-db', 'data-voucher', 'data-payment'].map((id) => [id, 'name: "Left open\n']));
   expect((await lay({ ...changed(() => {}), ...open })).slice(-2)).toEqual(['0 of 1 scenarios walked.', 'Not walked: `scenario-pay`, which needs `app-engine`, `data-payment`, `data-voucher` and 2 more.']);
@@ -242,7 +261,6 @@ test('the last lines name the first three records a scenario waits for, and say 
   const said = await lay(cut);
   expect(said.filter((line) => line.includes(': error: ')).length).toBe(1);
   expect(said.slice(-3, -1)).toEqual(['2 scenarios walked.', '1 rule: 1 not judged. Of those not judged, 1 found no break in the scenarios that were walked whole.']);
-  await rm(folder, { recursive: true, force: true });
 });
 
 test('--help says the verbs, a line each, and the options of one', async () => {
@@ -256,11 +274,13 @@ test('--help says the verbs, a line each, and the options of one', async () => {
 
   const check = await runIn('/here', ['check', '--help']);
   expect(check.code).toBe(0);
-  expect(check.out[0]).toBe('seefore check [--workdir=<dir>] [--json] [--fail-on=<severity>]');
-  expect(check.out.filter((line) => line.startsWith('  ')).map((line) => line.trim().split(' ')[0])).toEqual(['--workdir=<dir>', '--json', '--fail-on=<severity>']);
+  expect(check.out[0]).toBe('seefore check [--workdir=<dir>] [--json] [--fail-on=<severity>] [--allow-review]');
+  expect(check.out[1]).toContain('Exits with 1 on errors or when a journey in the base model ends at review');
+  expect(check.out.filter((line) => line.startsWith('  ')).map((line) => line.trim().split(' ')[0])).toEqual(['--workdir=<dir>', '--json', '--fail-on=<severity>', '--allow-review']);
   // What `--json` gives: the problems, the counts, how many journeys end at `review` (its key `review`, there whenever the walks are), the walks, the rulings, and how much is held to something (its key `held`).
   expect(check.out.find((line) => line.trim().startsWith('--json'))).toMatch(/the problems, how many of each severity, how many journeys end at review, what each walk came to, the state of each rule, and how much is held to something$/);
-  expect(check.out.find((line) => line.trim().startsWith('--fail-on'))).toMatch(/With warning, it ends with 1 on a warning too, not only on an error; error is the default$/);
+  expect(check.out.find((line) => line.trim().startsWith('--fail-on'))).toContain('Use warning to fail on warnings too. Defaults to error');
+  expect(check.out.find((line) => line.trim().startsWith('--allow-review'))).toContain('Errors still fail the check, as do warnings with --fail-on=warning');
   expect(await runIn('/here', ['check', '-h'])).toEqual(check);
   const guide = await runIn('/here', ['guide', '--help']);
   expect(guide.out[0]).toBe('seefore guide [<topic> | recipes | <recipe>]');
@@ -419,6 +439,94 @@ test('--version prints the version of package.json and ends with 0', async () =>
   expect(await runIn('/here', ['--version'])).toEqual({ code: 0, out: [`seefore ${version}`], err: [] });
 });
 
+test('only check takes --allow-review', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'seefore-option-'));
+  onTestFinished(() => rm(folder, { recursive: true, force: true }));
+  for (const args of [['init', '--name=Shop'], ['list'], ['guide'], ['apply', 'change-shop'], ['rename', 'app-shop', 'app-store'], ['remove', 'app-shop'], ['--server']]) {
+    expect(await runIn(folder, [...args, '--allow-review']), args[0]).toEqual({ code: 1, out: [], err: [expect.stringContaining('--allow-review')] });
+  }
+  expect(await readdir(folder)).toEqual([]);
+});
+
+test('an explicit review and an exhausted retry both fail the check at either severity', async () => {
+  for (const [name, reason] of [['a-part-the-model-lacks', 'flow-ask-for-address.ok'], ['a-retry-that-runs-out', 'flow-send-to-warehouse.exhausted']]) {
+    const folder = await modelFolder(recipe(`${name}.md`).records);
+    const checked = await checkExits(folder, 1, 0);
+    expect(checked.result).toMatchObject({ errors: 0, warnings: 0, review: 1 });
+    expect(checked.lines).toContain(`    ${reason}`);
+    expect(await checkExits(folder, 1, 0, '--fail-on=error')).toEqual(checked);
+    expect(await checkExits(folder, 1, 0, '--fail-on=warning')).toEqual(checked);
+  }
+});
+
+test('a timeout in an open change counts only once applied, then counts by journey in each caller', async () => {
+  const model = enteringModel();
+  const outcomes = model['flow-release'].outcomes as Record<string, unknown>;
+  const folder = await modelFolder({
+    ...model,
+    ...CANCEL,
+    'data-channel': { name: 'Channel', states: { source: ['online', 'store'] } },
+    'scenario-refund': { ...model['scenario-refund'], init: { 'data-channel': { source: ['online', 'store'] } } },
+    'change-timeout': { name: 'Allow a timeout', prompt: 'What follows a timeout?', update: { 'flows/flow-release': { outcomes: { ...outcomes, timeout: { name: 'No answer' } } } } },
+  });
+  const open = await checkExits(folder, 0, 0);
+  expect(await checkExits(folder, 0, 0, '--fail-on=warning')).toEqual(open);
+  expect(open.result.review).toBe(0);
+  expect(open.result.problems).toContainEqual(expect.objectContaining({ file: 'changes/change-timeout.yaml', rule: 'scenario-incomplete', severity: 'info', message: expect.stringMatching(/^With this change/) }));
+  expect(open.lines.join('\n')).not.toContain('--allow-review');
+  expect((await runIn(folder, ['apply', 'change-timeout', '--dry-run'])).code).toBe(0);
+  expect((await runIn(folder, ['apply', 'change-timeout'])).code).toBe(0);
+
+  const applied = await checkExits(folder, 1, 0);
+  const reason = 'scenario-roll-back/flow-release.timeout';
+  expect(applied.result).toMatchObject({
+    errors: 0, warnings: 0, review: 3,
+    walks: {
+      'scenario-cancel': { endings: { review: 1 }, review: [reason] },
+      'scenario-refund': { endings: { review: 2 }, review: [reason] },
+    },
+  });
+  expect(applied.result.problems.filter((p: { rule: string }) => p.rule === 'scenario-incomplete')).toEqual([expect.objectContaining({ severity: 'info' })]);
+  const at = applied.lines.indexOf('2 scenarios walked. 3 journeys end at `review`.');
+  expect(at).toBeGreaterThanOrEqual(0);
+  expect(applied.lines.slice(at + 1, at + 5)).toEqual(['  `scenario-cancel` (1 journey)', `    ${reason}`, '  `scenario-refund` (2 journeys)', `    ${reason}`]);
+});
+
+test('a declared failure and an unreachable review pass, but the ending must still hold', async () => {
+  const model = enteringModel();
+  const outcomes = model['flow-release'].outcomes as Record<string, unknown>;
+  outcomes.timeout = { name: 'No answer', when: { 'data-order': { status: 'shipped' } } };
+  model['scenario-roll-back'].steps = [{ flow: 'flow-release', on: { ok: 'undone', failed: 'stuck', timeout: 'review' } }];
+  const hold = { status: 'held' };
+  model['scenario-refund'].ends = { refunded: { name: 'The money is paid back.' }, 'refund-stuck': { name: 'The hold remains.', require: { 'data-hold': hold } } };
+  const folder = await modelFolder(model);
+  const complete = await checkExits(folder, 0, 0);
+  expect(await checkExits(folder, 0, 0, '--fail-on=warning')).toEqual(complete);
+  expect(complete.result).toMatchObject({ review: 0, walks: { 'scenario-refund': { endings: { refunded: 1, 'refund-stuck': 1 }, review: [] } } });
+  hold.status = 'freed';
+  const broken = await checkExits(await modelFolder(model), 1, 1);
+  expect(broken.result.problems).toContainEqual(expect.objectContaining({ severity: 'error', rule: 'run-ending' }));
+});
+
+test('--allow-review cannot excuse a retry with no exit or a malformed model without walks', async () => {
+  const folder = await modelFolder({
+    'system-shop': { name: 'Shop' },
+    'app-shop': { name: 'Shop', in: 'system-shop', kind: 'service' },
+    'feature-orders': { name: 'Orders' },
+    'flow-order': { name: 'Place an order', at: 'app-shop', outcomes: { timeout: { name: 'No answer' } } },
+    'scenario-order': { name: 'Order', feature: 'feature-orders', steps: [{ flow: 'flow-order', on: { timeout: 'retry' } }] },
+  });
+  const retry = await checkExits(folder, 1, 1);
+  expect(await checkExits(folder, 1, 1, '--fail-on=warning')).toEqual(retry);
+  expect(retry.result).toMatchObject({ errors: 1, warnings: 0, review: 1 });
+  expect(retry.result.problems).toContainEqual(expect.objectContaining({ severity: 'error', rule: 'run-no-exit' }));
+  await writeFile(join(folder, 'seefore.yaml'), 'format: 8\nname: Shop\n');
+  const malformed = await checkExits(folder, 1, 1);
+  expect(malformed.result.errors).toBeGreaterThan(0);
+  expect(malformed.result).not.toHaveProperty('walks');
+  expect(malformed.result).not.toHaveProperty('review');
+});
+
 test('check --fail-on=warning ends with 1 where the model has a warning, as for an error, and prints the same as without it', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'seefore-fail-on-'));
   await writeFile(join(folder, 'seefore.yaml'), 'format: 2\nname: Shop\n');
@@ -435,6 +543,7 @@ test('check --fail-on=warning ends with 1 where the model has a warning, as for 
   const json = await runIn(folder, ['check', '--json']);
   expect(json.code).toBe(0);
   expect(await runIn(folder, ['check', '--json', '--fail-on=warning'])).toEqual({ ...json, code: 1 });
+  expect(await checkExits(folder, 0, 0)).toEqual(await checkExits(folder, 1, 1, '--fail-on=warning'));
   // With no warning left, it ends with 0; with an error, with 1 whatever it fails on.
   await rm(join(folder, 'rules'), { recursive: true });
   expect((await runIn(folder, ['check', '--fail-on=warning'])).code).toBe(0);
@@ -477,7 +586,7 @@ const CLAUDE_LINES = [
   "This system's architecture is a seefore model in `architecture/`: one YAML file a record.",
   'Before you add, remove or join parts, read its records, and the lines in its `context/`.',
   'When the parts of the code change, offer `/seefore:model`. For a design, offer `/seefore:change`.',
-  'After the model changes, `seefore check` must show no error.',
+  'Run `seefore check` after model changes. Keep unknown paths at `review` and use `--allow-review` only while drafting.',
 ];
 
 test('init writes the marker and the lines in CLAUDE.md, once', async () => {

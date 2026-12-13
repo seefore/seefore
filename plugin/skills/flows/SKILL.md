@@ -86,9 +86,10 @@ A fact has one value across parts. Record what a caller learned as a fact of its
 
 ## 4. Challenge the model
 
-Run `seefore check --json`. Inspect errors, warnings, walks, journeys at `review` and rule verdicts
-even on exit 0. Check an ordinary path and a costly failure against code. Recheck all callers after
-shared edits, including their starting cases, routes and endings. Compare the actor, verb, target,
+Use `--allow-review` only while drafting. Finish with `seefore check --json`. A journey at `review`
+in the base model gives exit 1. Read the report on either exit, including errors, warnings, walks
+and rule verdicts. Check an ordinary path and a costly failure against code. After shared edits,
+recheck every caller's starting cases, routes and endings. Compare the actor, verb, target,
 actual payload and chosen result on each connection. A `set` alone cannot prove a write or a read.
 Mend from evidence and recheck, up to three rounds. Never drop a case, weaken a check, invent
 evidence or add `debt` to improve the counts. Report rules that did not judge the path.

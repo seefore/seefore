@@ -163,7 +163,7 @@ expect:
 
 - **The first scenario is complete.** Once the warehouse tries run out, the next step writes the mark for a person. A successful try skips that write.
 - **Try the mail step twice.** Choose `failed` to set `mail: unconfirmed`. Choosing `ok` next changes it to `accepted` and ends at `shipping`. Choosing `exhausted` instead leaves it `unconfirmed` and ends at `untold`.
-- **The second scenario has a gap.** The warehouse step has no route for `exhausted`, so the journey ends at `review`.
+- **The second scenario has a gap.** The warehouse step has no route for `exhausted`, so the journey ends at `review`. This makes `seefore check` exit with 1. The first scenario's `given-up` and `untold` are complete endings.
 
 ## What it cannot show
 

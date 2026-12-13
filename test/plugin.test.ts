@@ -200,6 +200,8 @@ test('flows checks the observation and the action behind an ending, including th
   expect(flows).toContain('What was saved? What did the caller learn? Who still owes work?');
   expect(flows).toContain('Omit `outcomes` only for one unconditional `ok` with no `when` or `set`');
   expect(flows).toContain('Give known failures declared endings. Use `review` for an unknown continuation');
+  expect(flows).toContain('Use `--allow-review` only while drafting. Finish with `seefore check --json`.');
+  expect(flows).toContain('Read the report on either exit');
   expect(flows).toContain('`namedBy` through flows and hidden scenarios to every caller');
   expect(flows).toContain('actor, verb, target, actual payload and chosen result');
   expect(flows).toContain('temporary folder outside the repository');
