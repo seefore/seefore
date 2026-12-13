@@ -231,6 +231,37 @@ test('flows checks the observation and the action behind an ending, including th
   expect(flows).not.toMatch(/until responsibility passes|two results that leave the same state are one|one journey a call/i);
 });
 
+test('flows can protect a critical write without turning a local decision or a team policy into a table rule', async () => {
+  const flows = (await readFile(root('plugin/skills/flows/SKILL.md'), 'utf8')).replace(/\s+/g, ' ');
+  expect(flows).toContain('Leave changes to `/seefore:change` and policies, exceptions and team obligations to `/seefore:context`.');
+  expect(flows).not.toContain('Leave changes and rules to their skills.');
+  expect(flows).toMatch(/every setter \(even unused flows\) and caller.*technical `state` rule only if the code and question require a successful write carrying the Data/);
+  expect(flows).toContain('`seefore guide rules` and `seefore guide only-one-part-may-change-a-fact`. Reuse an equivalent rule if present.');
+  expect(flows).toContain('It cannot prove the verb or that a row remains.');
+  expect(flows).toContain('Keep a local decision at the deciding part. Check the later save separately');
+  expect(flows).toContain('Find the producer and check its write. Enter it only for a linked journey.');
+  expect(flows).toContain('Name each added or reused rule and its limits.');
+});
+
+test('flows tests two edits separately and distinguishes a model failure from a comparison warning', async () => {
+  const flows = (await readFile(root('plugin/skills/flows/SKILL.md'), 'utf8')).replace(/\s+/g, ' ');
+  expect(flows).toContain('Never alter the original for this test.');
+  expect(flows).toContain('Check the unchanged copy, then each independent edit.');
+  expect(flows).toContain('If `seefore check --help` lists `--against`, run `seefore check --workdir=<copy> --against=<original> --json`.');
+  expect(flows).toContain('Otherwise use `seefore check --workdir=<copy> --json`.');
+  expect(flows).toContain('Remove the chosen write or send and only the flow `data` this makes invalid. Keep `outcomes`, `set` and routes.');
+  expect(flows).toContain('Restore the copy. Remove one material `require` fact or `unchanged` target');
+  expect(flows).toContain('Read the JSON even on exit 0. Count only new findings for the edit.');
+  expect(flows).toContain('Fix `flow-data` or `flow-verb` in the copy and retry.');
+  expect(flows).toContain('If the edit cannot be valid (an outside actor needs its `send`) or `scenario-not-walked` persists, mark the test unverified.');
+  expect(flows).toContain('A matching rule error, `run-absent` or ending error means the model protects the promise.');
+  expect(flows).toContain('A `change-operation` or `change-ending` warning alone means the standalone model accepted the edit. Only the comparison caught it.');
+  expect(flows).toContain('Report the unprotected operation in test 1. Expect this result for the weaker ending in test 2.');
+  expect(flows).toContain('If comparison is unavailable or reports `change-incomplete`, report the standalone result and mark comparison unverified.');
+  expect(flows).toContain('Report a miss only after a valid, complete comparison if both checks let the edit through.');
+  expect(flows).toContain('both test results');
+});
+
 test('the flows skill writes steps that two journeys share once, as a hidden scenario that each enters, after a recipe that is there; the change skill reads the scenarios that enter one it touches', async () => {
   const flows = (await readFile(root('plugin/skills/flows/SKILL.md'), 'utf8')).replace(/\s+/g, ' ');
   expect(flows).toContain('Steps two journeys share stand once, in a scenario with `hidden: true` that each enters in a step `scenario: <id>`, as the recipe `a-rollback-that-two-journeys-run` does.');

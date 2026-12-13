@@ -1,13 +1,13 @@
 # Only one part may change a fact
 
-Some facts belong to one place: the payment's state is the engine's to set, an order becomes `saved` only by a write to the orders table. A flow elsewhere that sets such a fact is a mistake, even if no journey uses it yet.
+The engine decides whether a payment is approved. An order may become `saved` only at the orders table. A flow elsewhere that sets either fact is a mistake, even if no journey uses it yet.
 
 **The way to write it**
 - A rule of state with `outside` and `never`: the fact never changes anywhere but there.
-- For a part, name the app or the component. For a store, name the store or the table: a change then happens there only by a `create`, `update` or `delete` on it that ends `ok`.
+- For a part, name the app or component. For a store or table, a `create`, `update` or `delete` must carry the fact's Data there and yield `ok` or `ok-*`.
 - A write that fails stores nothing. What its result sets, as `rejected`, changes at the part and in no store: say with `to` which values the store holds.
 - Such a rule needs no journey. Each flow alone is judged.
-- The rule also holds an outcome to its verb. The walk takes an outcome's `set` at its word, so a flow could say "saved" with no write at all. With the fact tied to its table, that flow breaks the rule.
+- The walk takes an outcome's `set` at its word. The table rule catches “saved” without a store operation. Check the actual verb separately.
 
 ```yaml
 feature-ordering:
@@ -126,11 +126,145 @@ rule-payment-changes-only-in-the-engine:
 
 rule-order-changes-only-in-its-table:
   kind: state
-  name: An order becomes saved only by a write to the orders table
+  name: An order becomes saved only at the orders table.
   change: {data-order: status}
   to: saved
   outside: resource-orders
   never: true
+```
+
+## Did the API insert the booking?
+
+Try this block on its own. The slot check reads the table. Only the successful insert should put the booking there. The rule covers every flow that sets `status: saved`, including flows outside this scenario.
+
+```yaml
+feature-booking:
+  name: Booking
+system-clinic:
+  name: Clinic
+app-booking-api:
+  name: Booking API
+  in: system-clinic
+  kind: service
+store-clinic-db:
+  name: Clinic database
+  in: system-clinic
+  kind: database
+resource-bookings:
+  name: Bookings
+  in: store-clinic-db
+  kind: table
+connection-api-bookings:
+  from: app-booking-api
+  to: resource-bookings
+  access: read-write
+  data: data-booking
+data-booking:
+  name: Booking
+  states:
+    slot: [free, taken]
+    status: [saved, failed]
+    decision: [approved, refused]
+
+flow-check-slot:
+  name: Check the slot
+  at: app-booking-api
+  read: connection-api-bookings
+  outcomes:
+    ok-free:
+      name: The slot is free
+      set: {data-booking: {slot: free}}
+    ok-taken:
+      name: The slot is taken
+      set: {data-booking: {slot: taken}}
+
+flow-save-booking:
+  name: Insert the booking
+  at: app-booking-api
+  create: connection-api-bookings
+  data: data-booking
+  outcomes:
+    ok:
+      name: The insert succeeded
+      set: {data-booking: {status: saved}}
+    failed:
+      name: The insert failed
+      set: {data-booking: {status: failed}}
+
+scenario-book-a-visit:
+  name: Book a visit
+  feature: feature-booking
+  steps:
+    - flow: flow-check-slot
+      on: {ok-taken: slot-taken}
+    - flow: flow-save-booking
+      on: {ok: booked, failed: not-saved}
+  ends:
+    booked:
+      name: The slot was free and the booking was saved.
+      require: {data-booking: {slot: free, status: saved}}
+    slot-taken:
+      name: The slot was taken.
+      require: {data-booking: {slot: taken, status: unset}}
+    not-saved:
+      name: The slot was free and the insert failed.
+      require: {data-booking: {slot: free, status: failed}}
+
+rule-booking-saved-only-in-its-table:
+  kind: state
+  name: A booking becomes saved only at the bookings table.
+  change: {data-booking: status}
+  to: saved
+  outside: resource-bookings
+  never: true
+```
+
+## What if the decision comes first?
+
+Add these records to the booking example. The API decides whether to approve an existing request. The update can fail after approval. Keep `decision` at the API and let the table rule constrain `status: saved`. Moving the decision into the update would lose the approved but unsaved case.
+
+```yaml
+flow-decide-booking:
+  name: Decide whether to approve the request
+  at: app-booking-api
+  outcomes:
+    approved:
+      name: The API approves
+      set: {data-booking: {decision: approved}}
+    refused:
+      name: The API refuses
+      set: {data-booking: {decision: refused}}
+
+flow-save-approval:
+  name: Record the approval
+  at: app-booking-api
+  update: connection-api-bookings
+  outcomes:
+    ok:
+      name: The update succeeded
+      set: {data-booking: {status: saved}}
+    failed:
+      name: The update failed
+      set: {data-booking: {status: failed}}
+
+scenario-approve-a-booking:
+  name: Approve a booking request
+  feature: feature-booking
+  steps:
+    - flow: flow-decide-booking
+      on: {approved: next, refused: refused}
+    - flow: flow-save-approval
+      on: {ok: recorded, failed: unsaved}
+  ends:
+    recorded:
+      name: The API approved the request and saved its decision.
+      require: {data-booking: {decision: approved, status: saved}}
+    unsaved:
+      name: The API approved the request but the update failed.
+      require: {data-booking: {decision: approved, status: failed}}
+    refused:
+      name: The API refused the request.
+      require: {data-booking: {decision: refused, status: unset}}
 ```
 
 ## What it must give
@@ -144,12 +278,36 @@ expect:
     issues: []
   rule-payment-changes-only-in-the-engine: "broken: flow-mark-paid-at-the-gateway"
   rule-order-changes-only-in-its-table: holds
+  scenario-book-a-visit:
+    ends: {booked: 1, slot-taken: 1, not-saved: 1}
+    review: []
+    issues: []
+  scenario-approve-a-booking:
+    ends: {recorded: 1, unsaved: 1, refused: 1}
+    review: []
+    issues: []
+  rule-booking-saved-only-in-its-table: holds
 ```
 
 - **The first rule is broken by a flow that no scenario uses.** The scenario itself is complete and raises nothing. The check also warns that the flow is unused: `flow-unused`.
-- **The second rule holds:** the one flow that sets the order `saved` is a `create` on that table, at its `ok`. Its `rejected` result stored nothing, so `rejected` is set in the engine, and `to` leaves it out of the rule. Without `to` the rule would be broken by that flow.
+- **The order rule holds.** Only the successful `create` sets `saved`. The rejected insert sets `rejected` in the engine. Without `to: saved`, that result would break the rule.
+- **The booking rule holds.** Both the insert and the later example's update can set `saved`. A rule requiring `decision: approved` at the table would break at `flow-decide-booking`, even though a successful update follows on one path.
+
+### Try weakening the booking example
+
+Start with the booking block alone. Make a temporary copy outside the repository, including `seefore.yaml`. Check the unchanged copy, then restore it before each edit. Run `seefore check --workdir=<copy> --against=<original> --json`. Read the matching problems even on exit 0. If `seefore check --help` lacks `--against`, omit that option and leave the comparison column unverified.
+
+| Edit | What the copy catches on its own | What comparison adds |
+| --- | --- | --- |
+| Remove `create` and its explicit `data` from `flow-save-booking`. Keep `outcomes` and `set`. | The booking rule breaks at that flow. With the rule omitted from both models, the copy passes. | `change-operation` in either case |
+| Replace `create` with `delete` on the same connection. | The rule holds. The deletion still carries the booking to the table, then removes it there. | `change-operation` |
+| Remove only `status: saved` from `booked.require`. | The remaining slot check passes. A weaker ending can still be true. | `change-ending` |
+
+If you remove `create` but leave the flow's `data`, `flow-data` prevents the rule from running. Comparison can still warn about the lost operation. Correct the copy and repeat the test before claiming the rule caught the missing insert.
 
 ## What it cannot show
 
+- **Which operation ran or what remains in storage.** Check the actor, verb, connection, payload and chosen outcome. A table rule alone cannot distinguish an insert from a delete. An earlier write can also leave Data in a store when a later update never ran. See `a-job-that-runs-again-later.md`.
+- **Whether a decision was saved later.** Check the later operation separately. A rule about the decision applies when it changes.
 - **Who may read a fact.** That is a rule of place, on where the Data may arrive.
 - **A change made outside the model,** by a script or by hand.
