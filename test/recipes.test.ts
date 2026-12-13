@@ -93,30 +93,75 @@ test('in the recipe a-batch-tried-again-whole a rule of state does not see the s
 });
 
 const BILLING = 'one-boundary-in-two-apps.md';
+const API_BILLING = 'rule-outside-callers-in-api-billing';
+const WORKER_BILLING = 'rule-outside-callers-in-worker-billing';
+const SHOP_GATE = 'rule-shop-through-billing';
 
-test('both billing memberships matter even without a flow, but the state rule follows the running app', () => {
+test('a shared caller needs both billing memberships even without a flow, but the state rule follows the running app', () => {
   const { records } = recipe(BILLING);
-  const api = 'rule-outside-callers-in-api-billing';
-  const worker = 'rule-outside-callers-in-worker-billing';
   const state = 'rule-only-billing-records-the-answer';
   const moved = (id: string, into: string[]) => read({ ...records, [id]: { ...records[id], in: into } }).rulings;
 
   const outsideWorker = ['group-api-billing', 'app-worker'];
   expect(moved('component-charges', outsideWorker)).toMatchObject({
-    [worker]: { state: 'broken', breaks: ['connection-charges-processor'] },
-    [api]: { state: 'holds' },
+    [WORKER_BILLING]: { state: 'broken', breaks: ['connection-charges-processor'] },
+    [API_BILLING]: { state: 'holds' },
     [state]: { state: 'broken', breaks: ['flow-submit-charge'] },
+    [SHOP_GATE]: { state: 'holds' },
   });
   expect(moved('component-charges', ['app-api', 'group-worker-billing'])).toMatchObject({
-    [worker]: { state: 'holds' },
-    [api]: { state: 'broken', breaks: ['connection-charges-processor'] },
+    [WORKER_BILLING]: { state: 'holds' },
+    [API_BILLING]: { state: 'broken', breaks: ['connection-charges-processor'] },
     [state]: { state: 'holds' },
   });
   expect(moved('component-refunds', outsideWorker)).toMatchObject({
-    [worker]: { state: 'broken', breaks: ['connection-refunds-processor'] },
-    [api]: { state: 'holds' },
+    [WORKER_BILLING]: { state: 'broken', breaks: ['connection-refunds-processor'] },
+    [API_BILLING]: { state: 'holds' },
     [state]: { state: 'holds' },
   });
+});
+
+test.each(['api', 'worker'])('only the %s membership rule selects a caller in that app alone', (host) => {
+  const { records } = recipe(BILLING);
+  records['component-checkout'] = { name: 'Checkout', in: `group-${host}-billing` };
+  records['connection-checkout-processor'] = { from: 'component-checkout', to: 'system-processor', data: 'data-payment' };
+  expect(read(records).rulings).toMatchObject({
+    [API_BILLING]: { state: 'holds', looked: host === 'api' ? 3 : 2 },
+    [WORKER_BILLING]: { state: 'holds', looked: host === 'worker' ? 3 : 2 },
+    [SHOP_GATE]: { state: 'holds' },
+  });
+});
+
+test('only the shop-wide rule catches a third app bypassing Billing', () => {
+  const { records } = recipe(BILLING);
+  records['app-admin'] = { name: 'Admin', kind: 'service', in: 'system-shop' };
+  const admin = (to: string) => read({ ...records, 'connection-admin-charge': { from: 'app-admin', to, data: 'data-payment' } });
+  expect(admin('system-processor').rulings).toMatchObject({
+    [API_BILLING]: { state: 'holds', looked: 2 },
+    [WORKER_BILLING]: { state: 'holds', looked: 2 },
+    [SHOP_GATE]: { state: 'broken', breaks: expect.arrayContaining(['app-admin -> system-processor']) },
+  });
+  expect(admin('component-charges').rulings?.[SHOP_GATE]?.state).toBe('holds');
+  delete records[SHOP_GATE];
+  expect(admin('system-processor').problems).toEqual([]);
+});
+
+test('a direct call from a customer starts outside the shop and changes no billing ruling', () => {
+  const { records } = recipe(BILLING);
+  const direct = read({
+    ...records,
+    'person-customer': { name: 'Customer' },
+    'connection-customer-processor': { from: 'person-customer', to: 'system-processor', data: 'data-payment' },
+  });
+  expect(direct.problems).toEqual([]);
+  expect(direct.rulings).toEqual(read(records).rulings);
+});
+
+test('a third placement of Refunds is invisible to the two membership checks and still passes the gate', () => {
+  const { records } = recipe(BILLING);
+  records['app-admin'] = { name: 'Admin', kind: 'service', in: 'system-shop' };
+  records['component-refunds']['in'] = ['group-api-billing', 'group-worker-billing', 'app-admin'];
+  expect(read(records).problems).toEqual([]);
 });
 
 test('the billing rules miss a direct call to a service with no external mark', () => {
@@ -124,10 +169,16 @@ test('the billing rules miss a direct call to a service with no external mark', 
   records['connection-mail'] = { from: 'app-api', to: 'system-mail', data: 'data-payment' };
   const unmarked = read({ ...records, 'system-mail': { name: 'Mail' } });
   const marked = read({ ...records, 'system-mail': { name: 'Mail', external: true } });
-  for (const id of ['rule-outside-callers-in-api-billing', 'rule-outside-callers-in-worker-billing']) {
-    expect(unmarked.rulings?.[id]).toMatchObject({ state: 'holds', looked: 2 });
-    expect(marked.rulings?.[id]).toMatchObject({ state: 'broken', looked: 3, breaks: ['connection-mail'] });
-  }
+  expect(unmarked.rulings).toMatchObject({
+    [API_BILLING]: { state: 'holds', looked: 2 },
+    [WORKER_BILLING]: { state: 'holds', looked: 2 },
+    [SHOP_GATE]: { state: 'holds' },
+  });
+  expect(marked.rulings).toMatchObject({
+    [API_BILLING]: { state: 'broken', looked: 3, breaks: ['connection-mail'] },
+    [WORKER_BILLING]: { state: 'holds', looked: 2 },
+    [SHOP_GATE]: { state: 'broken' },
+  });
 });
 
 const LOST_REPLY = 'work-done-and-the-answer-lost.md';

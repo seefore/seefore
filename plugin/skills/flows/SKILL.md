@@ -50,10 +50,10 @@ what the caller learned and recovery separate groups in `states` when they can d
   can succeed independently. A read followed by a decision to write takes two flows. A comparison
   with a stored value needs a `read`. A queue has a writer and a reader. In particular,
   taking a job off a queue is a `delete`, or a `read` where the queue keeps it until a `delete` after the work.
-- Reuse the right connection. If both ends exist and code shows a new use in scope, add the missing
+- Reuse the right connection. If both ends exist and code shows a new use on this journey, add the missing
   connection, even for a lock on an existing store. See `seefore guide connections`.
   Keep existing parts and edges. Report a wrong edge by id, correction and source. Stop that route at `review`.
-- Trace past gaps to collect missing parts. Add those already approved for this scope as in step 5.
+- Trace past gaps to collect missing parts. Add only parts the person has already approved, as in step 5.
 - For a missing part write **no flow on it** and none after it. Route the result that leads
   to it to `review`, and name the part in the scenario's `description`. If the first step is
   missing, report the gap and wait to write the scenario.
@@ -65,9 +65,9 @@ what the caller learned and recovery separate groups in `states` when they can d
   It takes the flow's listed Data it accepts, or its own list if the flow omits `data`. A connection
   without a list accepts any. Two omissions carry nothing. If one list cannot describe a transaction
   accurately, report the overlap. Keep atomic operations together.
-- Limit each caption to what the observer knows on that path. Omit `outcomes` only for one unconditional
-  `ok` with no `when` or `set`. Use `when` to skip a step or offer a result as the code does.
-  Each chosen result applies its `set`, even when the operation failed.
+- Give each result a distinct caption. Name remote effects even when the caller gets no answer.
+  Never claim the caller confirmed an unobserved effect. Omit `outcomes` only for one unconditional
+  `ok` with no `when` or `set`. Use `when` to skip a step or offer a result. Even failed results apply their `set`.
 - Only `ok` and `ok-*` apply the verb and go on by default. On a send both acceptance (`ok`) and
   explicit refusal (`ok-refused`) are answers. A 2xx proves only the acceptance it documents.
   Silence confirms nothing (`silent`). Preserve earlier confirmation. If the effect changes recovery,
@@ -113,7 +113,7 @@ could already have happened? Compare the trace with the model and recheck correc
 - Report the two paths and the mutation result. Bring proposed team policies to `/seefore:context`
   for the person's words and reasons. Offer to follow the journey with `seefore --server`.
 - List **what the model lacks**, numbered, with each part, its waiting flow and evidence.
-  Ask "Shall I add them?" only for parts outside the approved scope.
+  Ask "Shall I add them?" for any listed parts not yet approved. A request to trace a journey alone gives no such approval.
 
 Use approval already given. Add each agreed part as `seefore guide <its folder>` shows, then
 write its connections, the flows that waited for it and the steps after them, in place of

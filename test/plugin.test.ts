@@ -202,6 +202,8 @@ test('model looks for other exits and context reports the limits of the drawn bo
   expect(context).toContain('Read no code');
   expect(context).toMatch(/`shape`.*direct callers.*`way`.*`through`/);
   expect(context).toContain('`seefore guide one-boundary-in-two-apps`');
+  expect(context).toMatch(/`seefore check --json`.*`rulings`.*`state`, `looked`, `breaks` and `debt`/);
+  expect(context).toContain('Check the model records to identify the callers');
   expect(context).toContain('what each rule covers, what it omits and what remains unverified');
 });
 
@@ -210,6 +212,9 @@ test('flows checks the observation and the action behind an ending, including th
   expect(flows).toContain('What was saved? What did the caller learn? Who still owes work?');
   expect(flows).toContain('handoff into the worker');
   expect(flows).toContain('including cancellation and cleanup');
+  expect(flows).toContain('Give each result a distinct caption. Name remote effects even when the caller gets no answer.');
+  expect(flows).toContain('Never claim the caller confirmed an unobserved effect.');
+  expect(flows).not.toContain('Limit each caption to what the observer knows');
   expect(flows).toContain('explicit refusal (`ok-refused`)');
   expect(flows).toContain('Preserve earlier confirmation');
   expect(flows).toContain('`init` facts as assumptions');
@@ -267,9 +272,10 @@ test('the flows skill stops a journey before a part the model lacks, at `review`
   expect(flows).toContain('If the first step is missing, report the gap and wait to write the scenario.');
   // What it asks, and what it does with the answer: the parts are the person's to agree to.
   expect(flows).toContain('a lock on an existing store');
+  expect(flows).toContain('Add only parts the person has already approved');
   expect(flows).toContain('Use approval already given');
   expect(flows).toContain('**what the model lacks**, numbered');
-  expect(flows).toContain('"Shall I add them?"');
+  expect(flows).toContain('Ask "Shall I add them?" for any listed parts not yet approved.');
   expect(flows).toContain('write its connections, the flows that waited for it and the steps after them, in place of the route to `review`');
   expect(flows).toContain('Write no part they did not agree to.');
   // The recipe that shows it: a result routed to `review`, and a description that names the part.
