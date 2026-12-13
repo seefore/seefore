@@ -11,7 +11,7 @@ A step of a scenario of `types/scenario.md` that enters another scenario, and a 
 hidden: true          # optional: only entered from other scenarios, and walked only inside their journeys
 steps:
   - scenario: id      # required here: existing scenario-* record, entered at this step; `id`, left out, is the scenario's id
-    when: map | list  # optional: state map or a list of them, as on a step of a flow; tested where the first flow reached inside is
+    when: map | list  # optional: as on a flow step, skip the whole call unless it holds
     on: map           # optional: ending id of that scenario → an ending id of this one, `next` or `review`; with none, `review`
 ```
 
@@ -19,7 +19,7 @@ Beside the steps of the walk of `02-run.md`, a journey takes these, in order.
 
 | Step | What happens | What is judged |
 | :--- | :--- | :--- |
-| `enter` | At a step that names a scenario, the journey goes on at that scenario's first step, with every fact and every place as it stands. Its `trigger` does not fire; its `init` sets nothing. | The step's `when`, as under `step`, by the part of the first flow reached inside. |
+| `enter` | If the calling step is skipped, pass over the whole scenario. Otherwise go on at its first step with the facts and places as they stand. Its `trigger` does not fire and its `init` sets nothing. | Only when the calling step's `when` holds, check the Data it names at the part of the first flow reached inside, as under `step` in `02-run.md`. |
 | inside | Its steps are walked as written there, with their own `when`, routes, `retry` and `exhausted`. A step inside is told as `<the calling step>/<its own id>`; past its last step the journey ends at `review`. | As at any step, in the journey that entered. |
 | `leave` | At an ending of that scenario the journey comes back to the calling step, which routes the ending: with a route in `on`, an ending of its own, or `next` past the scenario's steps; with none, `review`. An ending named `ok` does not go on by itself. | The ending's `require`, and its `unchanged` against the state at `enter`. No rule of end: the journey has not ended. |
 
@@ -61,5 +61,6 @@ Given `roll-back`, `hidden`, whose one step `release` releases a `reserved` orde
 | An ending of `roll-back` with `unchanged: data-order`, reached after `release` changes the order | `ERROR: run-changed` |
 | `undone` with `require` a list, the hold `freed` or the order `shipped`; then the hold `held` or the order `shipped` | `PASS`; `ERROR: run-ending`: a list is held at `leave` as at an end |
 | `outer` enters `middle`, which begins by entering `roll-back`, under a `when` that names a Data not at the part of `release` | `ERROR: run-absent`, at the step of `outer` |
+| The gateway display of `02-run.md` inside a hidden scenario, with the same `when` on the calling step | Skipping the call leaves the payment at the engine and bypasses the display. Entering the call brings the payment back or raises `ERROR: run-absent` at the calling step. |
 | `release` at a person, under a `when` on the calling step that names a Data of ours | `PASS`: it is not asked where the Data is |
 | The step that enters `roll-back` under `when` a list, the order `reserved` or the hold `freed`; then the order `shipped` or the hold `freed` | `PASS`, it is entered; `WARN: step-never-entered`, `ending-unreached`: no map holds there, and it is skipped |

@@ -399,16 +399,15 @@ function comesBack(records: Records, part: string, data: string, where: Where): 
 }
 
 /**
- * The step's own part tests its `when`, unless a retry enters it `again`: a Data it names that is
- * somewhere must be at that part, or come back to it. Of a list, that is each Data any of its maps
- * names, each once, whatever the order of the maps: the part looks at each to tell which map
- * holds. Someone outside is not asked where a thing is: the test places nothing, and finds nothing
- * elsewhere. Gives where each Data is after the test, each Data it found elsewhere, each fact it
- * asks, and whether it holds.
+ * A retry bypasses the step's `when`. A skipped step keeps the comparisons that explain the
+ * skip and leaves each Data where it was. On entry, check every Data named in any map, even
+ * a map that did not match. Someone outside and Data nowhere yet need no location check.
  */
 export function tested(c: Course, index: number, state: State, where: Where, again: boolean): { where: Where; absent: string[]; asks: Asked[]; holds: boolean } {
   const step = c.steps[index] as Step;
   if (step.when === undefined || again) return { where, absent: [], asks: [], holds: true };
+  const asks = askedOf(state, step.when);
+  if (!isMet(asks)) return { where, absent: [], asks, holds: false };
   let after = where;
   const absent: string[] = [];
   for (const data of step.outside ? [] : dataOf(step.when)) {
@@ -417,8 +416,7 @@ export function tested(c: Course, index: number, state: State, where: Where, aga
     if (comesBack(c.records, step.part, data, after)) after = { ...after, [data]: withPlace(at, step.part) };
     else absent.push(data);
   }
-  const asks = askedOf(state, step.when);
-  return { where: after, absent, asks, holds: isMet(asks) };
+  return { where: after, absent, asks, holds: true };
 }
 
 /**

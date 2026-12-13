@@ -123,6 +123,21 @@ export function goldenModel(): Record<string, Record<string, unknown>> {
   };
 }
 
+/** After a decline, restore and stop. After approval, the gateway may display the result before the engine burns the voucher. */
+export function displayPayment(when: unknown, accepts: boolean, call: boolean): Model {
+  const m = goldenModel();
+  // Keep the outgoing payload the same whether or not the connection accepts the payment back.
+  m['flow-pass']['data'] = ['data-card', 'data-voucher'];
+  if (accepts) (m['connection-gateway-engine']['data'] as string[]).push('data-payment');
+  m['data-receipt'] = { name: 'Receipt', states: { status: ['shown', 'hidden'] } };
+  const shown = { 'data-receipt': { status: 'shown' } };
+  m['flow-display'] = { name: 'Display the result', at: 'app-gateway', outcomes: { ok: { name: 'Shown', set: shown } } };
+  if (call) m['scenario-display'] = { name: 'Display', hidden: true, steps: [{ flow: 'flow-display', on: { ok: 'shown' } }], ends: { shown: { name: 'Displayed.', require: shown } } };
+  const display = call ? { scenario: 'scenario-display', when, on: { shown: 'next' } } : { flow: 'flow-display', when };
+  m['scenario-pay']['steps'] = [...steps(m).slice(0, 4), st(m, 'flow-restore'), display, st(m, 'flow-burn')];
+  return m;
+}
+
 /**
  * The model of the golden rows of `spec/03-enter.md` on a step that enters a scenario: `refund`
  * holds an order, enters `roll-back`, which is hidden, and pays the money back; `roll-back`

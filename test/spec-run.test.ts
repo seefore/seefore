@@ -7,7 +7,7 @@ import { courseIn, follow } from '../src/model/follow.ts';
 import { problemsToCompare } from '../src/model/read.ts';
 import { scenarioView } from '../src/model/view.ts';
 import { walk } from '../src/model/walk.ts';
-import { CANCEL, DIRTY, changed, enteringModel, goldenModel, notHeld, read, sources, st, steps, unroute, walkVerdict } from './golden.ts';
+import { CANCEL, DIRTY, changed, displayPayment, enteringModel, goldenModel, notHeld, read, sources, st, steps, unroute, walkVerdict } from './golden.ts';
 import type { Model, Step } from './golden.ts';
 
 const outcomes = (m: Model, flow: string) => m[flow]['outcomes'] as Record<string, Record<string, unknown>>;
@@ -80,13 +80,16 @@ test('`pass` removed: run-absent, the card and the voucher never reach the engin
 });
 
 /** A last step at the gateway that tests the payment, in an outcome's `when` or in the step's own. */
-const tell = (inStep: boolean, accepts: boolean) =>
+const tellUnder = (when: unknown, inStep: boolean, accepts = false) =>
   changed((m) => {
+    m['flow-pass']['data'] = ['data-card', 'data-voucher'];
     if (accepts) (m['connection-gateway-engine']['data'] as string[]).push('data-payment');
-    m['flow-tell'] = { name: 'Tell the shopper', at: 'app-gateway', outcomes: { ok: { name: 'The shopper is told', ...(inStep ? {} : { when: { 'data-payment': { status: 'approved' } } }) } } };
+    m['flow-tell'] = { name: 'Tell the shopper', at: 'app-gateway', outcomes: { ok: { name: 'The shopper is told', ...(inStep ? {} : { when }) } } };
     unroute(st(m, 'flow-burn'));
-    steps(m).push({ flow: 'flow-tell', ...(inStep ? { when: { 'data-payment': { status: 'approved' } } } : {}), on: { ok: 'paid' } });
+    steps(m).push({ flow: 'flow-tell', ...(inStep ? { when } : {}), on: { ok: 'paid' } });
   });
+
+const tell = (inStep: boolean, accepts: boolean) => tellUnder({ 'data-payment': { status: 'approved' } }, inStep, accepts);
 
 test("a last step at the gateway tests the payment in an outcome's `when`: PASS where the connection to the engine accepts it, it comes back; run-absent where it does not", () => {
   expect(walkVerdict(tell(false, true))).toEqual(['PASS']);
@@ -98,14 +101,73 @@ test("the same test in the step's `when`: the same", () => {
   expect(walkVerdict(tell(true, false))).toEqual(['ERROR: run-absent']);
 });
 
-/** A last step at the gateway under a `when`, in the step or in its result, where the connection to the engine does not accept the payment unless `accepts`. */
-const tellUnder = (when: unknown, inStep: boolean, accepts = false) =>
-  changed((m) => {
-    if (accepts) (m['connection-gateway-engine']['data'] as string[]).push('data-payment');
-    m['flow-tell'] = { name: 'Tell the shopper', at: 'app-gateway', outcomes: { ok: { name: 'The shopper is told', ...(inStep ? {} : { when }) } } };
-    unroute(st(m, 'flow-burn'));
-    steps(m).push({ flow: 'flow-tell', ...(inStep ? { when } : {}), on: { ok: 'paid' } });
-  });
+test.each(['flow', 'scenario'])('only an entered %s step needs the payment at the gateway or brings it back', (kind) => {
+  const call = kind === 'scenario';
+  for (const accepts of [false, true]) {
+    const skipped = displayPayment({ 'data-payment': { status: 'declined' } }, accepts, call);
+    expect(walkVerdict(skipped)).toEqual(call ? ['WARN: ending-unreached', 'WARN: step-never-entered'] : ['WARN: step-never-entered']);
+    const paid = walked(skipped)?.journeys.find((journey) => journey.ending === 'paid');
+    const before = paid?.moves[4];
+    expect(before?.where['data-payment']).toEqual(['app-engine']);
+    expect(paid?.moves[5]).toEqual({ step: 5, facts: before?.facts, where: before?.where, broken: [] });
+    expect(paid?.moves).toHaveLength(7);
+    expect(paid?.moves[6]).toMatchObject({ outcome: 'ok', facts: { 'data-receipt.status': 'unset', 'data-voucher.status': 'burned' } });
+
+    const entered = displayPayment({ 'data-payment': { status: 'approved' } }, accepts, call);
+    expect(walkVerdict(entered)).toEqual(accepts ? ['PASS'] : ['ERROR: run-absent']);
+    const model = read(entered);
+    if (call && !accepts) {
+      expect(model.problems.filter((problem) => problem.rule === 'run-absent')).toMatchObject([
+        { file: 'scenarios/scenario-pay.yaml', field: 'steps', message: expect.stringContaining('`scenario-display`') },
+      ]);
+    }
+    const moves = model.walks?.['scenario-pay']?.journeys.find((journey) => journey.ending === 'paid')?.moves;
+    expect(moves?.[5]?.where['data-payment']).toEqual(accepts ? ['app-engine', 'app-gateway'] : ['app-engine']);
+    expect(moves?.[5]).toMatchObject(call ? { entered: true } : { outcome: 'ok' });
+    expect(moves?.at(-1)?.facts['data-receipt.status']).toBe('shown');
+  }
+});
+
+test('a refused dispatch skips the worker and the caller finishes, but an entered worker still needs the job', () => {
+  const accepted = { 'data-job': { dispatch: 'accepted' } };
+  const refused = { 'data-job': { dispatch: 'refused' } };
+  const done = { 'data-job': { progress: 'done' } };
+  const worker: Step = { flow: 'flow-run', when: accepted };
+  const m: Model = {
+    'system-jobs': { name: 'Jobs' },
+    'feature-submit': { name: 'Submit a job' },
+    'app-api': { name: 'API', in: 'system-jobs', kind: 'service' },
+    'app-worker': { name: 'Worker', in: 'system-jobs', kind: 'worker' },
+    'connection-dispatch': { from: 'app-api', to: 'app-worker', data: 'data-job' },
+    'data-job': { name: 'Job', states: { dispatch: ['accepted', 'refused'], progress: ['done', 'cancelled'] } },
+    'flow-dispatch': { name: 'Dispatch', at: 'app-api', send: 'connection-dispatch', outcomes: { ok: { name: 'Started', set: accepted }, refused: { name: 'Refused', set: refused } } },
+    'flow-run': { name: 'Run', at: 'app-worker', outcomes: { ok: { name: 'Done', set: done } } },
+    'flow-finish': { name: 'Finish', at: 'app-api', outcomes: { ok: { name: 'Accepted', when: accepted }, refused: { name: 'Refused', when: refused } } },
+    'scenario-submit': {
+      name: 'Submit',
+      feature: 'feature-submit',
+      steps: [{ flow: 'flow-dispatch', on: { refused: 'next' } }, worker, { flow: 'flow-finish', on: { ok: 'finished', refused: 'stopped' } }],
+      ends: { finished: { name: 'Finished.', require: done }, stopped: { name: 'Stopped.', require: { 'data-job': { progress: 'unset' } } } },
+    },
+    'rule-run': { kind: 'state', name: 'Only accepted jobs run', change: { 'data-job': 'progress' }, to: 'done', must: accepted },
+    'rule-end': { kind: 'end', name: 'Jobs finish or are refused', must: [done, refused] },
+  };
+  const model = read(m);
+  expect(model.problems).toEqual([]);
+  const walk = model.walks?.['scenario-submit'];
+  expect(walk?.endings).toEqual({ finished: 1, stopped: 1 });
+  const stopped = walk?.journeys.find((journey) => journey.ending === 'stopped');
+  expect(stopped?.moves.at(-1)?.where['data-job']).toEqual(['app-api']);
+  expect(model.rulings?.['rule-run']).toEqual({ state: 'holds', looked: 1, breaks: [], debt: [] });
+  expect(model.rulings?.['rule-end']).toEqual({ state: 'holds', looked: 2, breaks: [], debt: [] });
+
+  delete m['connection-dispatch']['data'];
+  expect(walkVerdict(m)).toEqual(['ERROR: run-absent']);
+  m['connection-dispatch']['data'] = 'data-job';
+  delete worker.when;
+  expect(walkVerdict(m)).toEqual(['ERROR: run-absent', 'ERROR: run-ending']);
+  expect(read(m).rulings?.['rule-run']).toMatchObject({ state: 'broken', looked: 2 });
+});
 
 test('a last step at the gateway under `when` a list, the card active or the payment approved, where the connection to the engine does not accept the payment: run-absent, whichever map stands first and whichever holds; PASS where it accepts it', () => {
   const card = { 'data-card': { status: 'active' } };
@@ -113,6 +175,7 @@ test('a last step at the gateway under `when` a list, the card active or the pay
   for (const inStep of [true, false]) {
     // The card is active there, so the first map holds: the payment the second names is looked at all the same.
     expect(walkVerdict(tellUnder([card, payment], inStep)), String(inStep)).toEqual(['ERROR: run-absent']);
+    expect(walkVerdict(tellUnder([card, { 'data-payment': { status: 'declined' } }], inStep)), String(inStep)).toEqual(['ERROR: run-absent']);
     expect(walkVerdict(tellUnder([payment, card], inStep)), String(inStep)).toEqual(['ERROR: run-absent']);
     expect(walkVerdict(tellUnder([card, payment], inStep, true)), String(inStep)).toEqual(['PASS']);
   }
