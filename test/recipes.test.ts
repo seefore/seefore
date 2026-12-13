@@ -6,7 +6,8 @@ import { expect, test } from 'vitest';
 import { PREFIX } from '../src/model/folders.ts';
 import { courseIn, follow } from '../src/model/follow.ts';
 import { RECIPES_OF, guideText } from '../src/model/guide.ts';
-import { RECIPES, WALK_RULES, judged, read, recipe } from './golden.ts';
+import { readModel } from '../src/model/read.ts';
+import { RECIPES, WALK_RULES, judged, read, recipe, sources } from './golden.ts';
 
 const recipes = readdirSync(RECIPES).filter((name) => name.endsWith('.md') && name !== 'README.md').sort();
 
@@ -429,6 +430,118 @@ test('retrying the mail call can confirm acceptance, while exhaustion leaves the
   }
 });
 
+const FACT = 'only-one-part-may-change-a-fact.md';
+const BOOK = 'scenario-book-a-visit';
+const SAVED = 'rule-booking-saved-only-in-its-table';
+const booking = () => recipe(FACT, BOOK).records;
+const bookingAct = (verb: string) => ({ verb, connection: 'connection-api-bookings', fields: { to: 'resource-bookings' }, data: ['data-booking'] });
+const inApi = ['app-booking-api'];
+const inTable = [...inApi, 'resource-bookings'];
+
+test('only the successful insert puts the booking in the table', () => {
+  const model = read(booking());
+  expect(model.records).toHaveLength(11);
+  expect(model.problems).toEqual([]);
+  expect(model.rulings).toEqual({ [SAVED]: { state: 'holds', looked: 1, breaks: [], debt: [] } });
+  const c = courseIn(model, BOOK);
+  expect(c.steps).toMatchObject([
+    { part: 'app-booking-api', flow: 'flow-check-slot', acts: [bookingAct('read')] },
+    { part: 'app-booking-api', flow: 'flow-save-booking', acts: [bookingAct('create')] },
+  ]);
+  for (const [choices, ending, status, places] of [
+    [['ok-free', 'ok'], 'booked', 'saved', inTable],
+    [['ok-free', 'failed'], 'not-saved', 'failed', inApi],
+    [['ok-taken'], 'slot-taken', 'unset', inApi],
+  ] as const) {
+    const path = follow(c, 0, choices);
+    expect(path.cannot).toBeUndefined();
+    expect(path.stops).toHaveLength(choices.length);
+    expect(path.stops.at(-1)).toMatchObject({ taken: { outcome: choices.at(-1), facts: { 'data-booking.status': status }, where: { 'data-booking': places } } });
+    expect(path.end?.ending).toBe(ending);
+  }
+});
+
+test.each([true, false])('dropping the insert preserves the saved tag, with a table rule: %s', (guarded) => {
+  const records = booking();
+  if (!guarded) delete records[SAVED];
+  const before = sources(records);
+  const save = records['flow-save-booking'];
+  delete save['create'];
+  // A stray payload invalidates the flow before the state rule can judge it.
+  const invalid = readModel(sources(records), { folder: 'original', files: before });
+  expect(invalid.problems.filter((p) => p.severity === 'error').map((p) => p.rule)).toEqual(['flow-data']);
+  expect(invalid.problems.map((p) => p.rule)).toContain('change-operation');
+  if (guarded) expect(invalid.rulings?.[SAVED]?.state).toBe('not-judged');
+  delete save['data'];
+  const model = read(records);
+  expect(model.problems.map((p) => p.rule)).toEqual(guarded ? [`rules/${SAVED}`] : []);
+  if (guarded) expect(model.rulings?.[SAVED]).toMatchObject({ state: 'broken', breaks: ['flow-save-booking'] });
+  const c = courseIn(model, BOOK);
+  expect(c.steps[1].acts).toEqual([]);
+  const path = follow(c, 0, ['ok-free', 'ok']);
+  expect(path.end?.ending).toBe('booked');
+  expect(path.stops[1]).toMatchObject({ taken: { outcome: 'ok', facts: { 'data-booking.status': 'saved' }, where: { 'data-booking': inApi }, broken: guarded ? [SAVED] : [] } });
+  const compared = readModel(sources(records), { folder: 'original', files: before });
+  expect(compared.problems.filter((p) => p.severity === 'error')).toEqual(model.problems);
+  expect(compared.problems.filter((p) => p.severity === 'warning')).toMatchObject([
+    { rule: 'change-operation', message: expect.stringMatching(/flow-save-booking.*create.*resource-bookings.*data-booking/) },
+  ]);
+});
+
+test('a delete passes the same booking rule but leaves the table without the booking', () => {
+  const records = booking();
+  const save = records['flow-save-booking'];
+  save['delete'] = save['create'];
+  delete save['create'];
+  const model = read(records);
+  expect(model.problems).toEqual([]);
+  expect(model.rulings?.[SAVED]?.state).toBe('holds');
+  const c = courseIn(model, BOOK);
+  expect(c.steps[1].acts).toMatchObject([bookingAct('delete')]);
+  const path = follow(c, 0, ['ok-free', 'ok']);
+  expect(path.end?.ending).toBe('booked');
+  expect(path.stops[1]).toMatchObject({ taken: { outcome: 'ok', facts: { 'data-booking.status': 'saved' }, where: { 'data-booking': inApi } } });
+  const compared = readModel(sources(records), { folder: 'original', files: sources(booking()) });
+  expect(compared.problems).toMatchObject([{ severity: 'warning', rule: 'change-operation', message: expect.stringMatching(/create.*delete/) }]);
+});
+
+test('dropping just the saved clause keeps the insert and passes until compared with the original ending', () => {
+  const records = booking();
+  const ends = records[BOOK]['ends'] as { booked: { require: { 'data-booking': Record<string, string> } } };
+  delete ends.booked.require['data-booking']['status'];
+  const model = read(records);
+  expect(model.problems).toEqual([]);
+  expect(model.rulings?.[SAVED]?.state).toBe('holds');
+  const c = courseIn(model, BOOK);
+  expect(c.steps[1].acts).toMatchObject([bookingAct('create')]);
+  expect(follow(c, 0, ['ok-free', 'ok']).end?.require).toMatchObject([{ fact: 'data-booking.slot', is: 'free', holds: true }]);
+  const compared = readModel(sources(records), { folder: 'original', files: sources(booking()) });
+  expect(compared.problems).toMatchObject([{ severity: 'warning', rule: 'change-ending', message: expect.stringMatching(/#booked.*data-booking.status: saved/) }]);
+});
+
+test('approval happens locally even when the update fails, so a table rule on the decision would reject the deciding flow', () => {
+  const scenario = 'scenario-approve-a-booking';
+  const records = { ...booking(), ...recipe(FACT, scenario).records };
+  const model = read(records);
+  expect(model.problems).toEqual([]);
+  expect(model.rulings?.[SAVED]?.state).toBe('holds');
+  const c = courseIn(model, scenario);
+  expect(c.steps).toMatchObject([
+    { part: 'app-booking-api', flow: 'flow-decide-booking', acts: [] },
+    { part: 'app-booking-api', flow: 'flow-save-approval', acts: [bookingAct('update')] },
+  ]);
+  for (const [outcome, ending, status, places] of [['ok', 'recorded', 'saved', inTable], ['failed', 'unsaved', 'failed', inApi]] as const) {
+    const path = follow(c, 0, ['approved', outcome]);
+    expect(path.stops[0]).toMatchObject({ taken: { outcome: 'approved', facts: { 'data-booking.decision': 'approved', 'data-booking.status': 'unset' }, where: { 'data-booking': inApi } } });
+    expect(path.stops[1]).toMatchObject({ taken: { outcome, facts: { 'data-booking.decision': 'approved', 'data-booking.status': status }, where: { 'data-booking': places } } });
+    expect(path.end?.ending).toBe(ending);
+  }
+  const wrong = { ...records[SAVED], name: 'Approve only at the table', change: { 'data-booking': 'decision' }, to: 'approved' };
+  const forced = read({ ...records, 'rule-approve-at-table': wrong });
+  expect(forced.problems).toMatchObject([{ rule: 'rules/rule-approve-at-table', record: 'flow-decide-booking' }]);
+  expect(forced.rulings?.['rule-approve-at-table']).toMatchObject({ state: 'broken', breaks: ['flow-decide-booking'] });
+});
+
 const WORKER = 'a-job-that-runs-again-later.md';
 const runs = [
   { scenario: 'scenario-first-run', start: 0, status: 'queued', tries: 'left' },
@@ -527,14 +640,29 @@ test('a worker on its last try cannot grant itself another try in the scheduling
   });
 });
 
-test('setting the recovery mark without the update breaks the store rule even though the claim put the job there', () => {
-  const { records } = recipe(WORKER);
-  delete records['flow-save-recovery']['update'];
-  const model = read(records);
-  expect(model.problems.map((problem) => problem.rule).filter((rule) => rule !== 'scenario-assumes')).toEqual(['rules/rule-recovery-in-jobs']);
-  expect(model.rulings?.['rule-recovery-in-jobs']).toMatchObject({ state: 'broken', breaks: ['flow-save-recovery'], debt: [] });
-  const path = follow(courseIn(model, 'scenario-later-run'), 0, ['ok', 'timeout', 'ok-scheduled']);
-  expect(path.stops.at(-1)).toMatchObject({ taken: { facts: { 'data-job.status': 'due' }, where: { 'data-job': ['app-worker', 'store-jobs'] } } });
+test.each(runs)('$scenario with tries $tries distinguishes the recovery update from the earlier claim and a delete', ({ scenario, start, tries }) => {
+  const [outcome, status, ending] = tries === 'left' ? ['ok-scheduled', 'due', 'rescheduled'] : ['ok-manual', 'manual', 'manual'];
+  const rule = 'rule-recovery-in-jobs';
+  for (const verb of ['update', 'omitted', 'delete']) {
+    const { records } = recipe(WORKER);
+    const save = records['flow-save-recovery'];
+    if (verb === 'delete') save['delete'] = save['update'];
+    if (verb !== 'update') delete save['update'];
+    const model = read(records);
+    const missing = verb === 'omitted';
+    expect(model.problems.filter((p) => p.rule !== 'scenario-assumes').map((p) => p.rule)).toEqual(missing ? [`rules/${rule}`] : []);
+    expect(model.rulings?.[rule]).toMatchObject({ state: missing ? 'broken' : 'holds', breaks: missing ? ['flow-save-recovery'] : [], debt: [] });
+    const c = courseIn(model, scenario);
+    const acts = missing ? [] : [{ verb, connection: 'connection-worker-jobs', fields: { to: 'store-jobs' }, data: ['data-job'] }];
+    expect(c.steps.at(-1)).toMatchObject({ flow: 'flow-save-recovery', part: 'app-worker', acts });
+    const path = follow(c, start, ['ok', 'timeout', outcome]);
+    const stored = ['app-worker', 'store-jobs'];
+    expect(path.stops[0]).toMatchObject({ taken: { facts: { 'data-job.status': 'claimed' }, where: { 'data-job': stored } } });
+    expect(path.stops.at(-1)).toMatchObject({ taken: {
+      outcome, facts: { 'data-job.status': status }, where: { 'data-job': verb === 'delete' ? ['app-worker'] : stored }, broken: missing ? [rule] : [],
+    } });
+    expect(path.end?.ending).toBe(ending);
+  }
 });
 
 test('an end rule sees stranded jobs in both callers unless they send the return to review', () => {
