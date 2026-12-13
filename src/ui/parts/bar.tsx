@@ -68,11 +68,11 @@ export function Line({ label, severity, children }: { label: string; severity?: 
 export type Told = { severity: Severity; message: string };
 
 /** The problems the check tells at a place of the scenario, each a line: the word of its kind after its mark, and what is wrong. */
-export function ProblemLines({ problems }: { problems: readonly Told[] }) {
+export function ProblemLines({ problems, title }: { problems: readonly Told[]; title?: string }) {
   if (problems.length === 0) return null;
   return (
     <Lines>
-      <h3 className="bar-caption">Across the model</h3>
+      {title && <h3 className="bar-caption">{title}</h3>}
       {problems.map((problem, index) => (
         <Line key={index} label={SEVERITY_WORDS[problem.severity]} severity={problem.severity}>
           <Ticks text={problem.message} />

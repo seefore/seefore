@@ -427,12 +427,6 @@ export function itemRows(c: Course, catalogue: Catalogue, looks: readonly Look[]
   return looks.map(({ look, step: _step, ...item }) => ({ ...item, key: itemKey(item), name: catalogue.nameOf(item.data), look, did: LOOK_WORDS[look], lit: acted.has(itemKey(item)), changed: moved.has(itemKey(item)) }));
 }
 
-/** What a path did to an item, as its panel says it. */
-export function pathWords(look: Look): string {
-  if (look.look === 'untouched' || look.step === undefined) return 'Not touched on this path yet';
-  return `${look.look === 'stored' ? 'Stored' : look.look === 'read' ? 'Only read' : 'Taken out'} at step ${look.step + 1}`;
-}
-
 /** One line of a Data in Facts or its panel: a group, where the Data has several, and its tag; none where it is not set; and whether the last result set it. */
 export type FactLine = { group?: string; value?: string; changed: boolean; source?: string };
 /** A place where an item of a Data is kept in the scenario, as Facts has it: the name of its store, the name of its resource where it is in one, and what this path did to it there, in words: "stored", "only read". */
@@ -747,7 +741,7 @@ function replay(reading: Reading) {
   const here = stand.kind === 'stop' ? `Before step ${stand.stop.step + 1}${retry}` : stand.kind === 'end' ? 'At the ending' : 'At the start';
   const chosen = seen.selected ? ` · Chosen ${seen.selected.outcome}` : '';
   const scope = !number ? 'No starting case' : !path ? `Preview · Case ${number}` : `Case ${number} · ${here}${chosen}`;
-  return { seen, scope, number };
+  return { ...reading, seen, scope, number };
 }
 
 const position = (event: Event): string => {
@@ -812,7 +806,10 @@ function testRow(c: Course, cat: Catalogue, event: Event, check: Comparison): Ev
     const when = { change: 'Before changing', entry: 'On entry', ok: 'On success', before: 'Before the operation', end: 'At the ending' }[test.moment];
     const prohibited = c.records.get(test.id)?.['never'] === true;
     const what = change ? `${factWords(cat, change.fact)} from ${tagWords(change.from)} to ${tagWords(change.to)}`
-      : (test.acts ?? []).map((op) => `${op.verb} ${op.data.map(cat.nameOf).join(', ')} at ${cat.nameOf(op.target)} via ${op.connection}`).join(' and ');
+      : (test.acts ?? []).map((op) => {
+          const payload = op.data.length ? ` ${op.data.map(cat.nameOf).join(', ')}` : '';
+          return `${op.verb}${payload} at ${cat.nameOf(op.target)} via ${op.connection}`;
+        }).join(' and ');
     details.push(prohibited ? `Prohibited ${change ? 'change of ' : ''}${what}` : [when, what].filter(Boolean).join(change ? ' ' : ' · '), ...comparisonLines(cat, test.asks));
     const verdict = test.verdict === 'debt' ? 'Waived' : test.verdict === 'broken' ? 'Breaks' : 'Holds';
     return { at, title: `${where} · ${verdict}`, details, rule: test.id, broken: test.verdict === 'broken' };
@@ -829,7 +826,8 @@ function testRow(c: Course, cat: Catalogue, event: Event, check: Comparison): Ev
   return { at, title: `${step} · ${condition}`, details };
 }
 
-function storedWords(course: Course, seen: Evidence, look: Look): string {
+/** Both panels report attempts, even if none committed and the store still looks untouched. */
+function storedWords(course: Course, seen: Evidence, look: Look, untouched = LOOK_WORDS.untouched): string {
   const { latest, success, changed } = storeHistory(course, seen, look.data, shelfOf(look));
   const actions = [...new Set([changed, success, latest])].flatMap((item) => {
     if (!item) return [];
@@ -840,7 +838,7 @@ function storedWords(course: Course, seen: Evidence, look: Look): string {
       : `${[...verbs].join(' + ')} not committed`;
     return [`${action} · ${position(result)}`];
   });
-  return actions.length ? actions.join(' · ') : LOOK_WORDS[look.look];
+  return actions.length ? actions.join(' · ') : untouched;
 }
 
 /** Include a payload with no tags and any facts used only by the checks already reached. */
@@ -865,8 +863,7 @@ function visibleFacts(facts: readonly DataFacts[], seen: Evidence): DataFacts[] 
 
 /** The heading and latest effects remain visible without opening any Data. */
 export function pathFacts(catalogue: Catalogue, reading: Reading, facts: readonly DataFacts[]): Panel {
-  const { course, now, changed, start, path } = reading;
-  const { seen, scope, number } = replay(reading);
+  const { course, now, changed, start, path, seen, scope, number } = replay(reading);
   const { latest, selected, history } = seen;
   const summary: EvidenceSection[] = [];
   if (latest) summary.push({ title: 'Latest result', rows: [resultRow(course, catalogue, latest)] });
@@ -889,16 +886,17 @@ export function pathFacts(catalogue: Catalogue, reading: Reading, facts: readonl
     entry.lines.forEach((line, i) => {
       const fact = `${entry.data}.${groups[i]}`;
       const source = seen.sources.get(fact);
-      if (source) line.source = `Set by ${actor(catalogue, source)} · ${position(source)} · ${source.outcome}`;
-      else if (start?.assumed[fact] !== undefined) line.source = `${path ? 'Assumed' : 'Preview'} · Case ${number}`;
+      if (source) {
+        const invocation = source.id.includes('/') ? ` · ${source.id}` : '';
+        line.source = `Set by ${actor(catalogue, source)} · ${position(source)} · ${source.outcome}${invocation}`;
+      } else if (start?.assumed[fact] !== undefined) line.source = `${path ? 'Assumed' : 'Preview'} · Case ${number}`;
     });
   }
   return { ...factsPanel(entries), scope, summary, evidence };
 }
 
-function dataHistory(cat: Catalogue, reading: Reading, data: string): Pick<Panel, 'evidence' | 'scope'> {
-  const { course, path, start } = reading;
-  const { seen, scope, number } = replay(reading);
+function dataHistory(cat: Catalogue, reading: ReturnType<typeof replay>, data: string): Pick<Panel, 'evidence' | 'scope'> {
+  const { course, path, start, seen, scope, number } = reading;
   const history: EvidenceRow[] = [];
   const assumed = Object.entries(start?.assumed ?? {}).flatMap(([fact, tag]) => fact.startsWith(`${data}.`) ? [`${factWords(cat, fact)} · ${tagWords(tag)}`] : []);
   if (assumed.length) history.push({ title: `${path ? 'Assumed' : 'Preview'} · Case ${number}`, details: assumed, ...(path ? { at: 0 } : {}) });
@@ -926,14 +924,16 @@ function dataHistory(cat: Catalogue, reading: Reading, data: string): Pick<Panel
 export function dataPanel(scene: Scene, data: string, shelf?: string, back?: boolean): Panel {
   const { catalogue } = scene;
   const record = catalogue.record(data);
-  const reading = scene.reading;
+  const reading = scene.reading && replay(scene.reading);
   const facts: Panel['facts'] = [];
-  const looks = (reading?.now.looks ?? []).filter((look) => look.data === data && (shelf === undefined || shelfOf(look) === shelf));
-  for (const look of looks) {
-    facts.push({ label: 'In', value: [named(catalogue, look.store), ...(look.resource !== undefined ? [' › ', named(catalogue, look.resource)] : [])] });
-    facts.push({ label: 'This path', value: [pathWords(look)] });
+  if (reading) {
+    const looks = reading.now.looks.filter((look) => look.data === data && (shelf === undefined || shelfOf(look) === shelf));
+    for (const look of looks) {
+      facts.push({ label: 'In', value: [named(catalogue, look.store), ...(look.resource !== undefined ? [' › ', named(catalogue, look.resource)] : [])] });
+      facts.push({ label: 'This path', value: [storedWords(reading.course, reading.seen, look, 'Not touched on this path yet')] });
+    }
+    if (!looks.length) facts.push({ label: 'In', value: ['No store in this scenario'] });
   }
-  if (reading !== undefined && looks.length === 0) facts.push({ label: 'In', value: ['No store in this scenario'] });
   // Its groups as Facts has them, those the scenario uses first.
   const used = reading === undefined ? [] : (factsOf(reading.course).find((each) => each.data === data)?.groups ?? []);
   const groups = [...new Set([...used, ...groupsOf(catalogue, data)])];

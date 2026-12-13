@@ -338,7 +338,7 @@ function ScenarioBody({
           <>
             {shown !== undefined && startWords(catalogue, shown).length > 0 && <BarText>{said(startWords(catalogue, shown))}</BarText>}
             {typeof scenario.fields.description === 'string' && <BarQuiet>{scenario.fields.description}</BarQuiet>}
-            <ProblemLines problems={problems.filter((problem) => problem.severity !== 'info' || problem.rule === 'scenario-incomplete')} />
+            <ProblemLines title="Across the model" problems={problems.filter((problem) => problem.severity !== 'info' || problem.rule === 'scenario-incomplete')} />
             <Results choices={choices} onTake={take} />
           </>
         ) : stand.kind === 'stop' ? (
@@ -346,7 +346,7 @@ function ScenarioBody({
             <BarText>{said(stepWords(course, catalogue, stand.stop.step))}</BarText>
             <LeftLines left={left} said={said} />
             <Breaks rules={brokenAt(stand)} catalogue={catalogue} />
-            <ProblemLines problems={stepProblems} />
+            <ProblemLines title="Across the model" problems={stepProblems} />
             <Results choices={choices} onTake={take} />
           </>
         ) : (
@@ -423,7 +423,7 @@ function EndLines({ course, catalogue, end, path, problems, left, said }: { cour
       <LeftLines left={left} said={said} />
       {end.end.ending === 'review' && <BarQuiet>No route says what happens here: the journey ends where nobody decided.</BarQuiet>}
       <Breaks rules={end.end.broken} catalogue={catalogue} />
-      <ProblemLines problems={problems.filter((problem) => problem.field === 'ends' && problem.message.includes(`\`${end.end.ending}\``))} />
+      <ProblemLines title="Across the model" problems={problems.filter((problem) => problem.field === 'ends' && problem.message.includes(`\`${end.end.ending}\``))} />
       <EndLists require={require} unchanged={unchanged} said={said} />
     </>
   );

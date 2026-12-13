@@ -394,7 +394,7 @@ test('a store row lists possible steps, while Data from Facts shows only this ca
   const row = dataPanel(here, 'data-voucher', 'resource-vouchers');
   expect(said(row)).toEqual({
     head: 'Voucher, Data',
-    facts: ['In: Database › Vouchers', 'This path: Stored at step 3'],
+    facts: ['In: Database › Vouchers', 'This path: updated · Step 3 · Attempt 1'],
     steps: ['Steps that act on it here', '3 Lock the voucher: updates in Vouchers', '5 Burn the voucher: updates in Vouchers (off)', '6 Put the voucher back: updates in Vouchers (off)'],
   });
   expect(row.state).toEqual([{ value: 'locked', changed: true }]);
@@ -415,6 +415,17 @@ const factsHere = (here: Scene) => {
   const reading = here.reading!;
   return pathFacts(here.catalogue, reading, factsOf(reading.course));
 };
+
+test.each([
+  ['two-tables-changed-together.md', 'scenario-change-and-hand-over', 'rolled-back', 'data-account', 'resource-accounts', 'update not committed · Step 1'],
+  ['a-job-that-runs-again-later.md', 'scenario-later-run', 'ok.timeout.failed', 'data-job', 'store-jobs', 'updated · Step 1 · update not committed · Step 4'],
+])('Facts, Data and the store row agree on the failed operation in %s', (file, scenario, outcomes, data, shelf, expected) => {
+  const here = scene(open(recipe(file).records, scenario), { start: 0, taken: outcomes.split('.') });
+  const entry = factsHere(here).entries?.find((entry) => entry.data === data);
+  expect(entry?.kept[0].did).toBe(expected);
+  expect(said(dataPanel(here, data, undefined, true)).facts).toContain(`This path: ${expected}`);
+  expect(said(dataPanel(here, data, shelf)).facts).toContain(`This path: ${expected}`);
+});
 
 /** Saving the same delivery twice leaves the locations unchanged. The second save may
  * carry the decision made locally, or be the step that makes it. */
@@ -513,11 +524,23 @@ test('the preview is labelled and each worker invocation keeps the selected assu
     const here = scene(model, { start, taken: ['ok', 'timeout', offer], at: 3 });
     const panel = factsHere(here);
     expect(panel.entries?.[0].lines).toContainEqual(expect.objectContaining({ group: 'tries', value: tries, source: `Assumed · Case ${start + 1}` }));
-    expect(panel.entries?.[0].lines).toContainEqual(expect.objectContaining({ group: 'reply', value: 'unknown' }));
+    expect(panel.entries?.[0].lines).toContainEqual(expect.objectContaining({
+      group: 'reply', value: 'unknown', source: 'Set by Dispatch worker · Step 3 · timeout · scenario-dispatch-job/flow-submit-job',
+    }));
     expect(panel.evidence?.[0].rows.some((row) => row.title.includes('unavailable') && row.details[0].endsWith(`saw ${tries}`))).toBe(true);
     expect(panel.evidence?.at(-1)?.rows[0].title).toContain(offer);
     expect(panel.summary?.[0].rows[0].details).toContain('scenario-dispatch-job/flow-submit-job');
   }
+});
+
+test('a repeated tag keeps the first invocation as its source even when the latest result is the second call', () => {
+  const m = enteringModel();
+  const call = (id: string) => ({ id, scenario: 'scenario-roll-back', on: { undone: 'next', stuck: 'refund-stuck' } });
+  m['scenario-refund'].steps = ['flow-hold', call('first'), call('second'), { flow: 'flow-pay-back', on: { ok: 'refunded' } }];
+  m['flow-release'].outcomes = { ok: { name: 'Release', set: { 'data-order': { status: 'released' } } }, failed: { name: 'Release failed' } };
+  const panel = factsHere(scene(open(m, 'scenario-refund'), { start: 0, taken: ['ok', 'ok', 'ok'] }));
+  expect(panel.summary?.[0].rows[0].details).toContain('second/flow-release');
+  expect(panel.entries?.find(({ data }) => data === 'data-order')?.lines[0].source).toBe('Set by Shop · Step 3 · ok · first/flow-release');
 });
 
 test('a shared module names its active host, and only the failing path reports the missing handoff', () => {
@@ -553,6 +576,16 @@ test('a prohibited send and a complete alternative show what this entry tested, 
     'Option 1 doesn’t match · Limit expected absent, saw not set and Card expected active, saw active',
     'Option 2 matches · Limit expected not set, saw not set and Voucher expected not set, saw not set',
   ] });
+});
+
+test('a prohibited send with no Data names the action and target without an empty payload', () => {
+  const model = golden((m) => {
+    m['connection-empty'] = { from: 'app-gateway', to: 'app-engine' };
+    m['flow-pass'].send = 'connection-empty';
+    m['rule-no-empty'] = { name: 'Do not call', kind: 'place', at: 'connection-empty', never: true };
+  });
+  const panel = factsHere(scene(model, { start: 0, taken: ['ok'] }));
+  expect(panel.evidence?.[0].rows.find((row) => row.rule === 'rule-no-empty')?.details).toEqual(['Prohibited send at Engine via connection-empty']);
 });
 
 test('unchanged uses the selected start, and a waived violation is distinct from a break on this path', () => {

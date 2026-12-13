@@ -207,6 +207,7 @@ const READ = `(() => {
   return {
     title: [...bar.querySelectorAll('.journey-bar-title > span')].map(text).join(' '),
     says: [...bar.querySelectorAll(':scope > .bar-text')].map(text),
+    captions: [...bar.querySelectorAll('h3.bar-caption')].map(text),
     results: [...bar.querySelectorAll('.result')].map((button) => (button.disabled ? '- ' : '') + (button.getAttribute('aria-pressed') === 'true' ? '* ' : '') + text(button.querySelector('.result-caption')) + ' / ' + text(button.querySelector('.result-lead, .result-why'))),
     lines: [...bar.querySelectorAll('.journey-line')].map((line) => text(line.querySelector('.journey-label')) + ': ' + text(line.querySelector('.journey-value'))),
     rows: [...document.querySelectorAll('nav[aria-label="Steps"] .journey-row')].map((row) => (row.getAttribute('aria-current') ? '> ' : '') + (row.disabled ? '- ' : '') + (row.querySelector('.journey-dot') ? '! ' : '') + [...row.querySelectorAll('.journey-step-number, .journey-end-label, .journey-step-flow, .journey-end-text, .journey-step-result, .journey-step-why')].map(text).join(' · ')),
@@ -214,7 +215,7 @@ const READ = `(() => {
     search: location.search,
   };
 })()`;
-type Page = { title: string; says: string[]; results: string[]; lines: string[]; rows: string[]; lit: string | null; search: string };
+type Page = { title: string; says: string[]; captions: string[]; results: string[]; lines: string[]; rows: string[]; lit: string | null; search: string };
 /** The page once `holds` holds of it. */
 const page = (send: Send, holds: (read: Page) => boolean = () => true) => until<Page>(send, READ, holds);
 
@@ -377,6 +378,7 @@ test.skipIf(SKIPPED).concurrent(
       // The rule the ending breaks, and the check's problem there, each label of the kind of an
       // error: its mark, which a screen reader does not hear, and its red; what follows in the ink
       // of a text. Then what the check says of the ending for information: it asks nothing.
+      expect(read.captions).toContain('Across the model');
       expect(read.lines).toEqual([
         'Breaks: No journey ends with a locked voucher, unless a person has the case',
         'Error: A journey of scenario-forget-the-restore that ends at stopped breaks the rule rule-no-voucher-left-locked, “No journey ends with a locked voucher, unless a person has the case”.',
@@ -617,7 +619,7 @@ test.skipIf(SKIPPED).concurrent(
       await click(send, `[data-item="${KEY}"]`);
       expect(await panel(send, (each) => each !== 'closed' && each.head.startsWith('Lock on a cart'))).toMatchObject({
         head: 'Lock on a cart, Data',
-        facts: ['In: Cache › Cart locks', 'This path: Taken out at step 3', 'State: released'],
+        facts: ['In: Cache › Cart locks', 'This path: deleted · Step 3', 'State: released'],
         sections: [['Steps that act on it here', '1 Take the lock on the cart creates in Cart locks', '3 Release the lock on the cart deletes from Cart locks']],
       });
       expect(await waitFor(send, ROW(KEY))).toBe('taken-out changed picked');
@@ -970,6 +972,7 @@ test.skipIf(SKIPPED).concurrent(
       await click(send, 'nav[aria-label="Steps"] a[href="/scenarios/scenario-give-back-stock"]');
       read = await page(send, (each) => each.title === 'Give back the stock an order holds');
       // A problem in it is told on it.
+      expect(read.captions).not.toContain('Across the model');
       expect(read).toMatchObject({
         results: [],
         lines: ['Warning: No journey reaches the ending gone.', 'Warning: No route names the ending gone.', 'Entered from: Cancel an order, Pay for an order'],
@@ -1005,6 +1008,18 @@ test.skipIf(SKIPPED).concurrent(
     }, rollbackModel()),
   60_000,
 );
+
+test.skipIf(SKIPPED).concurrent('a scenario with its own blocking error shows the problem without a model-wide heading', async () => {
+  const records = goldenModel();
+  records['scenario-pay'].steps = [{ flow: 'flow-verify', on: { ok: 'undeclared', expired: 'stopped' } }];
+  await inChrome(async (send, address) => {
+    await send('Page.navigate', { url: `${address}/scenarios/scenario-pay` });
+    const read = await page(send, (each) => each.says.length > 0);
+    expect(read.says).toEqual(['Not walked: it has an error of its own.']);
+    expect(read.lines).toContainEqual(expect.stringMatching(/^Error: .*undeclared/));
+    expect(read.captions).not.toContain('Across the model');
+  }, { name: 'Shop', records });
+}, 60_000);
 
 /** The golden model with a second scenario that only verifies the card, a rule of state on the card, and the file of the payment service left open: `scenario-pay` needs it, `scenario-check` does not. */
 function faultyModel(): { records: Files; name: string } {
