@@ -248,13 +248,17 @@ test('flows tests two edits separately and distinguishes a model failure from a 
   expect(flows).toContain('Never alter the original for this test.');
   expect(flows).toContain('Check the unchanged copy, then each independent edit.');
   expect(flows).toContain('If `seefore check --help` lists `--against`, run `seefore check --workdir=<copy> --against=<original> --json`.');
-  expect(flows).toContain('Otherwise use `seefore check --workdir=<copy> --json` and report comparison unavailable.');
+  expect(flows).toContain('Otherwise use `seefore check --workdir=<copy> --json`.');
   expect(flows).toContain('Remove the chosen write or send and only the flow `data` this makes invalid. Keep `outcomes`, `set` and routes.');
   expect(flows).toContain('Restore the copy. Remove one material `require` fact or `unchanged` target');
-  expect(flows).toContain('Count only new findings for the edit. A matching rule or ending error means protected.');
-  expect(flows).toContain('A `change-operation` or `change-ending` warning alone means detected by comparison.');
-  expect(flows).toContain('Report a miss only after a valid, complete comparison.');
-  expect(flows).toContain('Mark `flow-data` and `change-incomplete` results unverified.');
+  expect(flows).toContain('Read the JSON even on exit 0. Count only new findings for the edit.');
+  expect(flows).toContain('Fix `flow-data` or `flow-verb` in the copy and retry.');
+  expect(flows).toContain('If the edit cannot be valid (an outside actor needs its `send`) or `scenario-not-walked` persists, mark the test unverified.');
+  expect(flows).toContain('A matching rule error, `run-absent` or ending error means the model protects the promise.');
+  expect(flows).toContain('A `change-operation` or `change-ending` warning alone means the standalone model accepted the edit. Only the comparison caught it.');
+  expect(flows).toContain('Report the unprotected operation in test 1. Expect this result for the weaker ending in test 2.');
+  expect(flows).toContain('If comparison is unavailable or reports `change-incomplete`, report the standalone result and mark comparison unverified.');
+  expect(flows).toContain('Report a miss only after a valid, complete comparison if both checks let the edit through.');
   expect(flows).toContain('both test results');
 });
 

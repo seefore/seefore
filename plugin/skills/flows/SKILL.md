@@ -84,37 +84,37 @@ Use one Data per business identity. Separate saved state, caller knowledge and r
 
 ## 4. Challenge the model
 
-Use `--allow-review` only while drafting. Finish with `seefore check --json`. Base journeys at
-`review` give exit 1. Read the report on either exit, including errors, warnings, walks and rules.
+Use `--allow-review` only while drafting. Finish with `seefore check --json`. A base journey at `review` gives exit 1.
+Read the report on either exit, including errors, warnings, walks and rules. Report rules that missed the path.
 Trace an ordinary path and a costly failure in code. After shared edits recheck each caller's cases, routes and endings.
-For one critical write or handoff verify the actor, verb, target, actual payload and chosen result. A `set` alone proves no read or write.
-Mend from evidence and recheck up to three times. Report rules that missed the path. Never drop a
-case, weaken a check, invent evidence or add `debt` to improve counts.
+Verify one critical write or handoff by actor, verb, target, actual payload and chosen result. A `set` alone proves no read or write.
+Mend from evidence and recheck up to three times. Never drop cases, weaken checks, invent evidence or add `debt` to improve counts.
 
 Use file tools to copy the model including `seefore.yaml` to a temporary folder outside the repository.
 Never alter the original for this test. If no safe copy is available, mark it untested.
 Check the unchanged copy, then each independent edit. If `seefore check --help` lists `--against`, run
-`seefore check --workdir=<copy> --against=<original> --json`. Otherwise use `seefore check --workdir=<copy> --json`
-and report comparison unavailable. Read the JSON even on exit 0.
+`seefore check --workdir=<copy> --against=<original> --json`. Otherwise use `seefore check --workdir=<copy> --json`.
 1. Remove the chosen write or send and only the flow `data` this makes invalid. Keep `outcomes`, `set` and routes.
 2. Restore the copy. Remove one material `require` fact or `unchanged` target from an ending.
 
-Count only new findings for the edit. A matching rule or ending error means protected. A `change-operation`
-or `change-ending` warning alone means detected by comparison. The weaker ending may pass on its own.
-Report a miss only after a valid, complete comparison. Mark `flow-data` and `change-incomplete` results unverified.
+Read the JSON even on exit 0. Count only new findings for the edit. Fix `flow-data` or `flow-verb` in the copy and retry.
+If the edit cannot be valid (an outside actor needs its `send`) or `scenario-not-walked` persists, mark the test unverified.
+- A matching rule error, `run-absent` or ending error means the model protects the promise.
+- A `change-operation` or `change-ending` warning alone means the standalone model accepted the edit. Only the comparison caught it.
+  Report the unprotected operation in test 1. Expect this result for the weaker ending in test 2.
+- If comparison is unavailable or reports `change-incomplete`, report the standalone result and mark comparison unverified.
+- Report a miss only after a valid, complete comparison if both checks let the edit through.
 
 For a risky first model, give a reviewer the question and entry point. Have them read code before scenarios,
 check late, failed or missing steps and what already happened. Compare traces and recheck corrections.
 
 ## 5. Report briefly
 
-- Name the feature, scenarios, Data, flows and added connections. Give each promise's file,
-  symbol, observed effect, check and source revision if known. Say when the revision is unknown.
-  Report gaps, open routes, both paths, both test results and any independent review.
-- Name each added or reused rule and its limits. Offer to follow the journey with `seefore --server`.
-- List **what the model lacks**, numbered, with each part, its waiting flow and evidence.
+- Name the feature, scenarios, Data, flows and added connections. Give each promise's file, symbol, observed effect,
+  check and source revision if known. Say when the revision is unknown. Name each added or reused rule and its limits.
+- Report gaps, open routes, both paths, both test results and any independent review. Offer to follow the journey with `seefore --server`.
+- List **what the model lacks**, numbered, with each part, its waiting flow and evidence. Write no part they did not agree to.
   Ask "Shall I add them?" for any listed parts not yet approved. A request to trace a journey alone gives no such approval.
 
-Use approval already given. Add each agreed part as `seefore guide <its folder>` shows, then
-write its connections, the flows that waited for it and the steps after them, in place of
-the route to `review`. Write no part they did not agree to. Check again.
+Use approval already given. Add each agreed part as `seefore guide <its folder>` shows, then write its connections,
+the flows that waited for it and the steps after them, in place of the route to `review`. Check again.

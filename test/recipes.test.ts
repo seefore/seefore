@@ -519,13 +519,15 @@ test('dropping just the saved clause keeps the insert and passes until compared 
   expect(compared.problems).toMatchObject([{ severity: 'warning', rule: 'change-ending', message: expect.stringMatching(/#booked.*data-booking.status: saved/) }]);
 });
 
+const APPROVE = 'scenario-approve-a-booking';
+const withApproval = () => ({ ...booking(), ...recipe(FACT, APPROVE).records });
+
 test('approval happens locally even when the update fails, so a table rule on the decision would reject the deciding flow', () => {
-  const scenario = 'scenario-approve-a-booking';
-  const records = { ...booking(), ...recipe(FACT, scenario).records };
+  const records = withApproval();
   const model = read(records);
   expect(model.problems).toEqual([]);
   expect(model.rulings?.[SAVED]?.state).toBe('holds');
-  const c = courseIn(model, scenario);
+  const c = courseIn(model, APPROVE);
   expect(c.steps).toMatchObject([
     { part: 'app-booking-api', flow: 'flow-decide-booking', acts: [] },
     { part: 'app-booking-api', flow: 'flow-save-approval', acts: [bookingAct('update')] },
@@ -540,6 +542,33 @@ test('approval happens locally even when the update fails, so a table rule on th
   const forced = read({ ...records, 'rule-approve-at-table': wrong });
   expect(forced.problems).toMatchObject([{ rule: 'rules/rule-approve-at-table', record: 'flow-decide-booking' }]);
   expect(forced.rulings?.['rule-approve-at-table']).toMatchObject({ state: 'broken', breaks: ['flow-decide-booking'] });
+});
+
+test('dropping the approval update still reaches recorded but breaks the table rule only at that flow', () => {
+  const records = withApproval();
+  const before = sources(records);
+  delete records['flow-save-approval']['update'];
+  const model = read(records);
+  expect(model.problems).toMatchObject([{ severity: 'error', rule: `rules/${SAVED}`, record: 'flow-save-approval' }]);
+  expect(model.rulings?.[SAVED]).toMatchObject({ state: 'broken', breaks: ['flow-save-approval'] });
+  expect(model.walks?.[BOOK]?.broken).toEqual([]);
+  const c = courseIn(model, APPROVE);
+  expect(c.steps[1].acts).toEqual([]);
+  const path = follow(c, 0, ['approved', 'ok']);
+  expect(path.end?.ending).toBe('recorded');
+  expect(path.stops[1]).toMatchObject({
+    taken: {
+      outcome: 'ok',
+      facts: { 'data-booking.decision': 'approved', 'data-booking.status': 'saved' },
+      where: { 'data-booking': inApi },
+      broken: [SAVED],
+    },
+  });
+  const compared = readModel(sources(records), { folder: 'original', files: before });
+  expect(compared.problems.filter((p) => p.severity === 'error')).toEqual(model.problems);
+  expect(compared.problems.filter((p) => p.severity === 'warning')).toMatchObject([
+    { rule: 'change-operation', record: 'flow-save-approval', message: expect.stringMatching(/update.*resource-bookings.*data-booking/) },
+  ]);
 });
 
 const WORKER = 'a-job-that-runs-again-later.md';
