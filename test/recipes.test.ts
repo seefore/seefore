@@ -250,14 +250,18 @@ const runs = [
   { scenario: 'scenario-later-run', start: 1, status: 'due', tries: 'last' },
 ] as const;
 
-test('only the two callers report starting assumptions and both recovery rules hold without debt', () => {
+test('only the two callers report starting assumptions and all recovery rules hold without debt', () => {
   const model = read(recipe(WORKER).records);
   expect(model.problems).toMatchObject([
     { severity: 'info', rule: 'scenario-assumes', record: 'scenario-first-run' },
     { severity: 'info', rule: 'scenario-assumes', record: 'scenario-later-run' },
   ]);
   const holds = { state: 'holds', looked: 1, breaks: [], debt: [] };
-  expect(model.rulings).toEqual({ 'rule-manual-on-last-try': holds, 'rule-recovery-in-jobs': holds });
+  expect(model.rulings).toEqual({
+    'rule-reschedule-with-tries-left': { ...holds, looked: 2 },
+    'rule-manual-on-last-try': holds,
+    'rule-recovery-in-jobs': holds,
+  });
 });
 
 test.each(runs)('$scenario with tries $tries claims the job, submits once and records recovery only after a timeout', ({ scenario, start, status, tries }) => {
@@ -305,18 +309,36 @@ test('a wrong requirement inside dispatch is reported once at the hidden file fo
   ]);
 });
 
-test('without the manual outcome guard both runs with tries left break the rule, and the last try still holds', () => {
+test.each([
+  { outcome: 'ok-scheduled', allowed: 'left', rule: 'rule-reschedule-with-tries-left' },
+  { outcome: 'ok-manual', allowed: 'last', rule: 'rule-manual-on-last-try' },
+])('without the guard on $outcome, $rule still requires tries to be $allowed', ({ outcome, allowed, rule }) => {
   const { records } = recipe(WORKER);
   const outcomes = records['flow-save-recovery']['outcomes'] as Record<string, Record<string, unknown>>;
-  delete outcomes['ok-manual']['when'];
+  delete outcomes[outcome]['when'];
   const model = read(records);
-  const rule = 'rule-manual-on-last-try';
-  expect(model.rulings?.[rule]).toMatchObject({ state: 'broken', breaks: ['flow-save-recovery'], debt: [] });
+  expect(model.problems.filter((problem) => problem.severity === 'error')).toMatchObject([{ rule: `rules/${rule}`, record: 'flow-save-recovery' }]);
+  expect(model.rulings?.[rule]).toEqual({ state: 'broken', looked: 3, breaks: ['flow-save-recovery'], debt: [] });
   for (const { scenario, start, tries } of runs) {
-    const path = follow(courseIn(model, scenario), start, ['ok', 'timeout', 'ok-manual']);
+    const path = follow(courseIn(model, scenario), start, ['ok', 'timeout', outcome]);
     expect(path.cannot).toBeUndefined();
-    expect(path.stops.at(-1)).toMatchObject({ taken: { broken: tries === 'left' ? [rule] : [] } });
+    expect(path.stops.at(-1)).toMatchObject({ taken: { broken: tries === allowed ? [] : [rule] } });
   }
+});
+
+test('a worker on its last try cannot grant itself another try in the scheduling write', () => {
+  const { records } = recipe(WORKER);
+  const outcomes = records['flow-save-recovery']['outcomes'] as Record<string, Record<string, unknown>>;
+  delete outcomes['ok-scheduled']['when'];
+  outcomes['ok-scheduled']['set'] = { 'data-job': { status: 'due', tries: 'left' } };
+  const model = read(records);
+  expect(model.rulings?.['rule-reschedule-with-tries-left']).toMatchObject({ state: 'broken', breaks: ['flow-save-recovery'] });
+  const path = follow(courseIn(model, 'scenario-later-run'), 1, ['ok', 'timeout', 'ok-scheduled']);
+  expect(path.end?.ending).toBe('rescheduled');
+  expect(path.stops.at(-1)).toMatchObject({
+    facts: { 'data-job.tries': 'last' },
+    taken: { facts: { 'data-job.status': 'due', 'data-job.tries': 'left' }, broken: ['rule-reschedule-with-tries-left'] },
+  });
 });
 
 test('setting the recovery mark without the update breaks the store rule even though the claim put the job there', () => {

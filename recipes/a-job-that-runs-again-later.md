@@ -150,6 +150,13 @@ scenario-later-run:
       name: The worker got no answer and the job is still claimed.
       require: {data-job: {reply: unknown, status: claimed}}
 
+rule-reschedule-with-tries-left:
+  kind: state
+  name: Only schedule another run while a try remains
+  change: {data-job: status}
+  to: due
+  must: {data-job: {tries: left}}
+
 rule-manual-on-last-try:
   kind: state
   name: Only the last try may record a job for manual follow-up
@@ -182,6 +189,7 @@ expect:
     ends: {accepted: 2, rescheduled: 1, manual: 1, stranded: 2}
     review: []
     issues: [scenario-assumes]
+  rule-reschedule-with-tries-left: holds
   rule-manual-on-last-try: holds
   rule-recovery-in-jobs: holds
 ```
@@ -195,6 +203,7 @@ expect:
 Try each mistake in a fresh copy.
 
 - In the later run, route `stranded` to `rescheduled`. The ending fails its `require` because the row is still `claimed`.
+- Remove the `when` on `ok-scheduled`. The worker can now schedule another run on its last try. The rule catches this even if the update also sets `tries: left`, because it checks `tries` before the write.
 - Remove the `when` on `ok-manual`. The first run and a later run with tries left can now record manual follow-up too early. The rule on the last try breaks.
 - Remove the recovery `update` but leave the outcomes. Their `set` still changes the facts. The rule on the jobs store breaks.
 
