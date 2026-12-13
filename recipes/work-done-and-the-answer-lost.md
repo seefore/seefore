@@ -1,6 +1,10 @@
 # Work done, and the answer lost
 
-A part asks another to do something and gets no answer. Seen from the caller there is one thing: silence. Seen from the part that was called there are two: the call never came, or the work was done and the answer was lost on the way back.
+An order service can lose the answer to a card charge. An upload can report failure even though the file reached the bucket. In each case, track what happened and what the caller learned as separate facts.
+
+## Calling a payment service
+
+For a `send`, an `ok` result means the other part answered. After silence, Orders cannot tell whether the call arrived.
 
 **The way to write it**
 - The call has a result for each: `unheard`, which sets nothing, and `unanswered`, which sets what the far part did.
@@ -130,6 +134,111 @@ rule-charge-a-card-once:
   must: {data-payment: {charge: unset}}
 ```
 
+## Writing a file to a bucket
+
+The API puts a file at a fresh key. No other writer uses that key. The bucket can store the file even when the API reports a failed upload.
+
+- For a store action, `ok` and `ok-*` commit the action. Use `ok-answer-lost` for the write that committed but lost its reply. Route it explicitly to cleanup. A result named `answer-lost` would apply its `set` without storing the file.
+- Only `data-object` travels to the bucket. The API records the results of the put and cleanup on `data-upload`. Cleanup leaves the original put result intact.
+- The API attempts the same delete after either reported failure. The two failure conditions describe what remains in the bucket. The API still cannot tell which failure occurred.
+
+```yaml
+feature-upload:
+  name: File upload
+
+system-files:
+  name: Files
+
+app-api:
+  name: Upload API
+  in: system-files
+  kind: service
+
+store-bucket:
+  name: File bucket
+  in: system-files
+  kind: files
+
+connection-api-bucket:
+  from: app-api
+  to: store-bucket
+  access: write
+  data: data-object
+
+data-object:
+  name: File
+  states:
+    status: [stored, absent]
+
+data-upload:
+  name: Results observed by the API
+  states:
+    put: [confirmed, failed]
+    cleanup: [confirmed, failed]
+
+flow-put-object:
+  name: Put the file in the bucket
+  at: app-api
+  create: connection-api-bucket
+  outcomes:
+    ok:
+      name: The bucket stores the file and confirms the write
+      set: {data-object: {status: stored}, data-upload: {put: confirmed}}
+    ok-answer-lost:
+      name: The bucket stores the file but the answer is lost
+      set: {data-object: {status: stored}, data-upload: {put: failed}}
+    failed:
+      name: The write fails before the bucket stores the file
+      set: {data-object: {status: absent}, data-upload: {put: failed}}
+
+flow-delete-object:
+  name: Remove the file if present
+  at: app-api
+  delete: connection-api-bucket
+  outcomes:
+    ok:
+      name: The bucket confirms the key is empty
+      set: {data-object: {status: absent}, data-upload: {cleanup: confirmed}}
+    failed-stored:
+      name: Cleanup fails and the file remains
+      when: {data-object: {status: stored}}
+      set: {data-upload: {cleanup: failed}}
+    failed-empty:
+      name: Cleanup fails but the file never arrived
+      when: {data-object: {status: absent}}
+      set: {data-upload: {cleanup: failed}}
+
+scenario-upload:
+  name: Upload a file
+  feature: feature-upload
+  steps:
+    - flow: flow-put-object
+      on: {ok: uploaded, ok-answer-lost: next, failed: next}
+    - flow: flow-delete-object
+      on: {ok: cleaned, failed-stored: stored-though-failed, failed-empty: cleanup-failed-empty}
+  ends:
+    uploaded:
+      name: The bucket stored the file and the API received confirmation.
+      require: {data-object: {status: stored}, data-upload: {put: confirmed}}
+    stored-though-failed:
+      name: The API saw the upload fail but the file is in the bucket.
+      require: {data-object: {status: stored}, data-upload: {put: failed}}
+    cleanup-failed-empty:
+      name: The API saw both operations fail and the key is empty.
+      require: {data-object: {status: absent}, data-upload: {put: failed, cleanup: failed}}
+    cleaned:
+      name: After a reported upload failure the API received confirmation of cleanup. The key is empty.
+      require: {data-object: {status: absent}, data-upload: {put: failed, cleanup: confirmed}}
+
+rule-stored-in-bucket:
+  kind: state
+  name: Only a change at the bucket can mark the file stored
+  change: {data-object: status}
+  to: stored
+  outside: store-bucket
+  never: true
+```
+
 ## What it must give
 
 ```yaml
@@ -143,14 +252,33 @@ expect:
     ends: {paid: 1, refused: 1, by-hand: 2}
     review: []
     issues: [rules/rule-charge-a-card-once]
+  scenario-upload:
+    ends: {uploaded: 1, stored-though-failed: 1, cleanup-failed-empty: 1, cleaned: 1}
+    review: []
+    issues: []
   rule-charge-a-card-once: "broken: flow-charge-card"
+  rule-stored-in-bucket: holds
 ```
 
-- **The first scenario is complete.** After silence Orders asks, and learns that the card was charged or that it was not. `by-hand` is reached with the card charged and with it not: Orders could not tell which.
-- **The second breaks the rule.** The answer was lost, the card is charged, and the same call sends the card again.
+- **Asking after silence** lets Orders learn whether the card was charged. If it gets no answer, either case can reach `by-hand`.
+- **Charging again** breaks the place rule on the second send if the first charge went through. Setting `charge: made` twice leaves the fact unchanged on the second attempt, so a rule on changes would miss it.
+- **Uploading** has five paths to four endings. Both successful deletes reach `cleaned` with the same last result and facts. The ending `stored-though-failed` describes a real failure. Add a rule forbidding it only if the team requires that guarantee.
+
+### Test each promise
+
+Start with the upload records alone so the deliberate second charge stays out of the check. Try each swap in a fresh copy. Each should give two `run-ending` errors, one at each ending.
+
+| Exchange the targets of | What stays the same | What catches the mistake |
+| --- | --- | --- |
+| Put `ok` and delete `failed-stored` | The file is stored | The API's `put` result |
+| Delete `failed-stored` and `failed-empty` | The API saw both operations fail | The file's `status` |
+| Delete `ok` and `failed-empty` | The API saw the upload fail and the key is empty | The API's `cleanup` result |
+
+Try the first swap again with just `require: {data-object: {status: stored}}` on both `uploaded` and `stored-though-failed`. The mistake now passes because neither ending checks the API's result.
 
 ## What it cannot show
 
+- **A write from the `stored` tag alone.** The state rule catches a result that sets `stored` without committing a store action. Replace `create` with `delete` and the rule still holds, because a delete also counts as a change at the bucket. Check the verb, the file it carries and where the file is after the step.
 - **That Orders cannot see `charge`.** A fact has one value for every part. A step at Orders that tested `charge` would pass; the recipe holds while Orders tests `known` alone.
 - **A call that is safe to make again.** Where the far part knows a second call as the first, by a key, no second charge is made. The rule would then be too strict: say so in the flow's description, as `a-lost-reply.md` does.
 - **How long Orders waits** before it asks, or how often.

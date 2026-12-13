@@ -4,6 +4,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { PREFIX } from '../src/model/folders.ts';
+import { courseIn, follow } from '../src/model/follow.ts';
 import { RECIPES_OF, guideText } from '../src/model/guide.ts';
 import { RECIPES, WALK_RULES, judged, read, recipe } from './golden.ts';
 
@@ -89,6 +90,123 @@ test('in the recipe a-batch-tried-again-whole a rule of state does not see the s
   // With the other endpoints at the place of the followed one, a post to them looks like a second post to it.
   const onePlace = read({ ...records, 'connection-worker-others': { ...records['connection-worker-others'], to: 'system-endpoint' } });
   expect(onePlace.walks?.['scenario-deliver-a-message']?.broken).toEqual([PLACE]);
+});
+
+const LOST_REPLY = 'work-done-and-the-answer-lost.md';
+
+test('a second send with unchanged facts breaks the place rule only if the first charge went through', () => {
+  const c = courseIn(read(recipe(LOST_REPLY).records), 'scenario-charge-again-without-asking');
+  for (const result of ['unanswered', 'unheard']) {
+    const path = follow(c, 0, [result, result, 'exhausted']);
+    expect(path.cannot).toBeUndefined();
+    const second = path.stops[1];
+    if (!second || !('choices' in second)) throw new Error('Expected a second charge attempt');
+    expect(second.again).toBe(true);
+    expect(c.steps[second.step]?.acts).toMatchObject([{ verb: 'send', data: ['data-card'] }]);
+    expect(second.taken?.outcome).toBe(result);
+    expect(second.taken?.facts).toEqual(second.facts);
+    expect(second.broken).toEqual(result === 'unanswered' ? ['rule-charge-a-card-once'] : []);
+  }
+});
+
+/** The second charge deliberately breaks a rule. Leave it out of the upload checks. */
+function upload() {
+  const { records } = recipe(LOST_REPLY);
+  delete records['scenario-charge-again-without-asking'];
+  const steps = records['scenario-upload']['steps'] as { on: Record<string, string> }[];
+  const ends = records['scenario-upload']['ends'] as Record<string, { require: Record<string, Record<string, string>> }>;
+  return { records, steps, ends };
+}
+
+test('the bucket holds the file exactly after a committed put and before a successful delete', () => {
+  const model = read(upload().records);
+  expect(model.problems).toEqual([]);
+  expect(model.rulings?.['rule-stored-in-bucket']).toEqual({ state: 'holds', looked: 1, breaks: [], debt: [] });
+  const c = courseIn(model, 'scenario-upload');
+  expect(c.steps[0]?.on['ok-answer-lost']).toBe('next');
+  expect(c.steps.map((step) => step.acts)).toMatchObject([
+    [{ verb: 'create', connection: 'connection-api-bucket', data: ['data-object'] }],
+    [{ verb: 'delete', connection: 'connection-api-bucket', data: ['data-object'] }],
+  ]);
+  // Both successful deletes reach the same ending with the same facts. Replay each way there.
+  const paths = [
+    [['ok'], 'uploaded', ['stored'], 'confirmed', 'unset'],
+    [['ok-answer-lost', 'ok'], 'cleaned', ['stored', 'absent'], 'failed', 'confirmed'],
+    [['ok-answer-lost', 'failed-stored'], 'stored-though-failed', ['stored', 'stored'], 'failed', 'failed'],
+    [['failed', 'ok'], 'cleaned', ['absent', 'absent'], 'failed', 'confirmed'],
+    [['failed', 'failed-empty'], 'cleanup-failed-empty', ['absent', 'absent'], 'failed', 'failed'],
+  ] as const;
+  for (const [choices, ending, states, put, cleanup] of paths) {
+    const path = follow(c, 0, choices);
+    expect(path.cannot).toBeUndefined();
+    expect(path.end?.ending).toBe(ending);
+    const moves = path.stops.map((stop) => ('taken' in stop ? stop.taken : undefined));
+    expect(moves.map((move) => move?.outcome)).toEqual(choices);
+    expect(moves.map((move) => move?.facts['data-object.status'])).toEqual(states);
+    expect(moves.map((move) => move?.where['data-object'])).toEqual(states.map((state) => (state === 'stored' ? ['app-api', 'store-bucket'] : ['app-api'])));
+    expect(moves.at(-1)?.facts).toMatchObject({ 'data-upload.put': put, 'data-upload.cleanup': cleanup });
+  }
+});
+
+test.each([
+  { fact: 'put', data: 'data-upload', step: 0, first: 'ok', second: 'failed-stored' },
+  { fact: 'status', data: 'data-object', step: 1, first: 'failed-empty', second: 'failed-stored' },
+  { fact: 'cleanup', data: 'data-upload', step: 1, first: 'ok', second: 'failed-empty' },
+])('swapping two upload routes fails at both endings until their $data.$fact checks are removed', ({ fact, data, step, first, second }) => {
+  const { records, steps, ends } = upload();
+  const left = steps[step].on;
+  const right = steps[1].on;
+  [left[first], right[second]] = [right[second], left[first]];
+  const { problems } = read(records);
+  expect(problems).toHaveLength(2);
+  for (const ending of [left[first], right[second]]) {
+    expect(problems).toContainEqual(expect.objectContaining({ rule: 'run-ending', record: 'scenario-upload', message: expect.stringContaining(`\`${ending}\``) }));
+    const required = ends[ending].require;
+    delete required[data][fact];
+    if (Object.keys(required[data]).length === 0) delete required[data];
+  }
+  expect(read(records).problems).toEqual([]);
+});
+
+test.each(['ok prefix', 'create verb'])('leaving out the %s sets stored without a write and breaks the bucket rule', (missing) => {
+  const { records, steps } = upload();
+  const put = records['flow-put-object'];
+  const lost = missing === 'ok prefix' ? 'answer-lost' : 'ok-answer-lost';
+  if (missing === 'ok prefix') {
+    const outcomes = put['outcomes'] as Record<string, unknown>;
+    outcomes[lost] = outcomes['ok-answer-lost'];
+    delete outcomes['ok-answer-lost'];
+    steps[0].on[lost] = 'next';
+    delete steps[0].on['ok-answer-lost'];
+  } else {
+    delete put['create'];
+  }
+  const model = read(records);
+  expect(model.problems.map((problem) => problem.rule)).toEqual(['rules/rule-stored-in-bucket']);
+  expect(model.rulings?.['rule-stored-in-bucket']).toMatchObject({ state: 'broken', breaks: ['flow-put-object'], debt: [] });
+  expect(model.walks?.['scenario-upload']?.review).toEqual([]);
+  const path = follow(courseIn(model, 'scenario-upload'), 0, [lost, 'failed-stored']);
+  expect(path.end?.ending).toBe('stored-though-failed');
+  expect(path.stops[0]).toMatchObject({ taken: { facts: { 'data-object.status': 'stored' }, where: { 'data-object': ['app-api'] }, broken: ['rule-stored-in-bucket'] } });
+});
+
+test('the state rule alone cannot prove a put or a cleanup', () => {
+  const deleteInstead = upload().records;
+  deleteInstead['flow-put-object']['delete'] = deleteInstead['flow-put-object']['create'];
+  delete deleteInstead['flow-put-object']['create'];
+  const noDelete = upload().records;
+  delete noDelete['flow-delete-object']['delete'];
+  const cases = [
+    [deleteInstead, 'failed-stored', 'stored', ['app-api']],
+    [noDelete, 'ok', 'absent', ['app-api', 'store-bucket']],
+  ] as const;
+  for (const [records, result, status, places] of cases) {
+    const model = read(records);
+    expect(model.problems).toEqual([]);
+    expect(model.rulings?.['rule-stored-in-bucket']?.state).toBe('holds');
+    const path = follow(courseIn(model, 'scenario-upload'), 0, ['ok-answer-lost', result]);
+    expect(path.stops[1]).toMatchObject({ taken: { facts: { 'data-object.status': status }, where: { 'data-object': places } } });
+  }
 });
 
 test('the rule of state that the recipe start-three-then-wait names holds in a row with a stop, and breaks where the three are started together', () => {
