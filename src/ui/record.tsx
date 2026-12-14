@@ -1,6 +1,6 @@
-import { Fragment } from 'react';
+import { Fragment, useEffect } from 'react';
 import type { ReactNode } from 'react';
-import { useParams } from 'react-router-dom';
+import { useLocation, useParams } from 'react-router-dom';
 import type { ModelAnswer, ModelRecord } from '../model/answer.ts';
 import { connectionsOf, VERBS } from '../model/folders.ts';
 import { decidesOn } from '../model/catalogue.ts';
@@ -59,6 +59,10 @@ export type Written = { verb: 'add' } | { verb: 'update'; before: ModelRecord };
  */
 export function RecordBody({ record, catalogue, answer, written }: { record: ModelRecord; catalogue: Catalogue; answer: ModelAnswer; written?: Written | undefined }) {
   const { kind, fields } = record;
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (kind === 'flows' && hash) document.getElementById('outcome-' + hash.slice(1))?.scrollIntoView({ block: 'center' });
+  }, [kind, record.id, hash]);
   const description = fields.description;
   const body =
     kind === 'connections' ? (

@@ -334,6 +334,14 @@ export function renameRecords(files: readonly SourceFile[], renames: readonly Re
           for (const pair of points.items) {
             const about = isMap(pair.value) ? pair.value.get('about', true) : undefined;
             if (isSeq(about)) about.items.forEach(referPath);
+            const show = isMap(pair.value) ? pair.value.get('show', true) : undefined;
+            if (!isMap(show)) continue;
+            const scenario = show.get('scenario', true);
+            if (isScalar(scenario)) refer(scenario, ['scenarios']);
+            for (const key of ['focus', 'highlight']) {
+              const ids = show.get(key, true);
+              if (isSeq(ids)) for (const id of ids.items) if (isScalar(id)) refer(id, ['people', 'systems', 'groups', 'apps', 'stores', 'resources', 'components']);
+            }
           }
       }
     }
@@ -379,7 +387,9 @@ export function renameRecords(files: readonly SourceFile[], renames: readonly Re
     const range = read.range as [number, number, number];
     const raw = review.text.slice(range[0], range[1]);
     if (![was, `"${was}"`, `'${was}'`].includes(raw)) continue;
-    out[at] = { path, text: review.text.slice(0, range[0]) + raw.replace(was, now) + review.text.slice(range[1]) };
+    // A replacement such as 32e33733 would be read as a number in an unquoted scalar.
+    const replacement = raw === was ? JSON.stringify(now) : raw.replace(was, now);
+    out[at] = { path, text: review.text.slice(0, range[0]) + replacement + review.text.slice(range[1]) };
     const told = done.find((each) => each.to === path);
     if (told !== undefined) told.places++;
     else done.push({ from: path, to: path, places: 1 });

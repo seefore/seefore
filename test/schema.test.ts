@@ -27,6 +27,20 @@ const passes = (folder: string, record: unknown): boolean => {
   return ajv.compile(JSON.parse(all[`${folder}.schema.json`] as string))(record) as boolean;
 };
 
+test('the review schema distinguishes decisions, comments and the two evidence forms', () => {
+  const question = { name: 'Window', finding: 'No limit.', severity: 'question', about: ['need'] };
+  const settled = { ...question, recommendation: 'What limit?', status: 'settled', comments: [{ by: 'person', say: 'A week.' }] };
+  const accepts = (point: unknown) => passes('reviews', { read: '0123cafe', points: { window: point } });
+  expect(accepts(question)).toBe(false);
+  expect(accepts({ ...settled, show: { kind: 'trace', scenario: 'scenario-return', took: ['ok', 'ok'] } })).toBe(true);
+  expect(accepts({ ...settled, show: { kind: 'diagram', focus: ['app-shop'] } })).toBe(true);
+  expect(accepts({ ...settled, severity: 'block' })).toBe(false);
+  expect(accepts({ ...settled, status: 'closed' })).toBe(false);
+  expect(accepts({ ...settled, comments: ['Yes.'] })).toBe(false);
+  expect(accepts({ ...settled, show: { kind: 'diagram', focus: ['app-shop', 'app-shop'] } })).toBe(false);
+  expect(accepts({ ...settled, show: { kind: 'trace', scenario: 'scenario-return', took: [], focus: ['app-shop'] } })).toBe(false);
+});
+
 test('every record of the golden model passes the schema of its folder', () => {
   const folders: Record<string, string> = { feature: 'features', system: 'systems', person: 'people', app: 'apps', store: 'stores', resource: 'resources', connection: 'connections', data: 'data', flow: 'flows', scenario: 'scenarios' };
   for (const [id, record] of Object.entries(goldenModel())) expect(passes(folders[id.split('-')[0] as string] as string, record), id).toBe(true);

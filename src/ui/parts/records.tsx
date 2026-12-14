@@ -4,7 +4,7 @@
 // its file writes it; the mark of what a change does; the records a change writes, a row each that
 // opens on what the change writes there, the values before and after; and the points of the review
 // of a change, a row each that opens on what the point says, with its thread.
-import { Fragment, useId, useState } from 'react';
+import { Fragment, useEffect, useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { Button } from './buttons.tsx';
@@ -88,7 +88,7 @@ export function Outcomes({ outcomes }: { outcomes: readonly Outcome[] }) {
   return (
     <Panel className="outcomes">
       {outcomes.map(({ id, name, when, sets, reply, mark }) => (
-        <div key={id} className="outcome">
+        <div key={id} id={`outcome-${id}`} className="outcome">
           <p className="outcome-head">
             <span className={mark === '−' ? 'outcome-struck' : undefined}>{name}</span>
             <code className="code outcome-id">{id}</code>
@@ -187,9 +187,12 @@ const keyOf = (row: WrittenRow): string => `${row.mark} ${row.path}`;
  * the section's head, one quiet button that opens them all, or closes them all. Five rows or fewer
  * are open at first; more are closed.
  */
-export function WrittenRecords({ title, rows, note }: { title: string; rows: readonly WrittenRow[]; note?: string | undefined }) {
+export function WrittenRecords({ title, rows, note, target }: { title: string; target?: string; rows: readonly WrittenRow[]; note?: string | undefined }) {
   const openable = rows.filter(opens).map(keyOf);
-  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(rows.length <= OPEN_AT_MOST ? openable : []));
+  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(target ? rows.filter((row) => row.path.endsWith('/' + target)).map(keyOf) : rows.length <= OPEN_AT_MOST ? openable : []));
+  useEffect(() => {
+    if (target) document.getElementById(target)?.scrollIntoView({ block: 'center' });
+  }, [target]);
   const allOpen = openable.every((key) => open.has(key));
   const toggle = (key: string) =>
     setOpen((before) => {
@@ -237,7 +240,7 @@ function WrittenRecord({ row, open, onToggle }: { row: WrittenRow; open: boolean
     </>
   );
   return (
-    <li className={join('written-row', shows && 'written-opens', open && shows && 'written-open')}>
+    <li id={row.path.split('/')[1]} className={join('written-row', shows && 'written-opens', open && shows && 'written-open')}>
       <div className="written-head">
         {shows ? (
           <button type="button" className="written-toggle" aria-expanded={open} aria-controls={`${id}-body`} aria-labelledby={`${id}-mark ${id}-name`} onClick={onToggle}>
@@ -409,21 +412,21 @@ function WrittenLines({ lines, removed }: { lines: string; removed: boolean }) {
 }
 
 /**
- * A point of the review of a change, as its row shows it: its name; whether it blocks, else it is a
- * note; its status, in its tone; whether it is open at first; and what it says, opened: where to
- * look, the finding, what must hold for it to close, and its thread.
+ * A finding, with its thread and optional evidence. Only mount a diagram when its row is open.
  */
 export type ReviewRow = {
   key: string;
   name: string;
-  block: boolean;
+  severity: 'block' | 'question' | 'note';
+  group?: string;
+  evidence?: ReactNode;
   status: string;
   tone?: Tone | undefined;
   opened: boolean;
   about: readonly { key: string; node: ReactNode }[];
   finding?: string | undefined;
   closes?: string | undefined;
-  thread: readonly string[];
+  thread: readonly { by: string; say: string }[];
 };
 
 /** Whether a point has anything to say, opened. */
@@ -470,7 +473,7 @@ export function ReviewPoints({ title, points, above }: { title: string; points: 
 
 /**
  * One point of a review: a row of a chevron, where it has anything to say, its name, and at the
- * right Block or Note, Block in the amber of a warning, and its status in its tone, a dot between
+ * right the severity, Block in the amber of a warning, and its status in its tone, a dot between
  * them. The whole row is the button that opens it; a screen reader hears its name, its marks and
  * whether it is open. Opened, what it says stands under its name: where to look, each place after
  * a comma; the finding; what must hold for it to close; and its thread.
@@ -483,7 +486,7 @@ function PointRow({ point, open, onToggle }: { point: ReviewRow; open: boolean; 
       <ChevronRight className="point-chevron" aria-hidden="true" />
       <span className="point-name">{point.name}</span>
       <Marks>
-        <Mark tone={point.block ? 'warning' : undefined}>{point.block ? 'Block' : 'Note'}</Mark>
+        <Mark tone={point.severity === 'block' ? 'warning' : point.severity === 'question' ? 'info' : undefined}>{point.severity === 'block' ? 'Block' : point.severity === 'question' ? 'Question' : 'Note'}</Mark>
         <Mark tone={point.tone}>{point.status}</Mark>
       </Marks>
     </>
@@ -516,14 +519,15 @@ function PointRow({ point, open, onToggle }: { point: ReviewRow; open: boolean; 
           )}
           {point.closes !== undefined && (
             <p className="point-line">
-              <span className="point-label">Closes when</span> <Ticks text={point.closes} />
+              <span className="point-label">{point.severity === 'question' ? 'Question' : point.severity === 'note' ? 'Suggestion' : 'Closes when'}</span> <Ticks text={point.closes} />
             </p>
           )}
+          {open && point.evidence}
           {point.thread.length > 0 && (
             <ol className="point-thread">
               {point.thread.map((comment, index) => (
                 <li key={index}>
-                  <Ticks text={comment} />
+                  <Mark>{comment.by[0].toUpperCase() + comment.by.slice(1)}</Mark> <Ticks text={comment.say} />
                 </li>
               ))}
             </ol>

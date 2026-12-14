@@ -24,6 +24,24 @@ function renamed(files: readonly SourceFile[], ...written: string[]): Renamed {
   if ('refusals' in done) throw new Error(done.refusals.join('\n'));
   return done;
 }
+test('rename follows both kinds of evidence, preserving choices and prose, and refreshes only current review marks', () => {
+  const change = { name: 'Refund', prompt: 'Clarify the refund.', update: { 'apps/app-shop': { name: 'Shop service' } } };
+  const point = { name: 'Refund', severity: 'note', about: ['scenarios/scenario-refund#flow-hold'], finding: 'At app-shop.' };
+  const trace = { kind: 'trace', scenario: 'scenario-refund', case: 1, took: ['ok', 'ok', 'ok'], at: 2, ending: 'refunded' };
+  const points = { first: { ...point, show: trace }, second: { ...point, show: { kind: 'diagram', focus: ['app-shop'], highlight: ['app-shop'] } } };
+  for (const mark of [changeMark(change), 'deadbeef']) {
+    const model = sources({ ...enteringModel(), 'change-refund': change, 'review-refund': { read: mark, points } });
+    const done = renamed(model, 'scenario-refund scenario-return', 'app-shop app-ledger');
+    const review = parse(textAt(done.files, 'reviews/review-refund.yaml')!);
+    const updated = changeMark(parse(textAt(done.files, 'changes/change-refund.yaml')!));
+    expect(updated).not.toBe(changeMark(change));
+    expect(review.read).toBe(mark === 'deadbeef' ? mark : updated);
+    expect(review.points.first).toMatchObject({ finding: 'At app-shop.', about: ['scenarios/scenario-return#flow-hold'], show: { ...trace, scenario: 'scenario-return' } });
+    expect(review.points.second.show).toEqual({ kind: 'diagram', focus: ['app-ledger'], highlight: ['app-ledger'] });
+    expect(readModel(done.files).problems.filter((p) => p.severity === 'error')).toEqual([]);
+  }
+});
+
 /** The refusals of a rename that must be refused. */
 function refused(files: readonly SourceFile[], ...written: string[]): string[] {
   const done = renameRecords(files, pairs(...written));

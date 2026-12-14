@@ -59,6 +59,15 @@ export function layOver(records: ReadonlyMap<string, Fields>, change: Fields): M
   return after;
 }
 
+/** Historical addresses keep their syntax even when the target has disappeared. */
+export function addressForm(address: string): boolean {
+  if (address === 'need') return true;
+  const [path = '', part, ...rest] = address.split('#');
+  const record = pathOf(path);
+  if (!record || rest.length) return false;
+  return part === undefined || ((record.folder === 'scenarios' || record.folder === 'flows') && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(part));
+}
+
 /**
  * Whether an address of a review names something in these records: the path of a record; an
  * outcome of a flow, as `flows/<id>#<outcome>`, where a flow that lists none has `ok`; an ending

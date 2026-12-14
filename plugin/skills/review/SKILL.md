@@ -17,9 +17,11 @@ What the person typed after the skill's name: "$ARGUMENTS". That is the change's
 or `trust`. With nothing typed, take the one open change that has no review; with several,
 name them and stop. The review of `change-<name>` is `reviews/review-<name>.yaml`.
 
-**Where `reviews/review-<name>.yaml` is there already**, a change is not read whole again.
-With a point in it that is `fixed`, do the second reading, below, and start no reader. With
-none, say who is next, as `seefore list changes` has it, and stop.
+**If the review already exists**, compare its `read` to the mark from `seefore list changes`.
+Do the second reading yourself if the mark moved, even with zero fixed points, or if any
+point is `fixed`. With a current review and no fixes, report the next action and stop.
+For an invalid review, check its diagnostics and preserve its threads. Ask who supplied any
+old comment whose role is unclear before converting it to `{by, say}`.
 
 ## The readers
 
@@ -40,9 +42,8 @@ person answers ten. You cut by these rules alone, never by your own view of the 
 
 1. **A question to the person is kept, also when one reader alone asks it.** Never cut a
    point for being alone: the faults that matter most are found by one reader.
-2. **One point a subject.** The same record and the same outcome is one point, with the
-   strongest severity and the finding that names most records. Its recommendation holds
-   every case and every question of the joined points: a join drops words, never a case.
+2. **Join duplicates.** Keep the most specific finding and every distinct case. Keep
+   a human decision separate from a defect even when they concern the same record.
 3. **What three or more readers raise ranks up**, after rule 4.
 4. **A finding that rests on one sentence of a record or of `given` is kept only when that
    sentence says it.** Do this for every point you keep, the blocks first: set the sentence
@@ -59,10 +60,9 @@ person answers ten. You cut by these rules alone, never by your own view of the 
 8. **Stale prose, and what a description tells and no scenario walks, is one joined note**; a
    block only where a person named in the need cannot get what was promised.
 
-A block on a choice stays a block only when the choice serves or leaves out people, is
-promised to a user, a caller or an operator, or would have to be undone by somebody outside
-the team. Else it is a note, by rule 6. **At most ten points: a ceiling, and fewer is a full
-review.** Blocks have no ceiling of their own. When more than ten are left, the joined notes
+A business choice that needs the person's ruling is a question, even when several readers
+flag it. Advice about a choice within an agreed limit stays a note.
+**At most ten points. Fewer is a full review.** Blocks have no ceiling of their own. When more than ten are left, the joined notes
 of rules 6 and 8 go first, then the other notes, then a fault, never a question, whose harm
 rests on an "if" that no record states. Lower no block and raise no note for a count.
 
@@ -103,13 +103,20 @@ rests on an "if" that no record states. Lower no block and raise no note for a c
      goes out, unless the records alone carry it. What `plain` gave under `code` is no point.
    - A line of `assumed` begun "Read in the code:" is what the drafter read, not a choice. A
      reader's question on it is kept only where it asks what the person wants done about it.
-5. **Write `reviews/review-<name>.yaml`** as `seefore guide review` says: run it once before
-   you write. `read` is the mark, in quotes; the points stand the weightiest first, each
-   under an id of a few words. A finding names the records by their ids and holds no remedy;
-   a recommendation is an outcome or a question. With nothing kept, the review is `read`
-   alone: that is a full answer. The review is the file: one told in a message alone is
-   none. No file, folder or line of the code stands in it: a finding names the code by its
-   own word in backticks at most.
+5. **Write `reviews/review-<name>.yaml`** as `seefore guide review` says: run it once before you write.
+   Quote the mark in `read`. With no findings, `read` alone is enough. An optional `summary`
+   gives the business takeaway. Leave counts and readiness to Seefore.
+   - Write the weightiest points first under stable IDs. State the observed effect and who
+     suffers it in `finding`. Put record addresses in `about`, nearest first. No file,
+     folder or line of the code stands in a review.
+   - `block` needs a testable closing condition in `recommendation`. For `question` ask
+     the person directly there. A `note` can omit it.
+   - Use one optional `show` when it helps. Default to `model: after` for this proposal alone.
+     Use `model: before` for evidence the change removes. Never invent parts or arrows.
+     For a diagram, focus on one to six real parts and highlight only members of that list.
+     For a trace, start at a visible scenario, verify its starting facts and record the
+     exact case and choices, including retries and calls. Count entered steps for `at`.
+     Check the claimed ending against the complete path, even if highlighting an earlier step.
 6. Run `seefore check`, and mend what it says of your file, three rounds at most. What it
    holds against the change itself is no thing for you to mend.
 7. End with a short message that asks nothing: the points by name, the blocks first; how
@@ -119,17 +126,15 @@ rests on an "if" that no record states. Lower no block and raise no note for a c
 
 ## The second reading
 
-The points that are `fixed` were answered by a correction of the change. You read those
-alone, yourself, and write no new point.
-
-1. Run `seefore list changes` for the change's mark as it is now. Read the change whole.
-2. For each fixed point, read its finding, its recommendation and its comments, and the
-   records that `about` and its last comment name. Judge by the recommendation: is what it
-   asks true of the change now?
-3. Write the point's `status` and one line more under `comments`: `closed` where it is true;
-   `reopened` where it is not, where a line of `assumed` or a sentence the correction wrote
-   answers a question the person left open, or where what it wrote holds a new fault.
-4. Write `read` anew. Change no other word of the review, and no point that is not fixed.
-5. Run `seefore check`, and mend your file. End with what you closed and reopened, a line
-   each; a fault you saw in what no correction wrote, which goes into no file; and "Next:
-   `/seefore:answer <id>`, for your word on a point, or with yes or no."
+1. Read the full amended change, its review and the affected records. Run `seefore list changes`
+   and `seefore check`. Check each correction against its recommendation and any decision
+   the person gave against `given`, the records and the journeys.
+2. Preserve settled answers. Keep or add a block for agreed work still missing. On a
+   fixed block or note, append `{by: reviewer, say: ...}` and set `closed` only when verified.
+   Otherwise set `reopened` with the reason. Never close a question. Reopen a fixed question
+   for the person, keeping the author's comment. Preserve all earlier comments in order.
+3. Recheck `about` and `show` on open and reopened points, including the side, starting facts
+   and ending. Correct stale references to the same finding. Leave historical evidence alone.
+4. Only after reading the amendment, refresh `read` to the current mark. Run `seefore check`
+   again and mend your file. Report what changed, outstanding decisions and the next step
+   with `/seefore:answer <id>`.

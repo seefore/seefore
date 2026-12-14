@@ -15,6 +15,8 @@ import { asItWouldBe } from '../src/model/diff.ts';
 import { connectionsOf, VERBS } from '../src/model/folders.ts';
 import { courseIn, follow } from '../src/model/follow.ts';
 import { readModel } from '../src/model/read.ts';
+import { reviewPoints } from '../src/model/review.ts';
+import { reviewDiagram, reviewTrace } from '../src/model/review-evidence.ts';
 import { walk } from '../src/model/walk.ts';
 import { endingWords, journeyPlace } from '../src/model/reading.ts';
 import { run } from '../src/server/command.ts';
@@ -119,17 +121,37 @@ test('nothing in the example stands alone: every part is reached by a connection
   expect(of(answer, 'flows').filter((flow) => !run.has(flow.id)).map((flow) => flow.id)).toEqual([]);
 });
 
-test('its open change is laid and has a review of ten points, seven of which block; the model as it would be has no fault, a rule more, and an ending more', async () => {
+test('its open change is laid and has a review of ten points, two defects and five questions; the model as it would be has no fault, a rule more, and an ending more', async () => {
   const answer = await rides();
   expect(answer.laid?.map((laid) => laid.change)).toEqual(['change-late-cancel-fee']);
   const points = Object.values((answer.records.find((record) => record.id === 'review-late-cancel-fee')?.fields['points'] ?? {}) as Record<string, { severity?: string; status?: string }>);
-  expect([points.length, points.filter((point) => point.severity === 'block').length, points.filter((point) => point.status !== undefined).length]).toEqual([10, 7, 0]);
+  expect([points.length, points.filter((point) => point.severity === 'block').length, points.filter((point) => point.severity === 'question').length, points.filter((point) => point.status !== undefined).length]).toEqual([10, 2, 5, 0]);
   const after = asItWouldBe(answer, 'change-late-cancel-fee');
   expect(after).toBeDefined();
   if (after === undefined) return;
   expect(faults(after)).toEqual([]);
   expect(Object.values(after.rulings ?? {}).map((ruling) => ruling.state)).toEqual(['holds', 'holds', 'holds', 'holds', 'holds']);
   expect(Object.keys(after.walks?.['scenario-cancel-a-ride']?.endings ?? {}).sort()).toEqual(['cancelled', 'cancelled-with-fee', 'fee-later', 'too-late', 'untold']);
+});
+
+test('the fee evidence replays the decline through skips and retries and draws only the selected store connection', async () => {
+  const answer = await rides();
+  const after = asItWouldBe(answer, 'change-late-cancel-fee')!;
+  const points = reviewPoints(answer.records.find((r) => r.id === 'review-late-cancel-fee'));
+  const trace = points.find((p) => p.show?.kind === 'trace')!.show!;
+  const diagram = points.find((p) => p.show?.kind === 'diagram')!.show!;
+  if (trace.kind !== 'trace' || diagram.kind !== 'diagram') throw new Error('Missing evidence');
+  expect(reviewTrace(after, trace)).toMatchObject({ last: 15, place: { at: 8 }, path: { end: { ending: 'cancelled' } } });
+  expect(reviewTrace(after, { ...trace, took: ['ok', 'ok', 'late', 'declined', 'ok'] })).toMatchObject({ field: 'took[3]' });
+  const took = [...trace.took.slice(0, 7), 'no-answer', 'no-answer', ...trace.took.slice(7)];
+  expect(after.walks![trace.scenario]!.journeys.map((j) => journeyPlace(j).taken)).not.toContainEqual(took);
+  expect(reviewTrace(after, { ...trace, took })).toMatchObject({ last: 17, path: { end: { ending: 'cancelled' } } });
+  const result = reviewDiagram(after.records, diagram.focus);
+  if ('problem' in result) throw new Error(result.problem);
+  expect(result.hosts.get('resource-holds')).toBe('store-db');
+  expect(result.view.boxes.map((b) => b.id).sort()).toEqual(['app-billing', 'store-db', 'system-rides']);
+  expect(result.view.boxes.find((b) => b.id === 'store-db')).toMatchObject({ in: 'system-rides', rows: 1 });
+  expect(result.view.arrows).toMatchObject([{ from: 'app-billing', to: 'store-db', connections: ['connection-billing-holds'] }]);
 });
 
 test('one quote left open in the file of the Maps service, which one scenario of the four needs: that scenario is not walked and says why, the other three are walked as they were, no rule says that it holds, and the check ends with 1', async () => {

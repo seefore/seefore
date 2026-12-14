@@ -342,6 +342,25 @@ test('a review is read and written as `reviews/review-<name>.yaml`, never by the
   expect(await skill('review')).toContain('| `seefore:failure` | The steps of each scenario the change moves, and each result of their flows');
 });
 
+test('the readers separate decisions from defects and only refresh a mark after checking amendments', async () => {
+  const skill = async (name: string) => (await readFile(root(`plugin/skills/${name}/SKILL.md`), 'utf8')).replace(/\s+/g, ' ');
+  for (const reader of READERS) {
+    const text = await readFile(root(`plugin/agents/${reader}.md`), 'utf8');
+    expect(text).toContain('severity: <block | question | note>');
+    expect(text).toContain('A question');
+  }
+  const answer = await skill('answer');
+  expect(answer).toContain('Never update `read`');
+  expect(answer).toContain('`status: settled` and append `{by: person, say: ...}`');
+  expect(answer).toContain('Put policy in `given` and reconcile conflicting `assumed`');
+  expect(answer).toContain('including when only `given` changed');
+  const review = await skill('review');
+  expect(review).toContain('even with zero fixed points');
+  expect(review).toContain('Never close a question');
+  expect(review).toContain('Recheck `about` and `show` on open and reopened points');
+  expect(review).toContain('Preserve settled answers. Keep or add a block');
+});
+
 test('model and context agree on where a group belongs and how to use it', async () => {
   const skill = async (name: string) => (await readFile(root(`plugin/skills/${name}/SKILL.md`), 'utf8')).replace(/\s+/g, ' ');
   expect(await skill('model')).toContain('Write each `groups/` record after its system or app and before its members.');

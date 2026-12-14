@@ -146,15 +146,21 @@ export const EXAMPLES: Readonly<Record<string, { path: string; text: string }>> 
     path: 'reviews/review-api-on-node.yaml',
     text: [
       'read: "fe4dcd81"',
+      'summary: "The runtime is recorded on the Order API."',
       'points:',
       '  checkout-unsaid:',
       '    name: The checkout runs on Node.js too, and does not say so',
       '    severity: note',
       '    about: [components/component-checkout, need]',
       '    finding: The checkout runs inside the Order API, and only the app names its runtime.',
+      '    show:',
+      '      kind: diagram',
+      '      focus: [app-order-api, component-checkout]',
+      '      highlight: [component-checkout]',
       '    status: declined',
       '    comments:',
-      '      - A component runs on what its app runs on, so the model says it once.',
+      '      - by: author',
+      '        say: A component runs on what its app runs on, so the model says it once.',
     ].join('\n'),
   },
 };
@@ -239,6 +245,12 @@ function keyLines(shape: Record<string, unknown>, indent: number, told: Told, ab
     }
     lines.push(head);
     lines.push(...wrap(said, indent + 2));
+    if (key === 'show' && above[0] === 'points') {
+      for (const variant of defOf(bare(schema))?.options ?? []) {
+        lines.push(...keyLines(shapeOf(variant) ?? {}, indent + 4, told, [key, ...above]));
+      }
+      continue;
+    }
     const keys = shapeOf(inner);
     if (keys === undefined) continue;
     const before = told.mappings.get(keys);

@@ -1,5 +1,5 @@
 import type { Held, Problem, Ruling, Walk } from './answer.ts';
-import { layOver, names, partsOf, pathOf } from './change.ts';
+import { addressForm, pathOf } from './change.ts';
 import { componentHosts } from './containment.ts';
 import { EXHAUSTED } from './course.ts';
 import { NOUN, idFits, ofModel } from './folders.ts';
@@ -920,23 +920,8 @@ function sameKeys(model: Model): void {
   }
 }
 
-/** How many comments a point needs for its status: one by who set it, two where two have spoken. */
-const COMMENTS_NEEDED: Record<string, number> = { fixed: 1, declined: 1, closed: 1, reopened: 2, settled: 2 };
-
-/** Who adds what, for a point in a status with too few comments: by its status, then by how many comments it has. */
-const NEXT_LINE: Record<string, readonly string[]> = {
-  fixed: ['The corrector adds one line that says what was changed.'],
-  declined: ['The corrector adds one line that says why nothing was changed.'],
-  closed: ['The reviewer adds one line that says how the correction settles the point.'],
-  reopened: [
-    'The corrector adds one line that says what was changed, or why nothing was; then the reviewer adds one that says what the correction leaves open, or what it breaks.',
-    "The reviewer adds one line, after the corrector's, that says what the correction leaves open, or what it breaks.",
-  ],
-  settled: [
-    "The line that declined or reopened the point comes first; then the skill `change` adds the person's word as one line.",
-    "The skill `change` adds the person's word as one line, after the line that declined or reopened the point.",
-  ],
-};
+/** The speaker on the last line records the action, including a direct answer to a question. */
+const SPEAKER: Record<string, string> = { fixed: 'author', declined: 'author', closed: 'reviewer', reopened: 'reviewer', settled: 'person' };
 
 function review(model: Model, entry: Entry): void {
   // A review whose id does not fit its folder names no change by it: its id is told, and the change it would read is not looked for.
@@ -951,12 +936,25 @@ function review(model: Model, entry: Entry): void {
   for (const [id, point] of Object.entries(points)) {
     if (!isMap(point)) continue;
     const at = `points.${id}`;
-    if (point['severity'] === 'block' && point['recommendation'] === undefined)
-      model.fault('review-status', entry, at, `The point ${quote(id)} is a block and has no \`recommendation\`.`, 'The reviewer adds `recommendation`: what must be true of the change for the point to close, or a question for the person.');
-    const status = typeof point['status'] === 'string' ? point['status'] : 'open';
-    const needed = COMMENTS_NEEDED[status] ?? 0;
-    const comments = list_(point['comments']).length;
-    if (comments < needed) model.fault('review-status', entry, `${at}.status`, `The point ${quote(id)} is \`${status}\` and has ${comments === 0 ? 'no comment' : `${comments} comment`}, of the ${needed} it needs.`, NEXT_LINE[status]?.[comments] ?? 'Add the line the status needs, by who set it.');
+    list_(point.about).forEach((address, index) => {
+      if (typeof address === 'string' && !addressForm(address))
+        model.fault('review-about', entry, `${at}.about[${index}]`, `${quote(address)} is not an address.`, 'Name a record path, a flow outcome, a scenario ending or step, or `need`.');
+    });
+    const question = point.severity === 'question';
+    if ((question || point.severity === 'block') && point.recommendation === undefined)
+      model.fault('review-status', entry, at, `The point ${quote(id)} has no ${quote('recommendation')}.`, question ? 'Ask the person what to decide.' : 'Say what has to be true for the point to close.');
+    const status = String(point.status ?? 'open');
+    const speaker = SPEAKER[status];
+    if (question && status === 'closed') {
+      model.fault('review-status', entry, `${at}.status`, 'Only the person can settle a question.', 'Leave it open or record the person’s decision as settled.');
+      continue;
+    }
+    const comments = list_(point.comments).filter(isMap);
+    const needed = status === 'reopened' || (status === 'settled' && !question) ? 2 : 1;
+    if (speaker && comments.length < needed)
+      model.fault('review-status', entry, `${at}.status`, `${quote(id)} needs ${needed === 2 ? 'two comments' : 'a comment'} for ${quote(status)}.`, `Keep earlier comments and add the ${speaker}’s words.`);
+    else if (speaker && comments.at(-1)?.by !== speaker)
+      model.fault('review-status', entry, `${at}.comments[${comments.length - 1}].by`, `The last comment on ${quote(id)} must be by ${quote(speaker)}.`, 'Record the decision of the person who set the status.');
   }
   // The review of a decided change is history: only its form and its statuses are held.
   if (!theChange.read || theChange.fields['status'] !== undefined) return;
@@ -967,7 +965,6 @@ function review(model: Model, entry: Entry): void {
     if (list_(point['comments']).length > COMMENTS_MOST)
       model.fault('review-thread', entry, `points.${id}.comments`, `The point ${quote(id)} has ${list_(point['comments']).length} comments. After ${COMMENTS_MOST}, a point goes to the person.`, 'Ask the person to settle it, and write their word as its last comment.');
   }
-  about(model, entry, points, theChange);
   if (theChange.sound) {
     const mark = changeMark(theChange.fields);
     if (entry.fields['read'] !== mark)
@@ -976,39 +973,8 @@ function review(model: Model, entry: Entry): void {
         entry,
         'read',
         `\`read\` is ${quote(String(entry.fields['read']))}, and the change is ${quote(mark)} now: it moved after this reading.`,
-        `Only a reading writes \`read\`: where points are \`fixed\`, the second reading reads them and writes ${quote(mark)} there; a correction leaves it as it is.`,
+        `Read the amended proposal, check its fixes and decisions, then update \`read\` to ${quote(mark)}. Leave the mark alone while correcting the change.`,
       );
-  }
-}
-
-/** `review-about`: each address of a point names something, in the model today or in the model with the change. */
-function about(model: Model, entry: Entry, points: Record<string, unknown>, theChange: Entry): void {
-  const today = new Map(model.entries.filter((each) => each.read && ofModel(each.folder)).map((each) => [each.id, each.fields]));
-  const after = theChange.read ? layOver(today, theChange.fields) : today;
-  for (const [id, point] of Object.entries(points)) {
-    if (!isMap(point)) continue;
-    list_(point['about']).forEach((address, index) => {
-      if (typeof address !== 'string' || names(today, address) || names(after, address)) return;
-      const [path = '', part] = address.split('#');
-      const record = pathOf(path);
-      const fields = record === undefined ? undefined : (after.get(record.id) ?? today.get(record.id));
-      let hint = '';
-      if (record !== undefined && fields === undefined) {
-        const close = model.nearest(record.id);
-        hint = ` No record has the id ${quote(record.id)}${close !== undefined ? `; the nearest is ${quote(close)}` : ''}.`;
-      } else if (record !== undefined && fields !== undefined && part !== undefined) {
-        const parts = partsOf(fields);
-        const has = record.folder === 'flows' ? `its outcomes are ${list(parts.outcomes)}` : record.folder === 'scenarios' ? `its endings are ${list(parts.ends)}, its steps ${list(parts.steps)}` : 'only a flow and a scenario have parts to name after `#`';
-        hint = ` ${capital(quote(path))} has no ${quote(part)}: ${has}.`;
-      }
-      model.fault(
-        'review-about',
-        entry,
-        `points.${id}.about[${index}]`,
-        `The point ${quote(id)} is about ${quote(address)}, which names nothing, neither today nor with the change.${hint}`,
-        'Name a record, an outcome of a flow, an ending or a step of a scenario, or `need`.',
-      );
-    });
   }
 }
 

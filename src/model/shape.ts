@@ -85,7 +85,7 @@ export function checkShape<T>(file: string, yaml: YamlFile, schema: z.ZodType<T>
     switch (issue.code) {
       case 'invalid_union': {
         // A value that is none of the forms it may take: each form is said.
-        const forms = formsOf(issue);
+        const forms = rule === 'review-show' ? 'either `trace` or `diagram`' : formsOf(issue);
         const value: unknown = doc.getIn(path);
         const found = typeof value === 'string' ? quote(value) : describe(value);
         problems.push(error(file, valuePosition(yaml, doc, path), rule, `${capital(label(path))} must be ${forms}, and this is ${found}.`, `Write ${forms}.`));
@@ -94,7 +94,7 @@ export function checkShape<T>(file: string, yaml: YamlFile, schema: z.ZodType<T>
       case 'unrecognized_keys': {
         const parent = nodeAt(doc, path);
         // A heading stands alone, so it is never a suggested key on a flow or call.
-        const known = knownKeys(schema, path).filter((key) => path[0] !== 'steps' || key !== 'stage');
+        const known = knownKeys(schema, path, doc.getIn([...path, 'kind'])).filter((key) => path[0] !== 'steps' || key !== 'stage');
         for (const key of issue.keys) {
           const where = isMap(parent) ? keyPosition(yaml, parent, key) : yaml.at(parent);
           const hint = known.length > 0 ? ` Its keys are ${list(known)}.` : '';
@@ -477,8 +477,11 @@ function recordOf(schema: unknown): unknown {
 }
 
 /** The keys a mapping may have, when the schema at that path is a plain object. */
-export function knownKeys(schema: z.ZodType, path: Path): string[] {
-  const shape = shapeOf(mappingOf(schemaAt(schema, path)));
+export function knownKeys(schema: z.ZodType, path: Path, kind?: unknown): string[] {
+  const branch = unwrapped(schemaAt(schema, path));
+  const options = (defOf(branch) as { options?: unknown[] } | undefined)?.options;
+  const selected = typeof kind === 'string' && options?.find((option) => (shapeOf(option)?.kind as { value?: string } | undefined)?.value === kind);
+  const shape = shapeOf(selected || mappingOf(branch));
   return shape ? Object.keys(shape) : [];
 }
 

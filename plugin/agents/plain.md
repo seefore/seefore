@@ -40,13 +40,12 @@ A point is a fault of the design, never of the code. Of each thing the code show
 
 - **One fault a point.** `finding` says what the records say, by their ids, and what goes
   wrong for whom. It holds no remedy.
-- **A block** is a fault for one of four reasons: the model would say something false, or
-  lack what a record of it needs; a sentence of the need (`prompt`, `given`) is not met; a
-  line of context, a rule or an earlier decision is broken; a choice that is the person's
-  was taken without them. **A note** is all else.
-- **`recommendation`** says what must be true of the change for the point to close: an outcome,
-  never a design and never an edit of the code. Where only the person can settle it, it is a
-  question: "Ask the person: …". Ask one thing, so narrowly that an answer rules a design in or out.
+- **A block** means the model would say something false, lack a needed record, miss
+  a promise in `prompt` or `given`, or break a constraint or earlier decision.
+  Give the testable outcome that closes it in `recommendation`.
+- **A question** needs the person's decision. Ask it directly in `recommendation`.
+  Keep a separate block for any independently known defect.
+- **A note** gives advice. Its recommendation is optional.
 - **Words that claim more than the records hold are a point**: a name, a caption, the sentence
   of an ending. Of each that the change writes, ask which step, `set` or `require` makes it true:
   with none, the model says something false. So is one act of the code written as several flows.
@@ -68,10 +67,10 @@ A point is a fault of the design, never of the code. Of each thing the code show
        points:
          <an id of a few words>:
            name: <the fault, as one sentence that reads alone>
-           severity: block
+           severity: <block | question | note>
            about: [<folder/id>, <flows/id#outcome>, <scenarios/id#step or #ending>, or need]
            finding: <what the records say, and what goes wrong for whom>
-           recommendation: <what must be true; or "Ask the person: …">
+           recommendation: <what closes the block or the question to ask>
        witness:
          <a point that rests on the code>: <its file, begun with the folder given, and its lines>
        code:

@@ -1,10 +1,11 @@
 import { isMap, isScalar, stringify } from 'yaml';
 import type { Pair, YAMLMap } from 'yaml';
-import type { ModelRead, ModelRecord, Problem } from './answer.ts';
+import type { ModelRead, Problem } from './answer.ts';
 import { markerFault, readModel } from './read.ts';
 import type { SourceFile } from './read.ts';
-import { canonical, changeMark } from './mark.ts';
+import { canonical } from './mark.ts';
 import { list, nearest, quote } from './problem.ts';
+import { reviewProgress } from './review.ts';
 import { keysOf } from './records.ts';
 import { parseText } from './yaml.ts';
 
@@ -178,40 +179,19 @@ const byLibrary = (fields: unknown): string => stringify(fields, { lineWidth: 0,
 /** How many of a thing, as `1 error` and `2 errors`. */
 const many = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's'}`;
 
-/** A review's points, each with its severity and status: a point with none is open. */
-type Review = { read?: string; points: { severity: unknown; status: string }[] };
-
-/** The review of a change, from the records: the record of `reviews/` of the same name. */
-function reviewOf(records: readonly ModelRecord[], id: string): Review | undefined {
-  const record = records.find((each) => each.kind === 'reviews' && each.id === `review-${id.slice('change-'.length)}`);
-  if (record === undefined) return undefined;
-  const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-  const points = isMap(record.fields.points) ? Object.values(record.fields.points) : [];
-  return {
-    ...(typeof record.fields.read === 'string' ? { read: record.fields.read } : {}),
-    points: points.map((point) => ({ severity: isMap(point) ? point.severity : undefined, status: isMap(point) && typeof point.status === 'string' ? point.status : 'open' })),
-  };
-}
-
-/**
- * The review of a change in one line: none, nothing open, or what waits. A block waits while it is
- * open, and for the person while it is declined or reopened; a point of either severity waits while
- * it is fixed, since its correction is read again. A note that is open, declined or reopened waits
- * for nobody. The word "block" goes with the first count of blocks alone: the count of what is fixed
- * may hold notes, so it has none.
- */
-function reviewLine(review: Review | undefined): string {
-  if (review === undefined) return 'Review: none.';
-  const count = (...statuses: string[]) => review.points.filter((point) => point.severity === 'block' && statuses.includes(point.status)).length;
-  const person = count('declined', 'reopened');
-  const waits = [
-    { n: count('open'), what: 'open', blocks: true },
-    { n: review.points.filter((point) => point.status === 'fixed').length, what: 'fixed and not read again', blocks: false },
-    { n: person, what: person === 1 ? 'waits for the person' : 'wait for the person', blocks: true },
-  ].filter((each) => each.n > 0);
-  if (waits.length === 0) return 'Review: nothing open.';
-  const named = waits.find((each) => each.blocks);
-  return `Review: ${waits.map((each) => `${each.n}${each === named ? (each.n === 1 ? ' block' : ' blocks') : ''} ${each.what}`).join(', ')}.`;
+/** Inform the person even when a review could not be read. Review progress never gates apply. */
+function reviewLine(progress: ReturnType<typeof reviewProgress>): string {
+  const { review, invalid, open, questions, fixed, declined, reopened, behind } = progress;
+  if (invalid) return 'Review: invalid. See the problems on the review file.';
+  if (!review) return 'Review: none.';
+  const disputes = declined + reopened;
+  const parts = [
+    open && `${many(open, 'block')} open`,
+    questions && `${many(questions, 'question')} for the person`,
+    fixed && `${fixed} fixed and not read again`,
+    disputes && `${disputes}${open ? '' : disputes === 1 ? ' block' : ' blocks'} ${disputes === 1 ? 'waits' : 'wait'} for the person`,
+  ].filter(Boolean);
+  return `Review: ${parts.join(', ') || (behind ? 'another reading needed' : 'nothing open')}.`;
 }
 
 /**
@@ -322,11 +302,9 @@ export function applyChange(files: readonly SourceFile[], asked: string): Applie
 
   // ---- what it says, and applies all the same
   const warnings = before.problems.filter((problem) => problem.file === path && problem.severity === 'warning');
-  const review = reviewOf(before.records, id);
-  const said = [reviewLine(review)];
-  // A review that read the change before it moved does not answer for the change as it is.
-  const mark = changeMark(record.fields);
-  if (review?.read !== undefined && review.read !== mark) said.push(`The review read the change as ${quote(review.read)}; it is ${quote(mark)} now.`);
+  const progress = reviewProgress(before, record);
+  const said = [reviewLine(progress)];
+  if (progress.behind) said.push(`The review read the change as ${quote(String(progress.review?.fields.read))}; it is ${quote(progress.mark)} now.`);
   const ownErrors = before.problems.filter((problem) => problem.severity === 'error' && !problem.file.startsWith('changes/') && !problem.file.startsWith('reviews/')).length;
   if (ownErrors > 0) {
     said.push(`The model has ${many(ownErrors, 'error')} of its own: \`seefore check\` lists ${ownErrors === 1 ? 'it' : 'them'}.`);

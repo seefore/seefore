@@ -1,15 +1,19 @@
 import { isMap, isSeq, stringify } from 'yaml';
 import type { Laid, ModelRead, ModelRecord, Problem, Ruling, Walk } from './answer.ts';
-import { layOver, writtenBy } from './change.ts';
+import { addressForm, layOver, names, partsOf, pathOf, writtenBy } from './change.ts';
 import type { Written } from './change.ts';
 import { compareModels } from './compare.ts';
 import type { Difference } from './compare.ts';
+import { asItWouldBe } from './diff.ts';
+import { livePoint, reviewPoints } from './review.ts';
+import { reviewDiagram, reviewTrace } from './review-evidence.ts';
+import { changeMark } from './mark.ts';
 import { checkModel, walkAndJudge } from './check.ts';
 import type { Entry } from './check.ts';
 import { connectionsOf, FOLDER_NAMES, NOUN, PREFIX, VERBS, folderOfId, idFits, ofModel } from './folders.ts';
 import { idProblem } from './id.ts';
 import { strings } from './judge.ts';
-import { START, compareProblems, error, info, list, quote, some, warning } from './problem.ts';
+import { START, compareProblems, error, info, list, nearest, quote, some, warning } from './problem.ts';
 import type { Position } from './problem.ts';
 import { MarkerSchema, shapeFor } from './records.ts';
 import { checkShape, dotted } from './shape.ts';
@@ -111,7 +115,56 @@ function readAll(files: readonly SourceFile[], against?: Reference): { model: Mo
   problems.push(...changes.problems);
   if (against) problems.push(...againstFolder(against, declared, cache));
   const records: ModelRecord[] = entries.filter((entry) => entry.sound).map(({ folder, id, file, fields }) => ({ kind: folder, id, file, fields }));
-  return { model: { ...named, records, problems: problems.sort(compareProblems), walks: walked.walks, ...waiting(walked.notWalked), rulings: walked.rulings, laid: changes.laid, ...(checked.held !== undefined ? { held: checked.held } : {}) }, compared };
+  const model = { ...named, records, problems, walks: walked.walks, ...waiting(walked.notWalked), rulings: walked.rulings, laid: changes.laid, ...(checked.held !== undefined ? { held: checked.held } : {}) };
+  checkEvidence(model, entries);
+  problems.sort(compareProblems);
+  return { model, compared };
+}
+
+/** Review evidence depends on the ordinary walks on each side. It cannot change which
+ * records get walked, or be copied onto the proposal as an error against applying it. */
+function checkEvidence(model: ModelRead, entries: readonly Entry[]): void {
+  const records = (side: ModelRead) => new Map(side.records.map((r) => [r.id, r.fields]));
+  let today: ReturnType<typeof records> | undefined;
+  for (const review of model.records.filter((r) => r.kind === 'reviews')) {
+    const points = reviewPoints(review).filter((p) => livePoint(p.status));
+    if (!points.length) continue;
+    const change = model.records.find((r) => r.kind === 'changes' && r.id === review.id.replace(/^review-/, 'change-'));
+    if (!change || change.fields.status !== undefined) continue;
+    const entry = entries.find((e) => e.file === review.file)!;
+    const report = review.fields.read === changeMark(change.fields) ? error : warning;
+    const after = asItWouldBe(model, change.id);
+    today ??= records(model);
+    const proposed = after && records(after);
+    for (const { id, about, show } of points) {
+      // If the change cannot be laid, a missing address may depend on its additions.
+      if (proposed) for (const [index, address] of about.entries()) {
+        if (!addressForm(address) || names(proposed, address) || names(today, address)) continue;
+        const [path, part] = address.split('#');
+        const record = pathOf(path)!;
+        const fields = proposed.get(record.id) ?? today.get(record.id);
+        const close = fields ? undefined : nearest(record.id, [...proposed.keys(), ...today.keys()]);
+        const parts = fields && partsOf(fields);
+        const hint = parts && part ? ` Choose from ${list([...parts.outcomes, ...parts.steps, ...parts.ends])}.`
+          : close ? ` The nearest ID is ${quote(close)}.` : '';
+        const at = position(entry, `points.${id}.about[${index}]`);
+        model.problems.push({
+          ...report(review.file, at, 'review-about', `${quote(id)} refers to ${quote(address)}, missing before and after the change.`, 'Check the record path and any outcome, ending or step.' + hint),
+          record: review.id, field: 'points',
+        });
+      }
+      const side = show?.model ?? 'after';
+      const source = side === 'before' ? model : after;
+      if (!show || !source) continue;
+      const result = show.kind === 'trace' ? reviewTrace(source, show) : reviewDiagram(source.records, show.focus);
+      if (!('problem' in result) || result.unavailable) continue;
+      const at = position(entry, `points.${id}.show.${result.field}`);
+      model.problems.push({
+        ...report(review.file, at, 'review-show', `${quote(id)} (${side}): ${result.problem}`, 'Check the evidence on the selected side of the change.'),
+        record: review.id, field: 'points',
+      });
+    }
+  }
 }
 
 /** The scenarios that were not walked, as an answer holds them: left out where there is none. */
