@@ -535,6 +535,22 @@ test('a timeout or refusal cannot set a fact held only at the API, even when ano
   }
 });
 
+test('a delivered reply stays delivered when a separate assignment on that outcome fails', () => {
+  const model = read(files([call, 'flow-produce', answer], {
+    'flow-get': { ...get('later'), outcomes: { ...get('later').outcomes, ok: { name: 'Requested', reply: 'later', set: missing } } },
+    'flow-produce': grant,
+    'flow-return': { ...sendBack, outcomes: { ...sendBack.outcomes, ok: { name: 'Returned', set: { 'data-lookup': { result: 'found' } } } } },
+  }));
+  expect(errors(model)).toEqual(['run-absent']);
+  const result = trace(model, scenario, { case: 1, took: ['ok', 'ok', 'ok'] });
+  if (!('show' in result)) throw new Error(JSON.stringify(result));
+  expect(result.steps[2]).toMatchObject({
+    absent: ['data-lookup'], where: { [file]: [api] },
+    taken: { where: { [file]: [api, app] }, sets: [], operations: [{ verb: 'reply', target: app, data: [file], applied: true }] },
+  });
+  expect(traceLines(result)).toContain(`    reply [${file}] over ${link} to ${app}`);
+});
+
 test('a deferred reply can test an unrelated local observation but must already hold its body', () => {
   const run = (payload: string[]) => read(files([call, done('flow-return')], {
     'flow-get': get('later'),
@@ -545,9 +561,11 @@ test('a deferred reply can test an unrelated local observation but must already 
   const empty = run([]);
   expect(errors(empty)).toEqual([]);
   expect(replay(empty, 'ok', 'ok').last.where).toEqual({ 'data-lookup': [api] });
+  expect(replay(empty, 'ok', 'ok').events.at(-2)).toMatchObject({ operations: [{ verb: 'reply', applied: true }] });
   const body = run([file]);
   expect(errors(body)).toEqual(['run-absent']);
   expect(replay(body, 'ok', 'ok').last.absent).toEqual([file]);
+  expect(replay(body, 'ok', 'ok').events.at(-2)).toMatchObject({ operations: [{ verb: 'reply', applied: false }] });
 });
 
 test('a missing inline reply belongs to the responder and result, while its request still arrived', () => {

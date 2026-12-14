@@ -200,6 +200,8 @@ The comparison reports lost or changed ending checks, missing or replaced calls 
 
 Use `seefore trace` to see one path through a visible scenario. It prints the starting facts, each step and choice, changes to facts, payloads, replies and rule checks. The last two lines give a link to open in the local viewer and a `show:` line to paste into a review point.
 
+Copy the whole link, including any `#case=` fragment. Long journeys keep their choices in the fragment so the browser can replay them without sending a large request to the server.
+
 Try a ride that has already started, then inspect the charge proposed by the open late-fee change. Both commands leave the files untouched.
 
 ```sh

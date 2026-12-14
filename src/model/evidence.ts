@@ -40,7 +40,8 @@ export function operationsOf(step: Step, outcome: string, stop: Entered): Operat
     const reply = repliesOf(step.fields, act).find((r) => r.outcome === outcome);
     const target = act.verb === 'reply' && stop.receiver ? stop.receiver : targetOf(act);
     const request = stop.taken?.request;
-    const applied = request?.sent ?? (goesOn(outcome) && !stop.callFault && !stop.absent.length);
+    const applied = act.verb === 'reply' ? stop.taken?.replyDelivered === true
+      : request?.sent ?? (goesOn(outcome) && !stop.callFault && !stop.absent.length);
     return [
       { verb: act.verb, connection: act.connection, target, data: act.data, applied },
       ...(reply ? [{ verb: 'reply', connection: act.connection, target: step.part, data: reply.data, applied: applied && !request?.missing.length }] : []),

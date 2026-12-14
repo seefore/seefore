@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowRight } from 'lucide-react';
 import type { ModelAnswer, ModelRecord } from '../model/answer.ts';
 import type { Catalogue } from '../model/catalogue.ts';
 import { names, partsOf, writtenBy } from '../model/change.ts';
-import { endingWords, journeyPlace, outcomeWords, searchOf, stepName } from '../model/reading.ts';
+import { endingWords, journeyPlace, outcomeWords, replaySuffix, searchOf, stepName } from '../model/reading.ts';
 import { livePoint, reviewPoints, reviewProgress } from '../model/review.ts';
 import { reviewDiagram, reviewTrace } from '../model/review-evidence.ts';
 import type { ReviewShow } from '../model/records.ts';
@@ -103,13 +103,14 @@ function Address({ address, catalogue, reading }: { address: string; catalogue: 
   if (after && reading && !catalogue.record(id) && record.kind !== 'flows' && record.kind !== 'scenarios')
     to = `/changes/${reading.change.id}/records#${id}`;
   if (to && part) {
+    let search = '';
     if (record.kind === 'scenarios') {
       const index = partsOf(record.fields).steps.indexOf(part);
       const journey = (after ?? reading)?.answer.walks?.[id]?.journeys.find((j) => j.ending === part);
-      if (journey) to += '?' + searchOf(journeyPlace(journey));
-      else if (index >= 0) to += `?step=${index + 1}`;
+      if (journey) search = searchOf(journeyPlace(journey));
+      else if (index >= 0) search = `step=${index + 1}`;
     }
-    to += '#' + part;
+    to += replaySuffix(search, part);
   }
   return <NameLink to={to}>{cat.nameOf(id)}{part && ' · ' + part}</NameLink>;
 }
@@ -153,7 +154,7 @@ function Trace({ side, show }: { side: Side; show: Extract<ReviewShow, { kind: '
       <div className="review-actions">
         <Button size="icon" look="edged" aria-label="Previous step" disabled={at === 0} onClick={() => setPosition(at - 1)}><ArrowLeft /></Button>
         <Button size="icon" look="edged" aria-label="Next step" disabled={at === last} onClick={() => setPosition(at + 1)}><ArrowRight /></Button>
-        <ButtonLink size="small" to={`${catalogue.address(show.scenario)}?${searchOf({ ...place, at })}`}>Open in scenario</ButtonLink>
+        <ButtonLink size="small" to={`${catalogue.address(show.scenario)}${replaySuffix(searchOf({ ...place, at }))}`}>Open in scenario</ButtonLink>
       </div>
     </>
   );

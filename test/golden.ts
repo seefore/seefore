@@ -206,6 +206,25 @@ export const DIRTY: Record<string, Record<string, unknown>> = {
   },
 };
 
+/** A fault-free 420-configuration walk whose 400 choices exceed 16 KiB as a query. */
+export function longJourneyModel() {
+  const records = enteringModel();
+  const outcome = 'ok-' + 'x'.repeat(37);
+  records['flow-pay-back'].outcomes = { [outcome]: { name: 'Paid' } };
+  records['scenario-batch'] = {
+    name: 'Process refunds', hidden: true,
+    steps: Array.from({ length: 20 }, (_, i) => ({
+      id: `pay-${i}`, flow: 'flow-pay-back', ...(i === 19 && { on: { [outcome]: 'paid' } }),
+    })),
+    ends: { paid: { name: 'Batch paid.' } },
+  };
+  records['scenario-refund'].steps = Array.from({ length: 20 }, (_, i) => ({
+    id: `batch-${i}`, scenario: 'scenario-batch', on: { paid: i === 19 ? 'refunded' : 'next' },
+  }));
+  records['scenario-refund'].ends = { refunded: { name: 'All refunds paid.' } };
+  return records;
+}
+
 /** Packing and shipping lead to the same facts as the shorter route that skips both. */
 export function packingModel() {
   const records = enteringModel();

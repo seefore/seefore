@@ -7,7 +7,7 @@ import { courseIn, follow, walkedRule } from './follow.ts';
 import { idFits } from './folders.ts';
 import { selectChange } from './list.ts';
 import { quote } from './problem.ts';
-import { journeyPlace, searchOf } from './reading.ts';
+import { journeyPlace, replaySuffix, searchOf } from './reading.ts';
 import { checkedTrace, fileHasError } from './review-evidence.ts';
 import { walkCourse } from './walk.ts';
 
@@ -163,7 +163,7 @@ export function trace(base: ModelRead, scenario: string, selectors: Selectors, c
   if ((ending && ending !== show.ending) || (rule && !broken.has(rule)) || (via && !through))
     return selectors.took ? miss : { error: `The selected journey of ${quote(scenario)} did not replay as walked.` };
 
-  const url = `${change ? '/changes/' + change : ''}/scenarios/${scenario}?${searchOf(checked.place)}`;
+  const url = `${change ? '/changes/' + change : ''}/scenarios/${scenario}${replaySuffix(searchOf(checked.place))}`;
   const waiting = checked.entered.at(-1)?.choices.some((choice) => choice.offered);
   return {
     status: path.end ? 'ended' : waiting ? 'waiting' : 'stuck', ...(change && { change }),

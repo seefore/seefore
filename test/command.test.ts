@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
@@ -201,6 +201,17 @@ test('trace rejects bad arguments, unknown selectors and stale choices on stderr
   for (const [n, took, position] of [[1, 'ok.started', 2], [2, 'ok.started.ok', 3]] as const) {
     expect(await runIn(EXAMPLE, ['trace', root, '--case', String(n), '--took', took, '--json']))
       .toEqual({ code: 1, out: [], err: [expect.stringContaining(`Choice ${position}`)] });
+  }
+});
+
+test('invalid choices and selectors cannot split a command error across stderr lines', () => {
+  const bin = fileURLToPath(new URL('../bin/seefore.js', import.meta.url));
+  for (const flags of [['--case=1', '--took=ok.hello\nworld'], ['--via=hello\r\nworld']]) {
+    const result = spawnSync(process.execPath, [bin, 'trace', 'scenario-cancel-a-ride', '--json', ...flags], { cwd: EXAMPLE, encoding: 'utf8' });
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toMatch(/^seefore: [^\r\n]+\n$/);
+    expect(result.stderr).toContain(flags[0] === '--case=1' ? 'hello\\nworld' : 'hello\\r\\nworld');
   }
 });
 

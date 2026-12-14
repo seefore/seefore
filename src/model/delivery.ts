@@ -26,7 +26,7 @@ export const deliveryKey = ({ open, failed }: Delivery): string =>
 
 type CallFault = 'run-open-call' | 'run-no-call';
 export type Arrival = { where: Where; delivery: Delivery; absent: string[]; reply?: Act; fault?: CallFault };
-type Effects = { where: Where; delivery: Delivery; absent?: string[]; request?: RequestResult; reply?: Act; fault?: CallFault };
+type Effects = { where: Where; delivery: Delivery; absent?: string[]; request?: RequestResult; reply?: Act; replyDelivered?: boolean; fault?: CallFault };
 export type Result = Effects & { state: State };
 
 const key = (part: string, data: string) => `${part}:${data}`;
@@ -114,9 +114,14 @@ export function finishOperation(records: Records, step: Step, entry: Arrival, ou
   } else if (act?.verb === 'reply' && entry.reply?.receiver) {
     const receiver = entry.reply.receiver;
     open.delete(key(act.connection, receiver));
+    // Record delivery before checking unrelated assignments on this outcome.
+    result.replyDelivered = ok;
     for (const data of act.data) {
       if (ok && !absent.has(data)) supply(receiver, data);
-      else markMissing(receiver, data);
+      else {
+        result.replyDelivered = false;
+        markMissing(receiver, data);
+      }
     }
   }
   for (const op of stored) {

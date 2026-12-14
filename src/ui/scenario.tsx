@@ -26,6 +26,7 @@ import {
   opens,
   problemsAt,
   resultButtons,
+  replaySuffix,
   searchOf,
   shelfOf,
   standOf,
@@ -132,15 +133,16 @@ function ScenarioBody({
   const course = useMemo(() => courseIn(answer, scenario.id), [answer, scenario.id]);
   const location = useLocation();
   const navigate = useNavigate();
-  const params = useMemo(() => new URLSearchParams(location.search), [location.search]);
+  const source = location.search || (location.hash.startsWith('#case=') ? location.hash : '');
+  const params = useMemo(() => new URLSearchParams(source.slice(1)), [source]);
   const overview = params.get('view') === 'overview';
   const { place, path, stale } = useMemo((): ReturnType<typeof replayFrom> =>
     walk ? replayFrom(course, walk, (name) => params.get(name)) : { place: { taken: [] } }, [walk, course, params]);
-  const search = stale || (overview && !walk) ? location.search.slice(1) : scenarioSearch(place, overview);
-  const written = search === '' ? '' : `?${search}`;
+  const written = stale || (overview && !walk) ? source : replaySuffix(scenarioSearch(place, overview));
+  const search = written.slice(1);
   useEffect(() => {
-    if (written !== location.search) void navigate({ pathname: location.pathname, search: written }, { replace: true, state: location.state });
-  }, [written, location.search, location.pathname, location.state, navigate]);
+    if (written !== source) void navigate(location.pathname + written, { replace: true, state: location.state });
+  }, [written, source, location.pathname, location.state, navigate]);
 
   // Each change of the path is an entry of the history, with what Undo takes back.
   const undo = useMemo(() => keptOf(location.state), [location.state]);
@@ -148,14 +150,14 @@ function ScenarioBody({
     (next: Place) => {
       const to = scenarioSearch(next, overview);
       if (to === search) return;
-      void navigate({ pathname: location.pathname, search: to === '' ? '' : `?${to}` }, { state: { undo: [...undo, search].slice(-MOST) } satisfies Kept });
+      void navigate(location.pathname + replaySuffix(to), { state: { undo: [...undo, search].slice(-MOST) } satisfies Kept });
     },
     [navigate, location.pathname, search, undo, overview],
   );
   const back = useCallback(() => {
     const before = undo.at(-1);
     if (before === undefined) return;
-    void navigate({ pathname: location.pathname, search: before === '' ? '' : `?${before}` }, { state: { undo: undo.slice(0, -1) } satisfies Kept });
+    void navigate(location.pathname + replaySuffix(before), { state: { undo: undo.slice(0, -1) } satisfies Kept });
   }, [navigate, location.pathname, undo]);
 
   // With no outer headings both views use the exact same steps, choices and diagram.
@@ -312,7 +314,7 @@ function ScenarioBody({
   // Where the steps are out of sight, the bar says at which the reader stands; at an ending its "Ends" says it.
   const stepAt = folded && walk && sidebar.length && stand.kind !== 'end' ? { at: sidebar.findIndex((row) => row.state === 'current') + 1, of: sidebar.length } : undefined;
   const issues = foldedStages && path ? issuesOf(course, catalogue, path) : [];
-  const full = (next: Place) => ({ pathname: location.pathname, search: searchOf(next) });
+  const full = (next: Place) => location.pathname + replaySuffix(searchOf(next));
 
   return (
     <FieldPage>
@@ -322,7 +324,7 @@ function ScenarioBody({
             <Pill className="scenario-views">
               <nav className="tabs-pill" aria-label="Scenario view">
                 <Link to={full(place)} state={location.state} aria-current={!overview ? 'page' : undefined}>Full</Link>
-                <Link to={{ pathname: location.pathname, search: overview ? search : scenarioSearch(place, true) }} state={location.state} aria-current={overview ? 'page' : undefined}>Overview</Link>
+                <Link to={location.pathname + (overview ? written : replaySuffix(scenarioSearch(place, true)))} state={location.state} aria-current={overview ? 'page' : undefined}>Overview</Link>
               </nav>
             </Pill>
             <JumpMenu entries={entries} on={on} onChoose={(index) => go(journeyPlace(journeys[index] as Journey))} />

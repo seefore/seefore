@@ -150,7 +150,11 @@ export function follow(c: Course, start: number, taken: readonly string[]): Path
       onward = routed(c, index, outcome);
       // Each scenario entered that the outcome leaves: what its ending asks, against where the path entered it.
       const left = (onward.left ?? []).map((leave): Left => ({ step: (c.blocks[leave.block] as Block).enter, ending: leave.ending, ...leaveTests(c, index, leave, after.state, kept) }));
-      stop.taken = { outcome, ...(after.request && { request: after.request }), facts: factsAt(c, after.state), where: placesAt(after.where), ...moved.result(), ...(left.length > 0 ? { left } : {}) };
+      stop.taken = {
+        outcome, ...(after.request && { request: after.request }),
+        ...(after.replyDelivered !== undefined && { replyDelivered: after.replyDelivered }),
+        facts: factsAt(c, after.state), where: placesAt(after.where), ...moved.result(), ...(left.length > 0 ? { left } : {}),
+      };
       state = after.state;
       where = after.where;
     }

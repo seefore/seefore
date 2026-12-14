@@ -326,8 +326,10 @@ export function walkCourse(c: Course, query?: Query): Walked | Route | undefined
     const arrival = enterOperation(c.records, step, where, delivery, test.absent);
     if (arrival.fault) reportCall(arrival.fault);
     for (const data of arrival.absent) if (!test.absent.includes(data)) absent(data, arrival.where);
-    // What makes the moves here: all of the configuration but whether a retry entered it, which only offers `exhausted` beside them; and where each Data is once the flow's Data came, as the step entered first left it for the retry.
-    const making = `${index}|${names.map((name) => state[name]).join(',')}|${from}|${whereKey(arrival.where)}${deliveryKey(delivery)}|${c.memory.map(([id]) => (mem[id] ? 1 : 0)).join('')}#`;
+    // A retry skips the step guard. Even with identical facts and places, an
+    // input missing at that guard can now be usable, changing which sets apply.
+    const missing = arrival.absent.toSorted().join(',');
+    const making = `${index}|${names.map((name) => state[name]).join(',')}|${from}|${whereKey(arrival.where)}${deliveryKey(delivery)}|${missing}|${c.memory.map(([id]) => (mem[id] ? 1 : 0)).join('')}#`;
     noting = `${key}#`;
     if (first(making, again)) noteEntry(c, index, state, note, arrival.reply);
     // No outcome of the flow can happen: the step is stuck, and `exhausted` is not offered.

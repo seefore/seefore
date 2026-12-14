@@ -4,15 +4,17 @@ import { EXAMPLE, withFault } from '../scripts/example.ts';
 import type { ModelRead } from '../src/model/answer.ts';
 import { asItWouldBe } from '../src/model/diff.ts';
 import { eventsOf } from '../src/model/evidence.ts';
+import { courseIn } from '../src/model/follow.ts';
 import { replayFrom } from '../src/model/overview.ts';
 import { readModel } from '../src/model/read.ts';
 import { placeFrom, placeIndex, standOf } from '../src/model/reading.ts';
 import { reviewTrace } from '../src/model/review-evidence.ts';
 import { trace } from '../src/model/trace.ts';
 import type { Selectors } from '../src/model/trace.ts';
+import { walkCourse } from '../src/model/walk.ts';
 import { readTexts } from '../src/server/files.ts';
 import { traceLines } from '../src/server/trace.ts';
-import { changed, enteringModel, packingModel, read } from './golden.ts';
+import { changed, enteringModel, goldenModel, longJourneyModel, packingModel, read } from './golden.ts';
 
 const cancel = 'scenario-cancel-a-ride';
 const refund = 'scenario-refund';
@@ -29,7 +31,8 @@ function verified(base: ModelRead, scenario: string, selectors: Selectors, chang
   const { course, path, place } = checked;
   expect(last).toBe(checked.last);
   const walk = model.walks![scenario];
-  const params = new URLSearchParams(url.split('?')[1]);
+  const address = new URL(url, 'http://localhost');
+  const params = new URLSearchParams((address.search || address.hash).slice(1));
   const get = (name: string) => params.get(name);
   expect(placeFrom(get, walk.journeys, course.steps, walk.stepPaths).place).toEqual(place);
   const replay = replayFrom(course, walk, get);
@@ -64,6 +67,24 @@ test('copy either side of City Rides into the real review, preserving the rest o
       return { ...file, text: stringify(review) };
     }));
     expect(checked.problems.filter((p) => p.rule === 'review-show' || p.severity === 'error')).toEqual([]);
+  }
+});
+
+test('long links keep all choices and the selected cursor out of the HTTP request on either side', () => {
+  const model = read({
+    ...longJourneyModel(),
+    'change-batch': { name: 'Batch', prompt: 'Rename.', update: { 'apps/app-shop': { name: 'New shop' } } },
+  });
+  expect(model.problems.filter((p) => p.severity === 'error')).toEqual([]);
+  for (const change of [undefined, 'change-batch']) {
+    const result = verified(model, refund, { via: 'batch-10/pay-4' }, change);
+    expect(result.show.took).toHaveLength(400);
+    expect(result.show.at).toBe(205);
+    expect(result.last).toBe(401);
+    const address = new URL(result.url, 'http://localhost');
+    expect(address.search).toBe('');
+    expect(address.hash.length).toBeGreaterThan(16 * 1024);
+    expect(address.pathname).toBe((change ? '/changes/' + change : '') + '/scenarios/' + refund);
   }
 });
 
@@ -163,6 +184,32 @@ test('repeated calls resolve by callee or by alias. A break followed by a dead e
   }
   expect(verified(model, refund, { rule })).toMatchObject({ status: 'stuck', show: { at: 2, ...replay } });
   expect(trace(model, refund, { rule, ending: 'refund-stuck' })).toHaveProperty('status', 'no-match');
+});
+
+test('a retry skipping a guard can set a fact that the first entry could not set', () => {
+  const m = goldenModel();
+  const released = { 'data-voucher': { status: 'released' } };
+  m['connection-gateway-vouchers'] = { from: 'app-gateway', to: 'resource-vouchers', data: 'data-voucher', access: 'read-write' };
+  m['flow-create'] = {
+    name: 'Store voucher', at: 'app-gateway', create: { 'connection-gateway-vouchers': ['data-voucher'] },
+    outcomes: { ok: { name: 'Created', set: released } },
+  };
+  m['scenario-pay'].steps = ['flow-create', {
+    flow: 'flow-lock', when: released, on: { ok: 'paid', timeout: 'retry', exhausted: 'stopped', duplicate: 'stopped' },
+  }];
+  m['scenario-pay'].ends = { paid: { name: 'Paid' }, stopped: { name: 'Stopped' } };
+  const rule = 'rule-lock';
+  m[rule] = { name: 'Never lock', kind: 'state', change: { 'data-voucher': 'status' }, to: 'locked', never: true };
+  const model = read(m);
+  const took = ['ok', 'timeout', 'ok'];
+  const exact = verified(model, 'scenario-pay', { rule, case: 1, took });
+  expect(exact.steps[1].absent).toEqual(['data-voucher']);
+  expect(exact.steps[2].absent).toEqual([]);
+  expect(exact.show).toMatchObject({ at: 3, ending: 'paid' });
+  expect(verified(model, 'scenario-pay', { rule })).toEqual(exact);
+  expect(walkCourse(courseIn(model, 'scenario-pay'), { rule })).toEqual({ start: 0, taken: took });
+  expect(model.walks!['scenario-pay'].broken).toContain(rule);
+  expect(verified(model, 'scenario-pay', { case: 1, took: ['ok', 'ok'] }).broken).toEqual([]);
 });
 
 test('a retry loop with no reachable ending keeps the result prefix and terminates the search', () => {

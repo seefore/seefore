@@ -278,7 +278,7 @@ export type RequestResult = { sent: boolean; responder: string; missing: string[
  * `Move.broken` has them (those broken on entry among them); and each scenario entered that it
  * leaves, the innermost first.
  */
-export type Taken = { outcome: string; request?: RequestResult; facts: Facts; where: Places; broken: string[]; left?: Left[]; checks?: RuleTest[] };
+export type Taken = { outcome: string; request?: RequestResult; replyDelivered?: boolean; facts: Facts; where: Places; broken: string[]; left?: Left[]; checks?: RuleTest[] };
 
 /**
  * A scenario entered that a path leaves: the step that entered it, by its place in the course's

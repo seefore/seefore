@@ -323,7 +323,8 @@ export function readOptions(args: readonly string[], cwd: string): Options | { e
  */
 export async function run(given: readonly string[], cwd: string, io: Io): Promise<number> {
   const fail = (message: string): number => {
-    io.err(`seefore: ${message}`);
+    // A quoted argument or path can itself contain a line break.
+    io.err(`seefore: ${message.replaceAll('\r', '\\r').replaceAll('\n', '\\n')}`);
     return 1;
   };
   const args = joinValues(given);
