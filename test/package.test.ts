@@ -77,6 +77,11 @@ test('the package says what the repository says of itself, is not private, and d
   expect(readdirSync(join(folder, 'node_modules')).filter((name) => !name.startsWith('.'))).toEqual(['seefore', 'yaml', 'zod']);
 });
 
+test('the installed package names seefore as its author and links to the project', () => {
+  const { author } = JSON.parse(readFileSync(join(installed, 'package.json'), 'utf8')) as { author?: unknown };
+  expect(author).toEqual({ name: 'seefore', url: 'https://github.com/seefore' });
+});
+
 test('installed, `seefore --version` says the version, `check` reads a model, and `guide` gives the recipes the package holds', () => {
   expect(seefore('--version').trim()).toBe(`seefore ${OWN.version}`);
   const checked = seefore('check', '--workdir=rides');

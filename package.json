@@ -12,6 +12,10 @@
     "claude-code"
   ],
   "license": "Apache-2.0",
+  "author": {
+    "name": "seefore",
+    "url": "https://github.com/seefore"
+  },
   "homepage": "https://seefore.dev",
   "repository": {
     "type": "git",

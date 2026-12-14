@@ -17,7 +17,7 @@ const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const PACKAGE = join(ROOT, 'dist/package');
 
 /** What the package says of itself beside its name and version: taken from the repository's own package.json, key by key. */
-const SAID = ['name', 'version', 'description', 'keywords', 'license', 'homepage', 'repository', 'bugs', 'type', 'bin', 'engines'] as const;
+const SAID = ['name', 'version', 'description', 'keywords', 'license', 'author', 'homepage', 'repository', 'bugs', 'type', 'bin', 'engines'] as const;
 /** What is copied as it is: what the command reads, and what a package must hold of its licence and of others'. */
 const COPIED = ['dist/ui', 'recipes', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'README.md'] as const;
 
