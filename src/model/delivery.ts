@@ -26,7 +26,7 @@ export const deliveryKey = ({ open, failed }: Delivery): string =>
 
 type CallFault = 'run-open-call' | 'run-no-call';
 export type Arrival = { where: Where; delivery: Delivery; absent: string[]; reply?: Act; fault?: CallFault };
-type Effects = { where: Where; delivery: Delivery; absent?: string[]; request?: RequestResult; reply?: Act; replyDelivered?: boolean; fault?: CallFault };
+type Effects = { where: Where; delivery: Delivery; absent?: string[]; request?: RequestResult; reply?: Act; delivered?: Record<string, boolean>; fault?: CallFault };
 export type Result = Effects & { state: State };
 
 const key = (part: string, data: string) => `${part}:${data}`;
@@ -85,6 +85,18 @@ export function finishOperation(records: Records, step: Step, entry: Arrival, ou
     if (receiver === part) attempted.add(data);
     failed.add(key(receiver, data));
   };
+  // Reads and explicit replies deliver before any unrelated assignments are checked.
+  const deliver = (op: Act, receiver: string) => {
+    let complete = ok;
+    for (const data of op.data) {
+      if (ok && !absent.has(data)) supply(receiver, data);
+      else {
+        complete = false;
+        markMissing(receiver, data);
+      }
+    }
+    (result.delivered ??= {})[op.connection] = complete;
+  };
 
   if (act?.verb === 'send') {
     const far = appOf(records, act.fields.to);
@@ -114,23 +126,9 @@ export function finishOperation(records: Records, step: Step, entry: Arrival, ou
   } else if (act?.verb === 'reply' && entry.reply?.receiver) {
     const receiver = entry.reply.receiver;
     open.delete(key(act.connection, receiver));
-    // Record delivery before checking unrelated assignments on this outcome.
-    result.replyDelivered = ok;
-    for (const data of act.data) {
-      if (ok && !absent.has(data)) supply(receiver, data);
-      else {
-        result.replyDelivered = false;
-        markMissing(receiver, data);
-      }
-    }
+    deliver(act, receiver);
   }
-  for (const op of stored) {
-    if (op.verb !== 'read') continue;
-    for (const data of op.data) {
-      if (ok && !absent.has(data)) supply(part, data);
-      else markMissing(part, data);
-    }
-  }
+  for (const op of stored) if (op.verb === 'read') deliver(op, part);
 
   // A set can initialize local Data. The failed delivery's own observation and a
   // rolled-back write cannot supply it. A write alone is no proof of receipt.

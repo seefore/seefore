@@ -535,6 +535,53 @@ test('a timeout or refusal cannot set a fact held only at the API, even when ano
   }
 });
 
+test('a read still supplies its Data when an unrelated assignment prevents a write on the same connection', () => {
+  const model = read(files(['flow-note', { flow: 'flow-lookup', on: { ok: 'done', failed: 'done' } }], {
+    'flow-note': { name: 'Note', at: api, outcomes: { ok: { name: 'Noted', set: missing } } },
+    'flow-lookup': { ...lookup, update: { [table]: [file] }, outcomes: {
+      ok: { name: 'Found', set: { ...stored, 'data-lookup': { result: 'found' } } }, failed: { name: 'Rolled back' },
+    } },
+  }));
+  expect(errors(model)).toEqual(['run-absent']);
+  const took = ['ok', 'ok'];
+  const result = trace(model, scenario, { case: 1, took });
+  if (!('show' in result)) throw new Error(JSON.stringify(result));
+  expect(result.steps[1]).toMatchObject({
+    absent: ['data-lookup'],
+    taken: { where: { [file]: [app], 'data-lookup': [api] }, sets: [{ fact: 'data-file.status', to: 'stored' }], operations: [
+      { verb: 'read', connection: table, data: [file], applied: true },
+      { verb: 'update', connection: table, data: [file], applied: false },
+    ] },
+  });
+  expect(traceLines(result)).toContain(`    read [${file}] over ${table} at ${store}`);
+  expect(traceLines(result)).toContain(`    update [${file}] over ${table} at ${store} did not commit`);
+  const { c, path } = replay(model, ...took);
+  const stand = standOf(path, { start: 0, taken: took });
+  const moments = momentsOf(c, path, stand, path.start);
+  expect(moments.now.looks).toContainEqual({ data: file, store, look: 'read', step: 1 });
+  const panel = pathFacts(catalogueOf(model.records), { course: c, path, stand, start: path.start, ...moments }, factsOf(c));
+  expect(panel.entries?.find((entry) => entry.data === file)?.kept[0].did).toBe('only read · Step 2 · update not committed · Step 2');
+  const rollback = replay(model, 'ok', 'failed');
+  expect(rollback.last.taken?.where[file]).toBeUndefined();
+  expect(rollback.events.at(-2)).toMatchObject({ operations: [{ verb: 'read', applied: false }, { verb: 'update', applied: false }] });
+});
+
+test('read delivery is recorded separately for each connection in a store', () => {
+  const model = read(files(['flow-note', done('flow-lookup')], {
+    'flow-note': { name: 'Note', at: api, outcomes: { ok: { name: 'Noted', set: missing } } },
+    'resource-log': { name: 'Log', kind: 'table', in: store },
+    'connection-log': { from: app, to: 'resource-log', access: 'read', data: ['data-lookup'] },
+    'flow-lookup': { name: 'Find', at: app, read: { [table]: [file], 'connection-log': ['data-lookup'] } },
+  }));
+  expect(errors(model)).toEqual(['run-absent']);
+  const { last, events } = replay(model, 'ok', 'ok');
+  expect(last.taken?.where).toEqual({ [file]: [app], 'data-lookup': [api] });
+  expect(events.at(-2)).toMatchObject({ operations: [
+    { verb: 'read', connection: table, applied: true },
+    { verb: 'read', connection: 'connection-log', applied: false },
+  ] });
+});
+
 test('a delivered reply stays delivered when a separate assignment on that outcome fails', () => {
   const model = read(files([call, 'flow-produce', answer], {
     'flow-get': { ...get('later'), outcomes: { ...get('later').outcomes, ok: { name: 'Requested', reply: 'later', set: missing } } },

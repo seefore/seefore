@@ -32,7 +32,7 @@ export type Event =
   | { kind: 'skip' | 'call'; at: number; step: number; tests: Comparison[] }
   | { kind: 'end'; at: number; ending: string; tests: Comparison[] };
 
-/** Store actions commit together. A request and its response have separate delivery results.
+/** Store writes commit together. Reads, requests and replies each have a delivery result.
  * Exhaustion is a route out of retry, never another operation. */
 export function operationsOf(step: Step, outcome: string, stop: Entered): Operation[] {
   if (outcome === EXHAUSTED) return [];
@@ -40,7 +40,7 @@ export function operationsOf(step: Step, outcome: string, stop: Entered): Operat
     const reply = repliesOf(step.fields, act).find((r) => r.outcome === outcome);
     const target = act.verb === 'reply' && stop.receiver ? stop.receiver : targetOf(act);
     const request = stop.taken?.request;
-    const applied = act.verb === 'reply' ? stop.taken?.replyDelivered === true
+    const applied = act.verb === 'reply' || act.verb === 'read' ? stop.taken?.delivered?.[act.connection] === true
       : request?.sent ?? (goesOn(outcome) && !stop.callFault && !stop.absent.length);
     return [
       { verb: act.verb, connection: act.connection, target, data: act.data, applied },
@@ -180,10 +180,15 @@ export function storeHistory(c: Course, evidence: Evidence, data: string, shelf:
     if (result.kind !== 'result') continue;
     const operations = result.operations.filter((op) => touches(c, op, data, shelf));
     if (!operations.length) continue;
-    latest = { result, operations };
-    if (!operations[0].applied) continue;
-    success = latest;
-    if (operations.some((op) => op.verb !== 'read')) changed = latest;
+    // A read can supply the item even when a write to the same shelf cannot commit.
+    for (const applied of [true, false]) {
+      const group = operations.filter((op) => op.applied === applied);
+      if (!group.length) continue;
+      latest = { result, operations: group };
+      if (!applied) continue;
+      success = latest;
+      if (group.some((op) => op.verb !== 'read')) changed = latest;
+    }
   }
   return { latest, success, changed };
 }

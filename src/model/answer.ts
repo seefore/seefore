@@ -276,9 +276,10 @@ export type RequestResult = { sent: boolean; responder: string; missing: string[
 /**
  * An outcome taken at a step: what holds after it, and the rules of the team the move breaks, as
  * `Move.broken` has them (those broken on entry among them); and each scenario entered that it
- * leaves, the innermost first.
+ * leaves, the innermost first. For a read or explicit reply, `delivered` records whether
+ * the whole list arrived on each connection, independently of any writes.
  */
-export type Taken = { outcome: string; request?: RequestResult; replyDelivered?: boolean; facts: Facts; where: Places; broken: string[]; left?: Left[]; checks?: RuleTest[] };
+export type Taken = { outcome: string; request?: RequestResult; delivered?: Record<string, boolean>; facts: Facts; where: Places; broken: string[]; left?: Left[]; checks?: RuleTest[] };
 
 /**
  * A scenario entered that a path leaves: the step that entered it, by its place in the course's

@@ -3,6 +3,7 @@ import type { Arrival } from './delivery.ts';
 import type { Asked, DataFacts, Entered, Into, Item, Journey, Lead, Left, Look, ModelRead, Path, PathEnd, RuleTest, Ruling, Skipped } from './answer.ts';
 import { applied, askedOf, courseOf, endTests, factsAt, into, keptAt, keptTo, leaveTests, noteChange, noteEnd, noteEntry, noteStored, optionsOf, owes, passed, placesAt, recall, routed, sameShelf, storeOf, tested } from './course.ts';
 import type { Block, Course, Kept, Memory, Note, Onward, Option, State, Step, Where } from './course.ts';
+import { operationsOf } from './evidence.ts';
 import { ofModel } from './folders.ts';
 import { goesOn, isMap, prefix, targetOf } from './judge.ts';
 
@@ -152,7 +153,7 @@ export function follow(c: Course, start: number, taken: readonly string[]): Path
       const left = (onward.left ?? []).map((leave): Left => ({ step: (c.blocks[leave.block] as Block).enter, ending: leave.ending, ...leaveTests(c, index, leave, after.state, kept) }));
       stop.taken = {
         outcome, ...(after.request && { request: after.request }),
-        ...(after.replyDelivered !== undefined && { replyDelivered: after.replyDelivered }),
+        ...(after.delivered && { delivered: after.delivered }),
         facts: factsAt(c, after.state), where: placesAt(after.where), ...moved.result(), ...(left.length > 0 ? { left } : {}),
       };
       state = after.state;
@@ -195,12 +196,14 @@ export function looksOf(c: Course, path: Path): Look[] {
   const looks: Look[] = itemsOf(c).map((item) => ({ ...item, look: 'untouched' }));
   const stored = new Set<Look>();
   for (const stop of path.stops) {
-    if (!('choices' in stop) || stop.taken === undefined || stop.absent.length || !goesOn(stop.taken.outcome)) continue;
+    if (!('choices' in stop) || stop.taken === undefined) continue;
     const step = c.steps[stop.step] as Step;
+    if (!step.stored.length) continue;
+    const actions = operationsOf(step, stop.taken.outcome, stop).filter((op) => op.applied);
     for (const look of looks) {
       const place = look.resource ?? look.store;
-      const acts = step.stored.filter((act) => act.data.includes(look.data));
-      const to = (verb: string) => acts.filter((act) => act.verb === verb).map((act) => String(act.fields['to']));
+      const acts = actions.filter((act) => act.data.includes(look.data));
+      const to = (verb: string) => acts.filter((act) => act.verb === verb).map((act) => act.target);
       let now: Look['look'] | undefined;
       if ([...to('create'), ...to('update')].includes(place)) now = 'stored';
       else if (to('delete').some((shelf) => sameShelf(c.records, shelf, place))) now = 'taken-out';
