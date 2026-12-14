@@ -10,7 +10,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { EXAMPLE } from '../scripts/example.ts';
-import { withRideStages } from './golden.ts';
 import type { ModelAnswer } from '../src/model/answer.ts';
 import { asItWouldBe } from '../src/model/diff.ts';
 import { courseIn, follow } from '../src/model/follow.ts';
@@ -172,26 +171,33 @@ test('one quote left open in the file of the Maps service, which one scenario of
   }
 });
 
-test('Finish and pay with and without stage headings has the same walk and every choice replays identically', async () => {
-  const id = 'scenario-finish-and-pay';
+test.each([
+  {
+    id: 'scenario-ask-for-a-ride', steps: 21, configurations: 116, paths: 23,
+    headings: [[1, 'Price the ride'], [3, 'Hold the fare and save the ride'], [7, 'Find a driver'], [12, 'Cancel an unmatched ride'], [18, 'Send the update']],
+  },
+  {
+    id: 'scenario-finish-and-pay', steps: 13, configurations: 41, paths: 8,
+    headings: [[1, 'Finish the ride'], [3, 'Collect the fare'], [8, 'Free the driver'], [10, 'Send the update']],
+  },
+])('$id has the same walk and replay with and without stage headings', async ({ id, steps, configurations, paths, headings }) => {
   const files = await readTexts(EXAMPLE);
-  const plain = readModel(files);
-  const staged = readModel(withRideStages(files));
+  const staged = readModel(files);
+  const plain = readModel(files.map((file) => file.path === `scenarios/${id}.yaml`
+    ? { ...file, text: file.text.replace(/^  - stage: .*\n/gm, '') } : file));
   const c = courseIn(staged, id);
   const before = courseIn(plain, id);
-  expect(c.steps).toHaveLength(13);
+  expect(c.steps).toHaveLength(steps);
   expect(c.starts).toHaveLength(1);
   expect(c.steps.map((s) => s.id)).toEqual(before.steps.map((s) => s.id));
-  expect(c.steps.flatMap((s, i) => s.stage && s.stage !== c.steps[i - 1]?.stage ? [[i + 1, s.stage.title]] : [])).toEqual([
-    [1, 'Finish the ride'], [3, 'Collect the fare'], [8, 'Free the driver'], [10, 'Send the update'],
-  ]);
+  expect(c.steps.flatMap((s, i) => s.stage && s.stage !== c.steps[i - 1]?.stage ? [[i + 1, s.stage.title]] : [])).toEqual(headings);
   expect(before.steps.every((s) => s.stage === undefined)).toBe(true);
-  for (const course of [c, before]) expect(walk(course.records, id, Object.keys(staged.rulings ?? {})).configurations).toBe(41);
+  for (const course of [c, before]) expect(walk(course.records, id, Object.keys(staged.rulings ?? {})).configurations).toBe(configurations);
   expect(staged.walks).toEqual(plain.walks);
   expect(staged.rulings).toEqual(plain.rulings);
   expect(staged.problems).toEqual(plain.problems);
   const journeys = staged.walks?.[id]?.journeys ?? [];
-  expect(journeys).toHaveLength(8);
+  expect(journeys).toHaveLength(paths);
   for (const j of journeys) {
     const { taken } = journeyPlace(j);
     expect(follow(c, j.case, taken)).toEqual(follow(before, j.case, taken));

@@ -1,0 +1,37 @@
+.scenario-views nav {
+  display: flex;
+  align-items: center;
+}
+.stage-more {
+  margin-top: var(--space-4);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--text-quiet);
+}
+.stage-more summary {
+  cursor: pointer;
+}
+.overview-link {
+  color: var(--text-body);
+  text-decoration: underline;
+  text-underline-offset: var(--underline-offset);
+}
+@media (width < 790px), (1000px <= width < 1150px) {
+  .header-slot:has(.scenario-views) .journey-control span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+}
+@media (width < 600px) {
+  .top-header:has(.scenario-views) {
+    flex-wrap: wrap;
+    height: auto;
+    background: var(--surface-page);
+    padding-bottom: var(--space-3);
+  }
+  .header-slot:has(.scenario-views) {
+    display: contents;
+  }
+}

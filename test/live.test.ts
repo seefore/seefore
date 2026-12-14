@@ -83,6 +83,18 @@ test.skipIf(SKIPPED)(
         await page.open(`${address}#/scenarios/scenario-cancel-a-ride`);
         await page.until(`document.querySelector('.journey-bar') !== null && ${SHOWS}`);
         expect((await page.value<Sidebar>(SIDEBAR)).entries).toEqual([]);
+        // The hash router restores the exact staged position from the browser address.
+        const scenario = `${address}#/scenarios/scenario-finish-and-pay?case=1&at=0`;
+        await page.open(scenario);
+        await page.until(`document.querySelector('.sidebar-title')?.textContent === 'Finish the ride and pay'`);
+        await page.value(`document.querySelector('[aria-label="Scenario view"] a:last-child').click()`);
+        const overview = scenario + '&view=overview';
+        await page.until(`document.querySelectorAll('.journey-step').length === 5`);
+        expect(await page.value('location.href')).toBe(overview);
+        await page.open('about:blank');
+        await page.open(overview);
+        await page.until(`document.querySelectorAll('.journey-step').length === 5`);
+        expect(await page.value('location.href')).toBe(overview);
         expect(page.errors()).toEqual([]);
       });
     } finally {

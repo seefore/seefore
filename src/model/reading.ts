@@ -248,12 +248,13 @@ export function resultButtons(c: Course, catalogue: Catalogue, stop: Entered): B
 }
 
 /** The starting cases at step 0, each with the step it leads to, or its ending where every step is passed. */
-export function startButtons(c: Course, catalogue: Catalogue, chosen: number | undefined): Button[] {
+export function startButtons(c: Course, catalogue: Catalogue, chosen: number | undefined, byStage = false): Button[] {
   const captions = caseWords(c, catalogue);
   return c.starts.map((_, index) => {
     const path = follow(c, index, []);
     const first = enteredOf(path)[0];
-    const lead = first !== undefined ? stepName(c, catalogue, first.step) : path.end !== undefined ? `Ends: ${endingWords(c, path.end.ending)}` : '';
+    const stage = byStage && first ? c.steps[first.step].stage?.title : undefined;
+    const lead = first ? stage ?? stepName(c, catalogue, first.step) : path.end ? `Ends: ${endingWords(c, path.end.ending)}` : '';
     return { id: String(index), caption: captions[index] as string, offered: path.cannot === undefined, lead, why: '', taken: chosen === index };
   });
 }

@@ -28,3 +28,30 @@ ride's life, from facts they assume.
 
 A test, `test/example.test.ts`, holds what the check says of the example, and that nothing in it
 stands alone.
+
+## Ask for a ride
+
+In **Overview**, the 21 steps of **Ask for a ride** fit into five stages. Price the ride,
+hold the fare and save the ride, then find a driver. If a driver accepts, you go straight
+to **Send the update**. If no driver takes the ride, **Cancel an unmatched ride** lets you
+see what happens when the hold is released, has expired or needs another try.
+
+## Walk a journey in four stages
+
+Open **Finish the ride and pay** and switch to **Overview**. Choose **Start**, then follow
+one possible journey through the four stages in
+[`scenario-finish-and-pay.yaml`](city-rides/scenarios/scenario-finish-and-pay.yaml).
+
+1. **Finish the ride** — Choose **The ride is finished**.
+2. **Collect the fare** — Choose **No answer from the Payment service**. Billing runs out of
+   tries and saves the decision to charge later.
+3. **Free the driver** — Confirm that the driver is free again.
+4. **Send the update** — Choose the result where the Push service accepts the message.
+   Delivery to the phone remains unconfirmed.
+
+Select **Send the update** again and try the result where the Push service gives no answer.
+The earlier payment choices stay in place. **Undo** brings back the previous position.
+
+**Full** shows the individual steps, including retries. **Overview** groups them by stage.
+Switch views at any point, or use **Jump to** to open a complete journey. The browser address
+keeps your choices and position. Scenarios without stages work the same in both views.

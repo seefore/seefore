@@ -355,6 +355,17 @@ test.skipIf(SKIPPED)(
           await page.value(`document.querySelector('.journey-steps .journey-step').click()`);
           await page.until(`(${BAR}).startsWith('Step 0 of 21') && document.querySelector('.sidebar-scrim') === null`);
           expect(await page.value<string>(FOCUSED)).toBe('button Open the steps');
+          // Overview uses the same controls. A match skips the cancellation stage.
+          await page.value(`document.querySelector('[aria-label="Scenario view"] a:last-child').click()`);
+          await page.until(`(${BAR}).startsWith('Step 0 of 5')`);
+          await press('ArrowRight');
+          await page.until(`(${BAR}).includes('Price the ride')`);
+          for (const result of ['The route and the price are found', 'The fare is held', 'The driver takes the ride']) {
+            const button = `[...document.querySelectorAll('.result')].find(b => b.textContent.includes(${JSON.stringify(result)}))`;
+            await page.until(`!!${button}`);
+            await page.value(`${button}.click()`);
+          }
+          await page.until(`(${BAR}).startsWith('Step 4 of 4') && (${BAR}).includes('Send the update')`);
           // At an ending its word says where the reader stands: here the card is refused.
           await page.open(`${address}#/scenarios/scenario-ask-for-a-ride?case=1&took=ok.ok.ok.refused`);
           await page.until(`(${BAR}).startsWith('Ends')`);

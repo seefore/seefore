@@ -4,7 +4,7 @@ send: connection-notifier-push
 data: data-event
 outcomes:
   ok:
-    name: The Push service accepts the message
+    name: The Push service accepts the message. Delivery to the phone is unconfirmed.
     set:
       data-event:
         status: sent

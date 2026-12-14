@@ -6,11 +6,13 @@ trigger:
   by: person-rider
   over: connection-rider-phone
 steps:
+  - stage: Price the ride
   - flow-ask-ride
   - flow: flow-price-ride
     on:
       no-answer: retry
       exhausted: unanswered
+  - stage: Hold the fare and save the ride
   - flow-ask-hold
   - flow: flow-hold-card
     on:
@@ -19,6 +21,7 @@ steps:
       exhausted: unanswered
   - flow-save-hold
   - flow-save-ride
+  - stage: Find a driver
   - flow-ask-driver
   - flow: flow-find-driver
     on:
@@ -39,6 +42,7 @@ steps:
     when:
       data-driver:
         status: busy
+  - stage: Cancel an unmatched ride
   - flow: flow-ask-release
     when:
       data-ride:
@@ -69,6 +73,7 @@ steps:
     when:
       data-ride:
         status: requested
+  - stage: Send the update
   - flow-queue-event
   - flow-take-event
   - flow: flow-push-message

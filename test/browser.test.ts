@@ -13,7 +13,7 @@ import { EXAMPLE } from '../scripts/example.ts';
 import { changeMark } from '../src/model/mark.ts';
 import { readTexts } from '../src/server/files.ts';
 import { startServer } from '../src/server/server.ts';
-import { goldenModel, recipe, sources, withRideStages } from './golden.ts';
+import { goldenModel, recipe, sources } from './golden.ts';
 import type { Files } from './golden.ts';
 
 // The built page, served by the command, drawn in the Chrome that is installed and driven over
@@ -257,7 +257,7 @@ async function scrollAndClick(send: Send, selector: string, words = '') {
 }
 
 test.skipIf(SKIPPED).concurrent('Facts follows the same City Rides choices and keyboard focus, separating the decision from the save', async () => {
-  const records = Object.fromEntries(withRideStages(await readTexts(EXAMPLE)).filter((file) => file.path !== 'seefore.yaml').map((file) => [file.path, file.text]));
+  const records = Object.fromEntries((await readTexts(EXAMPLE)).filter((file) => file.path !== 'seefore.yaml').map((file) => [file.path, file.text]));
   await inChrome(async (send, address) => {
     const url = `${address}/scenarios/scenario-finish-and-pay`;
     const run = async (open: boolean) => {
@@ -1019,6 +1019,10 @@ test.skipIf(SKIPPED).concurrent('a scenario with its own blocking error shows th
     expect(read.says).toEqual(['Not walked: it has an error of its own.']);
     expect(read.lines).toContainEqual(expect.stringMatching(/^Error: .*undeclared/));
     expect(read.captions).not.toContain('Across the model');
+    await clickOn(send, '.scenario-views a', 'Overview');
+    const blocked = await page(send, (r) => r.search === '?view=overview');
+    expect(blocked.says).toEqual(read.says);
+    expect(blocked.results).toEqual([]);
   }, { name: 'Shop', records });
 }, 60_000);
 
@@ -1139,4 +1143,122 @@ test.skipIf(SKIPPED).concurrent('stage headings leave the steps, skipped branche
     expect(broken.search).toBe('?case=1&took=ok.ok.ok.ok.ok&at=5');
     expect(await waitFor(send, headings)).toEqual(expected);
   }, { records, name: 'Staged payments' });
+}, 60_000);
+
+test.skipIf(SKIPPED).concurrent('Overview walks four City Rides stages in the same bar and switches to Full at the exact retry', async () => {
+  const records = Object.fromEntries((await readTexts(EXAMPLE)).filter((file) => file.path !== 'seefore.yaml').map((file) => [file.path, file.text]));
+  await inChrome(async (send, address) => {
+    const url = `${address}/scenarios/scenario-finish-and-pay`;
+    await send('Page.navigate', { url });
+    expect((await page(send)).rows).toHaveLength(14);
+    await clickOn(send, '.scenario-views a', 'Overview');
+    const start = await page(send, (r) => r.rows.length === 5 && r.search === '?view=overview');
+    expect(start.title).toBe('A driver ends the ride');
+    expect(start.rows.slice(1)).toEqual(['- 1 · Finish the ride', '- 2 · Collect the fare', '- 3 · Free the driver', '- 4 · Send the update']);
+    expect(start.results).toEqual(['Start / Finish the ride']);
+    await press(send, 'ArrowRight');
+    expect((await page(send, (r) => r.title === 'Finish the ride')).search).toBe('?case=1&view=overview');
+    await clickOn(send, '.result', 'The ride is finished');
+    const fare = await page(send, (r) => r.title === 'Collect the fare');
+    expect(fare.search).toBe('?case=1&took=ok.ok&view=overview');
+    expect(fare.results).toHaveLength(4);
+    expect(fare.results.every((line) => line.endsWith(' / Free the driver'))).toBe(true);
+    expect(await waitFor(send, `!/Explore in Full|Steps in this stage|Copy Overview link|Saved examples/.test(document.body.innerText)`)).toBe(true);
+    await scrollAndClick(send, '.result', 'No answer from the Payment service');
+    const free = await page(send, (r) => r.title === 'Free the driver');
+    expect(free.search).toBe('?case=1&took=ok.ok.ok.ok.no-answer.exhausted.ok.ok&view=overview');
+    expect(free.rows[2]).toContain('The charge is left to a later try');
+    await press(send, 'ArrowRight');
+    expect((await page(send, (r) => r.title === 'Send the update')).results).toHaveLength(2);
+    await clickOn(send, '.result', 'The Push service accepts');
+    const end = await page(send, (r) => r.title.includes('no confirmed charge'));
+    expect(end.search).toBe(`?case=1&took=${unpaid}&view=overview`);
+
+    const chosen = `${url}?case=1&took=${unpaid}&at=6`;
+    await send('Page.navigate', { url: chosen + '&view=overview' });
+    const retry = await page(send, (r) => r.title === 'Collect the fare');
+    expect(retry.rows[2]).toMatch(/^> 2 · Collect the fare.*The tries are used up/);
+    expect(await waitFor(send, `!document.querySelector('[data-item]')`)).toBe(true);
+    await clickOn(send, '.journey-step', 'Collect the fare');
+    await clickOn(send, '.scenario-views a', 'Full');
+    const full = await page(send, (r) => r.rows.length === 15 && r.title === 'Charge the fare from the hold');
+    expect(full.search).toBe(`?case=1&took=${unpaid}&at=6`);
+    expect(full.results).toContainEqual(expect.stringContaining('* The tries are used up'));
+    expect(await waitFor(send, `!document.body.innerText.includes('Saved examples')`)).toBe(true);
+    await click(send, '[aria-label="Go back"]');
+    expect((await page(send, (r) => r.title === 'Collect the fare')).search).toBe(retry.search);
+
+    await scrollAndClick(send, '.journey-step', 'Send the update');
+    const notify = await page(send, (r) => r.title === 'Send the update');
+    expect(notify.search).toBe(`?case=1&took=${unpaid}&at=11&view=overview`);
+    await scrollAndClick(send, '.result', 'No answer from the Push service');
+    const changed = `?case=1&took=${unpaid.split('.').slice(0, -1).join('.')}.no-answer.exhausted&view=overview`;
+    expect((await page(send, (r) => r.title.includes('did not confirm'))).search).toBe(changed);
+    expect(await visibleText(send, '.journey-steps')).toContain('The charge is left to a later try');
+    await press(send, 'ArrowLeft');
+    expect((await page(send, (r) => r.title === 'Send the update')).search).toBe(notify.search);
+    await press(send, 'ArrowRight');
+    expect((await page(send, (r) => r.title.includes('no confirmed charge'))).search).toBe(end.search);
+  }, { name: 'Rides', records });
+}, 60_000);
+
+test.skipIf(SKIPPED).concurrent('without stages both views show the same steps, choices and diagram under a change, including custom retries', async () => {
+  await inChrome(async (send, address) => {
+    const route = `${address}/changes/change-refund/scenarios/scenario-pay`;
+    const custom = `${route}?case=1&took=ok.ok.timeout.timeout.ok.ok.ok&at=5`;
+    await send('Page.navigate', { url: custom });
+    const full = await page(send, (r) => r.title === 'Lock the voucher' && !!r.lit);
+    expect(full.search).toMatch(/&at=5$/);
+    await clickOn(send, '.scenario-views a', 'Overview');
+    const query = full.search + '&view=overview';
+    const overview = await page(send, (r) => r.search === query && !!r.lit);
+    expect(overview).toEqual({ ...full, search: query });
+    await send('Page.navigate', { url: 'about:blank' });
+    await waitFor(send, 'location.href === "about:blank"');
+    await send('Page.navigate', { url: custom + '&view=overview' });
+    expect(await page(send, (r) => r.title === 'Lock the voucher' && !!r.lit)).toEqual(overview);
+    expect(await visibleText(send, '.sidebar-under')).toBe('Changed by Refunds');
+    await clickOn(send, '.scenario-views a', 'Full');
+    expect(await page(send, (r) => r.search === full.search && !!r.lit)).toEqual(full);
+
+    const prefix = `${route}?case=1&took=ok.ok.ok.ok`;
+    const stale = prefix + '.obsolete&view=overview';
+    await send('Page.navigate', { url: stale });
+    expect(await visibleText(send, '.bar-text')).toContain('Choice 5 (obsolete)');
+    expect(await waitFor(send, 'location.href')).toBe(stale);
+    await clickOn(send, '.journey-bar a', 'Open the valid part in Full');
+    expect((await page(send, (r) => r.title === 'Burn the voucher')).search).toBe('?case=1&took=ok.ok.ok.ok');
+    await send('Page.navigate', { url: route + '?case=9&view=overview' });
+    expect(await visibleText(send, '.bar-text')).toContain('Case 9 is unavailable');
+    await send('Page.navigate', { url: route + '?case=1&at=8&view=overview' });
+    expect(await waitFor(send, `document.querySelector('.bar-text')?.innerText.includes('Position 8 is outside')`)).toBe(true);
+  }, refundModel());
+}, 60_000);
+
+test.skipIf(SKIPPED).concurrent('revisiting Find a driver shows just the driver choices and closes a hidden connection while keeping Facts', async () => {
+  const records = Object.fromEntries((await readTexts(EXAMPLE)).filter((file) => file.path !== 'seefore.yaml').map((file) => [file.path, file.text]));
+  await inChrome(async (send, address) => {
+    const matched = '?case=1&took=' + Array(14).fill('ok').join('.') + '&at=7';
+    await send('Page.navigate', { url: address + '/scenarios/scenario-ask-for-a-ride' + matched });
+    await click(send, '.react-flow__node[data-id="component-finder"]');
+    await clickOn(send, '.panel-conn .name-link', 'Finds and marks drivers in');
+    expect(await panel(send, (p) => p !== 'closed' && p.head.endsWith('Connection'))).toMatchObject({ head: 'Finds and marks drivers in, Connection' });
+    await clickOn(send, '.scenario-views a', 'Overview');
+    const driver = await page(send, (r) => r.title === 'Find a driver' && r.search === matched + '&view=overview');
+    expect(await panel(send, (p) => p === 'closed')).toBe('closed');
+    expect(driver.results).toHaveLength(4);
+    expect(driver.results.filter((r) => r.includes('No free driver is near'))).toHaveLength(1);
+    expect(driver.results[3]).toContain('The driver does not answer in time');
+    await clickOn(send, '.result', 'The driver turns the ride down');
+    const cancel = await page(send, (r) => r.title === 'Cancel an unmatched ride');
+    expect(cancel.search).toBe('?case=1&took=ok.ok.ok.ok.ok.ok.ok.ok.turned-down.exhausted&view=overview');
+    expect(cancel.results).toHaveLength(3);
+    await press(send, 'ArrowLeft');
+    expect((await page(send, (r) => r.title === 'Find a driver')).search).toBe(driver.search);
+    await clickOn(send, 'button.journey-control', 'Facts');
+    expect(await visibleText(send, '.panel-name')).toBe('Facts');
+    await clickOn(send, '.scenario-views a', 'Full');
+    expect((await page(send, (r) => r.search === matched && r.rows.length === 23)).search).toBe(matched);
+    expect(await visibleText(send, '.panel-name')).toBe('Facts');
+  }, { name: 'Rides', records });
 }, 60_000);

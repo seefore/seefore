@@ -118,6 +118,11 @@ function parentOf(things: ReadonlyMap<string, ModelRecord>, chain: readonly stri
   return chain?.find((id) => things.get(id)?.kind !== 'groups');
 }
 
+/** Groups frame the members at their own depth. Apps open only at Components. */
+function visibleAt({ things }: Things, place: Place, depth: Depth): boolean {
+  return place.chain.filter((up) => things.get(up)?.kind !== 'groups').length <= DEPTHS.indexOf(depth);
+}
+
 /** What a thing is in, upwards, in its first place: a system or an app has one. */
 const chainOf = ({ places }: Things, id: string): string[] | undefined => places.get(id)?.[0]?.chain;
 
@@ -180,10 +185,7 @@ export function viewOf(records: readonly ModelRecord[], depth: Depth, focus?: st
   const base = thingsOf(records);
   const { sorted, things, places, at } = base;
 
-  const deepest = DEPTHS.indexOf(depth);
-  const whole = [...things.keys()].flatMap((id) =>
-    (places.get(id) ?? []).filter((place) => place.chain.filter((up) => things.get(up)?.kind !== 'groups').length <= deepest),
-  );
+  const whole = [...things.keys()].flatMap((id) => (places.get(id) ?? []).filter((place) => visibleAt(base, place, depth)));
 
   // The focus, when it can be one at this depth. Within it is the focus and what it holds; with
   // no focus, everything is.
@@ -464,7 +466,7 @@ function appOf(all: Things, at: unknown, host?: string): string | undefined {
  * of the first step. The steps of a scenario a step enters are drawn as its own, and the first
  * flow reached inside stands for the first step.
  */
-export function scenarioView(records: readonly ModelRecord[], scenarioId: string): View {
+export function scenarioView(records: readonly ModelRecord[], scenarioId: string, depth: 'containers' | 'components' = 'components'): View {
   const all = thingsOf(records);
   const byId = new Map(records.map((record) => [record.id, record]));
   const scenario = byId.get(scenarioId);
@@ -512,7 +514,9 @@ export function scenarioView(records: readonly ModelRecord[], scenarioId: string
       return [id, here.length > 0 ? here : list];
     }),
   );
-  return drawingOf({ ...all, places }, ordered, [...used.values()], () => true, hosts);
+  // Resolve shared placements before lifting components and app-private stores to their host.
+  const selected = depth === 'components' ? ordered : ordered.filter((box) => visibleAt(all, all.at.get(box)!, depth));
+  return drawingOf({ ...all, places }, selected, [...used.values()], () => true, hosts);
 }
 
 /**
@@ -561,4 +565,27 @@ export function stepLight(view: View, records: readonly ModelRecord[], flowId: s
     if (found !== undefined) return found;
   }
   return undefined;
+}
+
+/** At app depth light only the operations on the selected path. An internal
+ * connection can collapse into its host, just like work with no connection. */
+export function pathLight(view: View, work: { host: string; connections: string[] }[]) {
+  const parents = new Map(view.boxes.map((box) => [box.id, box.in]));
+  const boxes = new Set<string>();
+  const arrows = new Set<string>();
+  const light = (id: string) => {
+    for (let at: string | undefined = id; at && parents.has(at) && !boxes.has(at); at = parents.get(at)) boxes.add(at);
+  };
+  for (const { host, connections } of work) {
+    light(host);
+    for (const connection of connections) {
+      const id = arrowOf(view, connection, host);
+      if (id) arrows.add(id);
+    }
+  }
+  for (const arrow of view.arrows) if (arrows.has(arrow.id)) {
+    light(arrow.from);
+    light(arrow.to);
+  }
+  return boxes.size ? { boxes: [...boxes], arrows: [...arrows] } : undefined;
 }

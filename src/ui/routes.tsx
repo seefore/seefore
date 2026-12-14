@@ -39,6 +39,7 @@ import './parts/steps.css';
 import './parts/bar.css';
 import './parts/controls.css';
 import './parts/sidepanel.css';
+import './overview.css';
 import { Architecture } from './architecture.tsx';
 import { AsItWouldBe, ChangeFlow, ChangeFrame, ChangeNeed, ChangeRecords, ChangeReview, ChangeScenarios, ChangesList } from './changes.tsx';
 import { ContextList, ContextPage } from './context.tsx';
