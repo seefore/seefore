@@ -45,6 +45,8 @@ export type Walked = {
   broken: string[];
   /** What it reached of itself and of each scenario it enters; none where it is not walked. */
   reach: Reach;
+  /** Declared outcomes offered at an entered flow, including choices absent from the saved journeys. */
+  offers: Map<string, Set<string>>;
   /** Where a step of it enters a scenario, the steps its journeys take, by whose places a move names its step. */
   steps?: CourseStep[];
   /**
@@ -91,6 +93,7 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
     noted: {},
     broken: [],
     reach: {},
+    offers: new Map(),
     journeys: [],
     tooLarge: true,
   });
@@ -180,6 +183,7 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
   /** The first way the walk found to each ending with each result and facts, by those three. */
   const witnesses = new Map<string, { ending: string; why: string; key: string; edge: Edge; state: State; where: Where; broken: Set<string> }>();
   const entered = new Set<number>();
+  const offers = new Map<string, Set<string>>();
   const queue: Configuration[] = [];
   // By the ending's id, in a map of its own: a plain object answers `constructor` though no journey ended there.
   const endings = new Map<string, Set<string>>();
@@ -304,6 +308,12 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
     if (first(making, again)) noteEntry(c, index, state, note);
     // No outcome of the flow can happen: the step is stuck, and `exhausted` is not offered.
     const offered = optionsOf(c, index, state, again).filter((each) => each.offered);
+    // Record offers before any routes merge. Neither the implicit ok nor exhausted is a declaration.
+    if (step.fields['outcomes'] !== undefined) {
+      const ids = offers.get(step.flow) ?? new Set<string>();
+      for (const { id } of offered) if (id !== EXHAUSTED) ids.add(id);
+      offers.set(step.flow, ids);
+    }
     if (offered.length === 0) {
       findAt('run-no-outcome', index, `At the step ${quote(step.own)} no outcome of ${quote(step.flow)} can happen: the \`when\` of each fails.`, 'Add the outcome for that case, or put a `when` on the step.');
       (seen.get(key) as { dead: boolean }).dead = true;
@@ -407,6 +417,7 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
     noted,
     broken: [...broken].sort(),
     reach,
+    offers,
     ...(blocks.length > 0 ? { steps: steps.map((step): CourseStep => ({ id: step.id, ...(step.enters !== undefined ? { scenario: step.enters } : { flow: step.flow }), home: step.home, at: step.at, inside: step.inside.map((block) => (blocks[block] as Block).enter) })) } : {}),
     journeys: journeysOf(),
   };

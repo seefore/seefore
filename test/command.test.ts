@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, onTestFinished, test, vi } from 'vitest';
-import type { ModelAnswer } from '../src/model/answer.ts';
+import type { ModelAnswer, Problem } from '../src/model/answer.ts';
 import { readModel } from '../src/model/read.ts';
 import { findModel, opener, readOptions, run } from '../src/server/command.ts';
 import { readFolder } from '../src/server/files.ts';
@@ -602,6 +602,22 @@ test('only check takes --allow-review', async () => {
     expect(await runIn(folder, [...args, '--allow-review']), args[0]).toEqual({ code: 1, out: [], err: [expect.stringContaining('--allow-review')] });
   }
   expect(await readdir(folder)).toEqual([]);
+});
+
+test('an outcome never offered is information in text and JSON, even with --fail-on=warning', async () => {
+  const model = enteringModel();
+  const outcomes = model['flow-release'].outcomes as Record<string, unknown>;
+  outcomes.shipped = { name: 'Already shipped', when: { 'data-order': { status: 'shipped' } } };
+  const folder = await modelFolder(model);
+  const checked = await checkExits(folder, 0, 0);
+  expect(await checkExits(folder, 0, 0, '--fail-on=warning')).toEqual(checked);
+  expect(checked.result).toMatchObject({ errors: 0, warnings: 0, review: 0 });
+  const problems = checked.result.problems.filter((p: Problem) => p.rule === 'outcome-never-offered');
+  expect(problems).toMatchObject([{ severity: 'info', file: 'flows/flow-release.yaml', field: 'outcomes' }]);
+  const { file, line, column, message } = problems[0];
+  expect(checked.lines).toContain(`${file}:${line}:${column}: info: ${message}`);
+  expect(message).toContain('offers `shipped`');
+  expect(checked.result.walks['scenario-refund']).not.toHaveProperty('offers');
 });
 
 test('an explicit review and an exhausted retry both fail the check at either severity', async () => {

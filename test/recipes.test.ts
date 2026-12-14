@@ -262,11 +262,13 @@ test('the bucket holds the file exactly after a committed put and before a succe
 test('a lost upload reply cannot go straight to the ending that promises cleanup failed', () => {
   const { records, steps, ends } = upload();
   steps[0].on['ok-answer-lost'] = 'stored-though-failed';
+  const unused = { severity: 'info', rule: 'outcome-never-offered', record: 'flow-delete-object', message: expect.stringContaining('`failed-stored`') };
   expect(read(records).problems).toMatchObject([
+    unused,
     { severity: 'error', rule: 'run-ending', record: 'scenario-upload', message: expect.stringContaining('`stored-though-failed`') },
   ]);
   delete ends['stored-though-failed'].require['data-upload']['cleanup'];
-  expect(read(records).problems).toEqual([]);
+  expect(read(records).problems).toMatchObject([unused]);
 });
 
 test.each([

@@ -275,6 +275,93 @@ test('the same error, and an open change that renames `flow-verify`: under the c
   expect(under?.rulings?.['rule-burn']).toMatchObject({ state: 'not-judged', waits: { scenarios: ['scenario-pay'], walked: 1, of: 2 } });
 });
 
+// ---- offers across all callers of a flow
+
+const neverOffered = (model: ModelRead) => toldAs(model, 'outcome-never-offered');
+const booking = () => recipe('only-one-part-may-change-a-fact.md', 'scenario-book-a-visit').records;
+const bookingOutcomes = (m: Model) => m['flow-save-booking'].outcomes as Record<string, unknown>;
+const conflict = { name: 'The slot is already taken', when: { 'data-booking': { slot: 'taken' } } };
+const direct = {
+  name: 'Try to book without checking first',
+  feature: 'feature-booking',
+  init: { 'data-booking': { slot: ['free', 'taken'] } },
+  steps: [{ flow: 'flow-save-booking', on: { ok: 'done', failed: 'done', conflict: 'full' } }],
+  ends: { done: { name: 'The insert finished.', require: { 'data-booking': { status: ['saved', 'failed'] } } }, full: { name: 'The slot was taken.', require: conflict.when } },
+};
+
+test('only a free slot reaches the insert. Report conflict once at its key until another caller offers it', () => {
+  const m = booking();
+  const before = read(m);
+  const configurations = () => walk(new Map(Object.entries(m)), 'scenario-book-a-visit').configurations;
+  const count = configurations();
+  bookingOutcomes(m).conflict = conflict;
+  const after = read(m);
+  expect(after.problems).toMatchObject([
+    {
+      severity: 'info', rule: 'outcome-never-offered', file: 'flows/flow-save-booking.yaml', field: 'outcomes',
+      message: 'No journey that enters `flow-save-booking` offers `conflict`. Its `when` requires `data-booking.slot: taken`.',
+    },
+  ]);
+  const { file, line, column } = after.problems[0];
+  expect(sources(m).find((f) => f.path === file)?.text.split('\n')[line - 1].slice(column - 1)).toBe('conflict:');
+  expect(configurations()).toBe(count);
+  expect(after.walks).toEqual(before.walks);
+  expect(after.rulings).toEqual(before.rulings);
+  expect(after.walks?.['scenario-book-a-visit'].endings).toEqual({ 'slot-taken': 1, booked: 1, 'not-saved': 1 });
+
+  const both = read({ ...m, 'scenario-direct': direct });
+  expect(both.walks?.['scenario-direct'].endings).toEqual({ done: 4, full: 1 });
+  expect(neverOffered(both)).toEqual([]);
+});
+
+test('each proposed model checks its own callers, including the second starting case', () => {
+  const m = booking();
+  const outcomes = { ...bookingOutcomes(m), conflict };
+  const change = { ...CHANGE, update: { 'flows/flow-save-booking': { outcomes } } };
+  const model = read({ ...m, 'change-a': change, 'change-b': { ...change, add: { 'scenarios/scenario-direct': direct } } });
+  expect(errors(model)).toEqual([]);
+  expect(neverOffered(model)).toMatchObject([{ file: 'changes/change-a.yaml', field: 'update' }]);
+  expect(model.laid?.map((laid) => [laid.change, laid.problems.filter((p) => p.rule === 'outcome-never-offered').length])).toEqual([['change-a', 1], ['change-b', 0]]);
+
+  // The comparison also walks by force when a dependency is faulty.
+  m['app-booking-api'].in = 'system-no-such';
+  const blocked = read({ ...m, 'change-a': change });
+  expect(blocked.laid?.[0].notWalked).toEqual({ 'scenario-book-a-visit': ['app-booking-api'] });
+  expect(neverOffered(blocked)).toEqual([]);
+});
+
+test('a blocked or cut caller may reach release through two hidden scenarios, even beyond the fault', () => {
+  const m = entering();
+  const { 'scenario-refund': refund, ...cancel } = m;
+  expect(neverOffered(read(cancel))).toMatchObject([{ record: 'flow-release', message: expect.stringContaining('offers `ok`') }]);
+  m['scenario-middle'] = { name: 'Undo the order', hidden: true, steps: [{ scenario: 'scenario-roll-back', on: { undone: 'undone', stuck: 'stuck' } }], ends: m['scenario-roll-back'].ends };
+  (refund.steps as Record<string, unknown>[])[1].scenario = 'scenario-middle';
+  const both = read(m);
+  expect(errors(both)).toEqual([]);
+  expect(neverOffered(both)).toEqual([]);
+
+  const blocked = read({ ...m, 'flow-pay-back': { ...m['flow-pay-back'], at: 'app-no-such' } });
+  expect(blocked.notWalked).toEqual({ 'scenario-refund': ['flow-pay-back'] });
+  expect(neverOffered(blocked)).toEqual([]);
+  (m['flow-hold'].outcomes as Record<string, Record<string, unknown>>).ok.when = { 'data-order': { status: 'shipped' } };
+  const cut = read(m);
+  expect(toldAs(cut, 'run-no-outcome')).toMatchObject([{ record: 'scenario-refund' }]);
+  expect(neverOffered(cut)).toEqual([]);
+});
+
+test('an unrelated blocked caller and an unused flow leave the finding intact. An unknown caller withholds it', () => {
+  const m = booking();
+  bookingOutcomes(m).conflict = conflict;
+  m['flow-unused'] = m['flow-save-booking'];
+  const unrelated = read({ ...m, 'scenario-other': { ...direct, steps: ['flow-no-such'] } });
+  expect(unrelated.notWalked).toHaveProperty('scenario-other');
+  expect(toldAs(unrelated, 'flow-unused')).toMatchObject([{ record: 'flow-unused' }]);
+  expect(neverOffered(unrelated)).toMatchObject([{ record: 'flow-save-booking' }]);
+  for (const bad of [OPEN, { ...direct, steps: [{}] }, { ...direct, steps: [{ scenario: 'scenario-no-such' }] }]) {
+    expect(neverOffered(read({ ...m, 'scenario-other': bad }))).toEqual([]);
+  }
+});
+
 // ---- what a walk reads
 
 test('the guard: the records with no error are read as they are, and a walk that asks for one that has an error is stopped, whatever it comes to ask', () => {
