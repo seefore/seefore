@@ -1,23 +1,21 @@
 # Change
 > Status: `trial` | Folder: `changes/` | Out of scope: the review of a change (`review.md`), merging two changes, an order between changes, a change to a change
 
-- **Its input comes first.** `prompt` is what the person asked for. `given` holds what they answered when asked, and nothing they did not say. `assumed` holds what the assistant chose without them, each with what would change it. `name` is written last.
-- **Its body is records.** `add` holds each new record whole. `update` holds only the keys that change: a key is replaced whole, and `null` takes it out. `remove` names records. With no body, a change is an input alone.
+- **Start with the person's input.** Record their answers in `given` and each choice made without them in `assumed`, with what would change it. A proposal may have no body. Write `name` last.
 - **A change is held alone, against the model as it would be.** That model is checked, walked and judged like any other; a change with an error of its own is not laid. What it says that today's model does not is reported on the change, each under its own check. Two problems are the same only when they name the same thing: the same ending and the result that led to it, the same step, the same Data. A rule's own faults and warnings count too: a change that leaves a rule unjudged, or looking at nothing, is told so. A fault the model has today is not laid on the change, nor one that today's model only withholds: where a record's error keeps a rule from being judged or a scenario from being walked, both are done all the same for this comparison.
 - **Once decided, it bears `status`** and is read in its form alone: its keys, paths and status, not the records it holds. `applied` is written by `seefore apply`, never by hand. `rejected` needs the person's reason in `why`.
 - **Compare declarations by ID.** Each projection is compared with today's base. `seefore check --against=<dir>` also compares that folder's base with today's. Both bases exclude changes and reviews. Neither a change nor a review can act in a walk or be judged by a rule.
 
 ## Shape
-- **Path:** `changes/<id>.yaml` with `id` matching `^change-[a-z0-9]+(?:-[a-z0-9]+)*$` (≤ 80 chars)
-- **path of a record:** `<folder>/<id>`, a folder of `01-base.md` other than `changes` and `reviews`, and an id that fits it (`apps/app-ledger`)
-
+Use `changes/<id>.yaml` with `id` matching `^change-[a-z0-9]+(?:-[a-z0-9]+)*$` (≤ 80 chars). Each record path pairs a model folder with an ID that fits it, as in `apps/app-ledger`. Exclude `changes` and `reviews`.
 ```yaml
 name: string        # required: what the change is called, single line, 1..100 chars; written last
 prompt: string      # required: what the person asked for, 1..4000 chars
 given: list         # optional: what the person answered when asked, 1..15 lines of 1..300 chars
 assumed: list       # optional: what the assistant chose without the person, 1..15 lines of 1..300 chars
+base: map           # optional, original marks by path, one per updated key or one for a whole removal
 add: map            # optional: path of a record → the record, whole, as its file would hold it
-update: map         # optional: path of a record → only the keys that change, each as it will be; `null` takes a key out
+update: map         # optional, path → changed keys only, each replaced whole or cleared with null
 remove: list        # optional: paths of the records that go
 status: enum        # only once decided: applied | rejected
 why: string         # only with `status: rejected`: the person's reason, single line, 1..300 chars
@@ -32,6 +30,8 @@ why: string         # only with `status: rejected`: the person's reason, single 
 | `change-twice` | error | **IF** one record is named twice in a change, under any of `add`, `update` and `remove`, **REJECT**. | Keep it in one place. A record replaced by another takes another id. |
 | `change-add-exists` | error | **IF** an open change adds a record that is there, **REJECT**. | Put the keys that change under `update`, or take another id. |
 | `change-no-record` | error | **IF** an open change updates or removes a record that is not there, **REJECT**. | Mend the path, or put the record under `add`. |
+| `change-base` | error | **IF** present, `base` **MUST** be nonempty and cover exactly the updated paths with a map of their edited keys and the removed paths with single marks, even after a decision. A mark is the first eight lowercase hex digits of SHA-256 of the entire parsed value as JSON with mapping keys sorted, or `"absent"` for a missing key. | Reconcile edits before copying marks from `currentBase` in `seefore list changes --json`. |
+| `change-behind` | warn | **IF** an open change would overwrite a key or remove a record whose mark differs from `base`, **WARN** at each such edit. Skip unresolved targets and edits with no effect. `rename` moves paths and carries forward only current marks on open changes. | Reread the record and preserve newer work before refreshing its mark. |
 | `change-status` | error | **IF** `status` is neither `applied` nor `rejected`, or `rejected` has no `why`, or `why` stands without `rejected`, **REJECT**. | Leave `status` out while the change is open; give the reason for a no. |
 | `change-rule` | warn | **IF** a rule disappears, gains `debt` IDs (including on addition), or an open change updates it, **WARN** once for that rule, naming any new exceptions. | Confirm the edit or restore the rule. |
 | `change-ending` | warn | **IF** a scenario, ending or `unchanged` target disappears, or a new `require` alternative fails to include all facts of any one old alternative with equal or narrower tag sets, **WARN** once per ending or removed scenario. Absent `require` accepts anything. Include hidden scenarios. | Confirm the edit or restore the check. |
@@ -41,11 +41,11 @@ why: string         # only with `status: rejected`: the person's reason, single 
 | `change-same-key` | warn | **IF** two open changes update the same key of one record to two values, **WARN** on both. | Apply one, then write the other against what it left. |
 
 ## Golden Cases
-Given a model with `flow-save-order`, a scenario that ends with the order `saved`, and a rule of state: an order is refunded only once it is saved.
-
 | Input | Expected |
 | :--- | :--- |
-| A change with `name`, `prompt`, `given` and `assumed` but no body, or an app rename and `description: null` | `PASS` |
+| A proposal with only `name`, `prompt`, `given` and `assumed`, or an unmarked app rename clearing `description` | `PASS` |
+| Empty or malformed marks, extra or missing key, record mark for an update | `ERROR: change-base`. With valid syntax and resolvable edits, listing still returns the complete candidate. |
+| A later addition to a marked list, a later edit to a removed record, or a new value for a marked absent key | `WARN: change-behind` for each. No drift warning for an unrelated key, reordered mapping, already intended value or decided change. |
 | Add a refund flow and a scenario saving before refunding. Then omit the save step. | `PASS`, then `ERROR: rules/rule-refund-needs-a-saved-order` on the change |
 | `add` a scenario that ends `refunded` with no step that refunds | `ERROR: run-ending`, on the change |
 | Remove `flow-save-order` while still named, drop only its `create`, replace an update with a delete, or remove a send | `WARN: change-operation` in each case, also `ERROR: scenario-steps` in the first |

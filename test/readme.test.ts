@@ -34,22 +34,25 @@ test('the rule the readme quotes is the file of the example, word for word', () 
   expect(blocks.map((block) => block.text)).toContain(readFileSync(`${EXAMPLE}/rules/rule-no-hold-left.yaml`, 'utf8'));
 });
 
-test('what the readme says the check says is what it says, when that one line of the example is changed', async () => {
+test('the check reports the README example and warns that the proposal would overwrite both edits', async () => {
   const files = withFault(await readTexts(EXAMPLE));
-  // The line the readme shows is the line that is changed.
+  // Both the route and the new ending shown in the README are in the changed scenario.
   const changed = files.find((file) => file.path === 'scenarios/scenario-cancel-a-ride.yaml')?.text ?? '';
   expect(changed).toContain(blocks.find((block) => block.text.includes('exhausted: hold-left'))?.text ?? 'no such block');
+  expect(changed).toContain(blocks.find((block) => block.text.includes('  hold-left:'))?.text ?? 'no such block');
   const { problems } = readModel(files);
   const errors = problems.filter((problem) => problem.severity === 'error');
   expect(errors.length).toBe(1);
   const [said] = errors;
   expect(blocks.find((block) => block.kind === 'text' && block.text.includes('error:'))?.text).toBe(`${said?.file}:${said?.line}:${said?.column}: error: ${said?.message}\n  Mend: ${said?.fix}\n`);
   expect(problems.filter((problem) => problem.severity === 'warning').map((problem) => `${problem.rule} ${problem.message}`)).toEqual([
+    'change-behind `change-late-cancel-fee` would replace `steps` on `scenarios/scenario-cancel-a-ride`, which changed since the proposal was written.',
+    'change-behind `change-late-cancel-fee` would replace `ends` on `scenarios/scenario-cancel-a-ride`, which changed since the proposal was written.',
     'change-ending Removed ending `scenario-cancel-a-ride#hold-left`.',
     'step-never-entered The step `flow-release-later` is skipped in every journey that reaches it, or none reaches it.',
   ]);
   expect(README).toContain('The check also warns that the step after it, `flow-release-later`, is now entered by no journey.');
-  expect(README).toContain('the check flags the removal of `hold-left` in that proposal.');
+  expect(README).toContain('would overwrite your edits to `steps` and `ends` (`change-behind`) and remove the new `hold-left` ending (`change-ending`)');
   // And the example as it is has no such fault: the readme's first command says so.
   expect(readModel(await readTexts(EXAMPLE)).problems.filter((problem) => problem.severity !== 'info')).toEqual([]);
 });

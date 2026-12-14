@@ -7,7 +7,7 @@
 - An address is `need`, a model record path, `flows/<id>#<outcome>` or `scenarios/<id>#<ending>` or `#<step-id>`. Use valid tags for outcomes, endings and explicit steps. An implicit step takes its flow or scenario ID. A reachable step link opens at that step even when all saved journeys skip it.
 
 ```yaml
-read: "6826b8ac"            # required, eight lowercase hex digits
+read: "889a437d"            # required, eight lowercase hex digits
 summary: string             # optional business takeaway, one line of 1..300 characters
 points:                     # optional, stable point IDs, weightiest first
   no-refund-window:

@@ -183,11 +183,7 @@ function readEntries(files: readonly SourceFile[], first: readonly Problem[], ca
   const entries: Entry[] = [];
   const sorted = [...files].filter((file) => file.path !== MARKER_FILE).sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   // How many files of the folders hold an id: the command that renames one of two names it by its path.
-  const holders = new Map<string, number>();
-  for (const file of sorted) {
-    const id = idOf(file.path);
-    if (id !== undefined) holders.set(id, (holders.get(id) ?? 0) + 1);
-  }
+  const holders = holdersOf(sorted);
   let allRead = true;
   for (const file of sorted) {
     const twice = (holders.get(idOf(file.path) ?? '') ?? 0) > 1;
@@ -206,6 +202,28 @@ function readEntries(files: readonly SourceFile[], first: readonly Problem[], ca
 function idOf(path: string): string | undefined {
   const [folder = '', name = '', ...rest] = path.split('/');
   return rest.length === 0 && FOLDER_NAMES.includes(folder) && name.endsWith('.yaml') ? name.slice(0, -'.yaml'.length) : undefined;
+}
+
+/** Even an unreadable file holds its id. */
+function holdersOf(files: readonly SourceFile[]): Map<string, number> {
+  const holders = new Map<string, number>();
+  for (const file of files) {
+    const id = idOf(file.path);
+    if (id !== undefined) holders.set(id, (holders.get(id) ?? 0) + 1);
+  }
+  return holders;
+}
+
+/** Check the form of records affected by a rename without walking the model. */
+export function recordsToMark(files: readonly SourceFile[], paths: ReadonlySet<string>): Map<string, Entry['fields']> {
+  const holders = holdersOf(files);
+  const records = new Map<string, Entry['fields']>();
+  for (const file of files) {
+    if (!paths.has(file.path) || holders.get(idOf(file.path) ?? '') !== 1) continue;
+    const entry = readFile(file, false).entry;
+    if (entry?.sound && idFits(entry.folder, entry.id)) records.set(file.path, entry.fields);
+  }
+  return records;
 }
 
 /**

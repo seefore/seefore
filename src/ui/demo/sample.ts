@@ -80,7 +80,7 @@ const REPLACED: Record<string, string> = {
   // where the example leaves the release to a later try. That journey ends with the ride
   // cancelled and the card still held, and breaks the rule rule-no-hold-left. The open change
   // rewrites these steps, and leaves the release to a later try, so the model as it would be
-  // holds the rule.
+  // holds the rule. Its saved marks let the demo show exactly which edits it would overwrite.
   'scenarios/scenario-cancel-a-ride.yaml': `
 name: Cancel a ride
 description: A rider can cancel until the ride starts. Cancelling frees the driver. If the Payment service never answers the request to release the hold, the scenario stops there. Otherwise the Notifier asks the Push service to send the driver a message.
@@ -167,7 +167,7 @@ ends:
   // The review of the fuller change: the example's ten points, six of them answered, so that one
   // stands in each status, with the comments each needs. Two blocks and two notes are still open.
   'reviews/review-late-cancel-fee.yaml': `
-read: "6826b8ac"
+read: "889a437d"
 summary: "A late cancellation can leave the driver unpaid, and Billing keeps no separate fee outcome."
 points:
   fee-never-reaches-driver:

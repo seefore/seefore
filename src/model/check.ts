@@ -1,11 +1,12 @@
 import type { Held, Problem, Ruling, Walk } from './answer.ts';
-import { addressForm, pathOf } from './change.ts';
+import { addressForm, baseMark, baseTargets, pathOf } from './change.ts';
 import { componentHosts } from './containment.ts';
 import { EXHAUSTED } from './course.ts';
 import { NOUN, idFits, ofModel } from './folders.ts';
 import { canonical, changeMark } from './mark.ts';
 import { START, capital, error, info, list, nearest, quote, some, warning } from './problem.ts';
 import type { Position } from './problem.ts';
+import type { ChangeBase } from './records.ts';
 import { label } from './shape.ts';
 import { fileSteps, isStage } from './steps.ts';
 import { goesOn, judge, operations, pairs } from './judge.ts';
@@ -34,7 +35,7 @@ export type Entry = {
 };
 
 /** The rules whose fault is a warning, and those whose fault is said as information. */
-const WARNINGS = new Set(['connection-via-end', 'connection-dup', 'flow-unused', 'flow-always-acts', 'ending-unused', 'hidden-unused', 'context-many', 'change-no-effect', 'change-same-key', 'review-many', 'review-thread', 'review-behind', 'ending-unreached', 'step-never-entered', 'rule-looks-at-nothing', 'rule-debt-paid']);
+const WARNINGS = new Set(['connection-via-end', 'connection-dup', 'flow-unused', 'flow-always-acts', 'ending-unused', 'hidden-unused', 'context-many', 'change-no-effect', 'change-same-key', 'change-behind', 'review-many', 'review-thread', 'review-behind', 'ending-unreached', 'step-never-entered', 'rule-looks-at-nothing', 'rule-debt-paid']);
 const INFOS = new Set(['record-unused', 'part-alone', 'scenario-assumes', 'scenario-incomplete', 'scenario-not-walked', 'outcome-never-offered', 'rule-not-judged', 'ending-asks-nothing', 'flow-does-nothing', 'connection-accepts-any']);
 
 /** The most context lines a model holds before the check warns. */
@@ -867,9 +868,32 @@ function contextLines(model: Model): void {
     model.fault('context-many', last, undefined, `The model holds ${lines.length} context lines. Keep to ${CONTEXT_MOST}: a dozen sentences are read, a handbook is not.`, 'Turn a line into a rule where a rule can judge it; merge or drop the rest.');
 }
 
+/** Check the saved marks against the proposed edits even when the change is history. */
+function baseCoverage(model: Model, entry: Entry, base: ChangeBase): void {
+  const targets = baseTargets(entry.fields);
+  const fault = (at: string, message: string) =>
+    model.fault('change-base', entry, at, message, 'Keep a mark for each updated key and removed record. Check the edits against the originals before taking new marks from `seefore list changes --json`.', undefined, true);
+  for (const { path, keys } of targets) {
+    const saved = base[path];
+    const at = `base.${path}`;
+    if (!Object.hasOwn(base, path)) fault('base', `The marks for ${quote(path)} are missing.`);
+    else if (keys === undefined) {
+      if (typeof saved !== 'string') fault(at, `Removing ${quote(path)} needs one mark for the whole record.`);
+    } else if (typeof saved === 'string') fault(at, `Updating ${quote(path)} needs one mark per key.`);
+    else {
+      for (const key of keys) if (!Object.hasOwn(saved, key)) fault(at, `The mark for ${quote(key)} of ${quote(path)} is missing.`);
+      for (const key of Object.keys(saved)) if (!keys.includes(key)) fault(`${at}.${key}`, `This change does not update ${quote(key)} of ${quote(path)}.`);
+    }
+  }
+  for (const path of Object.keys(base)) if (!targets.some((target) => target.path === path))
+    fault(`base.${path}`, `This change neither updates nor removes ${quote(path)}.`);
+}
+
 function change(model: Model, entry: Entry): void {
   const c = entry.fields;
   const open = c['status'] === undefined;
+  const base = c.base as ChangeBase | undefined;
+  if (base) baseCoverage(model, entry, base);
   if (c['status'] === 'rejected' && c['why'] === undefined) model.fault('change-status', entry, 'status', "`status: rejected` needs `why`: the person's reason for the no, in one line.", 'Write `why` with the reason the person gave.');
   if (c['why'] !== undefined && c['status'] !== 'rejected') model.fault('change-status', entry, 'why', "`why` goes with `status: rejected` alone: it holds the person's reason for a no.", 'Take `why` out, or write `status: rejected`.');
   const named: [string, string, string][] = [
@@ -890,12 +914,18 @@ function change(model: Model, entry: Entry): void {
     const there = model.one(record.id);
     if (verb === 'add' && (there !== undefined || model.twice(record.id))) model.fault('change-add-exists', entry, at, `\`add\` holds ${quote(path)}, but ${quote(record.id)} is there already.`, 'Put the keys that change under `update`, or take another id.', undefined, true);
     if (verb !== 'add' && there === undefined && !model.twice(record.id)) model.fault('change-no-record', entry, at, `\`${verb}\` names ${quote(path)}, but ${model.missing(record.id)}.`, 'Mend the path, or put the record under `add`.', undefined, true);
-    if (verb === 'update' && there !== undefined && there.sound && isMap(c['update'])) {
+    if (!there?.sound || there.folder !== record.folder) continue;
+    const saved = base?.[path];
+    if (verb === 'remove' && typeof saved === 'string' && saved !== baseMark(there.fields))
+      model.fault('change-behind', entry, at, `${quote(entry.id)} would remove ${quote(path)}, which changed since the proposal was written.`, 'Review the newer record before confirming its removal and refreshing the mark.', undefined, true);
+    if (verb === 'update' && isMap(c['update'])) {
       const keys = (c['update'] as Record<string, unknown>)[path];
       for (const [key, value] of Object.entries(isMap(keys) ? keys : {})) {
         const now = there.fields[key];
         if (value === null ? now === undefined : canonical(value) === canonical(now))
           model.fault('change-no-effect', entry, `${at}.${key}`, value === null ? `\`update\` takes ${quote(key)} out of ${quote(path)}, but the record has no ${quote(key)}.` : `${quote(key)} of ${quote(path)} under \`update\` is what the record says already.`, 'Take the line out.');
+        else if (isMap(saved) && Object.hasOwn(saved, key) && saved[key] !== baseMark(now))
+          model.fault('change-behind', entry, `${at}.${key}`, `${quote(entry.id)} would ${value === null ? 'clear' : 'replace'} ${quote(key)} on ${quote(path)}, which changed since the proposal was written.`, 'Reconcile the edit with the current value before refreshing its mark.', undefined, true);
       }
     }
   }

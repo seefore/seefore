@@ -133,6 +133,9 @@ export const EXAMPLES: Readonly<Record<string, { path: string; text: string }>> 
       '  - >-',
       '    The version is left out, since the model says what a part is built with,',
       '    not which release of it.',
+      'base:',
+      '  apps/app-order-api:',
+      '    technology: "absent"',
       'add:',
       '  technologies/tech-node:',
       '    name: Node.js',
@@ -145,7 +148,7 @@ export const EXAMPLES: Readonly<Record<string, { path: string; text: string }>> 
   reviews: {
     path: 'reviews/review-api-on-node.yaml',
     text: [
-      'read: "fe4dcd81"',
+      'read: "0c2350df"',
       'summary: "The runtime is recorded on the Order API."',
       'points:',
       '  checkout-unsaid:',

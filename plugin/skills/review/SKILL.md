@@ -17,6 +17,13 @@ What the person typed after the skill's name: "$ARGUMENTS". That is the change's
 or `trust`. With nothing typed, take the one open change that has no review; with several,
 name them and stop. The review of `change-<name>` is `reviews/review-<name>.yaml`.
 
+Run `seefore list changes`. If the shell finds no `seefore`, tell the person to run
+`npm install -g seefore`, and stop. A line ending with `applied` or `rejected` means the
+change is decided. Say so and stop. An open change's line ends with its eight-character mark.
+Run `seefore check --json` even if the review is current. For each `change-behind` on this
+proposal, read the current record alongside the edit. Report the key or removal and
+what newer work applying the proposal could undo. Leave `base` to the author.
+
 **If the review already exists**, compare its `read` to the mark from `seefore list changes`.
 Do the second reading yourself if the mark moved, even with zero fixed points, or if any
 point is `fixed`. With a current review and no fixes, report the next action and stop.
@@ -68,11 +75,8 @@ rests on an "if" that no record states. Lower no block and raise no note for a c
 
 ## The steps
 
-1. Run `seefore list changes`. If the shell finds no `seefore`, tell the person to run
-   `npm install -g seefore`, and stop. The line of the change ends with its mark, eight
-   characters. A line that ends with `applied` or `rejected` is of a decided change: say so, and
-   stop. The shell is for `seefore` alone, one command a call. The records lie in
-   `architecture/`, or here when this folder holds `seefore.yaml`.
+1. Read the proposal in `changes/<id>.yaml`. The shell is for `seefore` alone, one command
+   a call. The records lie in `architecture/`, or here when this folder holds `seefore.yaml`.
 2. Run `seefore list --change=<id>`, and keep the lines it marks: `+` adds, `~` updates, `-`
    removes. Where the shell cuts the list off and saves it to a file, read that file.
    - **The code in reach**, where `plain` is to be started, and for it alone. The repository

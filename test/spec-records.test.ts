@@ -2,6 +2,7 @@
 // records alone, and those that lay a change over the model and tell at the change what the model
 // would say with it. The states a rule is judged to be in are in spec-rules.test.ts.
 import { expect, test } from 'vitest';
+import { baseMark, layOver } from '../src/model/change.ts';
 import { changeMark } from '../src/model/mark.ts';
 import { readModel } from '../src/model/read.ts';
 import { enteringModel, goldenModel, read, sources, told, verdict, verdictBut } from './golden.ts';
@@ -91,6 +92,63 @@ test('change: `update` and `remove` of one record: change-twice', () => {
 
 test('change: `update` of `name` to what it is, and `null` for a key the record has not: change-no-effect', () => {
   each(['WARN: change-no-effect'], CHANGE({ update: { 'apps/app-api': { name: 'Order API' } } }), CHANGE({ update: { 'stores/store-db': { description: null } } }));
+});
+
+test('change: a base mark covers each key updated and each record removed, even after a decision', () => {
+  const app = 'apps/app-api';
+  const name = baseMark('Order API');
+  const update = { [app]: { name: 'Checkout' } };
+  for (const base of [{}, { [app]: {} }, { [app]: { name: 'ABCDEF12' } }, { [app]: { name: 12345678 } }, { [app]: 'absent' }, { [app]: name }]) {
+    const model = read(CHANGE({ update, base }));
+    expect(model.problems.filter((p) => p.severity === 'error'), JSON.stringify(base)).toMatchObject([{ rule: 'change-base', field: 'base' }]);
+    expect(model.laid).toEqual([]);
+  }
+  const base = { [app]: { name } };
+  each(['PASS'], CHANGE({ update, base }), CHANGE({ update, base, status: 'applied' }));
+  each(['ERROR: change-base'],
+    CHANGE({ update, base: { ...base, 'systems/system-shop': name } }),
+    CHANGE({ update, base: { [app]: { name, kind: 'absent' } } }),
+    CHANGE({ update: { ...update, 'systems/system-shop': { name: 'Web shop' } }, base }),
+    CHANGE({ add: { 'apps/app-worker': { name: 'Worker' } }, base: { 'apps/app-worker': name } }),
+    CHANGE({ remove: [app], base, status: 'applied' }),
+    CHANGE({ update: { [app]: { name: 'API', kind: 'job' } }, base, status: 'rejected', why: 'Keep it.' }),
+  );
+  each(['PASS'], CHANGE({ remove: ['apps/app-gone'], base: { 'apps/app-gone': name }, status: 'applied' }));
+});
+
+test('change: warn only for marked keys whose current value would be overwritten, including null and missing keys', () => {
+  const app = 'apps/app-api';
+  const base = { [app]: { name: baseMark('API'), description: baseMark('Old text.') } };
+  const update = (name: string, description: string | null) => ({ [app]: { name, description } });
+  const both = read(CHANGE({ update: update('Checkout', null), base }));
+  const behind = both.problems.filter((p) => p.rule === 'change-behind');
+  expect(behind).toMatchObject([
+    { field: 'update', message: expect.stringMatching(/change-refund.*replace .name.*apps\/app-api/) },
+    { field: 'update', message: expect.stringMatching(/change-refund.*clear .description.*apps\/app-api/) },
+  ]);
+  expect(both.laid).toHaveLength(1);
+  const same = read(CHANGE({ update: update('Order API', 'Takes orders.'), base }));
+  expect(same.problems.filter((p) => p.record === 'change-refund').map((p) => p.rule)).toEqual(['change-no-effect', 'change-no-effect']);
+  const description = (mark: string, value: string | null) => CHANGE({ update: { [app]: { description: value } }, base: { [app]: { description: mark } } });
+  const missing = { name: 'Order API', kind: 'service', in: 'system-shop' };
+  each(['WARN: change-behind'], description('absent', 'A new value.'), { ...description(baseMark('Takes orders.'), 'New.'), 'app-api': missing });
+  each(['WARN: change-no-effect'], { ...description(baseMark('Takes orders.'), null), 'app-api': missing });
+  each(['PASS'], description(baseMark('Takes orders.'), null), { ...description('absent', 'New.'), 'app-api': missing });
+});
+
+test('change: canonical marks ignore mapping order, keep list order and include the reason on a removed context line', () => {
+  const path = 'context/context-free';
+  const current = { must: 'Ordering is free.', why: 'A new policy.', about: ['system-shop', 'app-api'] };
+  const removal = (old: object) => ({ ...CHANGE({ remove: [path], base: { [path]: baseMark(old) } }), 'context-free': current });
+  each(['PASS'], removal({ about: current.about, why: current.why, must: current.must }));
+  each(['WARN: change-behind'], removal({ ...current, about: [...current.about].reverse() }), removal({ ...current, why: 'An old policy.' }));
+});
+
+test('change: even a direct second overlay cannot bring a removed record back with only its updated keys', () => {
+  const records = new Map(Object.entries(ORDERS));
+  const removed = layOver(records, { remove: ['apps/app-api'] });
+  expect(layOver(removed, { update: { 'apps/app-api': { name: 'New API' } } }).has('app-api')).toBe(false);
+  expect(records.has('app-api')).toBe(true);
 });
 
 test('change: `status: applied`, and `status: rejected` with `why`: PASS; rejected with no `why`, `why` alone, `status: done`: change-status', () => {

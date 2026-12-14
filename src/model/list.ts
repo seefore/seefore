@@ -1,9 +1,10 @@
 import type { ModelRead, ModelRecord } from './answer.ts';
 import { decidesOn } from './catalogue.ts';
-import { writtenBy } from './change.ts';
+import { baseMark, baseTargets, pathOf, writtenBy } from './change.ts';
 import { FOLDER_NAMES, VERBS, ofModel } from './folders.ts';
 import { isMap, outcomesOf, strings } from './judge.ts';
 import { reviewProgress } from './review.ts';
+import type { ChangeBase } from './records.ts';
 import { list, nearest, quote } from './problem.ts';
 import { namesOf } from './references.ts';
 import { fileSteps } from './steps.ts';
@@ -22,8 +23,8 @@ type Mark = 'add' | 'update' | 'remove';
 /** A record as `list --json` gives it: whole, as the check read it; and where a change is laid over the model, what the change does to it. */
 export type ListedRecord = ModelRecord & { change?: Mark };
 
-/** A change as `list changes --json` gives it: whole; and while it is not decided, who is next on it and its mark. */
-export type ListedChange = ModelRecord & { next?: string; mark?: string };
+/** An open change keeps its saved marks in fields.base. currentBase is the complete set as of today. */
+export type ListedChange = ModelRecord & { next?: string; mark?: string; currentBase?: ChangeBase };
 
 /**
  * What `seefore list --json` gives, beside the folder and the name of the model: the records
@@ -98,12 +99,27 @@ function changeLine(change: ListedChange): string {
   return [`changes/${change.id}`, text(change.fields.name) ?? change.id, ...(status !== undefined ? [status] : [change.next ?? '', change.mark ?? ''])].join('  ');
 }
 
+/** A candidate must cover every edit, including keys just added to a draft. */
+function currentBase(change: ModelRecord, records: ReadonlyMap<string, ModelRecord>): ChangeBase | undefined {
+  const marks: ChangeBase = {};
+  for (const { path, keys } of baseTargets(change.fields)) {
+    const record = records.get(path);
+    if (!record || !pathOf(path) || Object.hasOwn(marks, path)) return undefined;
+    marks[path] = keys === undefined ? baseMark(record.fields) : Object.fromEntries(keys.map((key) => [key, baseMark(record.fields[key])]));
+  }
+  return Object.keys(marks).length ? marks : undefined;
+}
+
 /** The changes, by id, each with who is next on it and its mark while it is not decided. */
 function changesOf(model: ModelRead): ListedChange[] {
+  // A second file with the same id can fail its schema and disappear from records.
+  const twice = new Set(model.problems.filter((p) => p.rule === 'id-unique').map((p) => p.record));
+  const records = new Map(model.records.filter((r) => !twice.has(r.id)).map((r) => [`${r.kind}/${r.id}`, r]));
   return model.records.filter((record) => record.kind === 'changes').sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map((change) => {
     if (text(change.fields.status) !== undefined) return change;
     const { next, mark } = reviewProgress(model, change);
-    return { ...change, next, mark };
+    const candidate = currentBase(change, records);
+    return { ...change, next, mark, ...(candidate && { currentBase: candidate }) };
   });
 }
 

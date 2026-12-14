@@ -62,6 +62,10 @@ test('the schema of a change holds a record under `add` by the schema of its fol
   expect(passes('changes', { ...input, add: { 'apps/app-worker': { name: 'Worker', in: 'system-shop' } } })).toBe(false);
   expect(passes('changes', { ...input, update: { 'apps/app-api': { colour: 'red' } } })).toBe(false);
   expect(passes('changes', { ...input, remove: ['reviews/review-x'] })).toBe(false);
+  const marks = { 'apps/app-api': { name: 'abcd1234', description: 'absent' }, 'stores/store-old': '12345678' };
+  expect(passes('changes', { ...input, base: marks })).toBe(true);
+  for (const mark of [{}, { name: 'BADMARK!' }, { name: 12345678 }, 'absent']) expect(passes('changes', { ...input, base: { 'apps/app-api': mark } })).toBe(false);
+  expect(passes('changes', { ...input, base: {} })).toBe(false);
 });
 
 test('the schema of a rule holds each kind by its own keys, a selector by its keys and words, and a pick by its few', () => {

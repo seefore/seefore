@@ -638,12 +638,22 @@ const Lines = (field: string) =>
     .superRefine(unique())
     .meta({ rule: 'change-input', description: `1 to ${GIVEN_MAX} lines of 1 to ${LINE_MAX} characters.` });
 
+const Mark = z.string().regex(/^[0-9a-f]{8}$/, { error: 'A mark is eight lowercase hex digits in quotes.' });
+const KeyMarks = nonEmpty(z.record(z.string(), z.union([Mark, z.literal('absent')])), 'change-base').meta({ minProperties: 1 });
+// Coverage belongs to the checker so a draft with an edit still to mark stays in `list changes`.
+const ChangeBase = nonEmpty(z.record(z.string(), z.union([Mark, KeyMarks])), 'change-base').meta({
+  minProperties: 1, rule: 'change-base', covers: 'change-base',
+  description: 'The original mark of each key updated ("absent" for a missing key) and each whole record removed. Get currentBase from `seefore list changes --json`. Reconcile newer edits before refreshing marks.',
+});
+export type ChangeBase = z.infer<typeof ChangeBase>;
+
 export const ChangeSchema = z
   .strictObject({
     name: line('name', NAME_MAX, { rule: 'change-input', description: 'What the change is called; written last.' }),
     prompt: prose('prompt', PROMPT_MAX, { rule: 'change-input', description: 'What the person asked for.' }),
     given: Lines('given').optional(),
     assumed: Lines('assumed').optional(),
+    base: ChangeBase.optional(),
     add: nonEmpty(z.record(z.string(), z.record(z.string(), z.unknown())), 'list-unique')
       .meta({ rule: 'change-path', description: 'The path of a record to the record, whole.' })
       .optional(),

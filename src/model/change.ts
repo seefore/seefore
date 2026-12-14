@@ -1,5 +1,6 @@
 import { EXHAUSTED } from './course.ts';
 import { FOLDER_NAMES, idFits, ofModel } from './folders.ts';
+import { canonical, sha256 } from './mark.ts';
 import { isTag } from './records.ts';
 
 /**
@@ -37,6 +38,21 @@ export function writtenBy(change: Fields): Written[] {
   });
 }
 
+/** Mark the parsed value, including every field of a record being removed. Only a key can be absent. */
+export function baseMark(value: unknown): string {
+  return value === undefined ? 'absent' : sha256(canonical(value)).slice(0, 8);
+}
+
+/** Everything the proposal can overwrite, independent of the marks it already has. */
+export function baseTargets(change: Fields): { path: string; keys?: string[] }[] {
+  const updates = isMap(change.update) ? change.update : {};
+  const removals = Array.isArray(change.remove) ? change.remove.filter((path): path is string => typeof path === 'string') : [];
+  return [
+    ...Object.entries(updates).map(([path, edits]) => ({ path, keys: Object.keys(isMap(edits) ? edits : {}) })),
+    ...removals.map((path) => ({ path })),
+  ];
+}
+
 /**
  * The records as they would be with a change, by id: what it adds, whole; what it updates, with
  * each key it writes replaced whole, and taken out where it writes `null`; what it removes, gone.
@@ -50,7 +66,9 @@ export function layOver(records: ReadonlyMap<string, Fields>, change: Fields): M
     if (verb === 'remove') after.delete(id);
     else if (verb === 'add') after.set(id, isMap(add[path]) ? add[path] : {});
     else {
-      const merged: Record<string, unknown> = { ...(records.get(id) ?? {}) };
+      const current = after.get(id);
+      if (current === undefined) continue;
+      const merged: Record<string, unknown> = { ...current };
       for (const [key, value] of Object.entries(isMap(update[path]) ? update[path] : {})) {
         if (value === null) delete merged[key];
         else merged[key] = value;

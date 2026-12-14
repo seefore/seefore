@@ -8,6 +8,18 @@ assumed:
   - The fee is taken from the hold on the card, and the Payment service frees the rest of the hold; a card that must be held again for the fee would change that.
   - The Ride API tells a late cancel by the time the ride was matched, kept in its row; a time taken from the rider's phone would change that.
   - A fee that the card declines is lost, and the cancel goes on free; a debt kept for the rider would change that.
+base:
+  connections/connection-api-billing:
+    data: "5ebfa070"
+  scenarios/scenario-cancel-a-ride:
+    description: "02376b6f"
+    steps: "786a40dc"
+    ends: "ad8d1f09"
+  apps/app-billing:
+    description: "f1151e5d"
+  data/data-hold:
+    description: "0e28aae5"
+  context/context-free-cancel: "ffe42337"
 add:
   data/data-fee:
     name: Late cancel fee

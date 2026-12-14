@@ -9,13 +9,16 @@ import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
+import { parse, stringify } from 'yaml';
 import { EXAMPLE } from '../scripts/example.ts';
 import type { ModelAnswer } from '../src/model/answer.ts';
+import { applyChange } from '../src/model/apply.ts';
 import { asItWouldBe } from '../src/model/diff.ts';
 import { connectionsOf, VERBS } from '../src/model/folders.ts';
 import { courseIn, follow } from '../src/model/follow.ts';
 import { readModel } from '../src/model/read.ts';
-import { reviewPoints } from '../src/model/review.ts';
+import { reviewPoints, reviewProgress } from '../src/model/review.ts';
+import { listed } from '../src/model/list.ts';
 import { reviewDiagram, reviewTrace } from '../src/model/review-evidence.ts';
 import { walk } from '../src/model/walk.ts';
 import { endingWords, journeyPlace } from '../src/model/reading.ts';
@@ -119,6 +122,42 @@ test('nothing in the example stands alone: every part is reached by a connection
 
   const run = new Set(scenarios.flatMap((scenario) => list(scenario.fields['steps']).map((step) => (typeof step === 'string' ? step : (step as { flow?: unknown }).flow))));
   expect(of(answer, 'flows').filter((flow) => !run.has(flow.id)).map((flow) => flow.id)).toEqual([]);
+});
+
+test('a later billing payload needs reconciling, while a later connection name survives the proposed fee', async () => {
+  const files = await readTexts(EXAMPLE);
+  const id = 'change-late-cancel-fee';
+  const connection = 'connections/connection-api-billing';
+  const edit = (path: string, patch: (fields: Record<string, unknown>) => void) => files.map((file) => {
+    if (file.path !== `${path}.yaml`) return file;
+    const fields = parse(file.text);
+    patch(fields);
+    return { ...file, text: stringify(fields) };
+  });
+  const renamed = edit(connection, (fields) => { fields.name = 'Handles card payments at'; });
+  expect(faults(readModel(renamed))).toEqual([]);
+  const removed = edit('context/context-free-cancel', (fields) => { fields.why = 'The rider has no driver yet.'; });
+  expect(readModel(removed).problems.filter((p) => p.severity !== 'info')).toMatchObject([
+    { rule: 'change-behind', field: 'remove', message: expect.stringContaining('context/context-free-cancel') },
+  ]);
+  const later = edit(connection, (fields) => { (fields.data as string[]).push('data-driver'); });
+  const model = readModel(later);
+  expect(model.problems.filter((p) => p.severity !== 'info')).toMatchObject([
+    { rule: 'change-behind', field: 'update', message: expect.stringContaining('`data` on `connections/connection-api-billing`') },
+  ]);
+  const changes = listed(model, { folders: ['changes'] });
+  if (!('changes' in changes)) throw new Error('Missing proposal');
+  const change = changes.changes[0];
+  expect(reviewProgress(model, change).behind).toBe(false);
+  const proposal = parse(later.find((f) => f.path === `changes/${id}.yaml`)!.text);
+  proposal.update[connection].data.push('data-driver');
+  proposal.base[connection] = change.currentBase![connection];
+  const reconciled = later.map((f) => f.path === change.file ? { ...f, text: stringify(proposal) } : f);
+  const checked = readModel(reconciled);
+  expect(faults(checked)).toEqual(['reviews/review-late-cancel-fee.yaml: review-behind']);
+  const done = applyChange(reconciled, id);
+  if ('refusals' in done) throw new Error(done.refusals.join('\n'));
+  expect(done.after.records.find((r) => r.file === `${connection}.yaml`)?.fields.data).toEqual(expect.arrayContaining(['data-driver', 'data-fee']));
 });
 
 test('its open change is laid and has a review of ten points, two defects and five questions; the model as it would be has no fault, a rule more, and an ending more', async () => {

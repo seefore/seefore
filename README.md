@@ -77,7 +77,7 @@ must:
         - started
 ```
 
-The one-line change in `scenarios/scenario-cancel-a-ride.yaml` that stops once the tries are used up, instead of going on to leave the release to a later try:
+In `scenarios/scenario-cancel-a-ride.yaml`, change the release step to stop at `hold-left` when the tries run out.
 
 ```yaml
   - flow: flow-release-hold
@@ -87,7 +87,14 @@ The one-line change in `scenarios/scenario-cancel-a-ride.yaml` that stops once t
       exhausted: hold-left
 ```
 
-The check also warns that the step after it, `flow-release-later`, is now entered by no journey. The open late-fee proposal replaces the endings, so the check flags the removal of `hold-left` in that proposal.
+Add this ending under `ends`.
+
+```yaml
+  hold-left:
+    name: The ride is cancelled. Billing still shows the fare as held.
+```
+
+The check also warns that the step after it, `flow-release-later`, is now entered by no journey. The open late-fee proposal would overwrite your edits to `steps` and `ends` (`change-behind`) and remove the new `hold-left` ending (`change-ending`).
 
 </details>
 
@@ -180,6 +187,10 @@ seefore check --workdir=architecture --against=../previous/architecture --fail-o
 The comparison reports lost or changed ending checks, missing or replaced calls and writes, lost payload items, removed rules and new exceptions in `debt`. It compares records by ID, so a rename can appear as a removal. The two folders contribute their base records only. Current open changes still get their own checks. Warnings invite review and leave `seefore apply` available.
 
 ## Reviewing a proposed change
+
+An update replaces a whole key. To detect newer work that a proposal could overwrite, run `seefore list changes --json` after drafting it. Check the original records and copy the proposal's `currentBase` into its optional [`base` map](spec/types/change.md), quoting the marks. Each updated key gets one mark and each removed record gets one. Additions need none.
+
+If `seefore check` reports `change-behind`, compare the named edit with today's record before refreshing that mark. For example, keep a newly added item when extending a list. `seefore apply --dry-run <id>` shows the warning too. Applying still replaces the list.
 
 Run `seefore list changes` to see who needs to act. A [review](spec/types/review.md) separates defects to fix, questions for a person and advisory notes. In the [City Rides review](examples/city-rides/reviews/review-late-cancel-fee.yaml), replay a declined fee or inspect the connection between Billing and Card holds. Each example uses the baseline **Before** or the proposal **After**.
 

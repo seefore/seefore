@@ -2,7 +2,8 @@
 // record; the model as a change would make it; and the changes, with who is next on each.
 import { expect, test } from 'vitest';
 import { parse } from 'yaml';
-import { listLines } from '../src/model/list.ts';
+import { baseMark } from '../src/model/change.ts';
+import { listed, listLines } from '../src/model/list.ts';
 import type { ListAsked } from '../src/model/list.ts';
 import { changeMark } from '../src/model/mark.ts';
 import { readModel } from '../src/model/read.ts';
@@ -49,6 +50,46 @@ const point = (id: string, severity = 'block', status = 'open') => [
 ];
 const review = (change: string, points: string[]) => file(`reviews/review-${change.slice('change-'.length)}`, `read: "${changeMark(parse(changeText[change] as string))}"\n${points.length > 0 ? `points:\n${points.join('\n')}\n` : ''}`);
 const CHANGED: SourceFile[] = [...MODEL, ...Object.entries(changeText).map(([id, text]) => file(`changes/${id}`, text))];
+
+test('list changes offers a complete currentBase when the draft has no marks or its coverage needs repair', () => {
+  const app = 'apps/app-api';
+  const saved = { [app]: { name: baseMark('API') } };
+  const proposal = { name: 'Change', prompt: 'Revise the API.', update: { [app]: { name: 'Ordering', description: 'Takes orders.' } }, remove: ['people/person-clerk'] };
+  const currentBase = { [app]: { name: baseMark('API'), description: 'absent' }, 'people/person-clerk': baseMark({ name: 'Clerk' }) };
+  const draft = (extra: object) => readModel([...MODEL, ...sources({ 'change-edit': { ...proposal, ...extra } }, null)]);
+  const changes = { folders: ['changes'] };
+  expect(listed(draft({}), changes)).toMatchObject({ changes: [{ currentBase }] });
+  const missing = draft({ base: saved });
+  expect(missing.problems.filter((p) => p.rule === 'change-base')).toHaveLength(2);
+  expect(missing.laid).toEqual([]);
+  expect(listed(missing, changes)).toMatchObject({ changes: [{ fields: { base: saved }, currentBase }] });
+  const extra = draft({ update: { [app]: { name: 'Ordering' } }, base: currentBase });
+  expect(extra.problems.filter((p) => p.rule === 'change-base')).toHaveLength(1);
+  const result = listed(extra, changes);
+  expect('changes' in result && result.changes[0].currentBase).toEqual({ ...currentBase, ...saved });
+  for (const model of [draft({ status: 'applied' }), draft({ update: undefined, remove: undefined })]) {
+    const listedDraft = listed(model, changes);
+    expect(listedDraft).toMatchObject({ changes: [{ id: 'change-edit' }] });
+    expect('changes' in listedDraft && listedDraft.changes[0]).not.toHaveProperty('currentBase');
+  }
+});
+
+test('list withholds the whole candidate for unresolved targets while check still reports a stale sibling', () => {
+  const proposal = {
+    name: 'Edit', prompt: 'Revise names.',
+    update: { 'apps/app-api': { name: 'Ordering' }, 'people/person-clerk': { name: 'Staff' } },
+    base: { 'apps/app-api': { name: baseMark('Old API') }, 'people/person-clerk': { name: baseMark('Sales') } },
+  };
+  const rest = [...MODEL.filter((f) => f.path !== 'people/person-clerk.yaml'), ...sources({ 'change-edit': proposal }, null)];
+  const clerk = file('people/person-clerk', 'name: Clerk');
+  for (const files of [[], [file('people/person-clerk', 'name: []')], [clerk, file('systems/person-clerk', 'name: Shop')], [clerk, file('systems/person-clerk', 'name: []')]]) {
+    const model = readModel([...rest, ...files]);
+    expect(model.problems.filter((p) => p.rule === 'change-behind')).toMatchObject([{ message: expect.stringContaining('apps/app-api') }]);
+    const result = listed(model, { folders: ['changes'] });
+    expect(result).toMatchObject({ changes: [{ id: 'change-edit' }] });
+    expect('changes' in result && result.changes[0]).not.toHaveProperty('currentBase');
+  }
+});
 const ALL: SourceFile[] = [
   ...CHANGED,
   review('change-ledger', [...point('one'), ...point('two'), ...point('three', 'note')]),
