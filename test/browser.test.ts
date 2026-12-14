@@ -446,7 +446,7 @@ test.skipIf(SKIPPED).concurrent('Facts follows the same City Rides choices and k
   }, { name: 'City rides', records });
 }, 60_000);
 
-test.skipIf(SKIPPED).concurrent('a long trace opens and reloads at its ending in both scenario views', async () => {
+test.skipIf(SKIPPED).concurrent('a long trace survives Skip to content, reloading and switching scenario views', async () => {
   const records = longJourneyModel();
   const result = trace(read(records), 'scenario-refund', {});
   if (!('show' in result)) throw new Error(JSON.stringify(result));
@@ -454,6 +454,12 @@ test.skipIf(SKIPPED).concurrent('a long trace opens and reloads at its ending in
   await inChrome(async (send, address) => {
     const url = address + result.url;
     await send('Page.navigate', { url });
+    expect((await page(send)).title).toBe(end);
+    await key(send, 'Tab');
+    expect(await waitFor(send, `document.activeElement?.matches('a.skip-link')`)).toBe(true);
+    await key(send, 'Enter');
+    expect(await waitFor(send, 'document.activeElement?.id')).toBe('main-content');
+    expect(await waitFor(send, `location.href === ${JSON.stringify(url)}`)).toBe(true);
     expect((await page(send)).title).toBe(end);
     await clickOn(send, '.scenario-views a', 'Overview');
     expect(await waitFor(send, `location.href === ${JSON.stringify(url + '&view=overview')}`)).toBe(true);
