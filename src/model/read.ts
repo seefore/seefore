@@ -1,5 +1,5 @@
 import { isMap, isSeq, stringify } from 'yaml';
-import type { Laid, ModelRead, ModelRecord, Problem, Ruling, Walk } from './answer.ts';
+import type { Laid, ModelRead, ModelRecord, Problem } from './answer.ts';
 import { addressForm, layOver, names, partsOf, pathOf, writtenBy } from './change.ts';
 import type { Written } from './change.ts';
 import { compareModels } from './compare.ts';
@@ -13,7 +13,7 @@ import type { Entry } from './check.ts';
 import { connectionsOf, FOLDER_NAMES, NOUN, PREFIX, VERBS, folderOfId, idFits, ofModel } from './folders.ts';
 import { idProblem } from './id.ts';
 import { strings } from './judge.ts';
-import { START, compareProblems, error, info, list, nearest, quote, some, warning } from './problem.ts';
+import { START, capital, compareProblems, error, info, list, nearest, quote, some, warning } from './problem.ts';
 import type { Position } from './problem.ts';
 import { MarkerSchema, shapeFor } from './records.ts';
 import { checkShape, dotted } from './shape.ts';
@@ -49,6 +49,15 @@ export function problemsToCompare(files: readonly SourceFile[]): Problem[] {
   return [...model.problems, ...compared()];
 }
 
+/** A different version can define its own marker keys. Only its format is meaningful here. */
+function otherFormat(format: unknown) {
+  if (typeof format !== 'number' || !Number.isInteger(format) || format < 1 || format === 3) return undefined;
+  const fix = format < 3
+    ? 'Rewrite the earlier model for `format: 3`. List the Data on each operation, declare trigger inputs and make replies explicit. Changing the marker alone cannot convert the records. See `seefore guide flows`.'
+    : `Upgrade Seefore to a version that reads format ${format}. Leave the model unchanged.`;
+  return { message: `This model uses format ${format}. This Seefore reads format 3.`, fix };
+}
+
 /**
  * Why no record of a model can be read, where its marker is missing or unreadable: a
  * line for a command that writes, which refuses then; `so` says what the command cannot do. None
@@ -58,10 +67,12 @@ export function markerFault(files: readonly SourceFile[], so: string): string | 
   const marker = files.find((file) => file.path === MARKER_FILE);
   if (marker === undefined) return `there is no ${quote(MARKER_FILE)}, so this is no model`;
   const yaml = readYaml(MARKER_FILE, marker.text, 'The marker file', { notesIn: null });
-  if (yaml.problems.length === 0 && checkShape<unknown>(MARKER_FILE, yaml, MarkerSchema, 'the marker').problems.every((problem) => problem.rule !== 'marker-format')) return undefined;
-  const version = yaml.map?.get('format');
-  const then = version === 1 || version === 2 ? 'rewrite the earlier model for format 3 first' : 'mend it first';
-  return `${quote(MARKER_FILE)} does not read as format 3, so no record is read, and ${so}: ${then}`;
+  if (yaml.problems.length === 0) {
+    const mismatch = otherFormat(yaml.map?.get('format'));
+    if (mismatch) return `${mismatch.message} ${mismatch.fix} No record is read, so ${so}`;
+    if (checkShape<unknown>(MARKER_FILE, yaml, MarkerSchema, 'the marker').problems.every((problem) => problem.rule !== 'marker-format')) return undefined;
+  }
+  return `${quote(MARKER_FILE)} does not read as format 3, so no record is read, and ${so}: mend it first`;
 }
 
 /** One file as it is read alone: its entry, none for a file where no record lies, and the problems of its own form. */
@@ -88,12 +99,11 @@ function readAll(files: readonly SourceFile[], against?: Reference): { model: Mo
   const marked = checkShape<unknown>(MARKER_FILE, markerYaml, MarkerSchema, 'the marker');
   const name: unknown = markerYaml.map?.get('name');
   const named = typeof name === 'string' && name.trim() !== '' ? { name } : {};
+  const mismatch = otherFormat(markerYaml.map?.get('format'));
+  const atFormat = marked.problems.find((problem) => problem.rule === 'marker-format' && problem.field === 'format');
+  if (mismatch && atFormat) return { model: { ...named, records: [], problems: [{ ...atFormat, ...mismatch }] }, compared: () => [] };
   if (marked.problems.some((problem) => problem.rule === 'marker-format')) {
-    const format: unknown = markerYaml.map?.get('format');
-    const earlier = format === 1 || format === 2;
-    const fix = earlier
-      ? 'Rewrite the earlier model for `format: 3`. List the Data on each operation, declare trigger inputs and make replies explicit. Changing the marker alone cannot convert the records. See `seefore guide flows`.'
-      : 'Set `format: 3` and `name` of one line.';
+    const fix = 'Set `format: 3` and `name` of one line.';
     const problems = marked.problems.map((problem) => problem.rule === 'marker-format' ? { ...problem, fix } : problem);
     return { model: { ...named, records: [], problems }, compared: () => [] };
   }
@@ -115,7 +125,7 @@ function readAll(files: readonly SourceFile[], against?: Reference): { model: Mo
   problems.push(...changes.problems);
   if (against) problems.push(...againstFolder(against, declared, cache));
   const records: ModelRecord[] = entries.filter((entry) => entry.sound).map(({ folder, id, file, fields }) => ({ kind: folder, id, file, fields }));
-  const model = { ...named, records, problems, walks: walked.walks, ...waiting(walked.notWalked), rulings: walked.rulings, laid: changes.laid, ...(checked.held !== undefined ? { held: checked.held } : {}) };
+  const model = { ...named, records, problems, ...walkResults(walked), laid: changes.laid, ...(checked.held !== undefined ? { held: checked.held } : {}) };
   checkEvidence(model, entries);
   problems.sort(compareProblems);
   return { model, compared };
@@ -170,8 +180,10 @@ function checkEvidence(model: ModelRead, entries: readonly Entry[]): void {
   }
 }
 
-/** The scenarios that were not walked, as an answer holds them: left out where there is none. */
-const waiting = (notWalked: Record<string, string[]>): { notWalked?: Record<string, string[]> } => (Object.keys(notWalked).length > 0 ? { notWalked } : {});
+/** Keep the same results for the base and each preview. Omit empty optional maps. */
+function walkResults({ walks, walkSizes, notWalked, rulings }: ReturnType<typeof walkAndJudge>) {
+  return { walks, ...(Object.keys(walkSizes).length > 0 && { walkSizes }), ...(Object.keys(notWalked).length > 0 && { notWalked }), rulings };
+}
 
 /**
  * The entries of a model's files, past its marker, and the problems of their own form, `first`
@@ -343,7 +355,7 @@ function position(entry: Entry, field: string): Position {
 function againstFolder(reference: Reference, after: Declarations, cache: Cache): Problem[] {
   const source = `Against ${quote(reference.folder)}`;
   const broken = markerFault(reference.files, 'comparison is incomplete');
-  if (broken) return [error(MARKER_FILE, START, 'change-incomplete', `${source}, ${broken}.`, 'Choose a readable model folder with a format 3 marker.')];
+  if (broken) return [error(MARKER_FILE, START, 'change-incomplete', `Cannot compare with ${quote(reference.folder)}. ${capital(broken)}.`, 'Choose a readable model folder with a format 3 marker.')];
   const base = readEntries(reference.files.filter((file) => ofModel(file.path.split('/')[0])), [], cache);
   const before = declarations(base.entries, base.problems);
   const diffs = differences(before, after);
@@ -480,7 +492,7 @@ function layChanges(files: readonly SourceFile[], entries: readonly Entry[], bef
     }
     // What the change writes, as the check read it there, and what the check says of the model as it would be, for the pages under the change.
     const writes = new Set(kept.map((each) => `${each.path}.yaml`));
-    laid.push({ change: change.id, records: read.records.filter((each) => writes.has(each.file)), problems: read.problems, walks: read.walks, ...waiting(read.notWalked), rulings: read.rulings });
+    laid.push({ change: change.id, records: read.records.filter((each) => writes.has(each.file)), problems: read.problems, ...read.results });
   }
   return { problems: told, laid };
 }
@@ -492,7 +504,7 @@ function layChanges(files: readonly SourceFile[], entries: readonly Entry[], bef
  * model. For `compared`, repeat a withheld walk or judging by force. Only the ordinary walk
  * can establish that no caller offers an outcome in the proposed model.
  */
-function readLaid(files: readonly SourceFile[], cache: Cache): { declarations: Declarations; records: ModelRecord[]; problems: Problem[]; compared: Problem[]; walks: Record<string, Walk>; notWalked: Record<string, string[]>; rulings: Record<string, Ruling> } {
+function readLaid(files: readonly SourceFile[], cache: Cache): { declarations: Declarations; records: ModelRecord[]; problems: Problem[]; compared: Problem[]; results: ReturnType<typeof walkResults> } {
   const { entries, problems, allRead } = readEntries(files, [], cache);
   const declared = declarations(entries, problems);
   problems.push(...checkModel(entries, allRead).problems);
@@ -505,7 +517,7 @@ function readLaid(files: readonly SourceFile[], cache: Cache): { declarations: D
     : walked.problems;
   const compared = [...problems, ...findings].sort(compareProblems);
   problems.push(...walked.problems);
-  return { declarations: declared, records: entries.filter((entry) => entry.sound).map(({ folder, id, file, fields }) => ({ kind: folder, id, file, fields })), problems: problems.sort(compareProblems), compared, walks: walked.walks, notWalked: walked.notWalked, rulings: walked.rulings };
+  return { declarations: declared, records: entries.filter((entry) => entry.sound).map(({ folder, id, file, fields }) => ({ kind: folder, id, file, fields })), problems: problems.sort(compareProblems), compared, results: walkResults(walked) };
 }
 
 /**

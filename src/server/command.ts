@@ -3,22 +3,23 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
-import type { ModelAnswer, ModelRead, Problem } from '../model/answer.ts';
+import type { ModelAnswer, ModelRead, ModelRecord, Problem } from '../model/answer.ts';
 import { fileURLToPath } from 'node:url';
 import { applyChange } from '../model/apply.ts';
-import { ofModel } from '../model/folders.ts';
+import { idFits, ofModel } from '../model/folders.ts';
 import { quote, some } from '../model/problem.ts';
 import { guideText } from '../model/guide.ts';
-import { listLines, listed } from '../model/list.ts';
+import { listLines, listed, selectChange } from '../model/list.ts';
 import { removeRecords } from '../model/remove.ts';
 import { readRenames, renameRecords } from '../model/rename.ts';
 import type { Rename, RenameAccount } from '../model/rename.ts';
 import { blockedWrites, newOfRename, readFolder, readTexts, removeFiles, writeApplied, writeRenamed } from './files.ts';
 import { HOST, startServer } from './server.ts';
+import { atReview, previewOf, scenarioEdits, walkLines, walkReport } from './report.ts';
 import { ARCHITECTURE, init } from './init.ts';
 
 /** What the command was asked to do. */
-export type Options = { server: boolean; check: boolean; json: boolean; open: boolean; workdir: string; against?: string; port: number; failOn: 'error' | 'warning'; allowReview: boolean };
+export type Options = { server: boolean; check: boolean; json: boolean; open: boolean; workdir: string; change?: string; against?: string; port: number; failOn: 'error' | 'warning'; allowReview: boolean };
 
 /** Where the command writes its lines. */
 export type Io = { out: (line: string) => void; err: (line: string) => void };
@@ -85,12 +86,13 @@ const VERBS: readonly Verb[] = [
   },
   {
     verb: 'check',
-    call: 'seefore check [--workdir=<dir>] [--against=<dir>] [--json] [--fail-on=<severity>] [--allow-review]',
-    what: 'Checks the model and lists each problem with its mend. Exits with 1 on errors or when a journey in the base model ends at review',
+    call: 'seefore check [--workdir=<dir>] [--change=<id> | --against=<dir>] [--json] [--fail-on=<severity>] [--allow-review]',
+    what: 'Checks the model and lists each problem with its mend. Exits with 1 on errors or when a journey in the base model or selected preview ends at review',
     options: [
       WORKDIR,
+      ['--change=<id>', 'Preview one open change without applying it. Show scenario endings, walk sizes and each rule’s verdict. Use a bare ID such as change-late-cancel-fee'],
       ['--against=<dir>', 'Compare the base model with an earlier folder containing seefore.yaml. Warn about lost ending checks, calls, writes, removed rules and added exceptions'],
-      ['--json', 'One line of JSON: the problems, how many of each severity, how many journeys end at review, what each walk came to, the state of each rule, and how much is held to something'],
+      ['--json', 'Report problems and counts, journeys at review, endings, walk sizes and rule verdicts on one line. The base report includes coverage and open change previews'],
       ['--fail-on=<severity>', 'Use warning to fail on warnings too. Defaults to error'],
       ['--allow-review', 'Allow unfinished journeys in drafts. Errors still fail the check, as do warnings with --fail-on=warning'],
     ],
@@ -243,6 +245,13 @@ export function readRenameOptions(args: readonly string[], cwd: string): RenameO
   return options;
 }
 
+/** Both read-only views take one bare change ID. */
+function changeOption(arg: string, previous?: string): { id: string } | { error: string } {
+  if (previous !== undefined) return { error: 'give --change only once' };
+  const id = arg.slice('--change='.length);
+  return idFits('changes', id) ? { id } : { error: 'give a bare change id, as in --change=change-late-cancel-fee' };
+}
+
 /** Reads the options, or says what is wrong with them. `cwd` is the folder without `--workdir`. */
 export function readOptions(args: readonly string[], cwd: string): Options | { error: string } {
   const options: Options = { server: false, check: false, json: false, open: false, workdir: cwd, port: PORT, failOn: 'error', allowReview: false };
@@ -256,6 +265,10 @@ export function readOptions(args: readonly string[], cwd: string): Options | { e
       options.json = true;
     } else if (arg === '--allow-review') {
       options.allowReview = true;
+    } else if (arg.startsWith('--change=')) {
+      const change = changeOption(arg, options.change);
+      if ('error' in change) return change;
+      options.change = change.id;
     } else if (arg.startsWith('--against=')) {
       const folder = arg.slice('--against='.length);
       if (!folder) return { error: 'give a reference folder, as in --against=<dir>' };
@@ -315,6 +328,8 @@ export async function run(given: readonly string[], cwd: string, io: Io): Promis
   if (options.json && !options.check) return fail('--json goes with "check" and "list"');
   if (options.failOn !== 'error' && !options.check) return fail('--fail-on goes with "check"');
   if (options.allowReview && !options.check) return fail('--allow-review goes with "check"');
+  if (options.change && !options.check) return fail('--change goes with "check" and "list"');
+  if (options.change && options.against) return fail('--change and --against cannot be used together. --against compares base models.');
   if (options.against && !options.check) return fail('--against goes with "check"');
   if (options.open && !options.server) return fail('--open goes with "--server"');
 
@@ -333,7 +348,13 @@ export async function run(given: readonly string[], cwd: string, io: Io): Promis
     return fail(`cannot read the folder "${options.workdir}"`);
   }
   if (!existsSync(join(options.workdir, 'seefore.yaml'))) return fail(`"${options.workdir}" is not a model: it has no seefore.yaml`);
-  if (options.check) return check(model, options, io);
+  if (options.check) {
+    // A bad marker leaves no records to select from. Report it in the requested output mode.
+    if (!options.change || model.walks === undefined) return check(model, options, io);
+    const selected = selectChange(model, options.change);
+    if ('error' in selected) return fail(selected.error);
+    return check(previewOf(model, selected.change), options, io, selected.change);
+  }
   if (!existsSync(join(PAGE, 'index.html'))) return fail('the page is not built; run "npm run build"');
 
   let address: string;
@@ -441,13 +462,16 @@ async function list(args: readonly string[], cwd: string, io: Io, fail: (message
     if (arg === 'list' && !verb) verb = true;
     else if (arg === '--json') json = true;
     else if (arg.startsWith('--near=')) asked.near = arg.slice('--near='.length);
-    else if (arg.startsWith('--change=')) asked.change = arg.slice('--change='.length);
-    else if (arg.startsWith('--workdir=')) workdir = arg.slice('--workdir='.length);
+    else if (arg.startsWith('--change=')) {
+      const change = changeOption(arg, asked.change);
+      if ('error' in change) return fail(change.error);
+      asked.change = change.id;
+    } else if (arg.startsWith('--workdir=')) workdir = arg.slice('--workdir='.length);
     else if (arg.startsWith('--')) return fail(`unknown option "${arg}"`);
     else asked.folders.push(arg);
   }
   if (workdir === '') return fail('give a folder, as in --workdir=<dir>');
-  if (asked.near === '' || asked.change === '') return fail('give an id, as in --near=app-gateway');
+  if (asked.near === '') return fail('give an id, as in --near=app-gateway');
   const folder = findModel(cwd, workdir);
   let model: ModelAnswer;
   try {
@@ -735,30 +759,32 @@ export function heldLine(model: ModelRead): string | undefined {
   return said.length === 0 ? undefined : `${said.join('. ')}.`;
 }
 
-/** How many journeys of the walks end at `review`, where nothing is decided yet; none where no scenario was walked. */
-function atReview(model: ModelRead): number {
-  return Object.values(model.walks ?? {}).reduce((sum, walk) => sum + (walk.endings['review'] ?? 0), 0);
-}
-
 /** How many problems of each severity a model has. */
 function counts(model: ModelRead): { errors: number; warnings: number; infos: number } {
   const of = (severity: Problem['severity']) => model.problems.filter((problem) => problem.severity === severity).length;
   return { errors: of('error'), warnings: of('warning'), infos: of('info') };
 }
 
-/** Only the base walks count towards completion. Problems also include diagnostics from open changes. */
-function check(model: ModelAnswer, { json, failOn, allowReview }: Options, io: Io): number {
+/** Only the reported model's walks count towards completion. */
+function check(model: ModelAnswer, { json, failOn, allowReview }: Options, io: Io, change?: ModelRecord): number {
   const { errors, warnings, infos } = counts(model);
-  const review = atReview(model);
+  const report = walkReport(model);
+  const { review } = report;
+  const edits = change && scenarioEdits(change);
   const failed = errors > 0 || (failOn === 'warning' && warnings > 0) || (review > 0 && !allowReview) ? 1 : 0;
   if (json) {
-    const { folder, name, records, problems, walks, notWalked, rulings, held } = model;
-    // Journeys and paths to individual steps are only for navigation on the page.
-    const ended = walks === undefined ? undefined : Object.fromEntries(Object.entries(walks).map(([id, { endings, review, broken }]) => [id, { endings, review, broken }]));
-    io.out(JSON.stringify({ folder, name, records: records.length, errors, warnings, infos, problems, ...(ended !== undefined ? { review, walks: ended } : {}), ...(notWalked !== undefined ? { notWalked } : {}), ...(rulings !== undefined ? { rulings } : {}), ...(held !== undefined ? { held } : {}) }));
+    const { folder, name, records, problems, walks, held } = model;
+    const changes = new Map(records.filter((r) => r.kind === 'changes').map((r) => [r.id, r]));
+    const laid = model.laid?.map((side) => ({ ...scenarioEdits(changes.get(side.change)!), ...walkReport(side) }));
+    io.out(JSON.stringify({ folder, name, records: records.length, errors, warnings, infos, problems, ...edits, ...(walks && report), held, laid }));
     return failed;
   }
-  for (const problem of model.problems) for (const line of problemLines(problem)) io.out(line);
+  if (change) io.out(`Preview of ${change.id}`);
+  for (const problem of model.problems) {
+    const lines = problemLines(problem);
+    if (change && problem.file !== change.file) lines[0] = `Preview: ${lines[0]}`;
+    for (const line of lines) io.out(line);
+  }
   if (model.problems.length > 0) io.out('');
   io.out(summaryLine(model, review));
   // Each open change is laid over the model and read with it. A clean check that says nothing of it leaves its writer unsure that the change was held.
@@ -769,6 +795,12 @@ function check(model: ModelAnswer, { json, failOn, allowReview }: Options, io: I
   const scenarios = new Set([...model.records.filter((record) => record.kind === 'scenarios' && record.fields.hidden !== true).map((record) => record.id), ...Object.keys(model.notWalked ?? {})]).size;
   // One that is too large to walk has no walk, and its error says why.
   const walked = Object.keys(model.walks ?? {}).length;
+  if (edits) {
+    const hidden = new Set(model.records.filter((r) => r.kind === 'scenarios' && r.fields.hidden === true).map((r) => r.id));
+    for (const id of edits.addedScenarios) io.out(`${id}  added${hidden.has(id) ? ' (hidden)' : ''}`);
+    for (const id of edits.removedScenarios) io.out(`${id}  removed`);
+  }
+  for (const line of walkLines(report, change !== undefined)) io.out(line);
   const undecided = review === 0 ? '' : ` ${review} ${review === 1 ? 'journey ends' : 'journeys end'} at \`review\`.`;
   if (model.walks !== undefined && scenarios > 0) io.out(`${walked === scenarios ? `${scenarios} ${scenarios === 1 ? 'scenario' : 'scenarios'} walked.` : `${walked} of ${scenarios} scenarios walked.`}${undecided}`);
   if (review > 0) {
@@ -781,8 +813,9 @@ function check(model: ModelAnswer, { json, failOn, allowReview }: Options, io: I
     }
     io.out('Unfinished journeys fail the check by default. Use `--allow-review` while drafting.');
   }
-  const kept = notWalkedLine(model);
+  const kept = change ? undefined : notWalkedLine(model);
   if (kept !== undefined) io.out(kept);
+  if (change) for (const [id, ruling] of Object.entries(model.rulings ?? {})) io.out(`${id}  ${ruling.state}`);
   const rules = rulesLine(model);
   if (rules !== undefined) io.out(rules);
   // A clean check that says nothing of what asks nothing reads as a model that is held throughout.

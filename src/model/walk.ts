@@ -63,7 +63,7 @@ export type Walked = {
 
 const quote = (text: string): string => `\`${text}\``;
 /** A count as a message says it, its thousands set apart: `10 000`. */
-const counted = (count: number): string => String(count).replace(/\B(?=(\d{3})+$)/g, ' ');
+export const counted = (count: number): string => String(count).replace(/\B(?=(\d{3})+$)/g, ' ');
 
 /** One configuration as the queue holds it. */
 type Configuration = { delivery: Delivery; step: number; state: State; from: number; where: Where; key: string; again: boolean; memory: Memory; kept: Kept };

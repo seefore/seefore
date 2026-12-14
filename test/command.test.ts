@@ -9,6 +9,7 @@ import { changeMark } from '../src/model/mark.ts';
 import { readModel } from '../src/model/read.ts';
 import { findModel, opener, readOptions, run } from '../src/server/command.ts';
 import { readFolder } from '../src/server/files.ts';
+import { walkLines, walkReport } from '../src/server/report.ts';
 import { markerText } from '../src/server/init.ts';
 import { CANCEL, changed, enteringModel, recipe, sources } from './golden.ts';
 import type { Files } from './golden.ts';
@@ -148,6 +149,157 @@ async function checkExits(folder: string, strict: number, draft: number, ...opti
   return { lines: text.out, result: JSON.parse(json.out[0]) };
 }
 
+test.each([2, 4])('a format %i marker stops check before change selection or any record errors', async (format) => {
+  const folder = await modelFolder({ 'app-broken': '[' });
+  await writeFile(join(folder, 'seefore.yaml'), `format: ${format}\nnew-key: true\n`);
+  const plain = await checkExits(folder, 1, 1);
+  expect(await checkExits(folder, 1, 1, '--change=change-unknown')).toEqual(plain);
+  expect(plain.result).toMatchObject({ records: 0, errors: 1, problems: [{ rule: 'marker-format', line: 1, column: 9 }] });
+  for (const field of ['review', 'walks', 'tooLarge', 'rulings', 'held', 'laid', 'change']) expect(plain.result).not.toHaveProperty(field);
+  expect(plain.lines[0]).toContain(`This model uses format ${format}. This Seefore reads format 3.`);
+  const advice = format === 2 ? 'Rewrite the earlier model' : 'Upgrade Seefore';
+  expect(plain.lines[1]).toContain(advice);
+  const current = await modelFolder({});
+  expect((await checkExits(current, 1, 1, `--against=${folder}`)).result.problems).toMatchObject([
+    { rule: 'change-incomplete', message: expect.stringContaining(advice) },
+  ]);
+});
+
+test('check and list distinguish unreadable changes, unavailable previews and unknown IDs', async () => {
+  const folder = await modelFolder({
+    'change-foo': '[', 'change-bad': { name: 'No prompt' },
+    'change-missing': { name: 'Edit', prompt: 'Edit it.', update: { 'apps/app-absent': { name: 'Edited' } } },
+    'change-kept': { name: 'Kept', prompt: 'Keep it.', status: 'applied' },
+    'change-refused': { name: 'Refused', prompt: 'Try it.', status: 'rejected', why: 'Remove it.' },
+  });
+  const { problems } = await readFolder(folder);
+  for (const verb of ['check', 'list']) {
+    for (const id of ['change-foo', 'change-bad', 'change-missing']) {
+      const fault = problems.find((p) => p.file === `changes/${id}.yaml` && p.severity === 'error')!;
+      const result = await runIn(folder, [verb, `--change=${id}`, '--json']);
+      expect(result).toMatchObject({ code: 1, out: [], err: [expect.stringContaining(`${fault.file}:${fault.line}:${fault.column}`)] });
+      expect(result.err[0]).toContain(fault.message);
+    }
+    for (const [id, message] of [['change-kep', 'nearest is `change-kept`'], ['change-kept', 'is applied'], ['change-refused', 'is rejected']]) {
+      expect(await runIn(folder, [verb, '--change', id])).toEqual({ code: 1, out: [], err: [expect.stringContaining(message)] });
+    }
+  }
+});
+
+test('check and list take one bare change ID and refuse incompatible options', async () => {
+  const option = '--change=change-edit';
+  const wrong = [['--change'], ['--change='], ['--change=changes/change-edit'], ['--change=change-edit.yaml'], [option, '--change', 'change-edit']];
+  for (const args of [...wrong.flatMap((flags) => [['check', ...flags], ['list', ...flags]]), ['check', '--against=.', option], ['--server', option]]) {
+    expect(await runIn('/here', args), args.join(' ')).toEqual({ code: 1, out: [], err: [expect.stringContaining('--change')] });
+  }
+});
+
+test('a change can restore a hidden scenario even with a faulty base, another proposal and a broken review', async () => {
+  const { 'scenario-roll-back': missing, ...base } = enteringModel();
+  const folder = await modelFolder({
+    ...base,
+    'change-repair': { name: 'Repair', prompt: 'Restore the rollback.', add: { 'scenarios/scenario-roll-back': missing } },
+    'change-other': { name: 'Other', prompt: 'Replace refund with cancel.', remove: ['scenarios/scenario-refund'], add: { 'scenarios/scenario-cancel': CANCEL['scenario-cancel'] } },
+    'change-bad': '[', 'review-repair': '[',
+  });
+  const today = (await checkExits(folder, 1, 1)).result;
+  expect(today.laid.map((side: { change: string }) => side.change)).toEqual(['change-other', 'change-repair']);
+  const repair = await checkExits(folder, 0, 0, '--change=change-repair');
+  expect(repair.result).toMatchObject(today.laid[1]);
+  expect(repair.result).toMatchObject({ addedScenarios: ['scenario-roll-back'], removedScenarios: [], errors: 0, warnings: 0 });
+  expect(Object.keys(repair.result.walks)).toEqual(['scenario-refund']);
+  expect(repair.result).not.toHaveProperty('notWalked');
+  expect(repair.lines.filter((s) => s.startsWith('scenario-roll-back'))).toEqual(['scenario-roll-back  added (hidden)']);
+  expect(repair.lines).toContain('1 scenario walked.');
+
+  const other = await checkExits(folder, 1, 1, '--change=change-other');
+  expect(other.result).toMatchObject(today.laid[0]);
+  expect(other.result).toMatchObject({ addedScenarios: ['scenario-cancel'], removedScenarios: ['scenario-refund'] });
+  expect(other.result.walks).toEqual({});
+  expect(other.result.notWalked).toEqual({ 'scenario-cancel': ['scenario-cancel'] });
+  expect(other.lines).toEqual(expect.arrayContaining(['scenario-refund  removed', 'scenario-cancel  added', 'scenario-cancel  not walked, blocked by scenario-cancel']));
+});
+
+test('a selected change reports projected errors once, sorted with its own warnings at their original paths', async () => {
+  const folder = await modelFolder({
+    ...enteringModel(),
+    'change-bad': {
+      name: 'Release', prompt: 'Only release shipped orders.',
+      base: { 'apps/app-shop': { name: 'deadbeef' } }, update: { 'apps/app-shop': { name: 'Counter' } },
+      add: {
+        'rules/rule-shipped': { kind: 'state', name: 'Only release shipped orders', change: { 'data-order': 'status' }, to: 'released', must: { 'data-order': { status: 'shipped' } } },
+        'scenarios/scenario-broken': { name: 'Broken', feature: 'feature-refund', steps: ['flow-unknown'] },
+      },
+    },
+  });
+  const base = await readFolder(folder);
+  const selected = await checkExits(folder, 1, 1, '--change=change-bad');
+  expect(selected.result).toMatchObject({ errors: 2, warnings: 1, rulings: { 'rule-shipped': { state: 'broken', looked: 1, breaks: ['flow-release'], debt: [] } } });
+  const problems = selected.result.problems.filter((p: Problem) => p.severity !== 'info');
+  expect(problems).toEqual([
+    base.problems.find((p) => p.rule === 'change-behind'),
+    base.laid![0].problems.find((p) => p.rule === 'rules/rule-shipped'),
+    base.laid![0].problems.find((p) => p.rule === 'scenario-steps'),
+  ]);
+  expect(selected.lines).toContain('rule-shipped  broken');
+  expect(selected.lines.filter((line) => /: (warning|error): /.test(line))).toEqual([
+    expect.stringMatching(/^changes\/change-bad.yaml:/), expect.stringMatching(/^Preview: flows\/flow-release.yaml:/), expect.stringMatching(/^Preview: scenarios\/scenario-broken.yaml:/),
+  ]);
+});
+
+test('only warnings on the selected change count with --fail-on=warning', async () => {
+  const folder = await modelFolder({
+    ...enteringModel(),
+    'change-first': { name: 'First', prompt: 'Rename.', base: { 'apps/app-shop': { name: 'deadbeef' } }, update: { 'apps/app-shop': { name: 'First' } } },
+    'change-second': { name: 'Second', prompt: 'Rename.', update: { 'apps/app-shop': { name: 'Second' } } },
+  });
+  const option = '--change=change-first';
+  const checked = await checkExits(folder, 0, 0, option);
+  expect(await checkExits(folder, 1, 1, option, '--fail-on=warning')).toEqual(checked);
+  expect(checked.result.problems.filter((p: Problem) => p.severity === 'warning')).toMatchObject([
+    { record: 'change-first', rule: 'change-behind' }, { record: 'change-first', rule: 'change-same-key' },
+  ]);
+});
+
+test('one proposed walk can hit the limit during search without changing the base or hiding another walk', async () => {
+  const states = Object.fromEntries([10, 10, 10, 5].map((n, i) => [`flag-${i}`, Array.from({ length: n }, (_, j) => `tag-${j}`)]));
+  const model = enteringModel();
+  const folder = await modelFolder({
+    ...model, ...CANCEL,
+    'change-many': {
+      name: 'Many starts', prompt: 'Try more starts.',
+      add: { 'data/data-flags': { name: 'Flags', states } },
+      update: { 'scenarios/scenario-refund': { init: { 'data-flags': states } } },
+    },
+  });
+  const base = JSON.parse((await runIn(folder, ['check', '--json'])).out[0]);
+  expect(base).not.toHaveProperty('tooLarge');
+  expect(Object.keys(base.walks)).toHaveLength(2);
+  const preview = await checkExits(folder, 1, 1, '--change=change-many');
+  expect(preview.result).toMatchObject(base.laid[0]);
+  expect(Object.keys(preview.result.walks)).toEqual(['scenario-cancel']);
+  expect(preview.result.tooLarge).toEqual({ 'scenario-refund': { configs: 10000, limit: 10000, journeys: null, truncated: true } });
+  expect(preview.result).not.toHaveProperty('notWalked');
+  expect(preview.lines).toContain('scenario-refund  stopped at the limit, 10 000 / 10 000 configurations');
+  expect(preview.lines).toContain('1 of 2 scenarios walked.');
+});
+
+test('the plain size notice starts at 80% of the limit and counts endings even with additional saved examples', () => {
+  const files = changed((m) => {
+    m['scenario-pay'].init = { 'data-card': { status: ['active', 'expired'] } };
+    m['rule-active'] = { kind: 'state', name: 'A card turns active only from nothing', change: { 'data-card': 'status' }, to: 'active', must: { 'data-card': { status: 'unset' } } };
+  });
+  const model = readModel(sources(files));
+  expect(model.walks!['scenario-pay'].journeys).toHaveLength(6);
+  const report = walkReport(model);
+  const walk = report.walks['scenario-pay'];
+  expect(walk.journeys).toBe(5);
+  walk.configs = 7999;
+  expect(walkLines(report)).toEqual([]);
+  walk.configs = 8000;
+  expect(walkLines(report)).toEqual(['scenario-pay  5 journeys, 8 000 / 10 000 configurations']);
+});
+
 test('every verb finds the model: the folder given, else this folder, else architecture/ in it, else the nearest above that has either', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'seefore-find-'));
   expect(findModel(folder)).toBe(folder);
@@ -177,7 +329,7 @@ test('every verb finds the model: the folder given, else this folder, else archi
   await rm(join(architecture, 'systems'), { recursive: true });
   expect(readOptions(['check'], folder)).toHaveProperty('workdir', architecture);
   expect(await runIn(folder, ['check'])).toEqual({ code: 0, out: ['0 records read. No problem.'], err: [] });
-  expect(await runIn(folder, ['check', '--json'])).toEqual({ code: 0, out: [JSON.stringify({ folder: 'architecture', name: 'Shop', records: 0, errors: 0, warnings: 0, infos: 0, problems: [], review: 0, walks: {}, rulings: {}, held: { endings: { held: 0, of: 0 }, flows: { held: 0, of: 0 }, connections: { held: 0, of: 0 }, facts: { held: 0, of: 0, not: [] } } })], err: [] });
+  expect(await runIn(folder, ['check', '--json'])).toEqual({ code: 0, out: [JSON.stringify({ folder: 'architecture', name: 'Shop', records: 0, errors: 0, warnings: 0, infos: 0, problems: [], review: 0, walks: {}, rulings: {}, held: { endings: { held: 0, of: 0 }, flows: { held: 0, of: 0 }, connections: { held: 0, of: 0 }, facts: { held: 0, of: 0, not: [] } }, laid: [] })], err: [] });
   // A record and its fault, with how many there are of each kind.
   await mkdir(join(architecture, 'systems'));
   await writeFile(join(architecture, 'systems/system-shop.yaml'), 'name: Shop\n');
@@ -225,6 +377,12 @@ test('every verb finds the model: the folder given, else this folder, else archi
   const large = await runIn(folder, ['check']);
   expect(large.code).toBe(1);
   expect(large.out).toContain('scenarios/scenario-many.yaml:4:3: error: The scenario has more than 10 000 configurations in its starting cases alone: each combination of the tags `init` lists is one. It is not walked.');
+  expect(large.out).toContain('scenario-many  stopped before search, 0 / 10 000 configurations');
+  const report = JSON.parse((await runIn(folder, ['check', '--json'])).out[0]);
+  expect(report.tooLarge).toEqual({ 'scenario-many': { configs: 0, limit: 10000, truncated: true, journeys: null } });
+  expect(Object.keys(report.walks)).toEqual(['scenario-order']);
+  expect(report.review).toBe(1);
+  expect(report).not.toHaveProperty('notWalked');
   expect(large.out.slice(-6)).toEqual(['1 of 2 scenarios walked. 1 journey ends at `review`.', ...review, '2 rules: 1 holds, 1 looks at nothing.', 'Flows that do something: 0 of 1.']);
   await rm(join(architecture, 'scenarios/scenario-many.yaml'));
   await rm(join(architecture, 'data'), { recursive: true });
@@ -232,7 +390,7 @@ test('every verb finds the model: the folder given, else this folder, else archi
   await writeFile(join(architecture, 'scenarios/scenario-take.yaml'), 'name: Take\nhidden: true\nsteps: [{flow: flow-take, on: {ok: taken}}]\nends: {taken: {name: Taken.}}\n');
   await writeFile(join(architecture, 'scenarios/scenario-order.yaml'), 'name: Order\nfeature: feature-ordering\nsteps: [{scenario: scenario-take, on: {taken: done}}]\nends: {done: {name: Done.}}\n');
   expect((await runIn(folder, ['check'])).out.slice(-3)).toEqual(['1 scenario walked.', '2 rules: 1 holds, 1 looks at nothing.', 'Endings that ask something: 0 of 2.']);
-  expect(JSON.parse((await runIn(folder, ['check', '--json'])).out[0] as string).walks).toEqual({ 'scenario-order': { endings: { done: 1 }, review: [], broken: [] } });
+  expect(JSON.parse((await runIn(folder, ['check', '--json'])).out[0] as string).walks).toEqual({ 'scenario-order': { endings: { done: 1 }, review: [], broken: [], configs: 2, limit: 10000, truncated: false, journeys: 1 } });
   await rm(join(architecture, 'scenarios/scenario-take.yaml'));
   await writeFile(join(architecture, 'scenarios/scenario-order.yaml'), 'name: Order\nfeature: feature-ordering\nsteps: [flow-take]\n');
   await writeFile(join(architecture, 'apps/app-api.yaml'), 'name: API\nin: system-shop\n');
@@ -277,11 +435,11 @@ test('--help says the verbs, a line each, and the options of one', async () => {
 
   const check = await runIn('/here', ['check', '--help']);
   expect(check.code).toBe(0);
-  expect(check.out[0]).toBe('seefore check [--workdir=<dir>] [--against=<dir>] [--json] [--fail-on=<severity>] [--allow-review]');
-  expect(check.out[1]).toContain('Exits with 1 on errors or when a journey in the base model ends at review');
-  expect(check.out.filter((line) => line.startsWith('  ')).map((line) => line.trim().split(' ')[0])).toEqual(['--workdir=<dir>', '--against=<dir>', '--json', '--fail-on=<severity>', '--allow-review']);
-  // What `--json` gives: the problems, the counts, how many journeys end at `review` (its key `review`, there whenever the walks are), the walks, the rulings, and how much is held to something (its key `held`).
-  expect(check.out.find((line) => line.trim().startsWith('--json'))).toMatch(/the problems, how many of each severity, how many journeys end at review, what each walk came to, the state of each rule, and how much is held to something$/);
+  expect(check.out[0]).toBe('seefore check [--workdir=<dir>] [--change=<id> | --against=<dir>] [--json] [--fail-on=<severity>] [--allow-review]');
+  expect(check.out[1]).toContain('Exits with 1 on errors or when a journey in the base model or selected preview ends at review');
+  expect(check.out.filter((line) => line.startsWith('  ')).map((line) => line.trim().split(' ')[0])).toEqual(['--workdir=<dir>', '--change=<id>', '--against=<dir>', '--json', '--fail-on=<severity>', '--allow-review']);
+  expect(check.out.find((line) => line.trim().startsWith('--change'))).toContain('Preview one open change without applying it');
+  expect(check.out.find((line) => line.trim().startsWith('--json'))).toMatch(/journeys at review, endings, walk sizes and rule verdicts.*coverage and open change previews/);
   expect(check.out.find((line) => line.trim().startsWith('--fail-on'))).toContain('Use warning to fail on warnings too. Defaults to error');
   expect(check.out.find((line) => line.trim().startsWith('--allow-review'))).toContain('Errors still fail the check, as do warnings with --fail-on=warning');
   expect(await runIn('/here', ['check', '-h'])).toEqual(check);
@@ -488,7 +646,7 @@ test('check --json keeps paths to steps outside the saved journeys private to th
   const id = 'scenario-check-a-code-never-kept';
   expect((await readFolder(folder)).walks?.[id]?.stepPaths).toHaveLength(1);
   const result = await runIn(folder, ['check', '--json']);
-  expect(JSON.parse(result.out[0]).walks[id]).toEqual({ endings: { 'not-back': 1 }, review: [], broken: [] });
+  expect(JSON.parse(result.out[0]).walks[id]).toEqual({ endings: { 'not-back': 1 }, review: [], broken: [], journeys: 1, configs: 3, limit: 10000, truncated: false });
 });
 
 test('dry run and apply both report outstanding decisions and invalid reviews without refusing the change', async () => {
@@ -659,7 +817,7 @@ test('an explicit review and an exhausted retry both fail the check at either se
   }
 });
 
-test('a timeout in an open change counts only once applied, then counts by journey in each caller', async () => {
+test('a timeout counts in the selected preview and after apply, by journey in each caller', async () => {
   const model = enteringModel();
   const outcomes = model['flow-release'].outcomes as Record<string, unknown>;
   const folder = await modelFolder({
@@ -674,6 +832,11 @@ test('a timeout in an open change counts only once applied, then counts by journ
   expect(open.result.review).toBe(0);
   expect(open.result.problems).toContainEqual(expect.objectContaining({ file: 'changes/change-timeout.yaml', rule: 'scenario-incomplete', severity: 'info', message: expect.stringMatching(/^With this change/) }));
   expect(open.lines.join('\n')).not.toContain('--allow-review');
+  const preview = await checkExits(folder, 1, 0, '--change=change-timeout');
+  expect(preview.result).toMatchObject(open.result.laid[0]);
+  expect(preview.result).toMatchObject({ change: 'change-timeout', review: 3, errors: 0, warnings: 0 });
+  expect(preview.lines).toContain('2 scenarios walked. 3 journeys end at `review`.');
+  expect(preview.lines).toContain('Unfinished journeys fail the check by default. Use `--allow-review` while drafting.');
   for (const options of [['--dry-run'], []]) {
     const result = await runIn(folder, ['apply', 'change-timeout', ...options]);
     expect(result.code).toBe(0);
@@ -682,6 +845,7 @@ test('a timeout in an open change counts only once applied, then counts by journ
   }
 
   const applied = await checkExits(folder, 1, 0);
+  expect(applied.result.walks).toEqual(preview.result.walks);
   const reason = 'scenario-roll-back/flow-release.timeout';
   expect(applied.result).toMatchObject({
     errors: 0, warnings: 0, review: 3,
@@ -788,6 +952,9 @@ test('check, list and apply identify exactly what a stale proposal will overwrit
     { file: path, line: 10, column: 5, severity: 'warning', rule: 'change-behind', field: 'remove' },
   ]);
   expect(await checkExits(folder, 1, 1, '--fail-on=warning')).toEqual(checked);
+  const selected = await checkExits(folder, 0, 0, '--change=change-rename');
+  expect(selected.result.problems).toEqual(checked.result.problems);
+  expect(await checkExits(folder, 1, 1, '--change=change-rename', '--fail-on=warning')).toEqual(selected);
   const listing = await runIn(folder, ['list', 'changes', '--json']);
   const [change] = JSON.parse(listing.out[0]).changes;
   expect(change.fields.base['systems/system-shop'].name).toBe('deadbeef');

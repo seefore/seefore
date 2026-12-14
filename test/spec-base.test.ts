@@ -28,6 +28,22 @@ test('an earlier model needs explicit payloads, trigger inputs and responses bef
   }
 });
 
+test.each([1, 2, 4, 12])('format %i takes priority over an unfamiliar key, a missing name and unreadable records', (format) => {
+  const model = read({ 'app-shop': '[' }, `future: true\nformat: ${format}\n`);
+  expect(model.records).toEqual([]);
+  expect(model.walks).toBeUndefined();
+  expect(model.problems).toMatchObject([{
+    file: 'seefore.yaml', field: 'format', line: 2, column: 9, severity: 'error', rule: 'marker-format',
+    message: `This model uses format ${format}. This Seefore reads format 3.`,
+    fix: expect.stringContaining(format > 3 ? 'Upgrade Seefore' : 'Rewrite the earlier model'),
+  }]);
+});
+
+test.each(['', '0', '-1', '4.5', '"3"'])('invalid format %s keeps the other marker diagnostics', (format) => {
+  const marker = `${format ? 'format: ' + format + '\n' : ''}name: Shop\nextra: true\n`;
+  expect(read(SHOP, marker).problems.map((p) => p.rule).sort()).toEqual(['marker-format', 'unknown-key']);
+});
+
 test('a marker of format 1, or one that does not read, beside records of that format: marker-format alone, and no record is read', () => {
   const old = { 'owners/owner-team.yaml': { name: 'Team' }, 'app-api': { name: 'API', in: 'system-shop', owner: 'owner-team' } };
   for (const marker of ['format: 1\nname: Shop\n', 'format: [\n']) {

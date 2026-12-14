@@ -173,6 +173,48 @@ test('its open change is laid and has a review of ten points, two defects and fi
   expect(Object.keys(after.walks?.['scenario-cancel-a-ride']?.endings ?? {}).sort()).toEqual(['cancelled', 'cancelled-with-fee', 'fee-later', 'too-late', 'untold']);
 });
 
+test('check previews the same walks and rulings as the City Rides page without writing any files', async () => {
+  const id = 'change-late-cancel-fee';
+  const before = await readTexts(EXAMPLE);
+  const base = await rides();
+  const after = asItWouldBe(base, id)!;
+  const check = async (...options: string[]) => {
+    const out: string[] = [];
+    const err: string[] = [];
+    expect(await run(['check', ...options], EXAMPLE, { out: (line) => out.push(line), err: (line) => err.push(line) })).toBe(0);
+    expect(err).toEqual([]);
+    if (options.includes('--json')) expect(out).toHaveLength(1);
+    return out;
+  };
+  const today = JSON.parse((await check('--json'))[0]);
+  const selected = JSON.parse((await check('--change', id, '--json'))[0]);
+  const lines = await check(`--change=${id}`);
+  expect(lines).toEqual(await check('--change', id));
+  expect(lines[0]).toBe(`Preview of ${id}`);
+  expect(lines).toContain('scenario-cancel-a-ride  17 journeys, 85 / 10 000 configurations');
+  expect(lines).toContain('  too-late 1, cancelled 6, untold 8, cancelled-with-fee 1, fee-later 1');
+  expect(today.records).toBe(98);
+  expect(today.walks['scenario-cancel-a-ride']).toMatchObject({ journeys: 7, configs: 31 });
+  expect(today.rulings).not.toHaveProperty('rule-fee-only-when-late');
+  expect(selected.walks['scenario-cancel-a-ride']).toMatchObject({ journeys: 17, configs: 85 });
+  expect(selected.rulings['rule-fee-only-when-late']).toMatchObject({ state: 'holds', looked: 1 });
+  for (const [answer, report] of [[base, today], [after, selected]] as const) {
+    expect(report.rulings).toEqual(answer.rulings);
+    expect(Object.keys(report.walks)).toEqual(Object.keys(answer.walks!));
+    for (const [scenario, { endings, review, broken }] of Object.entries(answer.walks!)) {
+      expect(report.walks[scenario]).toEqual({
+        endings, review, broken, journeys: Object.values(endings).reduce((a, b) => a + b, 0),
+        configs: answer.walkSizes![scenario].configs, limit: 10000, truncated: false,
+      });
+    }
+  }
+  for (const [rule, ruling] of Object.entries(after.rulings!)) expect(lines).toContain(`${rule}  ${ruling.state}`);
+  const summary = { change: id, addedScenarios: [], removedScenarios: [], review: 0, walks: selected.walks, rulings: after.rulings };
+  expect(today.laid).toEqual([summary]);
+  expect(selected).toEqual({ folder: base.folder, name: base.name, records: 101, problems: after.problems, errors: 0, warnings: 0, infos: 3, ...summary });
+  expect(await readTexts(EXAMPLE)).toEqual(before);
+});
+
 test('the fee evidence replays the decline through skips and retries and draws only the selected store connection', async () => {
   const answer = await rides();
   const after = asItWouldBe(answer, 'change-late-cancel-fee')!;

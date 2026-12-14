@@ -1,4 +1,4 @@
-import type { Held, Problem, Ruling, Walk } from './answer.ts';
+import type { Held, Problem, Ruling, Walk, WalkSizes } from './answer.ts';
 import { addressForm, baseMark, baseTargets, baseValue, pathOf } from './change.ts';
 import { componentHosts } from './containment.ts';
 import { EXHAUSTED } from './course.ts';
@@ -1292,7 +1292,7 @@ function unoffered(model: Model, offers: ReadonlyMap<string, Set<string>>): void
  * along, to be held against what a change makes. `withheld` says whether anything was held
  * back, so that a reading by force would say more.
  */
-export function walkAndJudge(entries: readonly Entry[], problems: readonly Problem[], force = false): { problems: Problem[]; walks: Record<string, Walk>; notWalked: Record<string, string[]>; rulings: Record<string, Ruling>; withheld: boolean } {
+export function walkAndJudge(entries: readonly Entry[], problems: readonly Problem[], force = false): { problems: Problem[]; walks: Record<string, Walk>; walkSizes: WalkSizes; notWalked: Record<string, string[]>; rulings: Record<string, Ruling>; withheld: boolean } {
   const model = new Model(entries);
   const sound = entries.filter((entry) => entry.sound && ofModel(entry.folder));
   const records = new Map(sound.map((entry) => [entry.id, entry.fields]));
@@ -1313,6 +1313,7 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
   const rules = own.filter((id) => !waiting.has(id));
   const guarded = new Guarded([...records].filter(([id]) => !atFault.has(id)), atFault);
   const walks: Record<string, Walk> = {};
+  const walkSizes: WalkSizes = {};
   const notWalked: Record<string, string[]> = {};
   const noted: Record<string, Noted>[] = [];
   // The scenarios whose walk an error of their own cut short.
@@ -1364,6 +1365,7 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
     const whole = walked !== undefined && walked.tooLarge !== true;
     if (!whole) for (const id of [entry.id, ...enteredBy(steps, entry.id)]) unsure.add(id);
     if (walked === undefined) continue;
+    if (!force) walkSizes[entry.id] = { configs: walked.configurations, truncated: walked.tooLarge === true };
     for (const finding of walked.findings) {
       const key = `${finding.rule}\n${finding.home}\n${finding.path}\n${finding.message}`;
       (found.get(key) ?? found.set(key, { finding, shown: new Set() }).get(key))?.shown.add(entry.id);
@@ -1498,5 +1500,5 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
   }
   // What the force would have run that was held back: the scenarios that wait for a record, the rules that wait for one, and the rules a walk that is not whole keeps back.
   const withheld = !force && (atFault.size > 0 || stray.length > 0 || cut.size > 0);
-  return { problems: model.problems, walks, notWalked, rulings, withheld };
+  return { problems: model.problems, walks, walkSizes, notWalked, rulings, withheld };
 }

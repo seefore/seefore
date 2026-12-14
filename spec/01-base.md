@@ -45,7 +45,7 @@ A component is in its app or apps, an app in its system, a resource in its store
 | ID | Sev | Rule | Fix |
 | :--- | :--- | :--- | :--- |
 | `marker-missing` | error | **IF** `seefore.yaml` is missing from the model root, **REJECT**, and read no record. | Add `seefore.yaml` with `format: 3` and `name`. |
-| `marker-format` | error | **IF** `seefore.yaml` does not read, is missing `name`, or `format` is not the integer `3`, **REJECT**, and read no record. | Supply `name` and `format: 3`. For older models first migrate operations, trigger inputs and responses. |
+| `marker-format` | error | **IF** `seefore.yaml` does not read, is missing `name`, or `format` is not the integer `3`, **REJECT** and read no record. After YAML parses, another positive integer format MUST yield only this error at `format`. | Supply `name` and `format: 3`. For older models first migrate operations, trigger inputs and replies. For newer models upgrade Seefore. |
 | `yaml-strict` | error | **IF** a file is not one plain YAML mapping (or has comments, anchors, aliases, custom tags, directives, duplicate keys, or a key that is not a string), **REJECT**. | Rewrite as one plain YAML mapping. |
 | `unknown-folder` | error | **IF** a `.yaml` file lies in a folder of the model root that is not one of the eighteen, **REJECT**. | Move the record to the folder of its type, or remove it. The fix names the eighteen. |
 | `unknown-key` | error | **IF** a file contains a key not defined in its spec, **REJECT**. | Remove the key or fix its spelling. |
@@ -62,6 +62,8 @@ A component is in its app or apps, an app in its system, a resource in its store
 | Model folder with no `seefore.yaml` | `ERROR: marker-missing` |
 | `seefore.yaml` (`format: "3"`, `name: Shop`) or (`format: 4`, `name: Shop`) | `ERROR: marker-format` |
 | `seefore.yaml` (`format: 1` or `format: 2`, `name: Shop`) | `ERROR: marker-format` |
+| `format: 2` or `format: 4` with an unfamiliar key, missing `name` and unreadable record | `ERROR: marker-format` alone at `format`. Migrate the older model or upgrade Seefore for the newer one. |
+| Missing `format`, `0`, `-1`, `4.5` or quoted `"3"` with `name: Shop` and an unfamiliar key | `ERROR: marker-format` and `ERROR: unknown-key` |
 | `seefore.yaml` with `format: 1`, or one that does not read, beside `owners/owner-team.yaml` and an app with `owner: owner-team` | `ERROR: marker-format` alone: no record is read |
 | File containing `# comment`, `&anchor`, or duplicate key | `ERROR: yaml-strict` |
 | A key `1: x` or `true: x`, or a `%YAML 1.2` directive | `ERROR: yaml-strict` |

@@ -1,0 +1,67 @@
+import type { ModelAnswer, ModelRead, ModelRecord } from '../model/answer.ts';
+import { writtenBy } from '../model/change.ts';
+import { MOST_CONFIGURATIONS } from '../model/course.ts';
+import { asItWouldBe } from '../model/diff.ts';
+import { ofModel } from '../model/folders.ts';
+import { compareProblems } from '../model/problem.ts';
+import { counted } from '../model/walk.ts';
+
+/** selectChange already found this preview. Keep its actual diagnostics and the proposal's
+ * own checks. The base also reports copies of new model faults at the proposal's edits. */
+export function previewOf(base: ModelAnswer, change: ModelRecord): ModelAnswer {
+  const after = asItWouldBe(base, change.id)!;
+  const own = base.problems.filter((p) => p.file === change.file && p.rule.startsWith('change-'));
+  return {
+    ...after,
+    records: after.records.filter((record) => ofModel(record.kind)),
+    problems: [...after.problems, ...own].sort(compareProblems),
+  };
+}
+
+/** An added scenario can be hidden or blocked. Its absence from the walk list says nothing about the edit. */
+export function scenarioEdits(change: ModelRecord) {
+  const scenarios = writtenBy(change.fields).filter((edit) => edit.folder === 'scenarios');
+  const ids = (verb: 'add' | 'remove') => scenarios.filter((edit) => edit.verb === verb).map((edit) => edit.id).sort();
+  return { change: change.id, addedScenarios: ids('add'), removedScenarios: ids('remove') };
+}
+
+type WalkSource = Pick<ModelRead, 'walks' | 'walkSizes' | 'notWalked' | 'rulings'>;
+
+export function atReview(model: WalkSource): number {
+  return Object.values(model.walks ?? {}).reduce((sum, walk) => sum + (walk.endings.review ?? 0), 0);
+}
+
+/** The same public fields for today's model and each preview. Extra saved replays can witness
+ * rule breaks, so the count comes from the endings. Only the viewer gets the paths themselves. */
+export function walkReport(model: WalkSource) {
+  const { walkSizes = {}, notWalked, rulings } = model;
+  const limit = MOST_CONFIGURATIONS;
+  const walks = Object.fromEntries(Object.entries(model.walks ?? {}).map(([id, { endings, review, broken }]) => {
+    const journeys = Object.values(endings).reduce((sum, n) => sum + n, 0);
+    return [id, { endings, review, broken, journeys, ...walkSizes[id], limit }];
+  }));
+  const refused = Object.entries(walkSizes).filter(([, size]) => size.truncated);
+  const tooLarge = refused.length ? Object.fromEntries(refused.map(([id, size]) => [id, { ...size, limit, journeys: null }])) : undefined;
+  return { review: atReview(model), walks, tooLarge, notWalked, rulings };
+}
+
+/** The ordinary check calls out only walks close to the limit. A preview lists every scenario. */
+export function walkLines(report: ReturnType<typeof walkReport>, preview = false): string[] {
+  const lines: string[] = [];
+  for (const [id, walk] of Object.entries(report.walks)) {
+    if (!preview && walk.configs < 0.8 * walk.limit) continue;
+    lines.push(`${id}  ${counted(walk.journeys)} ${walk.journeys === 1 ? 'journey' : 'journeys'}, ${counted(walk.configs)} / ${counted(walk.limit)} configurations`);
+    if (preview) {
+      const endings = Object.entries(walk.endings).map(([ending, count]) => `${ending} ${count}`);
+      lines.push(`  ${endings.join(', ') || 'No ending reached.'}`);
+    }
+  }
+  for (const [id, size] of Object.entries(report.tooLarge ?? {})) {
+    const stopped = size.configs === 0 ? 'stopped before search' : 'stopped at the limit';
+    lines.push(`${id}  ${stopped}, ${counted(size.configs)} / ${counted(size.limit)} configurations`);
+  }
+  if (preview) {
+    for (const [id, blockers] of Object.entries(report.notWalked ?? {})) lines.push(`${id}  not walked, blocked by ${blockers.join(', ')}`);
+  }
+  return lines;
+}

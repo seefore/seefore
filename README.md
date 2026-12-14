@@ -168,7 +168,7 @@ Run `seefore --help` for all commands (`init`, `check`, `list`, `guide`, `apply`
 
 ## Checking a model in CI
 
-`seefore check` exits with 1 on errors or when any journey in the base model ends at `review`. A payment refusal with a declared ending can pass. A timeout with no route fails because the next step is unknown. A gap introduced only by an open change counts once you apply it.
+`seefore check` exits with 1 on errors or when any journey in the base model ends at `review`. A payment refusal with a declared ending can pass. A timeout with no route fails because the next step is unknown. A journey left unfinished only by an open change counts when you select that preview or apply the change.
 
 To fail on warnings too and save the report even when the check fails, run
 
@@ -177,6 +177,16 @@ seefore check --fail-on=warning --json > seefore-report.json
 ```
 
 While drafting, use `seefore check --allow-review` to allow unfinished journeys. The report stays the same. Errors and warnings selected by `--fail-on=warning` still fail the check.
+
+`seefore check --json` includes the base result and a `laid` array with one preview for each open change the checker could lay over the base. Each preview starts from the same model. Match it by `change` to inspect `walks`, `rulings`, `review`, `addedScenarios` and `removedScenarios`.
+
+| Where to look | What it tells you |
+| --- | --- |
+| `walks[id]` | Ending counts, reasons for review and broken rules. `journeys` sums the endings including `review`. `configs` counts distinct configurations explored against `limit`. |
+| `tooLarge[id]` | The walk exceeded the size limit. `truncated` is true and `journeys` is null. Zero configurations means the starting cases or expanded steps already exceeded the limit. |
+| `notWalked[id]` | The records whose errors blocked the walk. |
+
+Plain text flags walks at 80% of the 10,000-configuration limit and reports any that exceed it. The size notice alone leaves the exit status unchanged. Exceeding the limit is an error.
 
 Each open change is compared with the current model. To catch edits made directly to the model files, give the check an earlier model folder containing `seefore.yaml`. The path is relative to the directory you run the command from.
 
@@ -187,6 +197,16 @@ seefore check --workdir=architecture --against=../previous/architecture --fail-o
 The comparison reports lost or changed ending checks, missing or replaced calls and writes, lost payload items, removed rules and new exceptions in `debt`. It compares records by ID, so a rename can appear as a removal. The two folders contribute their base records only. Current open changes still get their own checks. Warnings invite review and leave `seefore apply` available.
 
 ## Reviewing a proposed change
+
+Preview a single change without writing any files. For example, from a checkout of this repository, run
+
+```sh
+seefore check --workdir=examples/city-rides --change=change-late-cancel-fee
+```
+
+The cancellation scenario now has 17 journeys, including one ending at `cancelled-with-fee`. The new `rule-fee-only-when-late` holds. Text shows every walk size, each scenario’s endings or blockers, and every rule’s verdict.
+
+Use the bare change ID from `seefore list changes`. Add `--json` to get the selected preview at the top level, even when the projected model fails. Its diagnostics and exit status cover the proposed model and the selected change’s own checks. Projected file locations may refer to records that exist only in the preview. The selected `records` count excludes changes and reviews. The base count includes both. Use `--against` separately to compare base folders.
 
 An update replaces a whole key. To detect newer work that a proposal could overwrite, run `seefore list changes --json` after drafting it. Check the original records and copy the proposal's `currentBase` into its optional [`base` map](spec/types/change.md), quoting the marks. Each updated key gets one mark and each removed record gets one. Additions need none.
 
