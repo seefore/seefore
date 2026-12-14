@@ -1,4 +1,4 @@
-import type { ModelRead, ModelRecord } from './answer.ts';
+import type { Laid, ModelRead, ModelRecord } from './answer.ts';
 import { decidesOn } from './catalogue.ts';
 import { baseMark, baseTargets, baseValue, pathOf, writtenBy } from './change.ts';
 import { FOLDER_NAMES, VERBS, ofModel } from './folders.ts';
@@ -123,6 +123,26 @@ function changesOf(model: ModelRead): ListedChange[] {
   });
 }
 
+/** Both check and list select the same preview. A faulty record can be absent from records
+ * while its file still has a useful diagnostic. A fault found by a preview leaves it available. */
+export function selectChange(model: ModelRead, id: string): { change: ModelRecord; laid: Laid } | { error: string } {
+  const changes = model.records.filter((record) => record.kind === 'changes');
+  const change = changes.find((record) => record.id === id);
+  if (change?.fields.status === 'applied') return { error: `The change ${quote(id)} is applied: the model has its records already.` };
+  if (change?.fields.status === 'rejected') return { error: `The change ${quote(id)} is rejected: it is not laid over the model.` };
+  const laid = model.laid?.find((each) => each.change === id);
+  if (change && laid) return { change, laid };
+
+  const file = `changes/${id}.yaml`;
+  const fault = model.problems.find((p) => p.severity === 'error' && (p.file === file || (model.walks === undefined && p.file === 'seefore.yaml')));
+  if (fault) return { error: `${fault.file}:${fault.line}:${fault.column}: ${fault.message}` };
+  if (change) return { error: `The check could not lay the change ${quote(id)} over the model. Run \`seefore check\` and mend ${file}.` };
+  const all = changes.map((each) => each.id).sort();
+  const close = nearest(id, all);
+  const which = close !== undefined ? ` The nearest is ${quote(close)}.` : all.length > 0 ? ` The changes are ${list(all)}.` : ' There are no changes.';
+  return { error: `There is no change ${quote(id)}.${which}` };
+}
+
 /**
  * What is asked of `list`, found in the model, or the one line of an error. `folders` keeps the
  * records of those folders, and `changes` alone gives the changes; `near` gives one record, each
@@ -149,19 +169,9 @@ function find(model: ModelRead, asked: ListAsked): Found | { error: string } {
   let shown = today;
   const marks = new Map<string, Mark>();
   if (asked.change !== undefined) {
-    const changes = model.records.filter((record) => record.kind === 'changes');
-    const change = changes.find((record) => record.id === asked.change);
-    if (change === undefined) {
-      const all = changes.map((each) => each.id).sort();
-      const close = nearest(asked.change, all);
-      const which = close !== undefined ? ` The nearest is ${quote(close)}.` : all.length > 0 ? ` The changes are ${list(all)}.` : ' There are no changes.';
-      return { error: `There is no change ${quote(asked.change)}.${which}` };
-    }
-    // A decided change is laid over the model no more: one applied is in it already.
-    if (change.fields.status === 'applied') return { error: `The change ${quote(change.id)} is applied: the model has its records already.` };
-    if (change.fields.status === 'rejected') return { error: `The change ${quote(change.id)} is rejected: it is not laid over the model.` };
-    const laid = model.laid?.find((each) => each.change === change.id);
-    if (laid === undefined) return { error: `The check could not lay the change ${quote(change.id)} over the model, so the model as it would be is not known. Run \`seefore check\` and mend changes/${change.id}.yaml.` };
+    const selected = selectChange(model, asked.change);
+    if ('error' in selected) return selected;
+    const { change, laid } = selected;
     for (const each of writtenBy(change.fields)) marks.set(each.path, each.verb);
     const touched = (record: ModelRecord) => marks.get(`${record.kind}/${record.id}`);
     shown = [...today.filter((record) => touched(record) !== 'update'), ...laid.records.filter((record) => touched(record) !== undefined)];

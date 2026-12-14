@@ -757,6 +757,7 @@ test('`init` that lists both tags of each of 14 facts of a new Data: run-too-lar
   expect(walkVerdict(flags(14))).toEqual(['ERROR: run-too-large']);
   const large = read(flags(14));
   expect(large.walks).toEqual({});
+  expect(large.walkSizes).toEqual({ 'scenario-pay': { configs: 0, truncated: true } });
   expect(large.problems.find((problem) => problem.rule === 'run-too-large')).toMatchObject({ file: 'scenarios/scenario-pay.yaml', field: 'init', message: 'The scenario has more than 10 000 configurations in its starting cases alone: each combination of the tags `init` lists is one. It is not walked.' });
   expect(walkVerdict(flags(3))).toEqual(['INFO: scenario-assumes']);
   expect(walked(flags(3))?.endings).toEqual({ paid: 8, stopped: 32 });
@@ -784,7 +785,9 @@ const cases = (tags: readonly number[], more: number, flows: readonly string[] =
 
 test('a scenario of 10 000 configurations is walked, and one of 10 001 is not: the starting cases are counted among them', () => {
   expect(walkVerdict(cases([10, 10, 10, 10], 0))).toEqual(['INFO: scenario-assumes']);
-  expect(walked(cases([10, 10, 10, 10], 0))?.endings).toEqual({ done: 10000 });
+  const atLimit = read(cases([10, 10, 10, 10], 0));
+  expect(atLimit.walks?.['scenario-pay'].endings).toEqual({ done: 10000 });
+  expect(atLimit.walkSizes).toEqual({ 'scenario-pay': { configs: 10000, truncated: false } });
   expect(walkVerdict(cases([10, 10, 10, 10], 1))).toEqual(['ERROR: run-too-large']);
 });
 
@@ -792,6 +795,7 @@ test('a scenario whose starting cases are few enough, and whose steps make it to
   expect(walked(cases([10, 10, 10, 5], 0, ['flow-one', 'flow-two']))?.endings).toEqual({ done: 5000 });
   const large = read(cases([10, 10, 10, 5], 0, ['flow-one', 'flow-two', 'flow-three']));
   expect(large.walks).toEqual({});
+  expect(large.walkSizes).toEqual({ 'scenario-pay': { configs: 10000, truncated: true } });
   expect(large.problems.filter((problem) => problem.rule.startsWith('run-')).map((problem) => `${problem.rule} ${problem.field}`)).toEqual(['run-too-large steps']);
 });
 
@@ -1018,6 +1022,7 @@ test('`top` enters hidden scenarios 22 deep, each entering the next twice: run-t
     },
   ]);
   expect(model.walks).toEqual({});
+  expect(model.walkSizes).toEqual({ 'scenario-top': { configs: 0, truncated: true } });
   // The page: no more steps are laid than a walk takes, there is no case to follow, and the drawing is made.
   for (const id of ['scenario-top', 'scenario-h1']) {
     const c = courseIn(model, id);

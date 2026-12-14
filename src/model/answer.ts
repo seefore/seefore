@@ -53,6 +53,8 @@ export type ModelRead = {
   problems: Problem[];
   /** What the walk of each scenario came to, by its id; left out where the marker does not read. A scenario that was not walked has none. */
   walks?: Record<string, Walk>;
+  /** Search sizes by scenario, including searches refused at the limit. Those have no Walk. */
+  walkSizes?: WalkSizes;
   /** The scenarios that were not walked because a record they need has an error, as `spec/05-reach.md` says, by id: those records, sorted, the scenario itself where the error is its own. Left out where none is. */
   notWalked?: Record<string, string[]>;
   /** What each rule of the team came to, by its id: every rule has a state, `not-judged` where its own file has an error, or where it waits for something. */
@@ -80,7 +82,10 @@ export type Held = { endings: Count; flows: Count; connections: Count; facts: Co
  * of each scenario came to, the scenarios that were not walked, and what each rule comes to. That
  * model is walked and judged as the model itself is: a record's error stops what needs it.
  */
-export type Laid = { change: string; records: ModelRecord[]; problems: Problem[]; walks: Record<string, Walk>; notWalked?: Record<string, string[]>; rulings: Record<string, Ruling> };
+export type Laid = { change: string; records: ModelRecord[]; problems: Problem[]; walks: Record<string, Walk>; walkSizes?: WalkSizes; notWalked?: Record<string, string[]>; rulings: Record<string, Ruling> };
+
+/** Counts configurations admitted to the search. An oversized start or course stops before the first one. */
+export type WalkSizes = Record<string, { configs: number; truncated: boolean }>;
 
 /**
  * What the walk of one scenario came to: how many journeys reach each ending, why each that ends

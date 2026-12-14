@@ -203,7 +203,7 @@ test('the model as a change would make it: each record it adds, updates and remo
   expect(error({ near: 'store-ledger' })).toBe('No record has the id `store-ledger`.');
   expect(error({ change: 'change-ledgr' })).toBe('There is no change `change-ledgr`. The nearest is `change-ledger`.');
   expect(error({ change: 'change-elsewhere' })).toMatch(/^There is no change `change-elsewhere`\. The changes are `change-broken`, /);
-  expect(error({ change: 'change-broken' })).toBe('The check could not lay the change `change-broken` over the model, so the model as it would be is not known. Run `seefore check` and mend changes/change-broken.yaml.');
+  expect(error({ change: 'change-broken' })).toMatch(/^changes\/change-broken.yaml:4:3: .*apps\/app-apy/);
 });
 
 test('a line a change, with who is next from its review: the corrector, the second reading, the person or nobody; and its mark', () => {

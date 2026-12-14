@@ -121,9 +121,8 @@ test('a name with no ending is a `.yaml` file, a name with its ending is that ve
 test('nothing is removed while the marker does not read, since nothing that names a record would be seen', () => {
   const named = { ...SHOP, 'connections/connection-clerk-api.yaml': 'from: person-clerk\nto: app-api\n' };
   expect(removeRecords(sources(named), ['person-clerk'])).toEqual({ refusals: ['`person-clerk` stays: connections/connection-clerk-api.yaml:1:7 names it', 'remove what names it in the same call, or change it first'] });
-  const refusal = (then: string) => ({ refusals: [`\`seefore.yaml\` does not read as format 3, so no record is read, and none can be held against the rest: ${then}`] });
-  expect(removeRecords(sources({ ...named, 'seefore.yaml': 'format: 1\nname: Shop\n' }), ['person-clerk'])).toEqual(refusal('rewrite the earlier model for format 3 first'));
-  expect(removeRecords(sources({ ...named, 'seefore.yaml': 'format: [\n' }), ['person-clerk'])).toEqual(refusal('mend it first'));
+  expect(removeRecords(sources({ ...named, 'seefore.yaml': 'format: 1\nname: Shop\n' }), ['person-clerk'])).toEqual({ refusals: [expect.stringContaining('This model uses format 1. This Seefore reads format 3. Rewrite the earlier model')] });
+  expect(removeRecords(sources({ ...named, 'seefore.yaml': 'format: [\n' }), ['person-clerk'])).toEqual({ refusals: ['`seefore.yaml` does not read as format 3, so no record is read, and none can be held against the rest: mend it first'] });
 });
 
 test('a removal that would break a rule anew is refused; a break that was there, hidden by an error, is not laid on it', () => {

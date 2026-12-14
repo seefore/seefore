@@ -175,9 +175,9 @@ test.each([1, 2])('rename and apply refuse format %i and write nothing', async (
     'changes/change-a.yaml': 'name: A\nprompt: B\nupdate:\n  people/person-customer:\n    name: Buyer\n',
   });
   const before = await listFiles(folder);
-  const refused = '`seefore.yaml` does not read as format 3, so no record is read, and what names a record is not known: rewrite the earlier model for format 3 first.';
-  for (const dry of [['--dry-run'], []]) expect(await runIn(folder, 'rename', 'connection-customer-orders', 'connection-customer-checkout', ...dry)).toEqual({ code: 1, out: [], err: [`seefore: ${refused}`, 'seefore: nothing is renamed'] });
-  expect((await runIn(folder, 'apply', 'change-a', '--dry-run')).err[0]).toBe('seefore: `seefore.yaml` does not read as format 3, so no record is read, and the change cannot be held against them: rewrite the earlier model for format 3 first.');
+  const refused = expect.stringContaining(`This model uses format ${format}. This Seefore reads format 3. Rewrite the earlier model`);
+  for (const dry of [['--dry-run'], []]) expect(await runIn(folder, 'rename', 'connection-customer-orders', 'connection-customer-checkout', ...dry)).toEqual({ code: 1, out: [], err: [refused, 'seefore: nothing is renamed'] });
+  expect((await runIn(folder, 'apply', 'change-a', '--dry-run')).err[0]).toEqual(refused);
   expect(await listFiles(folder)).toEqual(before);
   expect(await readFile(join(folder, 'flows/flow-order.yaml'), 'utf8')).toBe('name: Order\ndoes: connection-customer-orders\n');
   await rm(folder, { recursive: true, force: true });
