@@ -9,9 +9,15 @@ test holds it to them. Do not edit it by hand.
 
 ## The layout engine of the diagrams
 
-`elkjs` 0.12.1 lays out the diagrams. It is shipped inside the built page, unchanged, as its
-package gives it. It is under the Eclipse Public License 2.0 or, at the choice of whoever takes
-it, the GNU General Public License 3 or later. Its source is at https://github.com/kieler/elkjs.
+seefore distributes `elkjs` 0.12.1 under the Eclipse Public License 2.0 (EPL-2.0).
+The source code for [elkjs 0.12.1](https://github.com/kieler/elkjs/tree/0.12.1)
+and [Eclipse ELK 0.12.1](https://github.com/eclipse/elk/tree/v0.12.1)
+is available under the same licence. The secondary licence terms appear below.
+
+~~~~text
+Copyright (c) 2017 Kiel University and others.
+Copyright (c) 2021 Kiel University and others.
+~~~~
 
 ## The fonts
 

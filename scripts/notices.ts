@@ -45,6 +45,25 @@ export function shipped(): Shipped[] {
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 
+/** The page build strips the copyright headers from the two modules in elk-api.js. */
+function elkNotices(elk: Shipped): string[] {
+  const api = readFileSync(join(ROOT, 'node_modules/elkjs/lib/elk-api.js'), 'utf8');
+  const copyrights = api.match(/Copyright \(c\) .+/g);
+  if (!copyrights) throw new Error('No copyright notices found in elkjs/lib/elk-api.js.');
+  // The elkjs release notes name the Eclipse ELK version used to build the worker.
+  const engine = '0.12.1';
+  return [
+    `seefore distributes \`elkjs\` ${elk.version} under the Eclipse Public License 2.0 (EPL-2.0).`,
+    `The source code for [elkjs ${elk.version}](${elk.source}/tree/${elk.version})`,
+    `and [Eclipse ELK ${engine}](https://github.com/eclipse/elk/tree/v${engine})`,
+    'is available under the same licence. The secondary licence terms appear below.',
+    '',
+    '~~~~text',
+    ...copyrights,
+    '~~~~',
+  ];
+}
+
 /** The text of the list: what it is, the two things that are no plain permissive package, a table of all, and the text of each licence as its package holds it. */
 export function notices(): string {
   const all = shipped();
@@ -63,13 +82,7 @@ export function notices(): string {
     '',
     '## The layout engine of the diagrams',
     '',
-    ...(elk !== undefined
-      ? [
-          `\`elkjs\` ${elk.version} lays out the diagrams. It is shipped inside the built page, unchanged, as its`,
-          'package gives it. It is under the Eclipse Public License 2.0 or, at the choice of whoever takes',
-          `it, the GNU General Public License 3 or later. Its source is at ${elk.source}.`,
-        ]
-      : ['None is shipped.']),
+    ...(elk !== undefined ? elkNotices(elk) : ['None is shipped.']),
     '',
     '## The fonts',
     '',
