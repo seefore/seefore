@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 import { applyChange } from '../src/model/apply.ts';
+import { asItWouldBe } from '../src/model/diff.ts';
 import { courseIn, follow } from '../src/model/follow.ts';
 import { listLines } from '../src/model/list.ts';
 import { changeMark } from '../src/model/mark.ts';
@@ -97,6 +98,22 @@ test('about and show become live again on reopening. Behind warns once for the r
   }
 });
 
+test('malformed fragments are errors even in history, while missing targets with valid spelling are historical', () => {
+  const decided = { ...change, status: 'applied' };
+  const fixed = { ...block, status: 'fixed', comments: [author] };
+  for (const address of ['flows/flow-gone#123', 'flows/flow-gone#off', 'flows/flow-gone#unset', 'flows/flow-gone#exhausted',
+    'flows/flow-gone#' + 'a'.repeat(41), 'scenarios/scenario-gone#0bad', 'scenarios/scenario-gone#' + 'a'.repeat(41)]) {
+    const about = [address];
+    expect(rules(files({ ...note, about }, decided)), address).toEqual(['error review-about']);
+    expect(rules(files({ ...fixed, about })), address).toEqual(['error review-about']);
+    expect(rules(files({ ...note, about }, change, 'deadbeef')), address).toEqual(['error review-about', 'warning review-behind']);
+  }
+  // Implicit step IDs are record IDs and may be longer than a tag.
+  const about = ['flows/flow-gone#' + 'a'.repeat(40), 'scenarios/scenario-gone#flow-' + 'a'.repeat(75), 'scenarios/scenario-gone#scenario-' + 'a'.repeat(71)];
+  expect(problems(files({ ...fixed, about }))).toEqual([]);
+  expect(problems(files({ ...note, about }, decided))).toEqual([]);
+});
+
 test('a trace replays every choice and its ending independently of the position on display', () => {
   for (const show of [trace, { ...trace, at: 0 }, { ...trace, at: 2 }, { ...trace, at: 4 }, { kind: 'trace', scenario: trace.scenario, took: ['ok'] }])
     expect(problems(files({ ...note, show }))).toEqual([]);
@@ -118,6 +135,33 @@ test('before and after never substitute for each other. A broken change cannot i
   expect(read(files(point, broken)).laid).toEqual([]);
   expect(problems(files(point, broken))).toEqual([]);
   expect(rules(files({ ...point, show: { ...point.show, model: 'before' } }, broken))).toEqual(['error review-show']);
+});
+
+test('a malformed added scenario makes only its own evidence unavailable. Unrelated targets and Before are still checked', () => {
+  const scenario = { feature: 'feature-refund', steps: [{ flow: 'flow-hold', on: { ok: 'done' } }], ends: { done: { name: 'Checked.' } } };
+  const proposal = { ...change, add: { 'scenarios/scenario-check': scenario } };
+  const show = { ...trace, scenario: 'scenario-check', took: ['ok'], ending: 'done' };
+  const point = { ...note, about: ['scenarios/scenario-check#done'], show };
+  const broken = files(point, proposal);
+  const model = read(broken);
+  expect(model.problems.filter((p) => p.severity === 'error').map((p) => p.rule)).toEqual(['scenario-name']);
+  expect(progress(broken).invalid).toBe(false);
+  expect(reviewTrace(asItWouldBe(model, 'change-refund')!, show)).toMatchObject({ unavailable: true });
+  expect(rules(files({ ...point, show: { ...show, model: 'before' } }, proposal))).toEqual(['error review-show']);
+  expect(rules(files({ ...point, about: [...point.about, 'flows/flow-missing'], show: { ...trace, case: 7 } }, proposal))).toEqual(['error review-about', 'error review-show']);
+  const corrected = { ...change, add: { 'scenarios/scenario-check': { ...scenario, name: 'Check' } } };
+  expect(problems(files(point, corrected))).toEqual([]);
+  expect(rules(files({ ...point, show: { ...show, ending: 'other' } }, corrected))).toEqual(['error review-show']);
+  expect(rules(files(point))).toEqual(['error review-about', 'error review-show']);
+});
+
+test('a malformed diagram subject does not hide an unrelated missing focus or a missing Before address', () => {
+  const proposal = { ...change, add: { 'apps/app-returns': { in: 'system-shop', kind: 'service' } } };
+  const point = { ...note, about: ['apps/app-returns'], show: { ...diagram, focus: ['app-returns'] } };
+  expect(read(files(point, proposal)).problems.filter((p) => p.severity === 'error').map((p) => p.rule)).toEqual(['app-name']);
+  expect(rules(files({ ...point, show: { ...point.show, model: 'before' } }, proposal))).toEqual(['error review-show']);
+  const missing = files({ ...point, show: { ...diagram, focus: ['app-returns', 'app-missing'] } }, proposal);
+  expect(problems(missing)).toMatchObject([{ rule: 'review-show', message: expect.stringContaining('app-missing') }]);
 });
 
 test('a worker trace starts at a visible caller and waits for an ordinary walk even if follow can reconstruct it', () => {
@@ -142,6 +186,24 @@ test('a focused group keeps its own placement of a shared component. Its parent 
   expect(group.view.boxes.map((b) => b.id)).not.toContain('component-kms@app-person');
   expect(group.view.boxes.find((b) => b.id === 'app-corporate')?.badge?.id).toBe('group-signing');
   expect(parent.view.boxes.map((b) => b.id).sort()).toEqual(['app-corporate', 'app-person', 'group-signing', 'system-signing']);
+});
+
+test('a shared endpoint draws its connection only at the selected placements, even when both host apps are visible', () => {
+  const model = read({
+    ...SIGNING,
+    'system-provider': { name: 'Provider', external: true },
+    'connection-call': { from: 'component-kms', to: 'system-provider' },
+  });
+  const arrows = (...focus: string[]) => {
+    const result = reviewDiagram(model.records, [...focus, 'system-provider']);
+    if ('problem' in result) throw new Error(result.problem);
+    return result.view.arrows.map((arrow) => arrow.id).sort();
+  };
+  const corporate = 'component-kms@app-corporate->system-provider';
+  expect(arrows('group-corporate-crypto')).toEqual([corporate]);
+  expect(arrows('group-corporate-crypto', 'component-auth')).toEqual([corporate]);
+  expect(arrows('app-corporate', 'component-auth')).toEqual(['app-corporate->system-provider']);
+  expect(arrows('component-kms')).toEqual([corporate, 'component-kms@app-person->system-provider']);
 });
 
 test('diagram shape errors survive a decision. A real record must also be drawable on the selected side', () => {

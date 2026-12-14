@@ -162,7 +162,7 @@ function Trace({ side, show }: { side: Side; show: Extract<ReviewShow, { kind: '
 function FocusedDiagram({ side, show, change }: { side: Side; show: Extract<ReviewShow, { kind: 'diagram' }>; change: ModelRecord }) {
   const { answer, catalogue } = side;
   const [picked, pick] = useState<string>();
-  const result = useMemo(() => reviewDiagram(answer.records, show.focus), [answer, show]);
+  const result = useMemo(() => reviewDiagram(answer.records, show.focus, answer.problems), [answer, show]);
   if ('problem' in result) return <Quiet>{result.problem}</Quiet>;
   const { view, hosts } = result;
   const highlights = new Set(show.highlight?.map((id) => hosts.get(id) ?? id));

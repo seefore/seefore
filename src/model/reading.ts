@@ -302,7 +302,7 @@ export function journeyPlace(journey: Journey, at?: number): Place {
   if (at === undefined || !Number.isFinite(at) || at > journey.moves.length) return { start: journey.case, taken };
   if (at <= 0) return { start: journey.case, taken, at: 0 };
   const before = journey.moves.slice(0, at).filter((move) => move.outcome !== undefined).length;
-  // A move that skips its step stands at the next step entered.
+  // A skip or an entered call stands at the next flow with a result, including inside nested calls.
   const k = journey.moves[at - 1]?.outcome !== undefined ? before : before + 1;
   return k > taken.length ? { start: journey.case, taken } : { start: journey.case, taken, at: k };
 }
@@ -325,7 +325,7 @@ export function placeFrom(get: (name: string) => string | null, journeys: readon
   if (step !== null) {
     const index = steps === undefined ? Number(step) - 1 : steps.findIndex((each) => each.inside.length === 0 && each.fileIndex === Number(step) - 1);
     for (const each of journeys) {
-      const move = each.moves.findIndex((one) => one.step === index && one.outcome !== undefined);
+      const move = each.moves.findIndex((one) => one.step === index && (one.outcome !== undefined || one.entered));
       if (move >= 0) return { place: journeyPlace(each, move + 1), old: true };
     }
     return { place: { taken: [] }, old: true };

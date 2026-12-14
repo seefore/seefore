@@ -1,4 +1,5 @@
-import type { ModelRead, ModelRecord } from './answer.ts';
+import type { ModelRead, ModelRecord, Problem } from './answer.ts';
+import { folderOfId } from './folders.ts';
 import { courseIn, follow } from './follow.ts';
 import { enteredOf } from './reading.ts';
 import type { ReviewShow } from './records.ts';
@@ -8,12 +9,18 @@ type Failure = { problem: string; field: string; unavailable?: true };
 
 const failure = (field: string, problem: string): Failure => ({ field, problem });
 
+/** A malformed file can be absent from the preview even though the change keeps it. */
+export function fileHasError(problems: readonly Problem[], id: string): boolean {
+  const file = `${folderOfId(id)}/${id}.yaml`;
+  return problems.some((p) => p.file === file && p.severity === 'error');
+}
+
 /** Validate the exact path on the chosen side, without the viewer's bookmark normalization. */
 export function reviewTrace(model: ModelRead, show: Extract<ReviewShow, { kind: 'trace' }>) {
   const id = show.scenario;
   const scenario = model.records.find((r) => r.kind === 'scenarios' && r.id === id);
-  if (!scenario) return failure('scenario', `There is no scenario ${id} here.`);
-  if (scenario.fields.hidden) return failure('scenario', `${id} is hidden. Start at its caller.`);
+  if (!scenario && !fileHasError(model.problems, id)) return failure('scenario', `There is no scenario ${id} here.`);
+  if (scenario?.fields.hidden) return failure('scenario', `${id} is hidden. Start at its caller.`);
   if (!model.walks?.[id] || model.notWalked?.[id]) {
     const blocked = model.notWalked?.[id]?.join(', ') ?? id;
     return { ...failure('scenario', `Walk unavailable. Check ${blocked}.`), unavailable: true };
@@ -37,27 +44,40 @@ export function reviewTrace(model: ModelRead, show: Extract<ReviewShow, { kind: 
 
 /** Resolve places before pruning. Resources stand at their stores. A group can be a frame
  * or a badge on its only visible member, just as on the architecture page. */
-export function reviewDiagram(records: readonly ModelRecord[], focus: readonly string[]) {
+export function reviewDiagram(records: readonly ModelRecord[], focus: readonly string[], problems: readonly Problem[] = []) {
   const base = thingsOf(records);
   const selected = new Set(focus);
   const boxes = new Set<string>();
+  const endpoints = new Set<string>();
   for (const [id, places] of base.places) {
-    for (const place of places) {
+    // Limit both ends before lifting arrows. Another placement of the same component
+    // must not create an extra arrow at an ancestor drawn only for context.
+    const scoped = places.filter((place) => selected.has(id) || place.chain.some((up) => selected.has(up)));
+    if (!scoped.length) continue;
+    endpoints.add(id);
+    if (scoped.length < places.length) base.places.set(id, scoped);
+    for (const place of scoped) {
       const owner = place.chain[0];
       if (!selected.has(id) && !(owner && selected.has(owner) && base.things.get(owner)?.kind === 'groups')) continue;
       if (base.things.has(id)) boxes.add(place.box);
       for (const parent of place.up) boxes.add(parent);
     }
   }
-  const connects = (id: unknown) => typeof id === 'string' && (base.places.get(id) ?? []).some((p) => selected.has(id) || p.chain.some((up) => selected.has(up)));
+  const connects = (id: unknown) => typeof id === 'string' && endpoints.has(id);
   const connections = base.sorted.filter((r) => r.kind === 'connections' && connects(r.fields.from) && connects(r.fields.to));
   const view = drawingOf(base, [...boxes], connections);
   const visible = new Set(view.boxes.flatMap((box) => [recordOf(box), box.badge?.id]));
   const hosts = new Map<string, string>();
+  let blocked: Failure | undefined;
   for (const [index, id] of focus.entries()) {
     const store = records.find((r) => r.id === id && r.kind === 'resources')?.fields.in;
     if (typeof store === 'string' && visible.has(store)) hosts.set(id, store);
-    else if (!visible.has(id)) return failure(`focus[${index}]`, `Cannot draw ${id} in this model.`);
+    else if (!visible.has(id)) {
+      if (!fileHasError(problems, id) && base.places.get(id)?.length !== 0)
+        return failure(`focus[${index}]`, `Cannot draw ${id} in this model.`);
+      blocked ??= { ...failure(`focus[${index}]`, `Diagram unavailable. Check ${id} and its owner.`), unavailable: true };
+    }
   }
+  if (blocked) return blocked;
   return { view: withRows(view, [...hosts.values()].map((store) => ({ store }))), hosts };
 }

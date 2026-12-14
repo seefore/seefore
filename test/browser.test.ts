@@ -285,6 +285,27 @@ test.skipIf(SKIPPED).concurrent('Review distinguishes unreadable files and missi
   }, { name: 'Shop', records });
 }, 60_000);
 
+test.skipIf(SKIPPED).concurrent('Review opens the first flow inside a call, even when another proposed scenario cannot be read', async () => {
+  const change = {
+    name: 'Refunds', prompt: 'Check the release.',
+    update: { 'flows/flow-release': { name: 'Release the reserved order' } },
+    add: { 'scenarios/scenario-check': { feature: 'feature-refund', steps: [{ flow: 'flow-hold', on: { ok: 'done' } }], ends: { done: { name: 'Checked.' } } } },
+  };
+  const points = {
+    release: { name: 'Release', severity: 'block', finding: 'An order may stay held.', recommendation: 'Show who releases it.', about: ['scenarios/scenario-refund#scenario-roll-back'] },
+    check: { name: 'Check', severity: 'question', finding: 'The order is held.', recommendation: 'How long?', about: ['scenarios/scenario-check#done'], show: { kind: 'trace', scenario: 'scenario-check', took: ['ok'], ending: 'done' } },
+  };
+  const records = { ...enteringModel(), 'change-refund': change, 'review-refund': { read: changeMark(change), points } };
+  await inChrome(async (send, address) => {
+    await send('Page.navigate', { url: address + '/changes/change-refund/review' });
+    expect(await visibleText(send, '.review-progress')).toContain('1 question · 1 block');
+    expect(await visibleText(send, '.review-evidence')).toContain('Walk unavailable. Check scenario-check.');
+    await scrollAndClick(send, '.point-about a[href$="#scenario-roll-back"]');
+    const landed = await page(send, (state) => state.title === 'Release the reserved order' && state.search.includes('&at=2'));
+    expect(landed.search).toBe('?case=1&took=ok.ok.ok&at=2');
+  }, { name: 'Shop', records });
+}, 60_000);
+
 test.skipIf(SKIPPED).concurrent('Review shows the checked journey, real storage, and links to the correct side', async () => {
   const records = Object.fromEntries((await readTexts(EXAMPLE)).filter((file) => file.path !== 'seefore.yaml').map((file) => [file.path, file.text]));
   const file = 'reviews/review-late-cancel-fee.yaml';

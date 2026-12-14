@@ -6,7 +6,7 @@ import { compareModels } from './compare.ts';
 import type { Difference } from './compare.ts';
 import { asItWouldBe } from './diff.ts';
 import { livePoint, reviewPoints } from './review.ts';
-import { reviewDiagram, reviewTrace } from './review-evidence.ts';
+import { fileHasError, reviewDiagram, reviewTrace } from './review-evidence.ts';
 import { changeMark } from './mark.ts';
 import { checkModel, walkAndJudge } from './check.ts';
 import type { Entry } from './check.ts';
@@ -138,10 +138,11 @@ function checkEvidence(model: ModelRead, entries: readonly Entry[]): void {
     const proposed = after && records(after);
     for (const { id, about, show } of points) {
       // If the change cannot be laid, a missing address may depend on its additions.
-      if (proposed) for (const [index, address] of about.entries()) {
+      if (after && proposed) for (const [index, address] of about.entries()) {
         if (!addressForm(address) || names(proposed, address) || names(today, address)) continue;
         const [path, part] = address.split('#');
         const record = pathOf(path)!;
+        if ((!proposed.has(record.id) && fileHasError(after.problems, record.id)) || (!today.has(record.id) && fileHasError(model.problems, record.id))) continue;
         const fields = proposed.get(record.id) ?? today.get(record.id);
         const close = fields ? undefined : nearest(record.id, [...proposed.keys(), ...today.keys()]);
         const parts = fields && partsOf(fields);
@@ -156,7 +157,7 @@ function checkEvidence(model: ModelRead, entries: readonly Entry[]): void {
       const side = show?.model ?? 'after';
       const source = side === 'before' ? model : after;
       if (!show || !source) continue;
-      const result = show.kind === 'trace' ? reviewTrace(source, show) : reviewDiagram(source.records, show.focus);
+      const result = show.kind === 'trace' ? reviewTrace(source, show) : reviewDiagram(source.records, show.focus, source.problems);
       if (!('problem' in result) || result.unavailable) continue;
       const at = position(entry, `points.${id}.show.${result.field}`);
       model.problems.push({
