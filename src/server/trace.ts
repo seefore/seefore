@@ -1,5 +1,6 @@
 import type { Asked, RuleTest } from '../model/answer.ts';
 import { yamlOf } from '../model/diff.ts';
+import { partialDelivery } from '../model/evidence.ts';
 import type { TraceResult } from '../model/trace.ts';
 
 const list = (ids: string[]) => `[${ids.join(', ')}]`;
@@ -71,8 +72,10 @@ export function traceLines(result: TraceResult): string[] {
     if (!taken) continue;
     for (const op of taken.operations) {
       const delivery = op.verb === 'send' || op.verb === 'reply';
-      const failure = delivery ? ' not delivered' : ' did not commit';
-      lines.push(`    ${op.verb} ${list(op.data)} over ${op.connection} ${delivery ? 'to' : 'at'} ${op.target}${op.applied ? '' : failure}`);
+      const partial = partialDelivery(op, row, taken);
+      const suffix = partial ? ` · partially delivered · received ${list(partial.received)} · missing ${list(partial.missing)}`
+        : op.applied ? '' : delivery ? ' not delivered' : ' did not commit';
+      lines.push(`    ${op.verb} ${list(op.data)} over ${op.connection} ${delivery ? 'to' : 'at'} ${op.target}${suffix}`);
     }
     if (taken.request) {
       const reply = taken.reply === undefined ? 'omitted' : taken.reply === 'later' ? 'later' : list(taken.reply);

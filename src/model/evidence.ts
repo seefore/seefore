@@ -1,4 +1,4 @@
-import type { Asked, Entered, Facts, Left, Path, PathEnd, Places, RuleTest } from './answer.ts';
+import type { Asked, Entered, Facts, Left, Path, PathEnd, Places, RuleTest, Taken } from './answer.ts';
 import { EXHAUSTED, assignments, sameShelf } from './course.ts';
 import type { Course, Step } from './course.ts';
 import { factOf, goesOn, repliesOf, targetOf } from './judge.ts';
@@ -47,6 +47,17 @@ export function operationsOf(step: Step, outcome: string, stop: Entered): Operat
       ...(reply ? [{ verb: 'reply', connection: act.connection, target: step.part, data: reply.data, applied: applied && !request?.missing.length }] : []),
     ];
   });
+}
+
+/** A read or reply can supply part of its list. Use the reported misses, since the
+ * receiver may already have a copy. Inline replies report misses at the responder. */
+export function partialDelivery(op: Operation, stop: Pick<Entered, 'absent' | 'callFault'>, taken: Pick<Taken, 'outcome' | 'request'>) {
+  if (op.applied || op.data.length < 2 || (op.verb !== 'read' && op.verb !== 'reply')) return;
+  if (stop.callFault || !goesOn(taken.outcome) || taken.request?.sent === false) return;
+  const absent = new Set(taken.request?.missing ?? stop.absent);
+  const received = op.data.filter((data) => !absent.has(data));
+  if (!received.length || received.length === op.data.length) return;
+  return { received, missing: op.data.filter((data) => absent.has(data)) };
 }
 
 /** A delete at a store also removes Data from its resources. */

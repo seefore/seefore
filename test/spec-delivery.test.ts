@@ -582,6 +582,45 @@ test('read delivery is recorded separately for each connection in a store', () =
   ] });
 });
 
+test('trace names the items that arrived in a partial read or reply', () => {
+  const body = [file, 'data-url'];
+  const respond = { ...sendBack, reply: { [link]: body } };
+  const deferred = read(files([call, 'flow-produce', answer], {
+    'flow-get': get('later'), 'flow-produce': grant, 'flow-return': respond,
+  }));
+  const fromStore = read(files(['flow-produce', done('flow-read')], {
+    'flow-produce': grant, 'flow-read': { name: 'Read', at: app, read: { [table]: body } },
+  }));
+  // The client has a copy of the file already. The responder can only supply the URL.
+  const inline = read(files(['flow-produce', { ...call, on: { ok: 'done', timeout: 'done' } }], {
+    'flow-produce': { ...grant, at: app }, 'flow-get': get(body),
+  }));
+  for (const [model, took, operation, received, missing] of [
+    [deferred, ['ok', 'ok', 'ok'], `reply [${file}, data-url] over ${link} to ${app}`, file, 'data-url'],
+    [fromStore, ['ok', 'ok'], `read [${file}, data-url] over ${table} at ${store}`, 'data-url', file],
+    [inline, ['ok', 'ok'], `reply [${file}, data-url] over ${link} to ${app}`, 'data-url', file],
+  ] as const) {
+    expect(errors(model)).toEqual(['run-absent']);
+    const result = trace(model, scenario, { case: 1, took: [...took] });
+    if (!('show' in result)) throw new Error(JSON.stringify(result));
+    const last = result.steps.at(-1)!;
+    if (last.kind !== 'flow') throw new Error('Expected a flow');
+    expect(last.taken?.operations.at(-1)).toMatchObject({ applied: false, data: body });
+    expect(last.taken?.where[received]).toContain(app);
+    expect(traceLines(result)).toContain(`    ${operation} · partially delivered · received [${received}] · missing [${missing}]`);
+  }
+  // Neither an interrupted reply nor a reply without a caller delivers the available file.
+  const noCall = read(files(['flow-produce', answer], { 'flow-produce': grant, 'flow-return': respond }));
+  for (const [model, took] of [
+    [deferred, ['ok', 'ok', 'truncated']],
+    [noCall, ['ok', 'ok']],
+  ] as const) {
+    const result = trace(model, scenario, { case: 1, took: [...took] });
+    if (!('show' in result)) throw new Error(JSON.stringify(result));
+    expect(traceLines(result)).toContain(`    reply [${file}, data-url] over ${link} to ${app} not delivered`);
+  }
+});
+
 test('a delivered reply stays delivered when a separate assignment on that outcome fails', () => {
   const model = read(files([call, 'flow-produce', answer], {
     'flow-get': { ...get('later'), outcomes: { ...get('later').outcomes, ok: { name: 'Requested', reply: 'later', set: missing } } },
