@@ -1,15 +1,14 @@
-import type { Format } from './folders.ts';
-import { deliveryKey, emptyDelivery } from './delivery.ts';
+import { deliveryKey, emptyDelivery, enterOperation } from './delivery.ts';
 import type { Delivery } from './delivery.ts';
 import type { CourseStep, Journey, Move } from './answer.ts';
-import { EXHAUSTED, MOST_CONFIGURATIONS, OUTSIDE, applied, arrived, courseOf, endTests, factsAt, holds, into, isMet, keptAt, keptTo, leaveTests, noteChange, noteEnd, noteEntry, noteStored, optionsOf, owes, passed, placesAt, recall, routed, tested } from './course.ts';
+import { EXHAUSTED, MOST_CONFIGURATIONS, OUTSIDE, applied, courseOf, endTests, factsAt, holds, into, isMet, keptAt, keptTo, leaveTests, noteChange, noteEnd, noteEntry, noteStored, optionsOf, owes, passed, placesAt, recall, routed, tested } from './course.ts';
 import type { Block, Kept, Memory, Note, Onward, State, Step, Where } from './course.ts';
 import type { Noted, Records } from './judge.ts';
 
 /**
  * The walk of a scenario, as `spec/02-run.md` says it. A configuration is one step with the tag
  * of every fact the scenario or a rule it meets names, where each Data is, the delivery state
- * (successful sends in format 2, open calls and misses in format 3), the starting case, whether the step is entered again by a
+ * (open calls and missed deliveries), the starting case, whether the step is entered again by a
  * retry, so that `exhausted` is offered there, and for a rule with `after` whether that has
  * held. Each configuration is walked once, so the walk ends; a scenario of more configurations than `MOST_CONFIGURATIONS` is not walked. What it finds is said as findings, each at a step or an ending of the
  * scenario, or of a scenario a step of it enters, inside which a configuration also holds what was
@@ -71,8 +70,8 @@ type Configuration = { delivery: Delivery; step: number; state: State; from: num
  * Walks one scenario whose records, all it needs, have no error, and notes on the way each rule of
  * place, of state and of end among `rules`, each sound in its form.
  */
-export function walk(records: Records, scenarioId: string, rules: readonly string[] = [], format: Format = 2): Walked {
-  const c = courseOf(records, scenarioId, rules, format);
+export function walk(records: Records, scenarioId: string, rules: readonly string[] = []): Walked {
+  const c = courseOf(records, scenarioId, rules);
   // A walk asks that the records its scenario needs have no error. Read by force, a model may have a step that names no flow, or enters no scenario or one it is inside already, which no walk can take.
   if (c.missing !== undefined) throw new Error(`The step ${quote(c.missing)} names no flow it can run, nor a scenario it can enter, so the scenario ${quote(scenarioId)} cannot be walked.`);
   if (c.steps.length === 0) throw new Error(`The scenario ${quote(scenarioId)} has no executable steps.`);
@@ -288,7 +287,7 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
         response
           ? `At step ${quote(step.own)}, outcome ${quote(response.outcome)} requires ${quote(response.part)} to reply with ${quote(data)}, but it is ${said}.`
           : `The step ${quote(step.own)} uses ${quote(data)} at ${quote(step.part)}, and it is ${said}: not at that part, nor in the store of its verb.`,
-        format === 3 ? 'Deliver it before use, or route a failed delivery away from the consumer.' : `Send it there first, store it where this part fetches it, or let the connection that was sent on accept it, where the far part has it. ${recipe('work-handed-over-through-a-store')} and ${recipe('telling-the-caller')} show the last two.`,
+        `Deliver it before use, or route a failed delivery away from the consumer. See ${recipe('work-handed-over-through-a-store')} and ${recipe('telling-the-caller')}.`,
       );
     };
     const reportCall = (fault: 'run-no-call' | 'run-open-call') => {
@@ -297,21 +296,21 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
       findAt(fault, index, `The step ${quote(step.own)} ${why} on ${connection}.`,
         fault === 'run-no-call' ? 'Open the call with reply: later on a successful send.' : 'Finish the previous call before reusing the connection.');
     };
-    const test = tested(c, index, state, where, again, delivery);
-    for (const data of test.absent) absent(data, test.where);
+    const test = tested(step, state, where, again, delivery);
+    for (const data of test.absent) absent(data, where);
     if (!test.holds) {
       moving = { step: index };
-      toward(passed(c, index), index, state, from, test.where, mem, kept, delivery);
+      toward(passed(c, index), index, state, from, where, mem, kept, delivery);
       continue;
     }
     entered.add(index);
     // A step that enters a scenario runs no flow: the journey goes on at that scenario's first step, and keeps what its endings ask to be unchanged.
     if (step.enters !== undefined) {
       moving = { step: index, entered: true };
-      toward(into(index), index, state, from, test.where, mem, [...kept, keptAt(c, index, state)], delivery);
+      toward(into(index), index, state, from, where, mem, [...kept, keptAt(c, index, state)], delivery);
       continue;
     }
-    const arrival = arrived(c, index, test.where, delivery, test.absent);
+    const arrival = enterOperation(c.records, step, where, delivery, test.absent);
     if (arrival.fault) reportCall(arrival.fault);
     for (const data of arrival.absent) if (!test.absent.includes(data)) absent(data, arrival.where);
     // What makes the moves here: all of the configuration but whether a retry entered it, which only offers `exhausted` beside them; and where each Data is once the flow's Data came, as the step entered first left it for the retry.

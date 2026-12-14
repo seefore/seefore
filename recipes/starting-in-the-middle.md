@@ -52,7 +52,7 @@ data-refund:
 flow-load-order:
   name: Load the order and its refund
   at: app-orders
-  read: connection-orders-db
+  read: {connection-orders-db: [data-order, data-refund]}
   outcomes:
     ok:
       name: The order is paid, and its refund is not done
@@ -67,8 +67,7 @@ flow-load-order:
 flow-start-refund:
   name: Put the refund on record
   at: app-orders
-  create: connection-orders-db
-  data: data-refund
+  create: {connection-orders-db: [data-refund]}
   outcomes:
     ok:
       name: The refund is started
@@ -77,7 +76,7 @@ flow-start-refund:
 flow-pay-back:
   name: Ask the payment service to pay back
   at: app-orders
-  send: connection-orders-payment
+  send: {connection-orders-payment: [data-order]}
   outcomes:
     ok:
       name: The money is paid back

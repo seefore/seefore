@@ -91,7 +91,7 @@ data-case:
 flow-hold-stock:
   name: Hold the stock for the order
   at: app-orders
-  update: connection-orders-stock
+  update: {connection-orders-stock: [data-stock]}
   outcomes:
     ok:
       name: The stock is held
@@ -100,7 +100,7 @@ flow-hold-stock:
 flow-take-payment:
   name: Take the payment
   at: app-orders
-  send: connection-orders-payment
+  send: {connection-orders-payment: [data-card]}
   outcomes:
     ok:
       name: The payment is approved
@@ -112,7 +112,7 @@ flow-take-payment:
 flow-mark-paid:
   name: Mark the order paid
   at: app-orders
-  update: connection-orders-table
+  update: {connection-orders-table: [data-order]}
   outcomes:
     ok:
       name: The order is paid
@@ -121,7 +121,7 @@ flow-mark-paid:
 flow-mark-cancelled:
   name: Mark the order cancelled
   at: app-orders
-  update: connection-orders-table
+  update: {connection-orders-table: [data-order]}
   outcomes:
     ok:
       name: The order is cancelled
@@ -130,7 +130,7 @@ flow-mark-cancelled:
 flow-release-stock:
   name: Release the stock
   at: app-orders
-  update: connection-orders-stock
+  update: {connection-orders-stock: [data-stock]}
   outcomes:
     ok:
       name: The stock is free again
@@ -141,7 +141,7 @@ flow-release-stock:
 flow-hand-to-a-person:
   name: Hand the stock to a person
   at: app-orders
-  create: connection-orders-cases
+  create: {connection-orders-cases: [data-case]}
   outcomes:
     ok:
       name: The case is on record for a person

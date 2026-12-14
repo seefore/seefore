@@ -1,6 +1,7 @@
 name: Ask the Matching service for a driver
 at: app-api
-send: connection-api-matching
-data:
-  - data-ride
-  - data-route
+send: {connection-api-matching: [data-ride, data-route]}
+outcomes:
+  ok:
+    name: The Matching service accepts the request
+    reply: later

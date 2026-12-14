@@ -41,7 +41,7 @@ data-photo:
 flow-ask-for-address:
   name: Ask the API where to put the photo
   at: app-phone
-  send: connection-phone-api
+  send: {connection-phone-api: [data-photo]}
   outcomes:
     ok:
       name: The API gives an address
@@ -53,7 +53,7 @@ flow-ask-for-address:
 flow-tell-the-api:
   name: Tell the API that the photo is up
   at: app-phone
-  send: connection-phone-api
+  send: {connection-phone-api: [data-photo]}
   outcomes:
     ok:
       name: The API keeps a record of the photo

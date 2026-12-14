@@ -3,7 +3,7 @@
 
 ## Shape
 
-For `format: 3` the walk and replay use these delivery rules in [02-run](02-run.md). Format 2 keeps its implicit returns.
+The walk in [02-run](02-run.md) and its replay use the same delivery rules. A connection grants permission. Only an operation or trigger moves Data.
 
 ```yaml
 # A request with an immediate or deferred response

@@ -97,13 +97,12 @@ export function referencesOf(folder: string, fields: Readonly<Record<string, unk
       at('at', ['apps', 'components', 'people', 'systems']);
       for (const verb of VERBS) {
         const operation = fields[verb];
-        if (!isMap(operation)) at(verb, ['connections']);
-        else for (const [connection, data] of Object.entries(operation)) {
+        if (!isMap(operation)) continue;
+        for (const [connection, data] of Object.entries(operation)) {
           out.push({ path: [verb], id: connection, kinds: ['connections'], key: true });
           ids([verb, connection], data, ['data']);
         }
       }
-      at('data', ['data']);
       if (isMap(fields.outcomes))
         for (const [outcome, value] of Object.entries(fields.outcomes)) {
           if (!isMap(value)) continue;

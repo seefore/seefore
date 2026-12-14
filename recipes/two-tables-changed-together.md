@@ -79,8 +79,8 @@ flow-change-account:
   name: Change the account and record a notice
   description: One transaction. The account row is updated and the notice row is inserted, or neither.
   at: app-api
-  update: connection-api-accounts
-  create: connection-api-outbox
+  update: {connection-api-accounts: [data-account]}
+  create: {connection-api-outbox: [data-notice]}
   outcomes:
     ok:
       name: Both are committed
@@ -91,7 +91,7 @@ flow-change-account:
 flow-read-notice:
   name: Read the next notice from the outbox
   at: app-sender
-  read: connection-sender-outbox
+  read: {connection-sender-outbox: [data-notice]}
   outcomes:
     ok:
       name: A pending notice is there
@@ -100,8 +100,7 @@ flow-read-notice:
 flow-read-notice-from-accounts:
   name: Read the next notice from the accounts table
   at: app-sender
-  read: connection-sender-accounts
-  data: data-notice
+  read: {connection-sender-accounts: [data-notice]}
   outcomes:
     ok:
       name: A pending notice is there

@@ -11,7 +11,7 @@ import type { SourceFile } from '../src/model/read.ts';
 /** The records of a model: by id, as `app-api`, or by the path of its file, as `apps/api.yaml`; each a mapping, or the text of its file. */
 export type Files = Record<string, string | Record<string, unknown>>;
 
-export const MARKER = 'format: 2\nname: Shop\n';
+export const MARKER = 'format: 3\nname: Shop\n';
 
 /** The files of a model: the marker, unless another is given or `null`, and each record at its path. */
 export function sources(files: Files, marker: string | null = MARKER): SourceFile[] {
@@ -101,11 +101,11 @@ export function goldenModel(): Record<string, Record<string, unknown>> {
     'data-voucher': { name: 'Voucher', states: { status: ['locked', 'burned', 'released'] } },
     'data-payment': { name: 'Payment', states: { status: ['approved', 'declined'] } },
     'flow-verify': { name: 'Verify the card', at: 'app-gateway', outcomes: { ok: { name: 'Card is active', set: { 'data-card': { status: 'active' } } }, expired: { name: 'Card is expired', set: { 'data-card': { status: 'expired' } } } } },
-    'flow-pass': { name: 'Pass both to the engine', at: 'app-gateway', send: 'connection-gateway-engine' },
-    'flow-lock': { name: 'Lock the voucher', at: 'app-engine', update: 'connection-engine-vouchers', outcomes: { ok: { name: 'Locked', set: { 'data-voucher': { status: 'locked' } } }, duplicate: { name: 'Already locked' }, timeout: { name: 'No answer' } } },
-    'flow-pay': { name: 'Pay', at: 'app-engine', send: 'connection-engine-payment', outcomes: { ok: { name: 'Approved', set: { 'data-payment': { status: 'approved' } } }, declined: { name: 'Declined', set: { 'data-payment': { status: 'declined' } } } } },
-    'flow-burn': { name: 'Burn the voucher', at: 'app-engine', update: 'connection-engine-vouchers', outcomes: { ok: { name: 'Burned', set: { 'data-voucher': { status: 'burned' } } } } },
-    'flow-restore': { name: 'Put the voucher back', at: 'app-engine', update: 'connection-engine-vouchers', outcomes: { ok: { name: 'Released', set: { 'data-voucher': { status: 'released' } } } } },
+    'flow-pass': { name: 'Pass both to the engine', at: 'app-gateway', send: { 'connection-gateway-engine': ['data-card', 'data-voucher'] } },
+    'flow-lock': { name: 'Lock the voucher', at: 'app-engine', update: { 'connection-engine-vouchers': ['data-voucher'] }, outcomes: { ok: { name: 'Locked', set: { 'data-voucher': { status: 'locked' } } }, duplicate: { name: 'Already locked' }, timeout: { name: 'No answer' } } },
+    'flow-pay': { name: 'Pay', at: 'app-engine', send: { 'connection-engine-payment': ['data-card'] }, outcomes: { ok: { name: 'Approved', set: { 'data-payment': { status: 'approved' } } }, declined: { name: 'Declined', set: { 'data-payment': { status: 'declined' } } } } },
+    'flow-burn': { name: 'Burn the voucher', at: 'app-engine', update: { 'connection-engine-vouchers': ['data-voucher'] }, outcomes: { ok: { name: 'Burned', set: { 'data-voucher': { status: 'burned' } } } } },
+    'flow-restore': { name: 'Put the voucher back', at: 'app-engine', update: { 'connection-engine-vouchers': ['data-voucher'] }, outcomes: { ok: { name: 'Released', set: { 'data-voucher': { status: 'released' } } } } },
     'scenario-pay': {
       name: 'Pay with a card and a voucher',
       feature: 'feature-pay',
@@ -123,18 +123,23 @@ export function goldenModel(): Record<string, Record<string, unknown>> {
   };
 }
 
+/** A deferred response returns the decision after the engine finishes charging. */
+export function returnPayment(m: Model): void {
+  m['flow-pass']['outcomes'] = { ok: { name: 'Request accepted', reply: 'later' } };
+  m['flow-return'] = { name: 'Return the decision', at: 'app-engine', reply: { 'connection-gateway-engine': ['data-payment'] } };
+}
+
 /** After a decline, restore and stop. After approval, the gateway may display the result before the engine burns the voucher. */
-export function displayPayment(when: unknown, accepts: boolean, call: boolean): Model {
+export function displayPayment(when: unknown, returned: boolean, call: boolean): Model {
   const m = goldenModel();
-  // Keep the outgoing payload the same whether or not the connection accepts the payment back.
-  m['flow-pass']['data'] = ['data-card', 'data-voucher'];
-  if (accepts) (m['connection-gateway-engine']['data'] as string[]).push('data-payment');
+  (m['connection-gateway-engine']['data'] as string[]).push('data-payment');
+  if (returned) returnPayment(m);
   m['data-receipt'] = { name: 'Receipt', states: { status: ['shown', 'hidden'] } };
   const shown = { 'data-receipt': { status: 'shown' } };
   m['flow-display'] = { name: 'Display the result', at: 'app-gateway', outcomes: { ok: { name: 'Shown', set: shown } } };
   if (call) m['scenario-display'] = { name: 'Display', hidden: true, steps: [{ flow: 'flow-display', on: { ok: 'shown' } }], ends: { shown: { name: 'Displayed.', require: shown } } };
   const display = call ? { scenario: 'scenario-display', when, on: { shown: 'next' } } : { flow: 'flow-display', when };
-  m['scenario-pay']['steps'] = [...steps(m).slice(0, 4), st(m, 'flow-restore'), display, st(m, 'flow-burn')];
+  m['scenario-pay']['steps'] = [...steps(m).slice(0, 4), st(m, 'flow-restore'), ...(returned ? ['flow-return'] : []), display, st(m, 'flow-burn')];
   return m;
 }
 

@@ -34,13 +34,13 @@ export type Event =
 
 /** Store actions commit together. A request and its response have separate delivery results.
  * Exhaustion is a route out of retry, never another operation. */
-export function operationsOf(step: Step, outcome: string, stop?: Entered): Operation[] {
+export function operationsOf(step: Step, outcome: string, stop: Entered): Operation[] {
   if (outcome === EXHAUSTED) return [];
   return step.acts.flatMap((act) => {
     const reply = repliesOf(step.fields, act).find((r) => r.outcome === outcome);
-    const target = act.verb === 'reply' && stop?.receiver ? stop.receiver : targetOf(act);
-    const request = stop?.taken?.request;
-    const applied = request?.sent ?? (goesOn(outcome) && !stop?.callFault && !stop?.absent.length);
+    const target = act.verb === 'reply' && stop.receiver ? stop.receiver : targetOf(act);
+    const request = stop.taken?.request;
+    const applied = request?.sent ?? (goesOn(outcome) && !stop.callFault && !stop.absent.length);
     return [
       { verb: act.verb, connection: act.connection, target, data: act.data, applied },
       ...(reply ? [{ verb: 'reply', connection: act.connection, target: step.part, data: reply.data, applied: applied && !request?.missing.length }] : []),
@@ -112,7 +112,7 @@ export function eventsOf(c: Course, path: Path): Event[] {
     if (!taken) continue;
     now = taken.facts;
     const selected = step.outcomes.find(([id]) => id === taken.outcome)?.[1];
-    const sets = assignments(selected?.['set'], c.format === 3 ? stop.absent : undefined, taken.request)
+    const sets = assignments(selected?.['set'], stop.absent, taken.request)
       .map(([fact]) => ({ fact, from: stop.facts[fact], to: taken.facts[fact] }));
     const checked = rules(c, taken.checks, sets);
     if (taken.request) for (const data of taken.request.missing)
@@ -120,7 +120,7 @@ export function eventsOf(c: Course, path: Path): Event[] {
     for (const left of taken.left ?? []) checked.push(...endingTests(left, calls.get(left.step) as Facts, now));
     events.push({
       kind: 'result', ...point, outcome: taken.outcome, sets, tests: checked,
-      operations: operationsOf(step, taken.outcome, c.format === 3 ? stop : undefined), before: stop.where, after: taken.where,
+      operations: operationsOf(step, taken.outcome, stop), before: stop.where, after: taken.where,
     });
     at++;
   }

@@ -30,7 +30,7 @@ function open(model: ModelRead, id = 'scenario-pay') {
 }
 
 const rides = async () => open(readModel(await readTexts(EXAMPLE)), 'scenario-finish-and-pay');
-const unpaid = 'ok.ok.ok.ok.no-answer.exhausted.ok.ok.ok.ok.ok.ok.ok';
+const unpaid = 'ok.ok.ok.ok.no-answer.exhausted.ok.ok.ok.ok.ok.ok.ok.ok';
 
 test('the outline makes no selection, and a shared cursor does not truncate the story or shift the evidence', async () => {
   const { c, replay, outline, saved, show } = await rides();
@@ -44,12 +44,12 @@ test('the outline makes no selection, and a shared cursor does not truncate the 
   const { stages, change } = show(unpaid);
   expect(stages.map((s) => s.summary)).toEqual([
     ['The ride is finished'],
-    ['No answer from the Payment service', 'The tries are used up', 'The charge is left to a later try', 'Billing saves the status of the hold'],
+    ['No answer from the Payment service', 'The tries are used up', 'The charge is left to a later try', 'Billing saves the status of the hold', 'Return the status of the hold'],
     ['The driver is free again'],
     ['The Push service accepts the message. Delivery to the phone is unconfirmed.'],
   ]);
   const fare = stages[1].occurrences;
-  expect(fare.map((point) => point.at)).toEqual([3, 4, 5, 6, 7, 8]);
+  expect(fare.map((point) => point.at)).toEqual([3, 4, 5, 6, 7, 8, 9]);
   expect(fare[3].result).toMatchObject({ outcome: 'exhausted', operations: [] });
   expect(fare[4]).toMatchObject({ step: 5, result: { sets: [{ fact: 'data-hold.status', from: 'held', to: 'charge-due' }] } });
   expect(fare[5]).toMatchObject({ step: 6, result: { operations: [{ verb: 'update', applied: true }] } });
@@ -74,14 +74,14 @@ test('both notification outcomes can be kept, but the same flow at a different s
     expect(expired.options.map((o) => o.ending)).toEqual(['unpaid', 'untold']);
     const alternatives = stageButtons(c, cat, saved, current.place, stages, stages[1]).filter((b) => b.caption.includes('expired'));
     expect(alternatives).toHaveLength(1);
-    expect(alternatives[0].next).toEqual({ ...expired.direct!.place, at: 7 });
+    expect(alternatives[0].next).toEqual({ ...expired.direct!.place, at: 8 });
   }
   const paid = saved.find((e) => e.ending === 'paid')!;
   const declined = show(paid.place.taken.join('.')).change(1).find((branch) => branch.label.includes('declined'))!;
   expect(declined.direct).toBeUndefined();
   expect(declined.options.map((o) => o.ending)).toEqual(['unpaid', 'untold']);
   // One extra retry before exhaustion is a different sequence, even with the same last outcome.
-  const twice = show('ok.ok.ok.ok.declined.ok.ok.ok.ok.ok.no-answer.no-answer.exhausted');
+  const twice = show('ok.ok.ok.ok.declined.ok.ok.ok.ok.ok.ok.no-answer.no-answer.exhausted');
   expect(twice.change(1).find((b) => b.label.includes('expired'))?.direct).toBeUndefined();
 });
 
@@ -193,7 +193,7 @@ test('the picker and alternatives distinguish earlier decisions in repeated call
 test('success with outstanding work stays visible, and a same-tag save does not claim another assignment', () => {
   const m = goldenModel();
   m['flow-confirm'] = {
-    name: 'Record delivery', at: 'app-engine', update: 'connection-engine-vouchers',
+    name: 'Record delivery', at: 'app-engine', update: { 'connection-engine-vouchers': ['data-voucher'] },
     outcomes: {
       ok: { name: 'Delivery recorded', set: { 'data-voucher': { status: 'locked' } } },
       failed: { name: 'Recording failed and the app may get another copy' },
@@ -259,13 +259,13 @@ test('revisiting a match offers each driver outcome once and leaves the release 
   const { c, cat, saved, show } = await requests();
   const matched = saved.find((e) => e.ending === 'matched')!;
   const { stages } = show(matched.place.taken.join('.'));
-  const buttons = stageButtons(c, cat, saved, { ...matched.place, at: 7 }, stages, stages[2]);
+  const buttons = stageButtons(c, cat, saved, { ...matched.place, at: 8 }, stages, stages[2]);
   expect(buttons).toHaveLength(4);
   expect(buttons[0]).toMatchObject({ taken: true, next: { taken: matched.place.taken } });
   // A single saved example still cannot choose an unrelated later result.
   const onlyOne = saved.find((example) => example.ending === 'no-driver' && example.place.taken.includes('none'))!;
   const limited = stageButtons(c, cat, [matched, onlyOne], matched.place, stages, stages[2]);
-  expect(limited[1].next).toEqual({ start: 0, taken: onlyOne.place.taken.slice(0, 8) });
+  expect(limited[1].next).toEqual({ start: 0, taken: onlyOne.place.taken.slice(0, 9) });
   expect(buttons.slice(1).map((button) => button.caption)).toEqual([
     'No free driver is near', expect.stringContaining('The driver turns the ride down'), expect.stringContaining('The driver does not answer in time'),
   ]);
@@ -309,12 +309,12 @@ test('a later release never removes the reservation from the previous stage', ()
 
 test('returning to a waiting stage restores the pending attempt and its facts, keeping an explicit cursor within the active stage', async () => {
   const { c, cat, show } = await requests();
-  const took = 'ok.ok.ok.ok.ok.ok.ok.ok.turned-down';
+  const took = 'ok.ok.ok.ok.ok.ok.ok.ok.ok.turned-down';
   const { path, stages } = show(took);
   const place = { start: 0, taken: took.split('.') };
   const target = (at: number) => stageRows(c, cat, path, standOf(path, { ...place, at }), stages)[2].k;
-  expect(target(7)).toBe(7);
-  expect(target(1)).toBe(10);
+  expect(target(8)).toBe(8);
+  expect(target(1)).toBe(11);
   expect(standOf(path, { ...place, at: target(1) })).toMatchObject({
     kind: 'stop', stop: { again: true, facts: { 'data-driver.answer': 'turned-down' } },
   });

@@ -1,13 +1,12 @@
 import { z } from 'zod';
-import type { Format } from './folders.ts';
-import { LEGACY_VERBS, VERBS, STORE_VERBS } from './folders.ts';
+import { VERBS, STORE_VERBS } from './folders.ts';
 import { ID, ID_MAX, idProblem } from './id.ts';
 import { canonical } from './mark.ts';
 import { capital, quote } from './problem.ts';
 import { label } from './shape.ts';
 
 /**
- * The records of the v1 format, one shape for each folder, and the marker: the one definition
+ * The model records, one shape for each folder, and the marker: the one definition
  * of what a file may hold, as `spec/` says it. The check holds each file against its shape, and
  * `npm run schema` writes the shapes as JSON Schema.
  *
@@ -34,7 +33,6 @@ export const APP_KINDS = ['service', 'worker', 'proxy', 'browser', 'mobile', 'de
 export const STORE_KINDS = ['database', 'kv', 'broker', 'files', 'search'] as const;
 export const RESOURCE_KINDS = ['table', 'topic', 'stream', 'queue', 'keyspace', 'lock', 'blob', 'index'] as const;
 export const ACCESS = ['read', 'write', 'read-write'] as const;
-export { STORE_VERBS, VERBS } from './folders.ts';
 export const RULE_KINDS = ['shape', 'way', 'place', 'state', 'end'] as const;
 
 /** A tag: a word of the model, a group or a state, an outcome, an ending or a step. */
@@ -194,14 +192,10 @@ const Name = (rule: string) => line('name', NAME_MAX, { rule, description: 'What
 /** The marker of a model: its format and its name. */
 export const MarkerSchema = z
   .strictObject({
-    format: z.literal(2).meta({ rule: 'marker-format', description: 'The format of the model: 2. A model of the earlier format says 1.' }),
+    format: z.literal(3).meta({ rule: 'marker-format', description: 'The model format. Use 3.' }),
     name: line('name', NAME_MAX, { rule: 'marker-format', description: 'The name of the model, one line of 1 to 100 characters.' }),
   })
-  .meta({ description: 'The marker at the top of a model: `format: 2` and the name of the model.' });
-
-export const Marker3 = MarkerSchema.extend({
-  format: z.literal(3).meta({ rule: 'marker-format', description: '3 for explicit operation payloads.' }),
-}).meta({ description: 'Format 3 model with explicit payloads and replies.' });
+  .meta({ description: 'The marker at the top of a model: `format: 3` and the name of the model.' });
 
 export const FeatureSchema = z
   .strictObject({ name: Name('feature-name'), description: Description.optional() })
@@ -276,7 +270,8 @@ export const ConnectionSchema = z
     name: line('name', NAME_MAX, { description: `The label of its arrow, verb first, one line of 1 to ${NAME_MAX} characters.` }).optional(),
     access: z.enum(ACCESS).meta({ rule: 'connection-access', description: 'What it does to a store or a resource: read, write or read-write.' }).optional(),
     technology: Technology.optional(),
-    data: refs('connection-data', 'The ids of the Data it accepts, either way; left out, any.').optional(),
+    data: z.union([ref('connection-data', 'A Data id.'), payload('connection-data')])
+      .meta({ rule: 'connection-data', description: 'Allowed Data in either direction. Omit for any, use [] for none. This list never supplies a payload.' }).optional(),
     description: Description.optional(),
   })
   .meta({ description: 'One thing acting on another along one route (C4 Relationship).' });
@@ -309,30 +304,11 @@ const Outcome = z
     name: line('name', NAME_MAX, { rule: 'outcome-name', description: `A distinct caption for this result, one line of 1 to ${NAME_MAX} characters.` }),
     when: stateMaps('When the result is offered: a state map, or a list of them, any of which may hold.').optional(),
     set: stateMap(true).optional(),
+    reply: z.union([z.literal('later'), payload('flow-outcomes')]).meta({
+      covers: 'flow-outcomes', description: 'On a successful send, list only the returned Data or use later for a separate reply. Omission returns nothing.',
+    }).optional(),
   })
   .meta({ description: 'One result of a flow: its caption, when it is offered, and what it sets.' });
-
-const verb = (description: string) => refs('flow-verb', description).optional();
-
-export const FlowSchema = z
-  .strictObject({
-    name: Name('flow-name'),
-    description: Description.optional(),
-    at: ref('flow-at', 'The app or component that acts, a person, or a system marked `external: true`. An outside actor must use `send` as its only verb.'),
-    send: ref('flow-verb', 'The connection it calls on. Use one `send` alone, or store verbs in one transaction at one store. A decision needs no verb.').optional(),
-    create: verb('The ids of the connections to a store it creates on.'),
-    read: verb('The ids of the connections to a store it reads on.'),
-    update: verb('The ids of the connections to a store it updates on.'),
-    delete: verb('The ids of the connections to a store it deletes on.'),
-    data: refs('flow-data', 'With a verb only. Each connection carries the listed Data it accepts. Without this field each carries its own list. A connection with no list accepts any Data. If both lists are absent, nothing passes.').optional(),
-    outcomes: nonEmpty(z.record(tag('flow-outcomes'), Outcome), 'flow-outcomes')
-      .meta({ rule: 'flow-outcomes', description: 'Each result by its tag; left out, one result `ok`. None may be called `exhausted`: that word is a step\'s way out once its tries are used up.' })
-      .optional(),
-  })
-  .meta({
-    description:
-      'One act of an app, a component or someone outside. Only `ok` and `ok-*` go on by default. They mean a store action succeeded or a call was answered, even with a refusal. Every chosen result applies its `set`. Omit `outcomes` only for one `ok` with no `when` or `set`.',
-  });
 
 // Only these positions allow an empty list. Elsewhere the ordinary nonempty list rule stands.
 function payload(rule: string) {
@@ -342,35 +318,24 @@ function payload(rule: string) {
 const operation = (description: string, single = false) => nonEmpty(z.record(ref('flow-verb', 'A connection id.'), payload('flow-data')), 'flow-verb')
   .meta({ rule: 'flow-verb', minProperties: 1, ...(single && { maxProperties: 1 }), description }).optional();
 
-const Result3 = Outcome.extend({
-  reply: z.union([z.literal('later'), payload('flow-outcomes')]).meta({
-    covers: 'flow-outcomes', description: 'On a successful send, list only the returned Data or use later for a separate reply. Omission returns nothing.',
-  }).optional(),
-});
-
-const Flow3 = z.strictObject({
-  name: FlowSchema.shape.name,
-  description: FlowSchema.shape.description,
-  at: FlowSchema.shape.at,
+export const FlowSchema = z.strictObject({
+  name: Name('flow-name'),
+  description: Description.optional(),
+  at: ref('flow-at', 'The app or component that acts, a person, or a system marked `external: true`. An outside actor must use `send` as its only verb.'),
   send: operation('One connection mapped to the request Data. Use [] for a call without a body.', true),
   reply: operation('One open connection mapped to the response Data. Use [] to close it without a body.', true),
   ...Object.fromEntries(STORE_VERBS.map((verb) => [verb, operation(`For each connection, list the Data to ${verb}. Store operations commit together on ok or ok-*.`)])),
-  outcomes: nonEmpty(z.record(tag('flow-outcomes'), Result3), 'flow-outcomes').meta({ rule: 'flow-outcomes', description: FlowSchema.shape.outcomes.unwrap().description }).optional(),
-}).meta({ description: 'One decision, send, reply or transaction. Each operation names its own payload.' });
-
-const Connection3 = ConnectionSchema.extend({
-  data: z.union([ref('connection-data', 'A Data id.'), payload('connection-data')])
-    .meta({ rule: 'connection-data', description: 'Allowed Data in either direction. Omit for any, use [] for none. This list never supplies a payload.' }).optional(),
-}).meta({ description: ConnectionSchema.description });
+  outcomes: nonEmpty(z.record(tag('flow-outcomes'), Outcome), 'flow-outcomes').meta({ rule: 'flow-outcomes', description: 'Each result by its tag. Omit for a single `ok`. Reserve `exhausted` for routing retries.' }).optional(),
+}).meta({ description: 'One decision, send, reply or transaction. Each operation names its own payload. Only `ok` and `ok-*` go on by default. Every chosen result applies its `set`.' });
 
 const Trigger = z
   .strictObject({
     name: line('name', SENTENCE_MAX, { rule: 'trigger-form', description: `The start as one sentence on one line of 1 to ${SENTENCE_MAX} characters.` }),
     by: ref('trigger-form', 'The id of the person, app or system that starts it; left out where the first step is a flow of someone outside.').optional(),
     over: ref('trigger-form', 'The id of the connection it comes over; left out where the first step is a flow of someone outside.').optional(),
-    data: refs('trigger-form', 'The Data it brings. Omission brings everything listed on `over`, otherwise nothing. Leave out for a first step by someone outside.').optional(),
+    data: refs('trigger-form', 'Only these Data arrive. Omission brings nothing. A trigger never opens a call.').optional(),
   })
-  .meta({ rule: 'trigger-form', description: 'What starts a journey: who or what comes, and with what.' });
+  .meta({ rule: 'trigger-form', keys: 'trigger-form', description: 'What starts a journey: who or what comes, and with what.' });
 
 const Step = z
   .strictObject({
@@ -431,13 +396,6 @@ export const ScenarioSchema = z
 /** A scenario that is not hidden, as the check holds it: it needs its `feature`. */
 const StartedSchema = z.strictObject(SCENARIO_KEYS).meta({ description: SCENARIO_SAYS });
 
-const Trigger3 = Trigger.extend({
-  data: refs('trigger-form', 'Only these Data arrive. Omission brings nothing. A trigger never opens a call.').optional(),
-}).meta({ ...Trigger.meta(), keys: 'trigger-form' });
-const triggers3 = z.union([Trigger3, z.array(Trigger3).min(1).superRefine(unique())]).meta({ rule: 'trigger-form' }).optional();
-const Scenario3 = ScenarioSchema.extend({ trigger: triggers3 }).meta({ description: SCENARIO_SAYS });
-const Started3 = StartedSchema.extend({ trigger: triggers3 }).meta({ description: SCENARIO_SAYS });
-
 export const RepositorySchema = z
   .strictObject({
     name: line('name', NAME_MAX, { rule: 'repo-name', description: `The folder name of a plain clone, one line of 1 to ${NAME_MAX} characters. Avoid slashes, backslashes, colons, control characters and the names \`.\` and \`..\`.` }, (value) =>
@@ -494,7 +452,7 @@ export const RULE_KEYS: Readonly<Record<RuleKind, Readonly<Record<string, { hold
     data: { holds: 'data', says: 'The ids of the Data it is about; left out, anything that arrives.' },
     at: { holds: 'places', says: 'Choose one kind of place. Groups are parts like apps, systems and components. For writes, name stores or resources. For transit, name connections.' },
     outside: { holds: 'places', says: 'Or: every place of that kind that is none of these, nor inside one.' },
-    by: { holds: 'verbs', says: 'Only these verbs: send, create, read, update, delete.' },
+    by: { holds: 'verbs', says: 'Restrict to send, reply, create, read, update or delete. A reply is judged separately from its request.' },
     must: { holds: 'states', says: 'The demand: a state map that must hold on arrival, or a list of them, any of which.' },
     never: { holds: 'true', says: 'Or the demand `true`: the thing may not be there at all.' },
   },
@@ -610,7 +568,7 @@ function ruleKey(holds: Holds, says: string): z.ZodType {
     case 'places':
       return someIds(says);
     case 'verbs':
-      return someOf(LEGACY_VERBS, says);
+      return someOf(VERBS, says);
     case 'fact':
       return z.record(z.string(), z.string()).meta({ covers: 'rule-shape', description: says });
     case 'tags':
@@ -759,31 +717,13 @@ export const SHAPES: Readonly<Record<string, z.ZodType>> = {
   reviews: ReviewSchema,
 };
 
-const RULES3 = {
-  ...RULE_SHAPES,
-  place: RULE_SHAPES.place.extend({ by: someOf(VERBS, 'Restrict to the declared verbs. A reply is judged separately from its request.').optional() }).meta({ ...RULE_SHAPES.place.meta() }),
-};
-
-export const SHAPES3: Readonly<Record<string, z.ZodType>> = {
-  ...SHAPES,
-  flows: Flow3,
-  connections: Connection3,
-  scenarios: Scenario3,
-  rules: z.discriminatedUnion('kind', RULE_KINDS.map((kind) => RULES3[kind]) as unknown as [z.ZodObject, ...z.ZodObject[]]).meta({ description: RuleSchema.description }),
-};
-
 /**
  * The shape a record is held to: that of its folder; for a rule, that of its kind, or the keys
  * every rule has where its kind is none of the five, so that the kind is what is told; for a
  * scenario that is not hidden, one that needs its `feature`.
  */
-export function shapeFor(folder: string, fields: unknown, format: Format = 2): z.ZodType | undefined {
+export function shapeFor(folder: string, fields: unknown): z.ZodType | undefined {
   const own = (key: string): unknown => (typeof fields === 'object' && fields !== null ? (fields as Record<string, unknown>)[key] : undefined);
-  if (format === 3) {
-    if (folder === 'scenarios' && own('hidden') !== true) return Started3;
-    if (folder !== 'rules') return SHAPES3[folder];
-    if (own('kind') === 'place') return RULES3.place;
-  }
   if (folder === 'scenarios') return own('hidden') === true ? ScenarioSchema : StartedSchema;
   if (folder !== 'rules') return SHAPES[folder];
   const kind = own('kind');
@@ -791,8 +731,8 @@ export function shapeFor(folder: string, fields: unknown, format: Format = 2): z
 }
 
 /** The keys a record of a folder may have, in the order of its shape; of a rule, those of its kind. */
-export function keysOf(folder: string, kind?: unknown, format: Format = 2): string[] {
+export function keysOf(folder: string, kind?: unknown): string[] {
   if (folder === 'rules') return ruleKeys(kind);
-  const shape = ((format === 3 ? SHAPES3 : SHAPES)[folder] as { shape?: Record<string, unknown> } | undefined)?.shape;
+  const shape = (SHAPES[folder] as { shape?: Record<string, unknown> } | undefined)?.shape;
   return shape !== undefined ? Object.keys(shape) : [];
 }

@@ -53,8 +53,8 @@ Use one Data per business identity. Separate saved state, caller knowledge and r
 - A callback or approval can be a flow at the outside person or system, with one `send` and a
   `never` result for no action. Cite the receiving handler. See `a-code-sent-back`.
 - A `trigger` names `by`, `over` and `data` as known. Before an outside actor use the sentence alone.
-- Format 2 inherits omitted trigger or flow `data` from each connection. Specify shared payloads explicitly.
-- For `format: 3` read `seefore guide format-3`. Map each verb to connections and exact lists. Use `[]` for none.
+- Map each verb to connections and exact lists. Use `[]` for none. Never put `data` at the top of a flow.
+  For work between request and response, return the body with a `reply` flow. See `follow-a-download`.
   Triggers bring only declared Data. Put `reply: [data-id]` or `reply: later` on the accepting send result.
   Keep a miss on separate Data. A retry can check the store input on the read's outcome. Keep writes atomic.
 - Give each result a distinct caption. Name remote effects even when the caller gets no answer.
@@ -94,7 +94,7 @@ Use file tools to copy the model including `seefore.yaml` to a temporary folder 
 Never alter the original for this test. If no safe copy is available, mark it untested.
 Check the unchanged copy, then each independent edit. If `seefore check --help` lists `--against`, run
 `seefore check --workdir=<copy> --against=<original> --json`. Otherwise use `seefore check --workdir=<copy> --json`.
-1. Remove the chosen write or send. Drop only invalid flow `data` (format 2) or orphaned replies (format 3). Keep outcomes, sets and routes.
+1. Remove the chosen write or send. Drop any orphaned replies. Keep outcomes, sets and routes.
 2. Restore the copy. Remove one material `require` fact or `unchanged` target from an ending.
 
 Read the JSON even on exit 0. Count only new findings for the edit. Fix `flow-data` or `flow-verb` in the copy and retry.

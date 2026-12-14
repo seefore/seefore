@@ -253,6 +253,7 @@
               "type": "string",
               "enum": [
                 "send",
+                "reply",
                 "create",
                 "read",
                 "update",
@@ -266,6 +267,7 @@
                 "type": "string",
                 "enum": [
                   "send",
+                  "reply",
                   "create",
                   "read",
                   "update",
@@ -274,7 +276,7 @@
               }
             }
           ],
-          "description": "Only these verbs: send, create, read, update, delete."
+          "description": "Restrict to send, reply, create, read, update or delete. A reply is judged separately from its request."
         },
         "must": {
           "anyOf": [

@@ -134,7 +134,7 @@ function models(): [string, Files][] {
     // The journey through the break ends where the way that met no `after` ended first, with the same facts, and the payment sent to the gateway on its own way alone.
     ['a journey through a break that reaches an ending another way reached first, with other places', changed((m) => {
       m['connection-engine-gateway'] = { from: 'app-engine', to: 'app-gateway', data: 'data-payment' };
-      m['flow-retry'] = { name: 'Pay again', at: 'app-engine', send: 'connection-engine-gateway', outcomes: { ok: { name: 'Approved', set: { 'data-payment': { status: 'approved' } } } } };
+      m['flow-retry'] = { name: 'Pay again', at: 'app-engine', send: { 'connection-engine-gateway': ['data-payment'] }, outcomes: { ok: { name: 'Approved', set: { 'data-payment': { status: 'approved' } } } } };
       m['rule-after'] = { kind: 'state', name: 'The voucher does not change after a declined payment', change: { 'data-voucher': 'status' }, after: { 'data-payment': { status: 'declined' } }, never: true };
       steps(m).splice(4, 2, { flow: 'flow-retry', when: { 'data-payment': { status: 'declined' } } }, { flow: 'flow-restore', on: { ok: 'stopped' } });
     })],
@@ -158,14 +158,14 @@ function models(): [string, Files][] {
     })],
     // Someone outside acts first, and the walk asks no place of them: the shopper sends the card and the voucher, and may not come back; a rule of state looks at the change they make.
     ['a first step of someone outside, under a trigger that is its sentence alone', changed((m) => {
-      m['flow-send'] = { name: 'Send the card and the voucher', at: 'person-shopper', send: 'connection-shopper-gateway', outcomes: { ok: { name: 'Sent', set: { 'data-card': { status: 'active' } } }, never: { name: 'Not sent' } } };
+      m['flow-send'] = { name: 'Send the card and the voucher', at: 'person-shopper', send: { 'connection-shopper-gateway': ['data-card', 'data-voucher'] }, outcomes: { ok: { name: 'Sent', set: { 'data-card': { status: 'active' } } }, never: { name: 'Not sent' } } };
       m['scenario-pay']['trigger'] = { name: 'A shopper comes back to pay' };
       steps(m).unshift({ flow: 'flow-send', on: { never: 'stopped' } });
       m['rule-shopper'] = { kind: 'state', name: 'The card turns active at the shopper only from nothing', change: { 'data-card': 'status' }, at: 'person-shopper', must: { 'data-card': { status: 'unset' } } };
     })],
     // What only someone outside had, and did not send, is with them alone: on the way of `never` the gateway uses a card it never got.
     ['a first step of someone outside who may not act, and a journey that goes on all the same', changed((m) => {
-      m['flow-send'] = { name: 'Send the card and the voucher', at: 'person-shopper', send: 'connection-shopper-gateway', outcomes: { ok: { name: 'Sent' }, never: { name: 'Not sent' } } };
+      m['flow-send'] = { name: 'Send the card and the voucher', at: 'person-shopper', send: { 'connection-shopper-gateway': ['data-card', 'data-voucher'] }, outcomes: { ok: { name: 'Sent' }, never: { name: 'Not sent' } } };
       m['scenario-pay']['trigger'] = { name: 'A shopper comes back to pay' };
       steps(m).unshift({ flow: 'flow-send', on: { never: 'next' } });
     })],
@@ -174,16 +174,16 @@ function models(): [string, Files][] {
       m['connection-shopper-payment'] = { from: 'person-shopper', to: 'system-payment', data: ['data-voucher', 'data-payment'] };
       m['connection-payment-gateway'] = { from: 'system-payment', to: 'app-gateway', data: 'data-payment' };
       m['connection-gateway-status'] = { from: 'app-gateway', to: 'system-payment', data: ['data-card', 'data-payment'] };
-      m['flow-pay-on-page'] = { name: 'Pay on the page', at: 'person-shopper', send: 'connection-shopper-payment', data: 'data-voucher', outcomes: { ok: { name: 'Paid', set: { 'data-payment': { status: 'approved' } } }, never: { name: 'Left' } } };
-      m['flow-call-back'] = { name: 'Call back', at: 'system-payment', send: 'connection-payment-gateway', outcomes: { ok: { name: 'Arrives' }, unheard: { name: 'Lost' } } };
-      m['flow-ask-status'] = { name: 'Ask how it went', at: 'app-gateway', send: 'connection-gateway-status', data: 'data-card' };
+      m['flow-pay-on-page'] = { name: 'Pay on the page', at: 'person-shopper', send: { 'connection-shopper-payment': ['data-voucher'] }, outcomes: { ok: { name: 'Paid', set: { 'data-payment': { status: 'approved' } } }, never: { name: 'Left' } } };
+      m['flow-call-back'] = { name: 'Call back', at: 'system-payment', send: { 'connection-payment-gateway': ['data-payment'] }, outcomes: { ok: { name: 'Arrives' }, unheard: { name: 'Lost' } } };
+      m['flow-ask-status'] = { name: 'Ask how it went', at: 'app-gateway', send: { 'connection-gateway-status': ['data-card'] }, outcomes: { ok: { name: 'Answered', reply: ['data-payment'] } } };
       m['flow-confirm'] = { name: 'Confirm', at: 'app-gateway', outcomes: { ok: { name: 'Confirmed', when: { 'data-payment': { status: 'approved' } } }, open: { name: 'Still open', when: { 'data-payment': { status: 'unset' } } } } };
       m['scenario-hosted'] = { name: 'Hosted', feature: 'feature-pay', steps: [{ flow: 'flow-pay-on-page', on: { never: 'next' } }, { flow: 'flow-call-back', on: { unheard: 'next' } }, 'flow-ask-status', { flow: 'flow-confirm', on: { ok: 'confirmed', open: 'left' } }], ends: { confirmed: { name: 'Confirmed.' }, left: { name: 'Left.' } } };
     })],
     // An outside system calls back, under a `when` on a Data it does not have; a lost call back is tried again, and the tries may run out.
     ['a step of an outside system that calls back, tried again when the call back is lost', changed((m) => {
       m['connection-payment-gateway'] = { from: 'system-payment', to: 'app-gateway', data: 'data-payment' };
-      m['flow-charge'] = { name: 'Charge and call back', at: 'system-payment', send: 'connection-payment-gateway', outcomes: { ok: { name: 'Called back' }, unheard: { name: 'Call back lost' } } };
+      m['flow-charge'] = { name: 'Charge and call back', at: 'system-payment', send: { 'connection-payment-gateway': ['data-payment'] }, outcomes: { ok: { name: 'Called back' }, unheard: { name: 'Call back lost' } } };
       m['flow-note'] = { name: 'Note the payment', at: 'app-gateway' };
       steps(m).splice(4, 0, { flow: 'flow-charge', when: { 'data-card': { status: 'active' } }, on: { unheard: 'retry', exhausted: 'stopped' } }, { flow: 'flow-note', when: { 'data-payment': { status: 'approved' } } });
       m['rule-outside'] = { kind: 'state', name: 'The payment changes only at the engine', change: { 'data-payment': 'status' }, outside: 'app-engine', never: true };
@@ -323,23 +323,24 @@ test('a step whose `when` does not hold is skipped, with each fact it asks: afte
 
 test.each(['flow', 'scenario'])('preview and replay skip the gateway %s without fetching or requiring a reply', (kind) => {
   const when = [{ 'data-payment': { status: 'declined' } }, { 'data-card': { status: 'expired' } }];
-  for (const accepts of [true, false]) {
-    const c = course(displayPayment(when, accepts, kind === 'scenario'));
+  for (const returned of [true, false]) {
+    const c = course(displayPayment(when, returned, kind === 'scenario'));
     const burn = c.steps.findIndex((step) => step.flow === 'flow-burn');
-    const path = follow(c, 0, ['ok', 'ok', 'ok', 'ok', 'ok']);
-    const pay = entered(path.stops[3]);
-    expect(pay.choices.find((choice) => choice.id === 'ok')?.leads).toEqual({ step: burn });
-    expect(path.stops[5]).toEqual({
-      step: 5,
+    const display = returned ? 6 : 5;
+    const path = follow(c, 0, Array(returned ? 6 : 5).fill('ok'));
+    const previous = entered(path.stops[returned ? 5 : 3]);
+    expect(previous.choices.find((choice) => choice.id === 'ok')?.leads).toEqual({ step: burn });
+    expect(path.stops[display]).toEqual({
+      step: display,
       absent: [],
-      facts: pay.taken?.facts,
-      where: pay.taken?.where,
+      facts: previous.taken?.facts,
+      where: previous.taken?.where,
       skipped: [
         { fact: 'data-payment.status', wants: ['declined'], is: 'approved', holds: false, way: 0 },
         { fact: 'data-card.status', wants: ['expired'], is: 'active', holds: false, way: 1 },
       ],
     });
-    expect(path.stops[6]?.step).toBe(burn);
+    expect(path.stops[display + 1]?.step).toBe(burn);
     expect(path.end?.ending).toBe('paid');
   }
 });
@@ -441,10 +442,10 @@ const shelves = (): Model =>
     m['resource-cards'] = { name: 'Cards', in: 'store-db', kind: 'table' };
     m['connection-engine-cards'] = { from: 'app-engine', to: 'resource-cards', access: 'read', data: 'data-card' };
     m['connection-engine-db'] = { from: 'app-engine', to: 'store-db', access: 'read-write', data: ['data-voucher', 'data-payment'] };
-    m['flow-peek'] = { name: 'Look the card up', at: 'app-engine', read: 'connection-engine-cards' };
-    m['flow-recheck'] = { name: 'Read the voucher again', at: 'app-engine', read: 'connection-engine-vouchers' };
-    m['flow-note'] = { name: 'Note the payment', at: 'app-engine', create: 'connection-engine-db', data: 'data-payment' };
-    m['flow-drop'] = { name: 'Drop the voucher', at: 'app-engine', delete: 'connection-engine-db', data: 'data-voucher', outcomes: { ok: { name: 'Dropped' }, failed: { name: 'Not dropped' } } };
+    m['flow-peek'] = { name: 'Look the card up', at: 'app-engine', read: { 'connection-engine-cards': ['data-card'] } };
+    m['flow-recheck'] = { name: 'Read the voucher again', at: 'app-engine', read: { 'connection-engine-vouchers': ['data-voucher'] } };
+    m['flow-note'] = { name: 'Note the payment', at: 'app-engine', create: { 'connection-engine-db': ['data-payment'] } };
+    m['flow-drop'] = { name: 'Drop the voucher', at: 'app-engine', delete: { 'connection-engine-db': ['data-voucher'] }, outcomes: { ok: { name: 'Dropped' }, failed: { name: 'Not dropped' } } };
     m['scenario-pay']['steps'] = ['flow-verify', 'flow-pass', 'flow-peek', { flow: 'flow-lock', on: { duplicate: 'stopped', timeout: 'retry' } }, 'flow-recheck', 'flow-note', { flow: 'flow-drop', on: { ok: 'stopped', failed: 'stopped' } }];
   });
 

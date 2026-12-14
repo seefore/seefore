@@ -47,8 +47,6 @@ export type ModelRecord = {
 
 /** What is read from the files of a model. */
 export type ModelRead = {
-  /** Absent on format 2 answers, including existing saved pages. */
-  format?: 3;
   /** The name in the marker, when the marker has a good one. */
   name?: string;
   records: ModelRecord[];

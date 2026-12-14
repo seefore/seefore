@@ -45,7 +45,7 @@ data-voucher:
 flow-look-up-voucher:
   name: Look the voucher up
   at: app-engine
-  read: connection-engine-vouchers
+  read: {connection-engine-vouchers: [data-voucher]}
   outcomes:
     ok:
       name: The voucher is there
@@ -59,7 +59,7 @@ flow-look-up-voucher:
 flow-lock-voucher:
   name: Lock the voucher
   at: app-engine
-  update: connection-engine-vouchers
+  update: {connection-engine-vouchers: [data-voucher]}
   outcomes:
     ok:
       name: The voucher is locked for us
@@ -73,7 +73,7 @@ flow-lock-voucher:
 flow-whose-lock:
   name: Find out whose lock it is
   at: app-engine
-  read: connection-engine-vouchers
+  read: {connection-engine-vouchers: [data-voucher]}
   outcomes:
     ok:
       name: The lock is ours, so the first try worked

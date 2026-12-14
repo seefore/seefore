@@ -10,13 +10,13 @@ A rule about where a thing may be, and in what state: "X is at P only in state S
 | a store or a resource | `create`s or `update`s X on a connection that ends in it | after an `ok`: the state as stored |
 | the same, with `by` | `read`s or `delete`s X there | at an `ok`, before its `set`: the state as it was stored |
 | a connection | acts on it with X, except an immediate reply | when the step is entered |
-| connection or caller | format 3 inline reply with X | after the chosen `ok` or `ok-*` and its `set` |
-| connection or recorded sending host | format 3 explicit reply with X | at entry, even on a truncated stream |
+| connection or caller | inline reply with X | after the chosen `ok` or `ok-*` and its `set` |
+| connection or recorded sending host | explicit reply with X | at entry, even on a truncated stream |
 
 - **A thing is at a place when it is the place or is in it** (`01-base.md`, Inside). A flow at a component in several apps is in the component and the group and app of the active placement; one that no step names may act in any of them. A flow at someone outside is looked at as any other: what it sends arrives where its connection ends.
 - **`outside` is the opposite of `at`:** every place of that kind that is not named, nor inside one. A store added later is outside from the start.
 - **`must` is an allow-list.** `unset`, and a tag added later, are not allowed until listed.
-- **A rule with `never` needs no journey.** Each flow alone breaks it. With no `by`, so does a connection that accepts X, or lists no `data` and so accepts any, and can bring it into the place: one that ends at a part there or starts at one (X can come back that way), or one that can write into a store there. In format 3 a declared reply counts under `by: reply` alone when filtering by verb. With `by`, only flows are judged: a connection does not say which verb is used on it.
+- **A rule with `never` needs no journey.** Each flow alone breaks it. With no `by`, so does a connection that accepts X, or lists no `data` and so accepts any, and can bring it into the place: one that ends at a part there or starts at one (X can come back that way), or one that can write into a store there. A declared reply counts under `by: reply` alone when filtering by verb. With `by`, only flows are judged: a connection does not say which verb is used on it.
 
 - **A group is a part.** It may share a list with apps and systems. With `never` and no `by`, check both connection ends even for a read from a grouped store. To check a write as stored, name the store or resource.
 
@@ -26,7 +26,7 @@ kind: place
 data: id | list     # optional: the data-* the rule is about; left out, anything that arrives
 at: id | list       # the place: app-*, system-*, group-*, component-*, store-*, resource-* or connection-*; never a person-*, as nothing is sent to one
 outside: id | list  # or: every place that is none of these, nor inside one; all of one kind of place
-by: enum | list     # optional: only these verbs: send | create | read | update | delete | reply (format 3 only)
+by: enum | list     # optional: only these verbs: send | create | read | update | delete | reply
 must: map | list    # the demand: the state map that must hold on arrival; a list means any of
 never: true         # or: X may not be there at all
 ```

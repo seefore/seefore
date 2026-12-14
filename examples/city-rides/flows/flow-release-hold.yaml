@@ -1,8 +1,7 @@
 name: Release the hold on the card
 description: Releasing a hold twice does no harm, so a release with no answer is asked again.
 at: app-billing
-send: connection-billing-payment
-data: data-card
+send: {connection-billing-payment: [data-card]}
 outcomes:
   ok:
     name: The hold is released

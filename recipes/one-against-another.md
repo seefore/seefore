@@ -62,7 +62,7 @@ data-payment:
 flow-lock-voucher:
   name: Lock the voucher for this checkout
   at: app-checkout
-  update: connection-checkout-vouchers
+  update: {connection-checkout-vouchers: [data-voucher]}
   outcomes:
     ok:
       name: The voucher is locked for this checkout
@@ -73,7 +73,7 @@ flow-lock-voucher:
 flow-charge-card:
   name: Charge the card
   at: app-checkout
-  send: connection-checkout-payment
+  send: {connection-checkout-payment: [data-card]}
   outcomes:
     ok:
       name: The payment is approved
@@ -85,7 +85,7 @@ flow-charge-card:
 flow-burn-voucher:
   name: Burn the voucher
   at: app-checkout
-  update: connection-checkout-vouchers
+  update: {connection-checkout-vouchers: [data-voucher]}
   outcomes:
     ok:
       name: The voucher is used up
@@ -94,7 +94,7 @@ flow-burn-voucher:
 flow-release-voucher:
   name: Release the voucher
   at: app-checkout
-  update: connection-checkout-vouchers
+  update: {connection-checkout-vouchers: [data-voucher]}
   outcomes:
     ok:
       name: The voucher is free again
@@ -198,8 +198,7 @@ data-attempt:
 flow-redeem:
   name: Mark the voucher used if still available
   at: app-register
-  update: connection-register-codes
-  data: data-code
+  update: {connection-register-codes: [data-code]}
   outcomes:
     ok:
       name: This register redeemed the voucher
@@ -211,8 +210,7 @@ flow-redeem:
 flow-reread:
   name: Read the voucher after a refusal
   at: app-register
-  read: connection-register-codes
-  data: data-code
+  read: {connection-register-codes: [data-code]}
   outcomes:
     ok:
       name: The register read the voucher as used
@@ -243,7 +241,7 @@ scenario-redeem:
       require: {data-attempt: {reply: refused, reread: failed}}
 ```
 
-In a copy, route `conflict` straight to `observed`. The shared status already says `used`, but `run-ending` reports the missing observation. Removing the `read` and its `data` while keeping the `set` is a different mistake. The facts still pass. Compare the verb, connection, payload and chosen result with the code.
+In a copy, route `conflict` straight to `observed`. The shared status already says `used`, but `run-ending` reports the missing observation. Removing the `read` mapping while keeping the `set` is a different mistake. The facts still pass. Compare the verb, connection, payload and chosen result with the code.
 
 ## What it must give
 

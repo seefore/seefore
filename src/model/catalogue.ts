@@ -208,9 +208,8 @@ export function catalogueOf(records: readonly ModelRecord[]): Catalogue {
 
 /**
  * What a flow that only decides is about: the Data its results test, in a `when`, and the Data
- * they set, each once, in the order of its file. None for a flow with a verb: its `data` says
- * what passes on its connection. It is worked out from the results and written nowhere, so the
- * page of the flow and its line of `seefore list` cannot say otherwise than the file.
+ * they set, each once, in the order of its file. A flow with operations lists its payloads
+ * on those operations instead.
  */
 export function decidesOn(flow: Readonly<Record<string, unknown>>): { tests: string[]; sets: string[] } | undefined {
   if (VERBS.some((verb) => flow[verb] !== undefined)) return undefined;
@@ -224,19 +223,6 @@ export function decidesOn(flow: Readonly<Record<string, unknown>>): { tests: str
     for (const data of Object.keys(map(outcome['set']) ? outcome['set'] : {})) sets.add(data);
   }
   return { tests: [...tests], sets: [...sets] };
-}
-
-/**
- * The trigger a journey of a scenario starts with: of a list, each a starting case of its own, the
- * one that brings the Data the journey starts with, the first where several bring the same; none
- * where the scenario has no trigger. What a trigger brings is its `data`, else all that its `over`
- * lists.
- */
-export function triggerOf(catalogue: Catalogue, scenario: ModelRecord, brought: readonly string[]): Record<string, unknown> | undefined {
-  const triggers = (Array.isArray(scenario.fields.trigger) ? scenario.fields.trigger : [scenario.fields.trigger]).filter(isMap);
-  const key = (data: readonly string[]) => [...new Set(data)].sort().join(' ');
-  const brings = (trigger: Record<string, unknown>) => (trigger.data !== undefined ? ids(trigger.data) : typeof trigger.over === 'string' ? ids(catalogue.record(trigger.over)?.fields.data) : []);
-  return triggers.find((trigger) => key(brings(trigger)) === key(brought)) ?? triggers[0];
 }
 
 /** The problems of a record: those told at its file, the most severe first, then in the order of the file. */

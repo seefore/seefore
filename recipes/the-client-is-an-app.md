@@ -74,7 +74,7 @@ data-upload:
 flow-ask-where-to-upload:
   name: Ask the server where to upload the image
   at: app-phone
-  send: connection-phone-api
+  send: {connection-phone-api: [data-upload]}
   outcomes:
     ok:
       name: The server gives an address
@@ -88,7 +88,7 @@ flow-ask-where-to-upload:
 flow-upload-receipt:
   name: Upload the image to the bucket
   at: app-phone
-  create: connection-phone-receipts
+  create: {connection-phone-receipts: [data-receipt]}
   outcomes:
     ok:
       name: The image is in the bucket
@@ -100,7 +100,7 @@ flow-upload-receipt:
 flow-say-uploaded:
   name: Tell the server the image is uploaded
   at: app-phone
-  send: connection-phone-api
+  send: {connection-phone-api: [data-upload]}
   outcomes:
     ok:
       name: The server takes the news
@@ -110,7 +110,7 @@ flow-say-uploaded:
 flow-read-receipt:
   name: Read the image from the bucket
   at: app-api
-  read: connection-api-receipts
+  read: {connection-api-receipts: [data-receipt]}
   outcomes:
     ok:
       name: The receipt can be read

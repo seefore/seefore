@@ -64,7 +64,7 @@ data-price:
 flow-save-price:
   name: Save the new price
   at: app-api
-  update: connection-api-prices
+  update: {connection-api-prices: [data-price]}
   outcomes:
     ok:
       name: The row holds the new price, and the cache is behind it
@@ -75,7 +75,7 @@ flow-save-price:
 flow-write-cache:
   name: Write the new price to the cache
   at: app-api
-  update: connection-api-cached-prices
+  update: {connection-api-cached-prices: [data-price]}
   outcomes:
     ok:
       name: The cache holds the new price

@@ -54,7 +54,7 @@ data-delivery:
 flow-save-change:
   name: Save the change and the record of its message
   at: app-api
-  create: connection-api-db
+  create: {connection-api-db: [data-document, data-delivery]}
   outcomes:
     ok:
       name: Both are saved
@@ -65,7 +65,7 @@ flow-save-change:
 flow-deliver-message:
   name: Deliver the message
   at: app-api
-  send: connection-api-receiver
+  send: {connection-api-receiver: [data-delivery]}
   outcomes:
     ok:
       name: The receiver has the message

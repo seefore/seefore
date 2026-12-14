@@ -1,7 +1,6 @@
 name: Find the nearest free driver
 at: component-finder
-read: connection-finder-cache
-data: data-driver
+read: {connection-finder-cache: [data-driver]}
 outcomes:
   ok:
     name: A free driver is near

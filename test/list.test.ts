@@ -1,4 +1,4 @@
-// `seefore list` on a model of the v1 format: a line a record; some folders; what is near a
+// `seefore list` on a model: a line a record; some folders; what is near a
 // record; the model as a change would make it; and the changes, with who is next on each.
 import { expect, test } from 'vitest';
 import { parse } from 'yaml';
@@ -12,7 +12,7 @@ import { enteringModel, goldenModel, recipe, sources } from './golden.ts';
 const file = (path: string, text: string): SourceFile => ({ path: `${path}.yaml`, text });
 
 const MODEL: SourceFile[] = [
-  { path: 'seefore.yaml', text: 'format: 2\nname: Shop\n' },
+  { path: 'seefore.yaml', text: 'format: 3\nname: Shop\n' },
   file('people/person-clerk', 'name: Clerk\n'),
   file('people/person-customer', 'name: Customer\n'),
   file('systems/system-shop', 'name: Shop\n'),
@@ -24,7 +24,7 @@ const MODEL: SourceFile[] = [
   file('technologies/tech-go', 'name: Go\n'),
   file('features/feature-ordering', 'name: Ordering\n'),
   file('data/data-order', 'name: Order\n'),
-  file('flows/flow-save', 'name: Save the order\nat: app-api\ncreate: connection-api-orders\ndata: [data-order]\n'),
+  file('flows/flow-save', 'name: Save the order\nat: app-api\ncreate: {connection-api-orders: [data-order]}\n'),
   file('scenarios/scenario-order', 'name: Order\nfeature: feature-ordering\nsteps: [{flow: flow-save, on: {ok: saved}}]\nends: {saved: {name: Saved.}}\n'),
   file('rules/rule-api-in-go', 'kind: shape\nname: The API is written in Go\neach: {kind: apps}\nmust: {technology: tech-go}\n'),
   file('context/context-one-host', 'must: All of it runs on one host.\nwhy: There is one host.\nabout: [system-shop]\n'),
@@ -74,11 +74,11 @@ test('a flow that only decides says the Data its results test and set, where a f
     return 'error' in said ? [said.error] : said.lines;
   };
   expect(flowsOf(goldenModel())).toEqual([
-    'flows/flow-burn  Burn the voucher  at app-engine  update connection-engine-vouchers',
-    'flows/flow-lock  Lock the voucher  at app-engine  update connection-engine-vouchers',
-    'flows/flow-pass  Pass both to the engine  at app-gateway  send connection-gateway-engine',
-    'flows/flow-pay  Pay  at app-engine  send connection-engine-payment',
-    'flows/flow-restore  Put the voucher back  at app-engine  update connection-engine-vouchers',
+    'flows/flow-burn  Burn the voucher  at app-engine  update connection-engine-vouchers [data-voucher]',
+    'flows/flow-lock  Lock the voucher  at app-engine  update connection-engine-vouchers [data-voucher]',
+    'flows/flow-pass  Pass both to the engine  at app-gateway  send connection-gateway-engine [data-card, data-voucher]',
+    'flows/flow-pay  Pay  at app-engine  send connection-engine-payment [data-card]',
+    'flows/flow-restore  Put the voucher back  at app-engine  update connection-engine-vouchers [data-voucher]',
     'flows/flow-verify  Verify the card  at app-gateway  sets data-card',
   ]);
   // One whose result stands under a `when` that is a list tests the Data of its maps, once.
@@ -103,7 +103,7 @@ const RECORDS = [
   'connections/connection-customer-api  Places an order  person-customer -> app-api via system-bank',
   'technologies/tech-go  Go',
   'data/data-order  Order',
-  'flows/flow-save  Save the order  at app-api  create connection-api-orders',
+  'flows/flow-save  Save the order  at app-api  create connection-api-orders [data-order]',
   'scenarios/scenario-order  Order  feature-ordering  1 step',
   'rules/rule-api-in-go  The API is written in Go  shape',
   'context/context-one-host  All of it runs on one host.',
@@ -135,11 +135,11 @@ test('near a record: its line, what it names, and what names it, a flow by its a
     'named by:',
     '  connections/connection-api-orders  No name  app-api -> store-orders',
     '  connections/connection-customer-api  Places an order  person-customer -> app-api via system-bank',
-    '  flows/flow-save  Save the order  at app-api  create connection-api-orders',
+    '  flows/flow-save  Save the order  at app-api  create connection-api-orders [data-order]',
   ]);
   expect(lines({ near: 'technologies/tech-go' })).toEqual(['technologies/tech-go  Go', 'named by:', '  apps/app-api  API  in system-shop  service', '  rules/rule-api-in-go  The API is written in Go  shape']);
   expect(lines({ near: 'person-clerk' })).toEqual(['people/person-clerk  Clerk']);
-  expect(lines({ near: 'app-api', folders: ['flows'] })).toEqual(['apps/app-api  API  in system-shop  service', 'named by:', '  flows/flow-save  Save the order  at app-api  create connection-api-orders']);
+  expect(lines({ near: 'app-api', folders: ['flows'] })).toEqual(['apps/app-api  API  in system-shop  service', 'named by:', '  flows/flow-save  Save the order  at app-api  create connection-api-orders [data-order]']);
   expect(error({ near: 'app-apu' })).toBe('No record has the id `app-apu`. The nearest id is `app-api`.');
   expect(error({ near: 'app-elsewhere' })).toBe('No record has the id `app-elsewhere`.');
 });

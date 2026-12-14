@@ -18,7 +18,7 @@ export const withPlace = (at: readonly string[], place: string): string[] => {
   return real.includes(place) ? real : [...real, place];
 };
 
-/** Format 3 path state. Never encode a failed delivery as a location. */
+/** Path state. Never encode a failed delivery as a location. */
 export type Delivery = { open: ReadonlySet<string>; failed: ReadonlySet<string> };
 export const emptyDelivery = (): Delivery => ({ open: new Set(), failed: new Set() });
 export const deliveryKey = ({ open, failed }: Delivery): string =>

@@ -17,7 +17,7 @@ via: id | list        # optional: ordered pass-through hop(s), nearest to `from`
 name: string          # optional: verb-first arrow label, single line, 1..100 chars
 access: enum          # optional: read | write | read-write (only when `to` is store-* or resource-*)
 technology: id | list # optional: existing tech-* record(s) (protocol/format carried)
-data: id | list       # optional: existing data-* record(s) the connection accepts, either way. Omit for any. In format 3, [] allows none
+data: id | list       # optional: existing data-* record(s) the connection accepts, either way. Omit for any. [] allows none
 description: string   # optional: 1..2000 chars
 ```
 

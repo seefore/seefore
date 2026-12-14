@@ -1,4 +1,4 @@
-read: "7f76e0e0"
+read: "6826b8ac"
 points:
   fee-never-reaches-driver:
     name: "Nothing takes the fee to the driver, though the need asks for it."
@@ -69,7 +69,7 @@ points:
     about:
       - "scenarios/scenario-cancel-a-ride#tell-driver-of-fee"
       - "flows/flow-queue-event"
-    finding: "The step `tell-driver-of-fee` sends the event that `flow-queue-event` put on the queue at `app-api`. That flow and `connection-api-events` carry `data-event`, `data-ride` and `data-hold`, not `data-fee`, and `flow-tell-billing-cancel` brings no result of the charge back to `app-api`. The one sign of a fee in the message is a hold that is `charged`, as after a fare."
+    finding: "The step `tell-driver-of-fee` sends the event that `flow-queue-event` put on the queue at `app-api`. That flow and `connection-api-events` carry `data-event`, `data-ride` and `data-hold`, not `data-fee`, and `flow-return-hold` brings only the hold back to `app-api`. The one sign of a fee in the message is a hold that is `charged`, as after a fare."
     recommendation: "The event carries the fee's outcome, and the part that queues it learns that outcome."
   free-window-in-no-context:
     name: "With the line of context gone, the free two minutes stand in no record of context."

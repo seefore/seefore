@@ -406,7 +406,7 @@ export function momentsOf(c: Course, path: Path | undefined, stand: Stand, start
   const now = momentAt(c, path, start, p);
   const before = enteredOf(path)[p - 2];
   const changed = new Set(before === undefined ? [] : Object.keys(now.facts).filter((fact) => now.facts[fact] !== before.facts[fact] && now.facts[fact] !== 'unset'));
-  const actions = before?.taken ? operationsOf(c.steps[before.step], before.taken.outcome, c.format === 3 ? before : undefined) : [];
+  const actions = before?.taken ? operationsOf(c.steps[before.step], before.taken.outcome, before) : [];
   const moved = new Set(now.looks.filter((look) => actions.some((op) => op.applied && touches(c, op, look.data, shelfOf(look)))).map(itemKey));
   return { now, changed, moved };
 }

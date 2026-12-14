@@ -224,7 +224,7 @@ function Flow({ record, catalogue, written }: { record: ModelRecord; catalogue: 
   const { fields } = record;
   const outcomes = written === undefined ? outcomesOf(fields).map(([id, outcome]): OutcomeWritten => ({ id, fields: outcome })) : outcomesWritten(fields, written.verb === 'update' ? written.before.fields : undefined);
   const steps = catalogue.stepsOf(record.id);
-  // A flow with no verb names no `data`: the Data its results test and set are read from them, and said where a reader looks for `data`.
+  // A local decision shows which Data its outcomes test and set.
   const decides = decidesOn(fields);
   return (
     <>
@@ -232,7 +232,6 @@ function Flow({ record, catalogue, written }: { record: ModelRecord; catalogue: 
         rows={[
           { label: 'At', value: <RecordLink catalogue={catalogue} id={fields.at} />, shown: true },
           { label: 'Does', value: decides !== undefined ? 'Decides' : actWords(record, catalogue), shown: decides !== undefined || actWords(record, catalogue) !== '' },
-          { label: 'Data', value: ids(fields.data).length ? <RecordLinks catalogue={catalogue} ids={ids(fields.data)} /> : 'No Data allowed', shown: fields.data !== undefined },
           ...VERBS.flatMap((verb) => {
             const operation = fields[verb];
             if (!isMap(operation)) return [];

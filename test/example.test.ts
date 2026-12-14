@@ -12,6 +12,7 @@ import { expect, test } from 'vitest';
 import { EXAMPLE } from '../scripts/example.ts';
 import type { ModelAnswer } from '../src/model/answer.ts';
 import { asItWouldBe } from '../src/model/diff.ts';
+import { connectionsOf, VERBS } from '../src/model/folders.ts';
 import { courseIn, follow } from '../src/model/follow.ts';
 import { readModel } from '../src/model/read.ts';
 import { walk } from '../src/model/walk.ts';
@@ -32,7 +33,7 @@ const list = (value: unknown): unknown[] => (value === undefined ? [] : Array.is
 test('the check finds no error and no warning in the example; what it tells for information is that three scenarios start in the middle of a ride', async () => {
   const answer = await rides();
   expect(answer.name).toBe('City rides');
-  expect(answer.records.length).toBe(95);
+  expect(answer.records.length).toBe(98);
   expect(faults(answer)).toEqual([]);
   expect(answer.problems.map((problem) => `${problem.file}: ${problem.rule}`)).toEqual([
     'scenarios/scenario-cancel-a-ride.yaml: scenario-assumes',
@@ -106,7 +107,7 @@ test('nothing in the example stands alone: every part is reached by a connection
 
   const scenarios = of(answer, 'scenarios');
   const used = new Set<unknown>([
-    ...of(answer, 'flows').flatMap((flow) => ['send', 'create', 'read', 'update', 'delete'].flatMap((verb) => list(flow.fields[verb]))),
+    ...of(answer, 'flows').flatMap((flow) => VERBS.flatMap((verb) => connectionsOf(flow.fields[verb]))),
     ...scenarios.flatMap((scenario) => list(scenario.fields['trigger']).map((trigger) => (trigger as { over?: unknown }).over)),
   ]);
   // What an outside system starts is used by no flow of ours: no flow stands at an outside system.
@@ -157,7 +158,7 @@ test('one quote left open in the file of the Maps service, which one scenario of
     const out: string[] = [];
     expect(await run(['check'], folder, { out: (line) => out.push(line), err: () => {} })).toBe(1);
     expect(out.slice(-5)).toEqual([
-      '94 records read. 1 error, 0 warnings. 8 for information.',
+      '97 records read. 1 error, 0 warnings. 8 for information.',
       'Open changes: 1, each laid over the model alone and held with it.',
       '3 of 4 scenarios walked.',
       'Not walked: `scenario-ask-for-a-ride`, which needs `system-maps`.',
@@ -173,12 +174,12 @@ test('one quote left open in the file of the Maps service, which one scenario of
 
 test.each([
   {
-    id: 'scenario-ask-for-a-ride', steps: 21, configurations: 116, paths: 23,
-    headings: [[1, 'Price the ride'], [3, 'Hold the fare and save the ride'], [7, 'Find a driver'], [12, 'Cancel an unmatched ride'], [18, 'Send the update']],
+    id: 'scenario-ask-for-a-ride', steps: 25, configurations: 135, paths: 23,
+    headings: [[1, 'Price the ride'], [3, 'Hold the fare and save the ride'], [8, 'Find a driver'], [14, 'Cancel an unmatched ride'], [22, 'Send the update']],
   },
   {
-    id: 'scenario-finish-and-pay', steps: 13, configurations: 41, paths: 8,
-    headings: [[1, 'Finish the ride'], [3, 'Collect the fare'], [8, 'Free the driver'], [10, 'Send the update']],
+    id: 'scenario-finish-and-pay', steps: 14, configurations: 45, paths: 8,
+    headings: [[1, 'Finish the ride'], [3, 'Collect the fare'], [9, 'Free the driver'], [11, 'Send the update']],
   },
 ])('$id has the same walk and replay with and without stage headings', async ({ id, steps, configurations, paths, headings }) => {
   const files = await readTexts(EXAMPLE);

@@ -58,7 +58,7 @@ Given a model with `flow-save-order`, a scenario that ends with the order `saved
 | `update` of a rule so that it names a table that is not there; so that it holds a key of another kind; so that it looks at nothing | `ERROR: rule-ref`; `ERROR: rule-shape`; `WARN: rule-looks-at-nothing`, each on the change, with `WARN: change-rule` |
 | `update` of a rule's `must` to allow one more state; `remove` of a rule | `WARN: change-rule` alone (the rule is still well formed, or gone) |
 | `add` a rule without debt, then add it with `debt: scenario-order` | No `change-rule`, then one `WARN: change-rule` naming `scenario-order` in check and apply |
-| An unchanged flow with a bad actor inherits less Data, or a connection has a bad technology reference and loses its write. Then spell out an equivalent inherited payload. | `WARN: change-operation` at the connection or flow edit, then no warning |
+| Redirect a write by a flow with a bad actor, or drop a write on a connection with a bad technology reference. Then widen the connection's permissions alone. | `WARN: change-operation` at the connection or flow edit, then no warning |
 | An invalid verb or target, or an unreadable connection alongside a second write that disappears | `change-incomplete` for the unusable declaration and `WARN: change-operation` only for the lost second write |
 | A change with no `name`, or no `prompt` | `ERROR: change-input` |
 | `add: {flow/flow-x: …}`; `update: {flows/app-api: …}`; `remove: [changes/change-refund]`; `remove: [reviews/review-refund]` | `ERROR: change-path` |

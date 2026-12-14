@@ -1,10 +1,7 @@
 name: Offer the ride to a driver
 description: A driver who turns the ride down, or does not answer in time, is passed over, and the ride is offered to the next free driver near, until none is left to ask.
 at: component-offers
-send: connection-offers-driver-app
-data:
-  - data-ride
-  - data-route
+send: {connection-offers-driver-app: [data-ride, data-route]}
 outcomes:
   ok:
     name: The driver takes the ride

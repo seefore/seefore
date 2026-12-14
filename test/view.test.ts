@@ -466,8 +466,8 @@ test('Overview lifts both placements of a shared component to their own apps and
     'store-spare': { name: 'Spare', kind: 'database', in: 'system-signing' },
     'connection-cloud': { from: 'component-kms', to: 'system-cloud' },
     'connection-keys': { from: 'component-kms', to: 'store-db', access: 'read' },
-    'flow-refresh': { name: 'Refresh', at: 'component-kms', send: 'connection-cloud' },
-    'flow-read': { name: 'Read', at: 'component-kms', read: 'connection-keys' },
+    'flow-refresh': { name: 'Refresh', at: 'component-kms', send: { 'connection-cloud': [] } },
+    'flow-read': { name: 'Read', at: 'component-kms', read: { 'connection-keys': [] } },
     'feature-sign': { name: 'Sign' },
     'scenario-sign': { name: 'Sign', feature: 'feature-sign', trigger: { name: 'Start', by: 'person-operator' }, steps: [
       { flow: 'flow-refresh', in: 'app-person', id: 'personal' },
@@ -498,9 +498,9 @@ test('Overview closes the app around private stores while keeping a shared store
     'connection-index': { from: 'app-client', to: 'store-index', access: 'read' },
     'connection-folder': { from: 'app-client', to: 'store-folder', access: 'read' },
     'connection-directory': { from: 'app-client', to: 'store-directory', access: 'write' },
-    'flow-index': { name: 'Read the index', at: 'app-client', read: 'connection-index' },
-    'flow-scan': { name: 'Scan', at: 'app-client', read: 'connection-folder' },
-    'flow-publish': { name: 'Publish', at: 'app-client', update: 'connection-directory' },
+    'flow-index': { name: 'Read the index', at: 'app-client', read: { 'connection-index': [] } },
+    'flow-scan': { name: 'Scan', at: 'app-client', read: { 'connection-folder': [] } },
+    'flow-publish': { name: 'Publish', at: 'app-client', update: { 'connection-directory': [] } },
     'feature-share': { name: 'Share' },
     'scenario-share': { name: 'Share', feature: 'feature-share', trigger: { name: 'A file changed' }, steps: [
       { stage: 'Publish changes' }, 'flow-index', 'flow-scan', { flow: 'flow-publish', on: { ok: 'done' } },

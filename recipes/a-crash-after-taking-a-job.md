@@ -42,7 +42,7 @@ data-job:
 flow-take-job:
   name: Take the job off the queue
   at: app-worker
-  delete: connection-worker-queue
+  delete: {connection-worker-queue: [data-job]}
   outcomes:
     ok:
       name: The job is taken
@@ -51,7 +51,7 @@ flow-take-job:
 flow-read-job:
   name: Read the job, which the queue keeps
   at: app-worker
-  read: connection-worker-queue
+  read: {connection-worker-queue: [data-job]}
 
 flow-run-job:
   name: Do the work

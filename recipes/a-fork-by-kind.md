@@ -111,7 +111,7 @@ flow-classify-card:
 flow-pay-with-personal-card:
   name: Pay with the personal card
   at: app-engine
-  send: connection-engine-personal-payment
+  send: {connection-engine-personal-payment: [data-card]}
   outcomes:
     ok:
       name: Payment is approved
@@ -123,7 +123,7 @@ flow-pay-with-personal-card:
 flow-pay-with-corporate-card:
   name: Pay with the corporate card
   at: app-engine
-  send: connection-engine-corporate-payment
+  send: {connection-engine-corporate-payment: [data-card]}
   outcomes:
     ok:
       name: Payment is approved
@@ -135,7 +135,7 @@ flow-pay-with-corporate-card:
 flow-record-payment:
   name: Record how the payment went
   at: app-engine
-  create: connection-engine-payments
+  create: {connection-engine-payments: [data-payment]}
   outcomes:
     ok:
       name: The payment is recorded
@@ -147,7 +147,7 @@ flow-record-payment:
 flow-reserve-goods:
   name: Reserve the physical items
   at: app-engine
-  send: connection-engine-warehouse
+  send: {connection-engine-warehouse: [data-cart]}
   outcomes:
     ok:
       name: The goods are reserved
@@ -159,7 +159,7 @@ flow-reserve-goods:
 flow-grant-licences:
   name: Grant the digital items
   at: app-engine
-  send: connection-engine-licences
+  send: {connection-engine-licences: [data-cart]}
   outcomes:
     ok:
       name: The licences are granted

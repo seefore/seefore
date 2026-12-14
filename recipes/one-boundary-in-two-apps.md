@@ -63,8 +63,7 @@ data-payment:
 flow-submit-charge:
   name: Submit the charge
   at: component-charges
-  send: connection-charges-processor
-  data: data-payment
+  send: {connection-charges-processor: [data-payment]}
   outcomes:
     ok:
       name: The processor accepts the request

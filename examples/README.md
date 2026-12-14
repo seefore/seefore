@@ -31,7 +31,7 @@ stands alone.
 
 ## Ask for a ride
 
-In **Overview**, the 21 steps of **Ask for a ride** fit into five stages. Price the ride,
+In **Overview**, the 25 steps of **Ask for a ride** fit into five stages. Price the ride,
 hold the fare and save the ride, then find a driver. If a driver accepts, you go straight
 to **Send the update**. If no driver takes the ride, **Cancel an unmatched ride** lets you
 see what happens when the hold is released, has expired or needs another try.

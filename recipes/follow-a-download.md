@@ -1,10 +1,7 @@
-# Format 3 · Follow a download
+# Follow a download
 
 The client asks for a file. The API may refuse, lose the request or start a stream that breaks.
 Only a complete stream lets the client save the file.
-
-Use a separate model with `format: 3` and a name in `seefore.yaml`. The usual folder guides and
-other recipes show format 2. Changing an existing model's marker alone will leave invalid flows.
 
 - Map **each verb** to connections and their exact Data lists. Use `[]` for no body. Leave out
   top-level flow `data`. A connection without `data` allows any Data. `data: []` allows none.
@@ -103,7 +100,6 @@ scenario-fetch:
 
 ```yaml
 expect:
-  format: 3
   static: []
   scenario-fetch:
     ends: {unanswered: 1, unavailable: 1, interrupted: 1, saved: 1}

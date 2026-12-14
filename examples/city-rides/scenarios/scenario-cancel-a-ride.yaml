@@ -38,6 +38,7 @@ steps:
       data-hold:
         status: held
   - flow-update-hold
+  - flow-return-hold
   - flow-queue-event
   - flow-take-event
   - flow: flow-push-message

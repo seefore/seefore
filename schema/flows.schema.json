@@ -21,115 +21,132 @@
       "description": "The app or component that acts, a person, or a system marked `external: true`. An outside actor must use `send` as its only verb."
     },
     "send": {
-      "type": "string",
-      "maxLength": 80,
-      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-      "description": "The connection it calls on. Use one `send` alone, or store verbs in one transaction at one store. A decision needs no verb."
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "maxLength": 80,
+        "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+        "description": "A connection id."
+      },
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+          "description": "A Data id."
+        },
+        "uniqueItems": true
+      },
+      "minProperties": 1,
+      "maxProperties": 1,
+      "description": "One connection mapped to the request Data. Use [] for a call without a body."
+    },
+    "reply": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "maxLength": 80,
+        "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+        "description": "A connection id."
+      },
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "maxLength": 80,
+          "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+          "description": "A Data id."
+        },
+        "uniqueItems": true
+      },
+      "minProperties": 1,
+      "maxProperties": 1,
+      "description": "One open connection mapped to the response Data. Use [] to close it without a body."
     },
     "create": {
-      "anyOf": [
-        {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "maxLength": 80,
+        "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+        "description": "A connection id."
+      },
+      "additionalProperties": {
+        "type": "array",
+        "items": {
           "type": "string",
           "maxLength": 80,
           "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-          "description": "The ids of the connections to a store it creates on."
+          "description": "A Data id."
         },
-        {
-          "minItems": 1,
-          "type": "array",
-          "items": {
-            "type": "string",
-            "maxLength": 80,
-            "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-            "description": "The ids of the connections to a store it creates on."
-          }
-        }
-      ],
-      "description": "The ids of the connections to a store it creates on."
+        "uniqueItems": true
+      },
+      "minProperties": 1,
+      "description": "For each connection, list the Data to create. Store operations commit together on ok or ok-*."
     },
     "read": {
-      "anyOf": [
-        {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "maxLength": 80,
+        "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+        "description": "A connection id."
+      },
+      "additionalProperties": {
+        "type": "array",
+        "items": {
           "type": "string",
           "maxLength": 80,
           "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-          "description": "The ids of the connections to a store it reads on."
+          "description": "A Data id."
         },
-        {
-          "minItems": 1,
-          "type": "array",
-          "items": {
-            "type": "string",
-            "maxLength": 80,
-            "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-            "description": "The ids of the connections to a store it reads on."
-          }
-        }
-      ],
-      "description": "The ids of the connections to a store it reads on."
+        "uniqueItems": true
+      },
+      "minProperties": 1,
+      "description": "For each connection, list the Data to read. Store operations commit together on ok or ok-*."
     },
     "update": {
-      "anyOf": [
-        {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "maxLength": 80,
+        "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+        "description": "A connection id."
+      },
+      "additionalProperties": {
+        "type": "array",
+        "items": {
           "type": "string",
           "maxLength": 80,
           "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-          "description": "The ids of the connections to a store it updates on."
+          "description": "A Data id."
         },
-        {
-          "minItems": 1,
-          "type": "array",
-          "items": {
-            "type": "string",
-            "maxLength": 80,
-            "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-            "description": "The ids of the connections to a store it updates on."
-          }
-        }
-      ],
-      "description": "The ids of the connections to a store it updates on."
+        "uniqueItems": true
+      },
+      "minProperties": 1,
+      "description": "For each connection, list the Data to update. Store operations commit together on ok or ok-*."
     },
     "delete": {
-      "anyOf": [
-        {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "maxLength": 80,
+        "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+        "description": "A connection id."
+      },
+      "additionalProperties": {
+        "type": "array",
+        "items": {
           "type": "string",
           "maxLength": 80,
           "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-          "description": "The ids of the connections to a store it deletes on."
+          "description": "A Data id."
         },
-        {
-          "minItems": 1,
-          "type": "array",
-          "items": {
-            "type": "string",
-            "maxLength": 80,
-            "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-            "description": "The ids of the connections to a store it deletes on."
-          }
-        }
-      ],
-      "description": "The ids of the connections to a store it deletes on."
-    },
-    "data": {
-      "anyOf": [
-        {
-          "type": "string",
-          "maxLength": 80,
-          "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-          "description": "With a verb only. Each connection carries the listed Data it accepts. Without this field each carries its own list. A connection with no list accepts any Data. If both lists are absent, nothing passes."
-        },
-        {
-          "minItems": 1,
-          "type": "array",
-          "items": {
-            "type": "string",
-            "maxLength": 80,
-            "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-            "description": "With a verb only. Each connection carries the listed Data it accepts. Without this field each carries its own list. A connection with no list accepts any Data. If both lists are absent, nothing passes."
-          }
-        }
-      ],
-      "description": "With a verb only. Each connection carries the listed Data it accepts. Without this field each carries its own list. A connection with no list accepts any Data. If both lists are absent, nothing passes."
+        "uniqueItems": true
+      },
+      "minProperties": 1,
+      "description": "For each connection, list the Data to delete. Store operations commit together on ok or ok-*."
     },
     "outcomes": {
       "type": "object",
@@ -225,6 +242,25 @@
               }
             },
             "description": "An exact state map: Data id to group to one tag."
+          },
+          "reply": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "later"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 80,
+                  "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+                  "description": "A Data id."
+                },
+                "uniqueItems": true
+              }
+            ],
+            "description": "On a successful send, list only the returned Data or use later for a separate reply. Omission returns nothing."
           }
         },
         "required": [
@@ -233,7 +269,7 @@
         "additionalProperties": false,
         "description": "One result of a flow: its caption, when it is offered, and what it sets."
       },
-      "description": "Each result by its tag; left out, one result `ok`. None may be called `exhausted`: that word is a step's way out once its tries are used up."
+      "description": "Each result by its tag. Omit for a single `ok`. Reserve `exhausted` for routing retries."
     }
   },
   "required": [
@@ -241,5 +277,63 @@
     "at"
   ],
   "additionalProperties": false,
-  "description": "One act of an app, a component or someone outside. Only `ok` and `ok-*` go on by default. They mean a store action succeeded or a call was answered, even with a refusal. Every chosen result applies its `set`. Omit `outcomes` only for one `ok` with no `when` or `set`."
+  "description": "One decision, send, reply or transaction. Each operation names its own payload. Only `ok` and `ok-*` go on by default. Every chosen result applies its `set`.",
+  "not": {
+    "anyOf": [
+      {
+        "required": [
+          "send",
+          "reply"
+        ]
+      },
+      {
+        "required": [
+          "send",
+          "create"
+        ]
+      },
+      {
+        "required": [
+          "reply",
+          "create"
+        ]
+      },
+      {
+        "required": [
+          "send",
+          "read"
+        ]
+      },
+      {
+        "required": [
+          "reply",
+          "read"
+        ]
+      },
+      {
+        "required": [
+          "send",
+          "update"
+        ]
+      },
+      {
+        "required": [
+          "reply",
+          "update"
+        ]
+      },
+      {
+        "required": [
+          "send",
+          "delete"
+        ]
+      },
+      {
+        "required": [
+          "reply",
+          "delete"
+        ]
+      }
+    ]
+  }
 }

@@ -49,14 +49,11 @@ export function idFits(folder: string, id: string): boolean {
   return prefix !== undefined && id.length <= 80 && new RegExp(`^${prefix}-[a-z0-9]+(?:-[a-z0-9]+)*$`).test(id);
 }
 
-/** The verbs of a flow: a send, a reply in format 3, or store verbs that commit together. Here, apart from the shapes, so that the page can read them. */
+/** The verbs of a flow: a send, a reply, or store verbs that commit together. Here, apart from the shapes, so that the page can read them. */
 export const STORE_VERBS = ['create', 'read', 'update', 'delete'] as const;
-export const LEGACY_VERBS = ['send', ...STORE_VERBS] as const;
 export const VERBS = ['send', 'reply', ...STORE_VERBS] as const;
 
-export type Format = 2 | 3;
-
-/** Connection references are keys in format 3 and values in format 2. */
+/** Each key of an operation names a connection. */
 export function connectionsOf(operation: unknown): string[] {
-  return typeof operation === 'string' ? [operation] : Array.isArray(operation) ? operation.filter((id): id is string => typeof id === 'string') : operation && typeof operation === 'object' ? Object.keys(operation) : [];
+  return operation && typeof operation === 'object' && !Array.isArray(operation) ? Object.keys(operation) : [];
 }

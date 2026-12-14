@@ -71,7 +71,7 @@ data-code-sent:
 flow-keep-code:
   name: Make a code and keep it
   at: app-web
-  create: connection-web-codes
+  create: {connection-web-codes: [data-code-kept]}
   outcomes:
     ok:
       name: The code is kept
@@ -80,12 +80,12 @@ flow-keep-code:
 flow-mail-code:
   name: Mail the code to the shopper
   at: app-web
-  send: connection-web-mail
+  send: {connection-web-mail: [data-code-kept]}
 
 flow-send-code:
   name: Send the code from the mail
   at: person-shopper
-  send: connection-shopper-web
+  send: {connection-shopper-web: [data-code-sent]}
   outcomes:
     ok:
       name: The shopper sends a code
@@ -95,7 +95,7 @@ flow-send-code:
 flow-check-code:
   name: Check the code sent against the one kept
   at: app-web
-  read: connection-web-codes
+  read: {connection-web-codes: [data-code-kept]}
   outcomes:
     ok:
       name: The code is right
@@ -113,7 +113,7 @@ flow-check-code:
 flow-lock-code:
   name: Lock the kept code
   at: app-web
-  update: connection-web-codes
+  update: {connection-web-codes: [data-code-kept]}
   outcomes:
     ok:
       name: The code is locked

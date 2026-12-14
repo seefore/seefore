@@ -1,7 +1,5 @@
 # Recipes
 
-The recipes use format 2 unless their `expect` block declares another format.
-
 How to write a common situation with the records of `spec/`. A recipe adds no rule and no key: it only shows a way of writing.
 
 Each recipe is one file with four parts:
@@ -18,7 +16,7 @@ Some recipes hold a second scenario that makes the mistake the recipe guards aga
 
 | Recipe | Shows |
 | :--- | :--- |
-| [format-3.md](format-3.md) | Explicit requests, replies and a download that can break before the client saves it (format 3 only) |
+| [follow-a-download.md](follow-a-download.md) | Explicit requests, replies and a download that can break before the client saves it |
 | [start-three-then-wait.md](start-three-then-wait.md) | Work that is started side by side and joined, and what is undone when part of it fails |
 | [work-that-nobody-waits-for.md](work-that-nobody-waits-for.md) | Work that is started and not waited for, and what may lean on it |
 | [hold-across-an-outside-call.md](hold-across-an-outside-call.md) | A thing that is locked while an outside system is asked, and never left locked |
@@ -87,8 +85,7 @@ Much of what looks like a lack of the format is a way of writing that was not fo
 | The case | Written as | Recipe |
 | :--- | :--- | :--- |
 | Steps started together, none with an effect: reads and checks | In a row, in any order | |
-| Steps started together, where one has an effect | In a row. Ask of each: when this step fails, may the others already have happened? Yes, or not sure: its failure goes to `next`. No, and it is meant: a failure ends the journey, and a rule of state says the order. | [format-3.md](format-3.md) | Explicit requests, replies and a download that can break before the client saves it (format 3 only) |
-| [start-three-then-wait.md](start-three-then-wait.md) |
+| Steps started together, where one has an effect | In a row. Ask of each: when this step fails, may the others already have happened? Yes, or not sure: its failure goes to `next`. No, and it is meant: a failure ends the journey, and a rule of state says the order. | [start-three-then-wait.md](start-three-then-wait.md) |
 | One act that nobody waits for | A step in the row, with a result that sets nothing and goes on | [work-that-nobody-waits-for.md](work-that-nobody-waits-for.md) |
 | Work that goes on after the answer | Its steps follow the request's in the same scenario. Two other ways, and when to take them, are in the recipe above. | [work-handed-over-through-a-store.md](work-handed-over-through-a-store.md), [save-together-deliver-later.md](save-together-deliver-later.md) |
 | An ask that is answered "not yet" while a worker works | The ask, the worker's steps, the ask again | [an-answer-that-comes-later.md](an-answer-that-comes-later.md) |

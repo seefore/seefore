@@ -56,7 +56,7 @@ data-order:
 flow-mint-batches:
   name: Mint each batch of the order
   at: app-worker
-  create: connection-worker-vouchers
+  create: {connection-worker-vouchers: [data-voucher]}
   outcomes:
     ok:
       name: Every batch is minted
@@ -71,7 +71,7 @@ flow-mint-batches:
 flow-mint-what-is-left:
   name: Mint the batches that are left
   at: app-worker
-  create: connection-worker-vouchers
+  create: {connection-worker-vouchers: [data-voucher]}
   outcomes:
     ok:
       name: The rest is minted

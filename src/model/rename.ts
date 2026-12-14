@@ -11,7 +11,7 @@ import { parseText } from './yaml.ts';
 
 /**
  * `seefore rename`: records renamed in the texts of a model's files. Each place that names a
- * record is found by `referencesOf`, which knows every key of the v1 format that holds an id, and
+ * record is found by `referencesOf`, which knows every key that holds an id, and
  * by the paths of changes and the addresses of reviews; there only the id's own characters
  * change. A file is never written anew from its parsed form, so its comments, quotes, order and
  * layout stay. A flow's id is the id of each step that runs it and has none of its own, and a
@@ -72,7 +72,7 @@ export function readRenames(text: string): Rename[] | Refused {
  */
 export function renameRecords(files: readonly SourceFile[], renames: readonly Rename[]): Renamed | Refused {
   if (renames.length === 0) return { refusals: ['Nothing is named to rename.'] };
-  // A model whose marker does not say format 2 is not read: what names a record there is not known, and a rename would leave it naming the old id.
+  // A model whose marker does not say format 3 is not read: what names a record there is not known, and a rename would leave it naming the old id.
   const unread = markerFault(files, 'what names a record is not known');
   if (unread !== undefined) return { refusals: [`${unread.charAt(0).toUpperCase()}${unread.slice(1)}.`] };
   const refusals: string[] = [];

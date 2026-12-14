@@ -17,7 +17,7 @@ import { enteringModel, sources as recordFiles } from './golden.ts';
 
 /** A small shop: the API writes the orders, and a clerk whom nothing names. */
 const SHOP: Record<string, string> = {
-  'seefore.yaml': 'format: 2\nname: Shop\n',
+  'seefore.yaml': 'format: 3\nname: Shop\n',
   'systems/system-shop.yaml': 'name: Shop\n',
   'apps/app-api.yaml': 'name: API\nin: system-shop\nkind: service\n',
   'stores/store-orders.yaml': 'name: Orders\nin: system-shop\nkind: database\n',
@@ -121,8 +121,8 @@ test('a name with no ending is a `.yaml` file, a name with its ending is that ve
 test('nothing is removed while the marker does not read, since nothing that names a record would be seen', () => {
   const named = { ...SHOP, 'connections/connection-clerk-api.yaml': 'from: person-clerk\nto: app-api\n' };
   expect(removeRecords(sources(named), ['person-clerk'])).toEqual({ refusals: ['`person-clerk` stays: connections/connection-clerk-api.yaml:1:7 names it', 'remove what names it in the same call, or change it first'] });
-  const refusal = (then: string) => ({ refusals: [`\`seefore.yaml\` does not read as format 2, so no record is read, and none can be held against the rest: ${then}`] });
-  expect(removeRecords(sources({ ...named, 'seefore.yaml': 'format: 1\nname: Shop\n' }), ['person-clerk'])).toEqual(refusal('a model of the earlier format is moved to format 2 first'));
+  const refusal = (then: string) => ({ refusals: [`\`seefore.yaml\` does not read as format 3, so no record is read, and none can be held against the rest: ${then}`] });
+  expect(removeRecords(sources({ ...named, 'seefore.yaml': 'format: 1\nname: Shop\n' }), ['person-clerk'])).toEqual(refusal('rewrite the earlier model for format 3 first'));
   expect(removeRecords(sources({ ...named, 'seefore.yaml': 'format: [\n' }), ['person-clerk'])).toEqual(refusal('mend it first'));
 });
 

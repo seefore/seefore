@@ -8,10 +8,10 @@ import { afterEach, expect, test, vi } from 'vitest';
 import type { ModelAnswer } from '../src/model/answer.ts';
 import { startServer } from '../src/server/server.ts';
 
-/** A small model: its marker alone, since the records of the v1 format are not read yet. */
+/** A model with just its marker. */
 async function smallModel(name = 'Shop'): Promise<string> {
   const folder = await mkdtemp(join(tmpdir(), 'seefore-'));
-  await writeFile(join(folder, 'seefore.yaml'), `format: 2\nname: ${name}\n`);
+  await writeFile(join(folder, 'seefore.yaml'), `format: 3\nname: ${name}\n`);
   return folder;
 }
 const SMALL = await smallModel();
@@ -34,9 +34,9 @@ test('/api/model answers with the name, the records and the problems, read anew 
   const get = async (): Promise<ModelAnswer> => (await fetch(`${address}/api/model`)).json() as Promise<ModelAnswer>;
 
   expect(await get()).toEqual({ folder: basename(folder), name: 'Shop', records: [], problems: [], walks: {}, rulings: {}, laid: [], held: { endings: { held: 0, of: 0 }, flows: { held: 0, of: 0 }, connections: { held: 0, of: 0 }, facts: { held: 0, of: 0, not: [] } } });
-  await writeFile(join(folder, 'seefore.yaml'), 'format: 2\nname: Corner shop\n');
+  await writeFile(join(folder, 'seefore.yaml'), 'format: 3\nname: Corner shop\n');
   expect(await get()).toMatchObject({ name: 'Corner shop', problems: [] });
-  await writeFile(join(folder, 'seefore.yaml'), 'format: 2\nname: Shop # a note\n');
+  await writeFile(join(folder, 'seefore.yaml'), 'format: 3\nname: Shop # a note\n');
   expect((await get()).problems.map((problem) => problem.rule)).toEqual(['marker-format']);
 });
 
