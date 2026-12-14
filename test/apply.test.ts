@@ -6,6 +6,7 @@ import { parse } from 'yaml';
 import type { Problem } from '../src/model/answer.ts';
 import { applyChange } from '../src/model/apply.ts';
 import type { Applied } from '../src/model/apply.ts';
+import { baseMark } from '../src/model/change.ts';
 import { EXAMPLES } from '../src/model/guide.ts';
 import { changeMark } from '../src/model/mark.ts';
 import { readModel } from '../src/model/read.ts';
@@ -49,6 +50,21 @@ const written = (done: Applied, path: string): string | undefined => done.writte
 
 test('the shop reads with no error and no warning', () => {
   expect(faults(readModel(SHOP).problems)).toEqual([]);
+});
+
+test('applying one change leaves the competing edit behind, without a new error summary', () => {
+  const proposal = (key: string, value: string, original: string) =>
+    `base:\n  systems/system-shop: {${key}: "${baseMark(original)}"}\nupdate:\n  systems/system-shop:\n    ${key}: ${value}\n`;
+  const first = proposal('name', 'Tea shop', 'Shop');
+  const other = withChange(proposal('name', 'Tea store', 'Shop'), SHOP, 'change-other');
+  const independent = withChange(proposal('description', 'Sells tea.', 'Sells things online.'), other, 'change-independent');
+  const done = applied(withChange(first, independent));
+  expect(done.warnings.map((p) => p.rule)).toEqual(['change-same-key']);
+  expect(done.said).toEqual(['Review: none.']);
+  expect(done.after.problems.filter((p) => p.severity !== 'info')).toMatchObject([{ record: 'change-other', rule: 'change-behind' }]);
+  expect(done.change.text).toContain(first);
+  const blocked = applyChange(withChange(first + '    description: New\n'), 'change-a');
+  expect(blocked).toMatchObject({ faults: [{ rule: 'change-base' }] });
 });
 
 test('apply still reports a dropped operation when the connection has a pre-existing technology error', () => {

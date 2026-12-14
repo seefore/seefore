@@ -24,14 +24,16 @@ Stop there. For an open change the last word is its mark. Several actions can ap
 With `yes` or `no <why>` go straight to the decision below. The review is advisory. Name
 any outstanding points after applying. Neither decision edits the review.
 
-With the id alone, handle each outstanding action.
+With the id alone, run `seefore check --json` and handle each outstanding action.
+- On `change-behind` or `change-base`, reread the named originals and reconcile the
+  proposal with newer work, even if the review has no open points. Follow step 4 below.
 - With `no review`, suggest `/seefore:review <id>`. For an `invalid review`, run `seefore check`
   and report what needs repair. Keep its file. Ask the person before attributing old comments
   whose speaker is unclear.
 - Take open questions and disputed blocks or questions to the person. Correct open blocks.
 - For `the second reading`, including `review behind` with zero fixes, direct the person
   to `/seefore:review <id>` after answering. Never update `read`.
-- With `nothing open`, leave the files alone and invite the person to decide.
+- With `nothing open` and no stale or missing marks, leave the files alone and invite a decision.
 
 ## The rules that matter most
 
@@ -68,6 +70,10 @@ With the id alone, handle each outstanding action.
    Leave any outstanding implementation block open and report work still missing.
    Under `update` a key is written whole: `steps` of a scenario is the whole list, in order.
    Every sentence in a record is true of the system once built, and the check walks it.
+   Run `seefore list changes --json` for the amended draft. Use its `currentBase` to
+   mark new or reconciled edits only. Keep other marks, drop obsolete ones, and omit
+   `base` when no updates or removals remain. For an unmarked draft, reconcile all
+   updated keys and removals first. Never refresh marks just to clear a warning.
 5. **Read every open point again against the change as it now is**: a correction can undo
    another. Then run `seefore list --change=<id>` and `seefore check`, and mend your own
    files, three rounds at most.

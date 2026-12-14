@@ -41,7 +41,7 @@ test('list prints one line a record, those of a folder, those near one, the mode
   expect((await runIn(folder, 'list', 'stores', 'technologies')).out).toEqual(['stores/store-orders  Orders  in system-shop  database', 'technologies/tech-postgres  PostgreSQL']);
   expect((await runIn(folder, 'list', '--near=tech-postgres')).out).toEqual(['technologies/tech-postgres  PostgreSQL', 'named by:', '  stores/store-orders  Orders  in system-shop  database']);
   expect((await runIn(folder, 'list', 'apps', 'technologies', '--change=change-api-on-node')).out).toEqual(['~ apps/app-order-api  Order API  in system-shop  service', '+ technologies/tech-node  Node.js', '  technologies/tech-postgres  PostgreSQL']);
-  expect((await runIn(folder, 'list', 'changes')).out).toEqual(['changes/change-api-on-node  Say what the Order API runs on  nothing open  fe4dcd81']);
+  expect((await runIn(folder, 'list', 'changes')).out).toEqual(['changes/change-api-on-node  Say what the Order API runs on  nothing open  0c2350df']);
   // What is not there gives 1 and one line.
   for (const args of [['list', 'drafts'], ['list', '--near=app-nothing'], ['list', '--change=change-nothing'], ['list', '--colour']]) {
     const wrong = await runIn(folder, ...args);

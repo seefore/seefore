@@ -99,7 +99,15 @@ typed, ask what they want changed, and end your turn.
    - Every sentence you write into a record is true of the system once the change is built:
      no "will", no "planned", no word of the change itself, and no "not known": that is for
      your last message. A number you assumed is a line of `assumed`.
-6. Run `seefore check`. It lays the change over the model and says, as "With this change, …",
+   - After drafting an update or removal, run `seefore list changes --json`. Find this
+     change by ID. Reread the originals and reconcile any newer work with your draft.
+     For a new draft copy its `currentBase` into `base`, quoting each mark. Additions
+     alone need no marks. If the candidate is missing, check the records and report gaps.
+   - When amending, keep marks for untouched edits. On `change-behind`, reread the
+     named record and reconcile the edit before refreshing its mark from `currentBase`.
+     Add marks for new edits and drop obsolete ones. Never refresh the whole map to
+     silence a warning. Omit `base` when no updates or removals remain.
+6. Run `seefore check --json`. It lays the change over the model and says, as "With this change, …",
    each fault the model would then have. Mend your file, three rounds at most. Never mend
    by editing a record of the model, and never bend a rule: a rule the change breaks is a
    design to think over, or a question for the person. A warning that another change writes

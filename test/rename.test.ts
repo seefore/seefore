@@ -4,12 +4,15 @@
 import { readdirSync } from 'node:fs';
 import { expect, test } from 'vitest';
 import { parse } from 'yaml';
+import { EXAMPLE } from '../scripts/example.ts';
+import { baseMark } from '../src/model/change.ts';
 import { PREFIX, ofModel } from '../src/model/folders.ts';
 import { changeMark } from '../src/model/mark.ts';
 import { readModel } from '../src/model/read.ts';
 import type { SourceFile } from '../src/model/read.ts';
 import { readRenames, renameRecords } from '../src/model/rename.ts';
 import type { Rename, Renamed } from '../src/model/rename.ts';
+import { readTexts } from '../src/server/files.ts';
 import { RECIPES, enteringModel, goldenModel, recipe, sources } from './golden.ts';
 import { CORE } from './groups.ts';
 
@@ -49,6 +52,87 @@ function refused(files: readonly SourceFile[], ...written: string[]): string[] {
   return done.refusals;
 }
 const textAt = (files: readonly SourceFile[], path: string): string | undefined => files.find((each) => each.path === path)?.text;
+
+test('rename carries each current baseline mark through the City Rides rename and preserves any earlier drift', async () => {
+  const files = await readTexts(EXAMPLE);
+  const path = 'changes/change-late-cancel-fee.yaml';
+  const original = parse(textAt(files, path)!);
+  for (const stale of [false, true]) {
+    const before = !stale ? files : files.map((f) => f.path === 'connections/connection-api-billing.yaml' ? { ...f, text: f.text + '  - data-driver\n' } : f);
+    const result = renamed(before, 'data-hold data-card-hold');
+    const change = parse(textAt(result.files, path)!);
+    const base = change.base;
+    expect(base['data/data-card-hold']).toEqual(original.base['data/data-hold']);
+    expect(base['data/data-hold']).toBeUndefined();
+    expect(base['connections/connection-api-billing'].data).toBe(stale ? '5ebfa070' : '245fcbfe');
+    expect(base['scenarios/scenario-cancel-a-ride']).toMatchObject({ steps: 'c187da46', ends: 'ba6cf531' });
+    expect(parse(textAt(result.files, 'reviews/review-late-cancel-fee.yaml')!).read).toBe(changeMark(change));
+    const problems = readModel(result.files).problems.filter((p) => p.severity !== 'info');
+    expect(problems).toMatchObject(stale ? [{ rule: 'change-behind', message: expect.stringContaining('connection-api-billing') }] : []);
+  }
+});
+
+test('a removed record can change its mark alone. Rename preserves quotes, comments and stale reviews', () => {
+  const path = 'changes/change-drop.yaml';
+  const context = { prefer: 'One shop.', why: 'Keep it small.', about: ['system-shop'] };
+  const mark = baseMark(context);
+  const body = lines('name: Drop the preference', 'prompt: Allow more shops.', 'base:', `  context/context-one: '${mark}' # keep this`, 'remove: [context/context-one]');
+  for (const read of [changeMark(parse(body)), 'deadbeef']) {
+    const files = sources({
+      'system-shop': { name: 'Shop' }, 'context-one': context, 'change-drop': body,
+      'review-drop': { read, points: { drop: { name: 'Drops preference', severity: 'note', about: ['need'], finding: 'One shop is fine.' } } },
+    });
+    const done = renamed(files, 'system-shop system-store');
+    const next = body.replace(mark, baseMark({ ...context, about: ['system-store'] }));
+    expect(textAt(done.files, path)).toBe(next);
+    expect(done.account.files).toContainEqual({ from: path, to: path, places: 1 });
+    expect(parse(textAt(done.files, 'reviews/review-drop.yaml')!).read).toBe(read === 'deadbeef' ? read : changeMark(parse(next)));
+  }
+});
+
+test.each(['"\\x6336c8056"', '|-\n      c36c8056', '>-\r\n      c36c8056'])('rename updates a current mark written as %s', (spelling) => {
+  const body = lines('name: Move API', 'prompt: Move the API.', 'base:', '  apps/app-api:', `    in: ${spelling}`, 'update:', '  apps/app-api: {in: system-other}');
+  const files = sources({
+    'system-shop': { name: 'Shop' }, 'system-other': { name: 'Other' },
+    'app-api': { name: 'API', kind: 'service', in: 'system-shop' }, 'change-move': body,
+  });
+  expect(readModel(files).problems.filter((p) => p.severity !== 'info')).toEqual([]);
+  const done = renamed(files, 'system-shop system-store');
+  const after = textAt(done.files, 'changes/change-move.yaml')!;
+  expect(parse(after).base['apps/app-api'].in).toBe(baseMark('system-store'));
+  expect(after).toBe(body.replace(spelling, spelling.startsWith('"') ? '"b3bd71ae"' : spelling.replace('c36c8056', 'b3bd71ae')));
+  expect(readModel(done.files).problems.filter((p) => p.severity !== 'info')).toEqual([]);
+});
+
+test('a batch can swap two marked paths without a collision', () => {
+  const files = sources({
+    'system-shop': { name: 'Shop' }, 'system-store': { name: 'Store' },
+    'change-both': {
+      name: 'Both', prompt: 'Rename both shops.',
+      update: { 'systems/system-shop': { name: 'First' }, 'systems/system-store': { name: 'Second' } },
+      base: { 'systems/system-shop': { name: baseMark('Shop') }, 'systems/system-store': { name: baseMark('Store') } },
+    },
+  });
+  const done = renamed(files, 'system-shop system-store', 'system-store system-shop');
+  expect(readModel(done.files).problems).toEqual([]);
+  expect(parse(textAt(done.files, 'changes/change-both.yaml')!).base['systems/system-store']).toEqual({ name: baseMark('Shop') });
+});
+
+test('decided changes move both kinds of paths and retain historical baseline marks', () => {
+  for (const decision of [{ status: 'applied' }, { status: 'rejected', why: 'Keep it.' }]) {
+    const files = sources({
+      'system-shop': { name: 'Shop' }, 'app-api': { name: 'API', in: 'system-shop', kind: 'service' },
+      'change-move': {
+        ...decision, name: 'Move', prompt: 'Move the shop.',
+        update: { 'apps/app-api': { in: 'system-other' } }, remove: ['systems/system-shop'],
+        base: { 'apps/app-api': { in: baseMark('system-shop') }, 'systems/system-shop': 'deadbeef' },
+      },
+    });
+    const done = renamed(files, 'system-shop system-store', 'app-api app-orders');
+    expect(parse(textAt(done.files, 'changes/change-move.yaml')!).base).toEqual({ 'apps/app-orders': { in: baseMark('system-shop') }, 'systems/system-store': 'deadbeef' });
+    expect(readModel(done.files).problems.filter((p) => p.severity !== 'info')).toEqual([]);
+  }
+});
 /** Every problem of a model, in one line each, so that a failing test says what is wrong. */
 const problems = (files: readonly SourceFile[]): string[] => readModel(files).problems.map((problem) => `${problem.file}:${problem.line}: ${problem.rule}: ${problem.message}`);
 /** The files that still name an id as a whole word, anywhere in their text. */

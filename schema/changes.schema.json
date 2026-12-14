@@ -36,6 +36,41 @@
       },
       "description": "1 to 15 lines of 1 to 300 characters."
     },
+    "base": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}$"
+          },
+          {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{8}$"
+                },
+                {
+                  "type": "string",
+                  "const": "absent"
+                }
+              ]
+            },
+            "minProperties": 1
+          }
+        ]
+      },
+      "minProperties": 1,
+      "description": "The original mark of each key updated (\"absent\" for a missing key) and each whole record removed. Get currentBase from `seefore list changes --json`. Reconcile newer edits before refreshing marks."
+    },
     "add": {
       "description": "The path of a record to the record, whole.",
       "type": "object",

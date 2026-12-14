@@ -1,10 +1,11 @@
 import { isMap, isScalar, isSeq } from 'yaml';
 import type { Document, Scalar, YAMLMap } from 'yaml';
+import { baseMark, baseTargets, baseValue } from './change.ts';
 import { FOLDER_NAMES, PREFIX, folderOfId, ofModel } from './folders.ts';
 import { idProblem } from './id.ts';
 import { changeMark } from './mark.ts';
 import { list, nearest, quote } from './problem.ts';
-import { markerFault } from './read.ts';
+import { markerFault, recordsToMark } from './read.ts';
 import type { SourceFile } from './read.ts';
 import { referencesOf } from './references.ts';
 import { parseText } from './yaml.ts';
@@ -305,15 +306,25 @@ export function renameRecords(files: readonly SourceFile[], renames: readonly Re
       if (target === 'unsure') unsure.push({ file: to, line: lineAt(file.text, (node.range as [number, number, number])[0]), id: String(node.value) });
       else if (target !== undefined) rewrite(node, target.new);
     };
+    // Historical paths may outlive their records. Count an edit and its base mark as one
+    // original path, and compare the final destinations so a batch can swap two names.
+    const changePaths = new Map<string, Set<string>>();
     const referPath = (node: unknown) => {
       if (!isScalar(node) || typeof node.value !== 'string') return;
       const value = renamedPath(node.value);
+      if (kind === 'changes') {
+        const destination = value ?? node.value;
+        const origins = changePaths.get(destination) ?? new Set<string>();
+        changePaths.set(destination, origins.add(node.value));
+      }
       if (value !== undefined) rewrite(node, value);
     };
     if (doc !== undefined && kind !== undefined) {
       const top = doc.contents as YAMLMap;
       if (ofModel(kind)) for (const spot of spotsOf(doc, kind, top)) refer(spot.node, spot.kinds);
       if (kind === 'changes') {
+        const base = top.get('base', true);
+        if (isMap(base)) for (const pair of base.items) referPath(pair.key);
         for (const verb of ['add', 'update']) {
           const map = top.get(verb, true);
           if (!isMap(map)) continue;
@@ -327,6 +338,9 @@ export function renameRecords(files: readonly SourceFile[], renames: readonly Re
         }
         const removed = top.get('remove', true);
         if (isSeq(removed)) removed.items.forEach(referPath);
+        for (const [destination, origins] of changePaths) {
+          if (origins.size > 1) refusals.push(`In ${quote(file.path)}, ${list([...origins])} would both name ${quote(destination)}. Give each record its own id.`);
+        }
       }
       if (kind === 'reviews') {
         const points = top.get('points', true);
@@ -372,28 +386,73 @@ export function renameRecords(files: readonly SourceFile[], renames: readonly Re
   }
   if (refusals.length > 0) return { refusals };
 
+  // Rewrite only marks that were current before the rename. Use the new text's positions:
+  // a path in the same file may already have changed length.
+  const moveMarks = (path: string, marks: { keys: string[]; was: string; now: string }[]) => {
+    const at = out.findIndex((each) => each.path === path);
+    const file = out[at];
+    if (!file || !marks.length) return;
+    const doc = parseText(file.text);
+    const edits: Edit[] = [];
+    for (const { keys, was, now } of marks) {
+      const node = doc.getIn(keys, true);
+      if (was === now || !isScalar(node) || node.value !== was || !node.range) continue;
+      const [start, end] = node.range;
+      if (node.type === 'BLOCK_LITERAL' || node.type === 'BLOCK_FOLDED') {
+        // A block mark is one word. Leave its header, indentation and line ending intact.
+        const offset = file.text.slice(start, end).lastIndexOf(was);
+        if (offset < 0) refusals.push(`Cannot rewrite the mark at line ${lineAt(file.text, start)} of ${quote(path)}. Write it as "${was}" and rename again.`);
+        else edits.push({ start: start + offset, end: start + offset + was.length, text: now });
+      } else {
+        // Quoted marks can contain escapes, and a bare replacement like 32e33733 would be a number.
+        edits.push({ start, end, text: node.type === 'QUOTE_SINGLE' ? `'${now}'` : JSON.stringify(now) });
+      }
+    }
+    if (!edits.length) return;
+    let text = file.text;
+    for (const edit of edits.sort((a, b) => b.start - a.start)) text = text.slice(0, edit.start) + edit.text + text.slice(edit.end);
+    out[at] = { path, text };
+    const told = done.find((each) => each.to === path);
+    if (told) told.places += edits.length;
+    else done.push({ from: path, to: path, places: edits.length });
+  };
+
+  // A rename inside a marked value can be the only reason to edit a proposal.
+  const marked = known.flatMap(({ folder, path }) => {
+    const doc = docs.get(path);
+    if (folder !== 'changes' || !doc?.has('base') || doc.has('status')) return [];
+    const targets = fromChange(doc, baseTargets);
+    return targets ? [{ path, targets }] : [];
+  });
+  if (marked.length) {
+    const watched = new Set(marked.flatMap(({ targets }) => targets.map(({ path }) => `${path}.yaml`)));
+    const changed = done.filter(({ from, places }) => places > 0 && watched.has(from));
+    const before = recordsToMark(files, new Set(changed.map((file) => file.from)));
+    const after = recordsToMark(out, new Set(changed.map((file) => file.to)));
+    for (const file of marked) {
+      const marks = [];
+      for (const { path, keys } of file.targets) {
+        const next = renamedPath(path) ?? path;
+        const old = before.get(`${path}.yaml`);
+        const current = after.get(`${next}.yaml`);
+        if (!old || !current) continue;
+        if (!keys) marks.push({ keys: ['base', next], was: baseMark(old), now: baseMark(current) });
+        else for (const key of keys) marks.push({ keys: ['base', next, key], was: baseMark(baseValue(old, key)), now: baseMark(baseValue(current, key)) });
+      }
+      moveMarks(file.path, marks);
+    }
+  }
+
   // ---- a review that read its change as it was takes the change's new mark, since the rename moved only ids. One that was behind stays behind.
   for (const change of done.filter((each) => each.from.startsWith('changes/change-'))) {
     const path = `reviews/review-${change.from.slice('changes/change-'.length)}`;
-    const at = out.findIndex((each) => each.path === path);
-    const review = out[at];
     const before = docs.get(change.from);
-    if (review === undefined || docs.get(path) === undefined || before === undefined) continue;
-    const was = markOf(before);
-    const now = markOf(parseText(out.find((each) => each.path === change.to)?.text ?? ''));
-    // The review's text as it is now: its addresses may be rewritten already.
-    const read = (parseText(review.text).contents as YAMLMap).get('read', true);
-    if (was === undefined || now === undefined || was === now || !isScalar(read) || read.value !== was) continue;
-    const range = read.range as [number, number, number];
-    const raw = review.text.slice(range[0], range[1]);
-    if (![was, `"${was}"`, `'${was}'`].includes(raw)) continue;
-    // A replacement such as 32e33733 would be read as a number in an unquoted scalar.
-    const replacement = raw === was ? JSON.stringify(now) : raw.replace(was, now);
-    out[at] = { path, text: review.text.slice(0, range[0]) + replacement + review.text.slice(range[1]) };
-    const told = done.find((each) => each.to === path);
-    if (told !== undefined) told.places++;
-    else done.push({ from: path, to: path, places: 1 });
+    if (!docs.get(path) || !before) continue;
+    const was = fromChange(before, changeMark);
+    const now = fromChange(parseText(out.find((each) => each.path === change.to)?.text ?? ''), changeMark);
+    if (was && now) moveMarks(path, [{ keys: ['read'], was, now }]);
   }
+  if (refusals.length > 0) return { refusals };
 
   // ---- prose: each line where an old id stands in backticks, alone or in a path
   const prose: RenameAccount['prose'] = [];
@@ -452,10 +511,10 @@ function twiceIn(doc: Document, path: string): { said: string; ids: string[] }[]
   return out;
 }
 
-/** The mark of a change from its file as parsed, as the check makes it; none when its values cannot be had. */
-function markOf(doc: Document): string | undefined {
+/** Apply a function to the parsed change when the document can be read. */
+function fromChange<T>(doc: Document, take: (fields: Record<string, unknown>) => T): T | undefined {
   try {
-    return changeMark(doc.toJS() as Record<string, unknown>);
+    return take(doc.toJS() as Record<string, unknown>);
   } catch {
     return undefined;
   }

@@ -45,6 +45,7 @@ test('the demo has a broken rule and unused parts, and the late fee mends the ru
   expect(SAMPLE.name).toBe('City rides');
   expect(SAMPLE.records).toHaveLength(102);
   expect(SAMPLE.problems.map((problem) => `${problem.severity} ${problem.rule} ${problem.file}`)).toEqual([
+    ...Array(3).fill('warning change-behind changes/change-late-cancel-fee.yaml'),
     'warning change-ending changes/change-late-cancel-fee.yaml',
     'warning change-ending changes/change-late-cancel-fee.yaml',
     'warning flow-unused flows/flow-refund-no-show.yaml',
@@ -68,6 +69,9 @@ test('the demo has a broken rule and unused parts, and the late fee mends the ru
   // The demo's broken base differs from the example. The proposal removes its extra ending and permits a later release.
   expect(SAMPLE.laid?.map((laid) => laid.change)).toEqual(['change-cache-sessions', 'change-late-cancel-fee']);
   const warnings = SAMPLE.problems.filter((problem) => problem.file.startsWith('changes/'));
+  expect(warnings.filter((p) => p.rule === 'change-behind').map((p) => p.message)).toEqual(
+    ['description', 'steps', 'ends'].map((key) => expect.stringContaining(`\`${key}\` on \`scenarios/scenario-cancel-a-ride\``)),
+  );
   expect(warnings.map((problem) => problem.message)).toEqual(expect.arrayContaining([expect.stringMatching(/#cancelled.*release-due/), expect.stringContaining('#hold-left')]));
   // The model as the fuller one would make it has no error: the rule that today's model breaks holds there, and the scenario it rewrites ends no more with the card held.
   const fee = applyChange(SAMPLE_FILES, 'change-late-cancel-fee');

@@ -195,5 +195,6 @@ test('the model guide puts Checkout in a named boundary without changing the rev
   expect(text('groups')).toContain('Example, groups/group-ordering.yaml:\n  name: Ordering\n  in: app-order-api');
   expect(text('components')).toContain('name: Checkout\n  in: group-ordering');
   expect(text('rules').replace(/\s+/g, ' ')).toContain('A group ID alone or in a list picks its members. In a selector use `within` for a group.');
-  expect(parse(EXAMPLES['reviews']!.text).read).toBe('fe4dcd81');
+  expect(parse(EXAMPLES['changes']!.text).base).toEqual({ 'apps/app-order-api': { technology: 'absent' } });
+  expect(parse(EXAMPLES['reviews']!.text).read).toBe('0c2350df');
 });

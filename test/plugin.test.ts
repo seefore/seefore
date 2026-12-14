@@ -17,6 +17,7 @@ const MOST: Record<string, number> = { change: 180, review: 180 };
 const GIT = /\bgit\b|\bcommit|\bbranch|pull request|\bmerge/i;
 
 const json = async (path: string): Promise<Record<string, unknown>> => JSON.parse(await readFile(root(path), 'utf8')) as Record<string, unknown>;
+const skill = async (name: string) => (await readFile(root(`plugin/skills/${name}/SKILL.md`), 'utf8')).replace(/\s+/g, ' ');
 
 test('the plugin and the marketplace name the plugin seefore', async () => {
   const plugin = await json('plugin/.claude-plugin/plugin.json');
@@ -143,7 +144,6 @@ test('the reader plain asks of the words a change writes whether its records hol
 
 test('the reader plain alone reads the code, and the skills change and review say where it is in reach', async () => {
   const reader = (name: string): Promise<string> => readFile(root(`plugin/agents/${name}.md`), 'utf8');
-  const skill = (name: string): Promise<string> => readFile(root(`plugin/skills/${name}/SKILL.md`), 'utf8');
   const plain = await reader('plain');
   expect(plain).toContain('## The code in reach');
   expect(plain).toContain('## Only the design');
@@ -155,7 +155,7 @@ test('the reader plain alone reads the code, and the skills change and review sa
   }
   for (const name of ['change', 'review']) {
     // A sentence may run over the end of a line.
-    const text = (await skill(name)).replace(/\s+/g, ' ');
+    const text = await skill(name);
     expect(text).toContain('The code in reach');
     // What is in reach comes from the records of repositories, never from a search for a folder.
     expect(text).toContain('seefore list repositories');
@@ -163,12 +163,12 @@ test('the reader plain alone reads the code, and the skills change and review sa
     // A place of the code lives in a last message alone.
     expect(text).toContain('No file, folder or line of the code stands in');
   }
-  const review = (await skill('review')).replace(/\s+/g, ' ');
+  const review = await skill('review');
   // The folders go to one reader, and what it cites is opened before its point is kept.
   expect(review).toContain('To `plain` alone add a line for each folder in reach');
   expect(review).toContain('Before you keep it, open that file, in a folder you handed');
   // What a search did not find is told by the repository's id, never by a folder.
-  expect((await skill('change')).replace(/\s+/g, ' ')).toContain('"I searched the code of `<the repository\'s id>`');
+  expect(await skill('change')).toContain('"I searched the code of `<the repository\'s id>`');
   expect(await skill('change')).not.toContain('`<folder>`');
   // The skills that draft and correct from a person's word alone stay as they were.
   for (const name of ['context', 'answer']) expect(await skill(name)).not.toContain('The code in reach');
@@ -326,6 +326,21 @@ test('the plugin and the marketplace say how many skills there are', async () =>
   }
 });
 
+test('authors reconcile stale edits before taking marks and reviewers leave the proposal alone', async () => {
+  for (const name of ['change', 'answer']) {
+    const text = await skill(name);
+    expect(text).toContain('seefore list changes --json');
+    expect(text).toContain('seefore check --json');
+    expect(text).toContain('currentBase');
+    expect(text).toContain('change-behind');
+    expect(text).toContain('Never refresh');
+    expect(text).toContain('reconcile');
+  }
+  const review = await skill('review');
+  expect(review).toContain('Run `seefore check --json` even if the review is current. For each `change-behind` on this proposal');
+  expect(review).toContain('Leave `base` to the author.');
+});
+
 test('a review is read and written as `reviews/review-<name>.yaml`, never by the id of its change, and a skill points only at guides it can run', async () => {
   const texts = await Promise.all([...SKILLS.map((name) => readFile(root(`plugin/skills/${name}/SKILL.md`), 'utf8')), ...READERS.map((name) => readFile(root(`plugin/agents/${name}.md`), 'utf8'))]);
   for (const text of texts.map((each) => each.replace(/\s+/g, ' '))) {
@@ -334,7 +349,6 @@ test('a review is read and written as `reviews/review-<name>.yaml`, never by the
     // No guide stands below in a skill, and a bare "the guide" names none: a skill names the command.
     expect(text).not.toMatch(/guide below|as the guide says/i);
   }
-  const skill = async (name: string): Promise<string> => (await readFile(root(`plugin/skills/${name}/SKILL.md`), 'utf8')).replace(/\s+/g, ' ');
   for (const name of ['review', 'answer']) expect(await skill(name)).toContain('`reviews/review-<name>.yaml`');
   expect(await skill('review')).toContain('as `seefore guide review` says: run it once before you write.');
   expect(await skill('context')).toContain('as `seefore guide context` says');
@@ -343,7 +357,6 @@ test('a review is read and written as `reviews/review-<name>.yaml`, never by the
 });
 
 test('the readers separate decisions from defects and only refresh a mark after checking amendments', async () => {
-  const skill = async (name: string) => (await readFile(root(`plugin/skills/${name}/SKILL.md`), 'utf8')).replace(/\s+/g, ' ');
   for (const reader of READERS) {
     const text = await readFile(root(`plugin/agents/${reader}.md`), 'utf8');
     expect(text).toContain('severity: <block | question | note>');
@@ -362,7 +375,6 @@ test('the readers separate decisions from defects and only refresh a mark after 
 });
 
 test('model and context agree on where a group belongs and how to use it', async () => {
-  const skill = async (name: string) => (await readFile(root(`plugin/skills/${name}/SKILL.md`), 'utf8')).replace(/\s+/g, ' ');
   expect(await skill('model')).toContain('Write each `groups/` record after its system or app and before its members.');
   const context = await skill('context');
   expect(context).toContain('`about`, `within`, `through`, `at` or `outside`');
