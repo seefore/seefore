@@ -1347,8 +1347,8 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
       if (all) for (const id of ids) all.add(id);
       else offers.set(flow, ids);
     }
-    const course = walked.steps;
-    walks[entry.id] = { endings: walked.endings, review: walked.review, broken: walked.broken, journeys: walked.journeys, ...(course !== undefined ? { steps: course } : {}) };
+    const { endings, review, broken, journeys, steps: course, stepPaths } = walked;
+    walks[entry.id] = { endings, review, broken, journeys, ...(course && { steps: course }), ...(stepPaths && { stepPaths }) };
     noted.push(walked.noted);
   }
   // The scenarios that a step of another enters.

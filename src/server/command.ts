@@ -753,8 +753,8 @@ function check(model: ModelAnswer, { json, failOn, allowReview }: Options, io: I
   const failed = errors > 0 || (failOn === 'warning' && warnings > 0) || (review > 0 && !allowReview) ? 1 : 0;
   if (json) {
     const { folder, name, records, problems, walks, notWalked, rulings, held } = model;
-    // The journeys, and the steps they take through the scenarios entered, are for the page to follow: the check says what each walk came to without them.
-    const ended = walks === undefined ? undefined : Object.fromEntries(Object.entries(walks).map(([id, { journeys: _journeys, steps: _steps, ...walk }]) => [id, walk]));
+    // Journeys and paths to individual steps are only for navigation on the page.
+    const ended = walks === undefined ? undefined : Object.fromEntries(Object.entries(walks).map(([id, { endings, review, broken }]) => [id, { endings, review, broken }]));
     io.out(JSON.stringify({ folder, name, records: records.length, errors, warnings, infos, problems, ...(ended !== undefined ? { review, walks: ended } : {}), ...(notWalked !== undefined ? { notWalked } : {}), ...(rulings !== undefined ? { rulings } : {}), ...(held !== undefined ? { held } : {}) }));
     return failed;
   }

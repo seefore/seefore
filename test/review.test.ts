@@ -137,6 +137,18 @@ test('before and after never substitute for each other. A broken change cannot i
   expect(rules(files({ ...point, show: { ...point.show, model: 'before' } }, broken))).toEqual(['error review-show']);
 });
 
+test('a readable open change missing its prompt still checks independent Before evidence', () => {
+  const missing = { name: change.name };
+  const before = { ...note, show: { ...trace, model: 'before', case: 99 } };
+  const model = files(before, missing);
+  expect(read(model).problems.filter((p) => p.severity === 'error').map((p) => p.rule)).toEqual(['change-input', 'review-show']);
+  expect(rules(files(before, missing, 'deadbeef'))).toEqual(['warning review-show']);
+  expect(rules(files({ ...note, show: { ...diagram, model: 'before', focus: ['app-gone'] } }, missing))).toEqual(['error review-show']);
+  expect(problems(files({ ...note, show: { ...trace, case: 99 } }, missing))).toEqual([]);
+  expect(problems(files(before, { ...missing, status: 'applied' }))).toEqual([]);
+  expect(problems({ ...model, 'change-refund': 'status: [\n' })).toEqual([]);
+});
+
 test('a malformed added scenario makes only its own evidence unavailable. Unrelated targets and Before are still checked', () => {
   const scenario = { feature: 'feature-refund', steps: [{ flow: 'flow-hold', on: { ok: 'done' } }], ends: { done: { name: 'Checked.' } } };
   const proposal = { ...change, add: { 'scenarios/scenario-check': scenario } };
@@ -204,6 +216,21 @@ test('a shared endpoint draws its connection only at the selected placements, ev
   expect(arrows('group-corporate-crypto', 'component-auth')).toEqual([corporate]);
   expect(arrows('app-corporate', 'component-auth')).toEqual(['app-corporate->system-provider']);
   expect(arrows('component-kms')).toEqual([corporate, 'component-kms@app-person->system-provider']);
+});
+
+test('diagram IDs keep their form in history, even when the record no longer exists', () => {
+  const decided = { ...change, status: 'applied' };
+  const fixed = { ...note, status: 'fixed', comments: [author] };
+  for (const id of ['app', 'nonsense', 'unknown-shop']) {
+    const show = { ...diagram, focus: [id] };
+    expect(rules(files({ ...note, show }, decided)), id).toEqual(['error review-show']);
+    expect(rules(files({ ...fixed, show })), id).toEqual(['error review-show']);
+    expect(rules(files({ ...note, show }, change, 'deadbeef')), id).toEqual(['error review-show']);
+  }
+  const show = { ...diagram, focus: ['app-gone'], highlight: ['app-gone'] };
+  expect(problems(files({ ...note, show }, decided))).toEqual([]);
+  expect(problems(files({ ...fixed, show }))).toEqual([]);
+  expect(rules(files({ ...note, show }, change, 'deadbeef'))).toEqual(['warning review-behind', 'warning review-show']);
 });
 
 test('diagram shape errors survive a decision. A real record must also be drawable on the selected side', () => {

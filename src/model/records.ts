@@ -657,7 +657,10 @@ export const ChangeSchema = z
   .meta({ description: 'A proposal: what a person asked for, what they answered, what was assumed, and the records it adds, updates and removes.' });
 
 const side = z.enum(['before', 'after']).meta({ description: 'Use before for the baseline or after (default) for this proposal alone.' }).optional();
-const focusIds = z.array(ref('review-show', 'An architecture record ID.')).min(1).max(6).superRefine(unique('review-show'));
+const focusId = z.string().max(ID_MAX)
+  .regex(/^(?:person|system|group|app|component|store|resource)-[a-z0-9]+(?:-[a-z0-9]+)*$/, { error: 'Use an architecture record ID such as app-api.' })
+  .meta({ description: 'An architecture record ID.' });
+const focusIds = z.array(focusId).min(1).max(6).superRefine(unique('review-show'));
 const Trace = z.strictObject({
   kind: z.literal('trace').meta({ description: 'trace' }),
   model: side,

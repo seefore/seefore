@@ -1,6 +1,6 @@
 import { deliveryKey, emptyDelivery, enterOperation } from './delivery.ts';
 import type { Delivery } from './delivery.ts';
-import type { CourseStep, Journey, Move } from './answer.ts';
+import type { CourseStep, Journey, Move, StepPath } from './answer.ts';
 import { EXHAUSTED, MOST_CONFIGURATIONS, OUTSIDE, applied, courseOf, endTests, factsAt, holds, into, isMet, keptAt, keptTo, leaveTests, noteChange, noteEnd, noteEntry, noteStored, optionsOf, owes, passed, placesAt, recall, routed, tested } from './course.ts';
 import type { Block, Kept, Memory, Note, Onward, State, Step, Where } from './course.ts';
 import type { Noted, Records } from './judge.ts';
@@ -57,6 +57,8 @@ export type Walked = {
    * first, in the order of `ends`, then those to `review`; the shorter first.
    */
   journeys: Journey[];
+  /** Paths for step links only, kept separate from the examples and ending counts. */
+  stepPaths?: StepPath[];
 };
 
 const quote = (text: string): string => `\`${text}\``;
@@ -184,7 +186,8 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
   };
   /** The first way the walk found to each ending with each result and facts, by those three. */
   const witnesses = new Map<string, { ending: string; why: string; key: string; edge: Edge; state: State; where: Where; broken: Set<string> }>();
-  const entered = new Set<number>();
+  /** First configuration that entered each step, in breadth-first order. */
+  const entered = new Map<number, string>();
   const offers = new Map<string, Set<string>>();
   const queue: Configuration[] = [];
   // By the ending's id, in a map of its own: a plain object answers `constructor` though no journey ended there.
@@ -303,7 +306,7 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
       toward(passed(c, index), index, state, from, where, mem, kept, delivery);
       continue;
     }
-    entered.add(index);
+    if (!entered.has(index)) entered.set(index, key);
     // A step that enters a scenario runs no flow: the journey goes on at that scenario's first step, and keeps what its endings ask to be unchanged.
     if (step.enters !== undefined) {
       moving = { step: index, entered: true };
@@ -423,6 +426,8 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
     const own = (reach[step.home] as Reach[string]).steps;
     own[step.fileIndex] = { own: step.own, at: step.at, entered: own[step.fileIndex]?.entered === true || entered.has(index) };
   });
+  const journeys = journeysOf();
+  const stepPaths = pathsForLinks(journeys);
   return {
     endings: Object.fromEntries([...endings].map(([ending, journeys]) => [ending, journeys.size])),
     review: [...new Set(review)],
@@ -433,18 +438,45 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
     reach,
     offers,
     ...(blocks.length > 0 ? { steps: steps.map((step): CourseStep => ({ id: step.id, ...(step.enters !== undefined ? { scenario: step.enters } : { flow: step.flow }), home: step.home, at: step.at, inside: step.inside.map((block) => (blocks[block] as Block).enter) })) } : {}),
-    journeys: journeysOf(),
+    journeys,
+    ...(stepPaths.length ? { stepPaths } : {}),
   };
+
+  /** The edges from a starting case to a configuration, by the way the walk first found it. */
+  function pathTo(key: string): { key: string; edge: Edge }[] {
+    const path: { key: string; edge: Edge }[] = [];
+    for (let child = key, at = seen.get(key)?.parent; at !== undefined; child = at.key, at = seen.get(at.key)?.parent) path.push({ key: at.key, edge: { ...at.edge, to: child } });
+    return path.reverse();
+  }
+
+  /** Two branches can reach the same ending with the same facts. Keep just the choices
+   * up to each missing root step, longest paths first so one path covers its earlier steps. */
+  function pathsForLinks(journeys: Journey[]): StepPath[] {
+    const missing = new Map([...entered].filter(([index]) => steps[index]!.inside.length === 0));
+    for (const journey of journeys) {
+      for (const move of journey.moves) if (move.outcome !== undefined || move.entered) missing.delete(move.step);
+    }
+    const paths: StepPath[] = [];
+    for (const [index, key] of [...missing].reverse()) {
+      if (!missing.has(index)) continue;
+      const taken: string[] = [];
+      const at: Record<number, number> = {};
+      for (const { key: before, edge } of pathTo(key)) {
+        if (missing.get(edge.step) === before) {
+          at[edge.step] = taken.length;
+          missing.delete(edge.step);
+        }
+        if (edge.outcome !== undefined) taken.push(edge.outcome);
+      }
+      at[index] = taken.length;
+      paths.push({ start: seen.get(key)!.from, taken, at });
+    }
+    return paths;
+  }
 
   /** The journeys to follow, from the ways the walk took: see `Walked`. */
   function journeysOf(): Journey[] {
     const brokenAt = (key: string, edge: Edge): string[] => (edge.outcome === undefined ? [] : [...new Set([...(breaksAt.get(`${key}#`) ?? []), ...(breaksAt.get(`${key}#${edge.outcome}`) ?? [])])].sort());
-    /** The edges from a starting case to a configuration, by the way the walk first found it, each with the configuration it reaches. */
-    const pathTo = (key: string): { key: string; edge: Edge }[] => {
-      const path: { key: string; edge: Edge }[] = [];
-      for (let child = key, at = seen.get(key)?.parent; at !== undefined; child = at.key, at = seen.get(at.key)?.parent) path.unshift({ key: at.key, edge: { ...at.edge, to: child } });
-      return path;
-    };
     /** The move an edge makes: what holds after it is what holds in the configuration it reaches, or at the ending. */
     const moveOf = (key: string, edge: Edge, state: State, where: Where): Move => ({
       step: edge.step,

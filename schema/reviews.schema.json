@@ -142,7 +142,7 @@
                     "items": {
                       "type": "string",
                       "maxLength": 80,
-                      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+                      "pattern": "^(?:person|system|group|app|component|store|resource)-[a-z0-9]+(?:-[a-z0-9]+)*$",
                       "description": "An architecture record ID."
                     },
                     "uniqueItems": true,
@@ -155,7 +155,7 @@
                     "items": {
                       "type": "string",
                       "maxLength": 80,
-                      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+                      "pattern": "^(?:person|system|group|app|component|store|resource)-[a-z0-9]+(?:-[a-z0-9]+)*$",
                       "description": "An architecture record ID."
                     },
                     "uniqueItems": true,

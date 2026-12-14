@@ -66,7 +66,7 @@ export function reviewDiagram(records: readonly ModelRecord[], focus: readonly s
   const connects = (id: unknown) => typeof id === 'string' && endpoints.has(id);
   const connections = base.sorted.filter((r) => r.kind === 'connections' && connects(r.fields.from) && connects(r.fields.to));
   const view = drawingOf(base, [...boxes], connections);
-  const visible = new Set(view.boxes.flatMap((box) => [recordOf(box), box.badge?.id]));
+  const visible = new Set(view.boxes.flatMap((box) => box.badge ? [recordOf(box), box.badge.id] : [recordOf(box)]));
   const hosts = new Map<string, string>();
   let blocked: Failure | undefined;
   for (const [index, id] of focus.entries()) {
@@ -79,5 +79,8 @@ export function reviewDiagram(records: readonly ModelRecord[], focus: readonly s
     }
   }
   if (blocked) return blocked;
-  return { view: withRows(view, [...hosts.values()].map((store) => ({ store }))), hosts };
+  // Change markers cover everything drawn, including a group shown only as a badge.
+  for (const id of hosts.keys()) visible.add(id);
+  for (const arrow of view.arrows) for (const id of [...arrow.connections, ...(arrow.back ?? [])]) visible.add(id);
+  return { view: withRows(view, [...hosts.values()].map((store) => ({ store }))), hosts, visible };
 }

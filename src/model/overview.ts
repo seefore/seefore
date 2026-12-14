@@ -1,4 +1,4 @@
-import type { Journey, Left, Path, PathEnd } from './answer.ts';
+import type { Left, Path, PathEnd, Walk } from './answer.ts';
 import type { Catalogue } from './catalogue.ts';
 import type { Course } from './course.ts';
 import { isMet } from './course.ts';
@@ -14,8 +14,8 @@ type Replay = { place: Place; path?: Path; stale?: { message: string; prefix?: P
 
 /** Full accepts old bookmarks. On a shared Overview, check what was requested before
  * allowing the normalizer to replace it. A correct prefix is an offer, never a redirect. */
-export function replayFrom(c: Course, journeys: readonly Journey[], get: (name: string) => string | null): Replay {
-  const { place, old } = placeFrom(get, journeys, c.steps);
+export function replayFrom(c: Course, walk: Walk, get: (name: string) => string | null): Replay {
+  const { place, old } = placeFrom(get, walk.journeys, c.steps, walk.stepPaths);
   const empty = { taken: [] };
   const shared = get('view') === 'overview' && !old;
   const raw = get('took');

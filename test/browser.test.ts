@@ -13,8 +13,9 @@ import { EXAMPLE } from '../scripts/example.ts';
 import { changeMark } from '../src/model/mark.ts';
 import { readTexts } from '../src/server/files.ts';
 import { startServer } from '../src/server/server.ts';
-import { enteringModel, goldenModel, recipe, sources } from './golden.ts';
+import { DIRTY, enteringModel, goldenModel, recipe, sources } from './golden.ts';
 import type { Files } from './golden.ts';
+import { SIGNING } from './groups.ts';
 
 // The built page, served by the command, drawn in the Chrome that is installed and driven over
 // its debugging protocol. `npm run check` builds the page first. The model is a recipe of
@@ -304,6 +305,47 @@ test.skipIf(SKIPPED).concurrent('Review opens the first flow inside a call, even
     const landed = await page(send, (state) => state.title === 'Release the reserved order' && state.search.includes('&at=2'));
     expect(landed.search).toBe('?case=1&took=ok.ok.ok&at=2');
   }, { name: 'Shop', records });
+}, 60_000);
+
+test.skipIf(SKIPPED).concurrent('Review opens a removed step on the baseline when the only saved journey skips it', async () => {
+  const finish = { flow: 'flow-pay-back', on: { ok: 'done' } };
+  const scenario = {
+    name: 'Refund after shipping', feature: 'feature-refund', init: { 'data-order': { status: ['shipped', 'reserved'] } },
+    steps: [{ stage: 'Ship' }, { flow: 'flow-ship', when: { 'data-order': { status: 'reserved' } } }, finish],
+    ends: { done: { name: 'Refunded.' } },
+  };
+  const change = { name: 'Refunds', prompt: 'Allow refunds before shipping.', update: { 'scenarios/scenario-ship': { steps: [finish] } } };
+  const point = {
+    name: 'Shipping', severity: 'question', finding: 'A refund used to require shipping.', recommendation: 'Can we refund a reservation?',
+    about: ['scenarios/scenario-ship#flow-ship'], show: { kind: 'trace', model: 'before', scenario: 'scenario-ship', case: 2, took: ['ok', 'ok'], at: 1, ending: 'done' },
+  };
+  const records = {
+    ...enteringModel(), 'flow-ship': DIRTY['flow-ship'], 'scenario-ship': scenario,
+    'change-refund': change, 'review-refund': { read: changeMark(change), points: { shipping: point } },
+  };
+  await inChrome(async (send, address) => {
+    await send('Page.navigate', { url: address + '/changes/change-refund/review' });
+    expect(await visibleText(send, '.review-evidence [aria-live]')).toContain('Ship the order');
+    await scrollAndClick(send, '.point-about a[href$="#flow-ship"]');
+    const landed = await page(send, (state) => state.title === 'Ship the order' && state.search === '?case=2');
+    expect(landed.title).toBe('Ship the order');
+    expect(landed.search).toBe('?case=2');
+    expect(await waitFor(send, 'location.pathname')).toBe('/scenarios/scenario-ship');
+  }, { name: 'Shop', records });
+}, 60_000);
+
+test.skipIf(SKIPPED).concurrent('Review marks an edited group when its only visible member carries the group badge', async () => {
+  const change = { name: 'Signing', prompt: 'Name the corporate group.', update: { 'groups/group-corporate-crypto': { name: 'Corporate crypto' } } };
+  const point = {
+    name: 'Key ownership', severity: 'question', about: ['components/component-kms'], finding: 'Keys are shared.', recommendation: 'Who owns them?',
+    show: { kind: 'diagram', focus: ['component-kms'] },
+  };
+  const records = { ...SIGNING, 'change-signing': change, 'review-signing': { read: changeMark(change), points: { keys: point } } };
+  await inChrome(async (send, address) => {
+    await send('Page.navigate', { url: address + '/changes/change-signing/review' });
+    expect(await visibleText(send, '.review-evidence .react-flow__nodes')).toContain('Corporate crypto');
+    expect(await visibleText(send, '.review-evidence')).toContain('~ Corporate crypto');
+  }, { name: 'Signing', records });
 }, 60_000);
 
 test.skipIf(SKIPPED).concurrent('Review shows the checked journey, real storage, and links to the correct side', async () => {

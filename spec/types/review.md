@@ -4,7 +4,7 @@
 ## Shape
 - `reviews/review-<name>.yaml` reads `changes/change-<name>.yaml`. Review ID `^review-[a-z0-9]+(?:-[a-z0-9]+)*$` and point ID `^[a-z0-9]+(?:-[a-z0-9]+)*$` each allow up to 80 characters.
 - `read` holds the first eight hex digits of SHA-256 over UTF-8 JSON of the parsed change, omitting top-level `status` and `why` and sorting keys in every mapping. It covers the proposal alone.
-- An address is `need`, a model record path, `flows/<id>#<outcome>` or `scenarios/<id>#<ending>` or `#<step-id>`. Use valid tags for outcomes, endings and explicit steps. An implicit step takes its flow or scenario ID.
+- An address is `need`, a model record path, `flows/<id>#<outcome>` or `scenarios/<id>#<ending>` or `#<step-id>`. Use valid tags for outcomes, endings and explicit steps. An implicit step takes its flow or scenario ID. A reachable step link opens at that step even when all saved journeys skip it.
 
 ```yaml
 read: "6826b8ac"            # required, eight lowercase hex digits
@@ -24,9 +24,9 @@ points:                     # optional, stable point IDs, weightiest first
         say: string         # required, one line of 1..300 characters
 ```
 
-- Optional `show` uses only `model: after` (default, this proposal alone) or `model: before` (baseline). A missing preview, unreadable record or blocked walk leaves only dependent targets unavailable. Check independent evidence on either side.
+- Optional `show` uses only `model: after` (default, this proposal alone) or `model: before` (baseline). A missing preview, unreadable record or blocked walk leaves only dependent targets unavailable. Check Before evidence even when a readable open change lacks required fields.
 - A trace requires a visible root `scenario` with an ordinary walk and an exact `took` sequence, possibly empty. Include retries and calls, skipping headings and skipped steps. Optional `case` starts at 1 (default). Optional `at` defaults to the last position. Zero shows the start, entered steps count from 1, then the ending if reached. Optional `ending` must match the full replay regardless of `at`. Without it a partial replay suffices.
-- A diagram needs 1..6 distinct drawable IDs in `focus`. Optional `highlight` is a nonempty distinct subset. Include ancestors and connections only between selected placements of the endpoints. Show resources at their stores. Derive additions and edits after, removals before.
+- A diagram needs 1..6 distinct IDs in `focus`. Optional `highlight` is a nonempty distinct subset. Both use full person, system, group, app, component, store or resource IDs, including in history. Include ancestors and connections only between selected placements. Show resources at their stores. Mark additions and edits after, removals before, including groups drawn as badges.
 - Check live targets only on open changes for `open` and `reopened` points. Missing targets are errors for a current reading and warnings for a stale one. Keep other targets as history. Always check form and status.
 - A clear review is valid and current with no open or disputed blocks or questions and no fixes awaiting verification. A changed mark alone needs another reading. Notes alone need no action unless fixed.
 
@@ -55,7 +55,7 @@ points:                     # optional, stable point IDs, weightiest first
 | Question without recommendation, closed by reviewer, wrong last speaker, one-comment settled block or string comment | `ERROR: review-status` |
 | Trace of a hidden root, impossible or surplus choice, wrong case, position or ending | `ERROR: review-show` |
 | Visible caller through a hidden step, partial replay, repeated retries outside saved examples | `PASS` |
-| Diagram with `near`, missing focus, duplicate ID or highlight outside focus, even after a decision | `ERROR: review-show` |
+| Diagram with `near`, missing focus, malformed or duplicate ID or highlight outside focus, even after a decision | `ERROR: review-show` |
 | Fixed point citing removed targets, then reopened on a current reading | `PASS` then `ERROR: review-about` and `review-show` |
 | Stale reading with both targets gone | `WARN: review-behind`, `review-about` and `review-show` |
 | `review-returns`, where no `change-returns` is there | `ERROR: review-no-change` |

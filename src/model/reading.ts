@@ -1,4 +1,4 @@
-import type { Asked, DataFacts, Entered, Facts, Item, Journey, Lead, Look, ModelRecord, Path, PathEnd, Problem, StartCase } from './answer.ts';
+import type { Asked, DataFacts, Entered, Facts, Item, Journey, Lead, Look, ModelRecord, Path, PathEnd, Problem, StartCase, StepPath } from './answer.ts';
 import { problemsOf } from './catalogue.ts';
 import type { Catalogue } from './catalogue.ts';
 import { componentHosts } from './containment.ts';
@@ -311,10 +311,11 @@ export function journeyPlace(journey: Journey, at?: number): Place {
  * The place an address names, and whether it is in an older form, which the page writes anew. The
  * address is `case=<n>&took=<outcome>.<outcome>&at=<k>`, the case counted from 1. The older forms:
  * `journey=<n>&at=<k>`, a journey of the walk at its k-th move; `step=<n>`, from a flow's page, the
- * first journey that enters that step, at it. That `n` counts the steps of the scenario's own file:
+ * first journey that enters that step, or a path up to it if no saved journey enters it.
+ * That `n` counts the steps of the scenario's own file:
  * where `steps`, the course's, lay those of a scenario entered among them, it is found there.
  */
-export function placeFrom(get: (name: string) => string | null, journeys: readonly Journey[], steps?: readonly Pick<Step, 'inside' | 'fileIndex'>[]): { place: Place; old: boolean } {
+export function placeFrom(get: (name: string) => string | null, journeys: readonly Journey[], steps?: readonly Pick<Step, 'inside' | 'fileIndex'>[], stepPaths?: readonly StepPath[]): { place: Place; old: boolean } {
   const journey = get('journey');
   if (journey !== null) {
     const found = journeys[Math.min(Math.max(Number(journey) - 1, 0), journeys.length - 1)];
@@ -327,6 +328,10 @@ export function placeFrom(get: (name: string) => string | null, journeys: readon
     for (const each of journeys) {
       const move = each.moves.findIndex((one) => one.step === index && (one.outcome !== undefined || one.entered));
       if (move >= 0) return { place: journeyPlace(each, move + 1), old: true };
+    }
+    for (const path of stepPaths ?? []) {
+      const count = path.at[index];
+      if (count !== undefined) return { place: { start: path.start, taken: path.taken.slice(0, count) }, old: true };
     }
     return { place: { taken: [] }, old: true };
   }

@@ -129,8 +129,10 @@ function checkEvidence(model: ModelRead, entries: readonly Entry[]): void {
   for (const review of model.records.filter((r) => r.kind === 'reviews')) {
     const points = reviewPoints(review).filter((p) => livePoint(p.status));
     if (!points.length) continue;
-    const change = model.records.find((r) => r.kind === 'changes' && r.id === review.id.replace(/^review-/, 'change-'));
-    if (!change || change.fields.status !== undefined) continue;
+    // A readable change can lack a required field. It still identifies an open reading
+    // and its mark, so Before evidence can be checked without an After preview.
+    const change = entries.find((e) => e.folder === 'changes' && e.id === review.id.replace(/^review-/, 'change-'));
+    if (!change?.read || change.fields.status !== undefined) continue;
     const entry = entries.find((e) => e.file === review.file)!;
     const report = review.fields.read === changeMark(change.fields) ? error : warning;
     const after = asItWouldBe(model, change.id);

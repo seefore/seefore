@@ -34,6 +34,8 @@ test('the review schema distinguishes decisions, comments and the two evidence f
   expect(accepts(question)).toBe(false);
   expect(accepts({ ...settled, show: { kind: 'trace', scenario: 'scenario-return', took: ['ok', 'ok'] } })).toBe(true);
   expect(accepts({ ...settled, show: { kind: 'diagram', focus: ['app-shop'] } })).toBe(true);
+  expect(accepts({ ...settled, show: { kind: 'diagram', focus: ['app'] } })).toBe(false);
+  expect(accepts({ ...settled, show: { kind: 'diagram', focus: ['app-shop'], highlight: ['unknown-shop'] } })).toBe(false);
   expect(accepts({ ...settled, severity: 'block' })).toBe(false);
   expect(accepts({ ...settled, status: 'closed' })).toBe(false);
   expect(accepts({ ...settled, comments: ['Yes.'] })).toBe(false);

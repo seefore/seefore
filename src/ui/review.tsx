@@ -164,7 +164,7 @@ function FocusedDiagram({ side, show, change }: { side: Side; show: Extract<Revi
   const [picked, pick] = useState<string>();
   const result = useMemo(() => reviewDiagram(answer.records, show.focus, answer.problems), [answer, show]);
   if ('problem' in result) return <Quiet>{result.problem}</Quiet>;
-  const { view, hosts } = result;
+  const { view, hosts, visible } = result;
   const highlights = new Set(show.highlight?.map((id) => hosts.get(id) ?? id));
   const light = highlights.size ? {
     boxes: view.boxes.filter((box) => highlights.has(recordOf(box)) || highlights.has(box.badge?.id ?? '')).map((box) => box.id),
@@ -177,7 +177,6 @@ function FocusedDiagram({ side, show, change }: { side: Side; show: Extract<Revi
     if (picked === id) row.picked = true;
     rows.set(store, [...(rows.get(store) ?? []), row]);
   }
-  const visible = new Set([...view.boxes.map(recordOf), ...show.focus, ...view.arrows.flatMap((arrow) => [...arrow.connections, ...(arrow.back ?? [])])]);
   const changes = writtenBy(change.fields).filter((edit) => visible.has(edit.id) && (show.model === 'before' ? edit.verb === 'remove' : edit.verb !== 'remove'));
   return (
     <>

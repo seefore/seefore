@@ -89,7 +89,11 @@ export type Laid = { change: string; records: ModelRecord[]; problems: Problem[]
  * Where a step of it enters another scenario, `steps` gives the steps its journeys take, those of
  * each scenario entered laid in after the step that enters it: a move names a step by its place there.
  */
-export type Walk = { endings: Record<string, number>; review: string[]; broken: string[]; journeys: Journey[]; steps?: CourseStep[] };
+export type Walk = { endings: Record<string, number>; review: string[]; broken: string[]; journeys: Journey[]; steps?: CourseStep[]; stepPaths?: StepPath[] };
+
+/** A path to steps absent from saved journeys. Each course index maps to the number
+ * of choices needed to arrive there, so nearby steps can share one prefix. */
+export type StepPath = { start: number; taken: string[]; at: Record<number, number> };
 
 /**
  * One step a scenario's journeys take, where a step of it enters another scenario: a step of its

@@ -483,6 +483,14 @@ test('check --against still compares a scenario with a journey left at review', 
   expect(await checkExits(folder, 1, 1, against, '--fail-on=warning')).toEqual(compared);
 });
 
+test('check --json keeps paths to steps outside the saved journeys private to the viewer', async () => {
+  const folder = await modelFolder(recipe('a-code-sent-back.md').records);
+  const id = 'scenario-check-a-code-never-kept';
+  expect((await readFolder(folder)).walks?.[id]?.stepPaths).toHaveLength(1);
+  const result = await runIn(folder, ['check', '--json']);
+  expect(JSON.parse(result.out[0]).walks[id]).toEqual({ endings: { 'not-back': 1 }, review: [], broken: [] });
+});
+
 test('dry run and apply both report outstanding decisions and invalid reviews without refusing the change', async () => {
   const change = { name: 'Refund', prompt: 'Clarify the refund.', update: { 'flows/flow-pay-back': { name: 'Refund the order' } } };
   const question = { name: 'Refund window', severity: 'question', about: ['need'], finding: 'No limit.', recommendation: 'How long?' };
