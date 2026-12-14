@@ -1,6 +1,6 @@
 import { emptyDelivery, enterOperation } from './delivery.ts';
 import type { Arrival } from './delivery.ts';
-import type { Asked, DataFacts, Entered, Into, Item, Journey, Lead, Left, Look, ModelRead, Path, PathEnd, RuleTest, Skipped } from './answer.ts';
+import type { Asked, DataFacts, Entered, Into, Item, Journey, Lead, Left, Look, ModelRead, Path, PathEnd, RuleTest, Ruling, Skipped } from './answer.ts';
 import { applied, askedOf, courseOf, endTests, factsAt, into, keptAt, keptTo, leaveTests, noteChange, noteEnd, noteEntry, noteStored, optionsOf, owes, passed, placesAt, recall, routed, sameShelf, storeOf, tested } from './course.ts';
 import type { Block, Course, Kept, Memory, Note, Onward, Option, State, Step, Where } from './course.ts';
 import { ofModel } from './folders.ts';
@@ -16,6 +16,11 @@ import { goesOn, isMap, prefix, targetOf } from './judge.ts';
  * the journeys the walk found, for a menu.
  */
 
+/** Even a rule waiting for another scenario may have been judged on this path. */
+export function walkedRule(ruling: Ruling): boolean {
+  return ruling.state !== 'not-judged' || (ruling.waits !== undefined && ruling.waits.named !== true);
+}
+
 /**
  * The scenario of a model as the check walked it, from what `/api/model` answers: its records, and
  * the rules the walks noted, each the judging came to a state for, and each that waits for a
@@ -26,7 +31,7 @@ import { goesOn, isMap, prefix, targetOf } from './judge.ts';
 export function courseIn(model: ModelRead, scenarioId: string): Course {
   const records = new Map(model.records.filter((record) => ofModel(record.kind)).map((record) => [record.id, record.fields]));
   const rules = Object.entries(model.rulings ?? {})
-    .filter(([, ruling]) => ruling.state !== 'not-judged' || (ruling.waits !== undefined && ruling.waits.named !== true))
+    .filter(([, ruling]) => walkedRule(ruling))
     .map(([id]) => id);
   return courseOf(records, scenarioId, rules);
 }

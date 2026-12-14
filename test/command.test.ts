@@ -4,11 +4,13 @@ import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, onTestFinished, test, vi } from 'vitest';
+import { parse } from 'yaml';
+import { EXAMPLE } from '../scripts/example.ts';
 import type { ModelAnswer, Problem } from '../src/model/answer.ts';
 import { changeMark } from '../src/model/mark.ts';
 import { readModel } from '../src/model/read.ts';
 import { findModel, opener, readOptions, run } from '../src/server/command.ts';
-import { readFolder } from '../src/server/files.ts';
+import { readFolder, readTexts } from '../src/server/files.ts';
 import { walkLines, walkReport } from '../src/server/report.ts';
 import { markerText } from '../src/server/init.ts';
 import { CANCEL, changed, enteringModel, recipe, sources } from './golden.ts';
@@ -108,7 +110,7 @@ test('a folder that is not there, or no --server, ends with 1 and one line', asy
 
   lines.length = 0;
   expect(await run(['--workdir=nowhere'], '/here', io)).toBe(1);
-  expect(lines).toEqual(['seefore: run it as "seefore <verb> [<options>]", the verb one of init, check, list, guide, apply, rename, remove and --server; see seefore --help']);
+  expect(lines).toEqual(['seefore: run it as "seefore <verb> [<options>]", the verb one of init, check, trace, list, guide, apply, rename, remove and --server; see seefore --help']);
 });
 
 test('a folder with no seefore.yaml is not a model', async () => {
@@ -136,6 +138,101 @@ async function modelFolder(files: Files): Promise<string> {
   return folder;
 }
 
+test('trace writes the same verified replay in text and JSON, leaving the model and check report untouched', async () => {
+  const files = await readTexts(EXAMPLE);
+  const before = await runIn(EXAMPLE, ['check', '--json']);
+  const scenario = 'scenario-cancel-a-ride';
+  for (const [options, query] of [
+    [['--ending=too-late'], 'case=2&took=ok.started&at=3'],
+    [['--change=change-late-cancel-fee', '--via=flow-charge-fee', '--ending=cancelled-with-fee'], 'case=1&took=ok.ok.late.ok.ok.ok.ok.ok.ok.ok.ok.ok.ok&at=8'],
+    [['--case=2', '--took=ok'], 'case=2&took=ok&at=2'],
+    [['--case=1', '--took='], 'case=1&at=1'],
+  ] as const) {
+    const text = await runIn(join(EXAMPLE, 'scenarios'), ['trace', scenario, ...options]);
+    const json = await runIn('/here', ['--workdir', EXAMPLE, 'trace', scenario, ...options.flatMap((opt) => opt.split('=')), '--json']);
+    expect(text).toMatchObject({ code: 0, err: [] });
+    expect(json).toEqual({ code: 0, err: [], out: [expect.any(String)] });
+    const result = JSON.parse(json.out[0]);
+    const preview = options[0].startsWith('--change');
+    expect(result.url).toBe(`${preview ? '/changes/change-late-cancel-fee' : ''}/scenarios/${scenario}?${query}`);
+    expect(text.out.at(-2)).toBe(result.url);
+    expect(parse(text.out.at(-1)!)).toEqual({ show: result.show });
+    if (options[0] === '--case=2') {
+      expect(result.status).toBe('waiting');
+      expect(text.out.join('\n')).toContain('waiting · choose started');
+    }
+  }
+  expect(await runIn(EXAMPLE, ['check', '--json'])).toEqual(before);
+  expect(await readTexts(EXAMPLE)).toEqual(files);
+});
+
+test('trace succeeds when it finds a counterexample or a journey at review, even when check fails', async () => {
+  const m = enteringModel();
+  m['scenario-refund'].steps = ['flow-hold', { scenario: 'scenario-roll-back', on: { undone: 'refunded' } }];
+  const folder = await modelFolder({
+    ...m, 'rule-hold': { kind: 'state', name: 'Never hold', change: { 'data-hold': 'status' }, to: 'held', never: true },
+  });
+  expect((await runIn(folder, ['check'])).code).toBe(1);
+  const args = ['trace', 'scenario-refund', '--rule', 'rule-hold', '--ending=review'];
+  const text = await runIn(folder, args);
+  expect(text).toMatchObject({ code: 0, err: [] });
+  expect(text.out.join('\n')).toContain('rule-hold broken at change');
+  const json = await runIn(folder, [...args, '--json']);
+  expect(json).toMatchObject({ code: 0, err: [] });
+  expect(JSON.parse(json.out[0])).toMatchObject({ broken: ['rule-hold'], show: { case: 1, took: ['ok', 'failed'], at: 1, ending: 'review' } });
+  await writeFile(join(folder, 'flows/flow-hold.yaml'), '[');
+  const blocked = await runIn(folder, [...args, '--json']);
+  expect(blocked).toMatchObject({ code: 1, err: [] });
+  expect(JSON.parse(blocked.out[0])).toMatchObject({ status: 'unavailable', reason: 'blocked', blockers: ['flow-hold'] });
+});
+
+test('trace rejects bad arguments, unknown selectors and stale choices on stderr even with --json', async () => {
+  const root = 'scenario-cancel-a-ride';
+  for (const args of [
+    [], [root, root], ['scenarios/' + root], ['scenario-missing'], [root, '--ending=lost'], [root, '--rule=rule-missing'],
+    [root, '--rule=rule-payment-through-billing'], [root, '--via=flow-charge-fee'], [root, '--via='], [root, '--via'],
+    [root, '--via=a', '--via=b'], [root, '--ending=review', '--ending=review'], [root, '--against=.'], [root, '--allow-review'],
+    [root, '--near=app-api'], [root, '--bogus'], [root, '--case=1'], [root, '--took=ok'], [root, '--json'],
+    ...['0', '-1', '1.1', '1e2', '9007199254740992', '3'].map((n) => [root, `--case=${n}`, '--took=']),
+    ...['.ok', 'ok.', 'ok..started'].map((took) => [root, '--case=1', `--took=${took}`]),
+  ]) {
+    expect(await runIn(EXAMPLE, ['trace', ...args, '--json']), args.join(' ')).toEqual({ code: 1, out: [], err: [expect.stringMatching(/^seefore: .+$/)] });
+  }
+  for (const [n, took, position] of [[1, 'ok.started', 2], [2, 'ok.started.ok', 3]] as const) {
+    expect(await runIn(EXAMPLE, ['trace', root, '--case', String(n), '--took', took, '--json']))
+      .toEqual({ code: 1, out: [], err: [expect.stringContaining(`Choice ${position}`)] });
+  }
+});
+
+test('trace distinguishes a failed assertion, no path and unavailable evidence in both output modes', async () => {
+  const folder = await modelFolder({
+    ...enteringModel(), 'scenario-bad': '[', 'rule-bad': '[', 'data-amount': '[',
+    'rule-needs': { kind: 'end', name: 'Paid', must: { 'data-amount': { state: 'paid' } } },
+    'rule-shape': { kind: 'shape', name: 'Ban topics', never: { kind: 'topic' } },
+    'change-edit': { name: 'Edit', prompt: 'Rename.', update: { 'apps/app-shop': { name: 'New shop' } } },
+  });
+  const root = 'scenario-refund';
+  for (const change of [undefined, 'change-edit']) {
+    const side = change ? { model: 'after', change } : { model: 'before' };
+    const options = change ? ['--change', change] : [];
+    for (const [scenario, args, expected] of [
+      [root, ['--ending=review'], { status: 'no-match', selectors: { ending: 'review' }, reason: 'no-matching-path' }],
+      [root, ['--via=flow-release', '--case=1', '--took='], { status: 'no-match', selectors: { via: 'flow-release', case: 1, took: [] }, reason: 'replay-mismatch' }],
+      [root, ['--rule=rule-needs'], { status: 'unavailable', selectors: { rule: 'rule-needs' }, rule: 'rule-needs', reason: 'rule-unavailable', blockers: ['data-amount'] }],
+      [root, ['--rule=rule-bad'], { status: 'unavailable', selectors: { rule: 'rule-bad' }, rule: 'rule-bad', reason: 'rule-unavailable' }],
+      ['scenario-bad', [], { status: 'unavailable', selectors: {}, reason: 'blocked', blockers: ['scenario-bad'] }],
+    ] as const) {
+      const request = ['trace', scenario, ...args, ...options];
+      expect(await runIn(folder, request)).toEqual({ code: 1, out: [expect.stringContaining(scenario)], err: [] });
+      const json = await runIn(folder, [...request, '--json']);
+      expect(json).toEqual({ code: 1, out: [expect.any(String)], err: [] });
+      expect(JSON.parse(json.out[0])).toEqual({ scenario, ...side, ...expected });
+    }
+    expect(await runIn(folder, ['trace', root, '--rule=rule-shape', '--json', ...options]))
+      .toEqual({ code: 1, out: [], err: [expect.stringContaining('shape rule')] });
+  }
+});
+
 /** Both output modes give the same exit. Allowing review can change only that exit. */
 async function checkExits(folder: string, strict: number, draft: number, ...options: string[]) {
   const args = ['check', `--workdir=${folder}`, ...options];
@@ -158,6 +255,8 @@ test.each([2, 4])('a format %i marker stops check before change selection or any
   for (const field of ['review', 'walks', 'tooLarge', 'rulings', 'held', 'laid', 'change']) expect(plain.result).not.toHaveProperty(field);
   expect(plain.lines[0]).toContain(`This model uses format ${format}. This Seefore reads format 3.`);
   const advice = format === 2 ? 'Rewrite the earlier model' : 'Upgrade Seefore';
+  expect(await runIn(folder, ['trace', 'scenario-missing', '--change=change-unknown', '--json']))
+    .toEqual({ code: 1, out: [], err: [expect.stringContaining(advice)] });
   expect(plain.lines[1]).toContain(advice);
   const current = await modelFolder({});
   expect((await checkExits(current, 1, 1, `--against=${folder}`)).result.problems).toMatchObject([
@@ -184,7 +283,7 @@ test.each([
   ]);
 });
 
-test('check and list distinguish unreadable changes, unavailable previews and unknown IDs', async () => {
+test('check, trace and list distinguish unreadable changes, unavailable previews and unknown IDs', async () => {
   const folder = await modelFolder({
     'change-foo': '[', 'change-bad': { name: 'No prompt' },
     'changes/refund.yaml': { name: 'Refund', prompt: 'Add a refund.' },
@@ -193,10 +292,10 @@ test('check and list distinguish unreadable changes, unavailable previews and un
     'change-refused': { name: 'Refused', prompt: 'Try it.', status: 'rejected', why: 'Remove it.' },
   });
   const { problems } = await readFolder(folder);
-  for (const verb of ['check', 'list']) {
+  for (const args of [['check'], ['trace', 'scenario-refund'], ['list']]) {
     for (const id of ['change-foo', 'change-bad', 'change-missing', 'refund']) {
       const fault = problems.find((p) => p.file === `changes/${id}.yaml` && p.severity === 'error')!;
-      const result = await runIn(folder, [verb, `--change=${id}`, '--json']);
+      const result = await runIn(folder, [...args, `--change=${id}`, '--json']);
       expect(result).toMatchObject({ code: 1, out: [], err: [expect.stringContaining(`${fault.file}:${fault.line}:${fault.column}`)] });
       expect(result.err[0]).toContain(fault.message);
     }
@@ -206,7 +305,7 @@ test('check and list distinguish unreadable changes, unavailable previews and un
       ['change-kept', 'is applied'],
       ['change-refused', 'is rejected'],
     ]) {
-      expect(await runIn(folder, [verb, '--change', id])).toEqual({ code: 1, out: [], err: [expect.stringContaining(message)] });
+      expect(await runIn(folder, [...args, '--change', id])).toEqual({ code: 1, out: [], err: [expect.stringContaining(message)] });
     }
   }
 });
@@ -304,6 +403,9 @@ test('one proposed walk can hit the limit during search without changing the bas
   expect(preview.result).toMatchObject(base.laid[0]);
   expect(Object.keys(preview.result.walks)).toEqual(['scenario-cancel']);
   expect(preview.result.tooLarge).toEqual({ 'scenario-refund': { configs: 10000, limit: 10000, journeys: null, truncated: true } });
+  const traced = await runIn(folder, ['trace', 'scenario-refund', '--change=change-many', '--json']);
+  expect(traced).toMatchObject({ code: 1, err: [] });
+  expect(JSON.parse(traced.out[0])).toEqual({ status: 'unavailable', scenario: 'scenario-refund', model: 'after', change: 'change-many', selectors: {}, reason: 'run-too-large' });
   expect(preview.result).not.toHaveProperty('notWalked');
   expect(preview.lines).toContain('scenario-refund  stopped at the limit, 10 000 / 10 000 configurations');
   expect(preview.lines).toContain('1 of 2 scenarios walked.');
@@ -405,6 +507,8 @@ test('every verb finds the model: the folder given, else this folder, else archi
   expect(large.out).toContain('scenario-many  stopped before search, 0 / 10 000 configurations');
   const report = JSON.parse((await runIn(folder, ['check', '--json'])).out[0]);
   expect(report.tooLarge).toEqual({ 'scenario-many': { configs: 0, limit: 10000, truncated: true, journeys: null } });
+  const traced = await runIn(folder, ['trace', 'scenario-many', '--json']);
+  expect(JSON.parse(traced.out[0])).toEqual({ status: 'unavailable', scenario: 'scenario-many', model: 'before', selectors: {}, reason: 'run-too-large' });
   expect(Object.keys(report.walks)).toEqual(['scenario-order']);
   expect(report.review).toBe(1);
   expect(report).not.toHaveProperty('notWalked');
@@ -454,7 +558,7 @@ test('--help says the verbs, a line each, and the options of one', async () => {
   expect(all.code).toBe(0);
   expect(all.err).toEqual([]);
   const verbs = all.out.filter((line) => line.startsWith('  ')).map((line) => line.trim().split(' ')[0]);
-  expect(verbs).toEqual(['init', 'check', 'list', 'guide', 'apply', 'rename', 'remove', '--server']);
+  expect(verbs).toEqual(['init', 'check', 'trace', 'list', 'guide', 'apply', 'rename', 'remove', '--server']);
   expect(all.out.at(-1)).toBe('"seefore --version" says which version of seefore this is.');
   expect(await runIn('/here', ['-h'])).toEqual(all);
 
@@ -468,6 +572,9 @@ test('--help says the verbs, a line each, and the options of one', async () => {
   expect(check.out.find((line) => line.trim().startsWith('--fail-on'))).toContain('Use warning to fail on warnings too. Defaults to error');
   expect(check.out.find((line) => line.trim().startsWith('--allow-review'))).toContain('Errors still fail the check, as do warnings with --fail-on=warning');
   expect(await runIn('/here', ['check', '-h'])).toEqual(check);
+  const trace = await runIn('/here', ['trace', '-h']);
+  expect(trace.out[0]).toContain('seefore trace <scenario>');
+  expect(trace.out.slice(2).map((line) => line.trim().split(' ')[0])).toEqual(['<scenario>', '--change=<id>', '--ending=<id>', '--rule=<id>', '--via=<step|flow|callee>', '--case=<n>', '--took=<a.b.c>', '--json', '--workdir=<dir>']);
   const guide = await runIn('/here', ['guide', '--help']);
   expect(guide.out[0]).toBe('seefore guide [<topic> | recipes | <recipe>]');
   expect(guide.out.filter((line) => line.startsWith('  ')).map((line) => line.trim().split(' ')[0])).toEqual(['<topic>', 'recipes', '<recipe>']);
@@ -558,7 +665,7 @@ test('the program that opens the page: the one BROWSER names, else the one of th
 
 test('--open goes with --server alone', async () => {
   expect(await runIn('/here', ['check', '--open'])).toEqual({ code: 1, out: [], err: ['seefore: --open goes with "--server"'] });
-  expect(await runIn('/here', ['--server', '--json'])).toEqual({ code: 1, out: [], err: ['seefore: --json goes with "check" and "list"'] });
+  expect(await runIn('/here', ['--server', '--json'])).toEqual({ code: 1, out: [], err: ['seefore: --json goes with "check", "trace" and "list"'] });
   expect(await runIn('/here', ['list', '--open'])).toEqual({ code: 1, out: [], err: ['seefore: unknown option "--open"'] });
 });
 

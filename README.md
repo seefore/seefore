@@ -196,6 +196,31 @@ seefore check --workdir=architecture --against=../previous/architecture --fail-o
 
 The comparison reports lost or changed ending checks, missing or replaced calls and writes, lost payload items, removed rules and new exceptions in `debt`. It compares records by ID, so a rename can appear as a removal. The two folders contribute their base records only. Current open changes still get their own checks. Warnings invite review and leave `seefore apply` available.
 
+## Inspecting a journey
+
+Use `seefore trace` to see one path through a visible scenario. It prints the starting facts, each step and choice, changes to facts, payloads, replies and rule checks. The last two lines give a link to open in the local viewer and a `show:` line to paste into a review point.
+
+Try a ride that has already started, then inspect the charge proposed by the open late-fee change. Both commands leave the files untouched.
+
+```sh
+seefore trace scenario-cancel-a-ride --workdir=examples/city-rides --ending=too-late
+seefore trace scenario-cancel-a-ride --workdir=examples/city-rides \
+  --change=change-late-cancel-fee --via=flow-charge-fee --ending=cancelled-with-fee --json
+```
+
+All selectors must match the same journey. Without selectors you get the first saved example. If the saved examples miss a match, the command searches the walk. It prefers a complete journey and can show a prefix when the requested step or break has no way to an ending.
+
+| Option | What to look for |
+| --- | --- |
+| `--ending=<id>` | An ending of the outer scenario. Use `--ending=review` to find unfinished work. |
+| `--via=<id>` | An entered step, flow or called scenario. Use an expanded step ID such as `first-ship/flow-pack` to distinguish calls. Skips never match. |
+| `--rule=<id>` | An unwaived break of a place, state or end rule. Shape and way rules have no journey evidence. |
+| `--case=<n> --took=<choices>` | Replay exactly these outcomes from case `n`, counting from 1. For example, `--case=2 --took=ok.started` replays the first example. Use `--took=` to see the first choice. Other selectors must hold on this replay. |
+
+With `--json`, copy `.show` into a Review v2 point. It includes the model side (`before` for the base, `after` for the selected change), scenario, case, outcomes in `took`, cursor `at` and any ending. The cursor points to the first requested rule break, otherwise the first requested entry, otherwise the last position. The late-fee trace focuses on position 8 and keeps all 13 outcomes through the ending at 14.
+
+Finding a counterexample or a `review` ending succeeds. Use `check` for the CI verdict. An unsuccessful query exits with 1. A valid query returns `no-match` or `unavailable` on stdout with a reason. Invalid arguments, selectors and replay choices produce an error on stderr, even with `--json`.
+
 ## Reviewing a proposed change
 
 Preview a single change without writing any files. For example, from a checkout of this repository, run

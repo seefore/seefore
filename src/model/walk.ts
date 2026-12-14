@@ -2,7 +2,7 @@ import { deliveryKey, emptyDelivery, enterOperation } from './delivery.ts';
 import type { Delivery } from './delivery.ts';
 import type { CourseStep, Journey, Move, StepPath } from './answer.ts';
 import { EXHAUSTED, MOST_CONFIGURATIONS, OUTSIDE, applied, courseOf, endTests, factsAt, holds, into, isMet, keptAt, keptTo, leaveTests, noteChange, noteEnd, noteEntry, noteStored, optionsOf, owes, passed, placesAt, recall, routed, tested } from './course.ts';
-import type { Block, Kept, Memory, Note, Onward, State, Step, Where } from './course.ts';
+import type { Block, Course, Kept, Memory, Note, Onward, State, Step, Where } from './course.ts';
 import type { Noted, Records } from './judge.ts';
 
 /**
@@ -73,13 +73,23 @@ type Configuration = { delivery: Delivery; step: number; state: State; from: num
  * place, of state and of end among `rules`, each sound in its form.
  */
 export function walk(records: Records, scenarioId: string, rules: readonly string[] = []): Walked {
-  const c = courseOf(records, scenarioId, rules);
+  return walkCourse(courseOf(records, scenarioId, rules));
+}
+
+type Query = { via?: ReadonlySet<number>; rule?: string; ending?: string };
+type Route = { start: number; taken: string[] };
+
+/** A query reuses the walk's transient graph. Only the choices on one path escape it. */
+export function walkCourse(c: Course, query: Query): Route | undefined;
+export function walkCourse(c: Course): Walked;
+export function walkCourse(c: Course, query?: Query): Walked | Route | undefined {
+  const scenarioId = c.id;
   // A walk asks that the records its scenario needs have no error. Read by force, a model may have a step that names no flow, or enters no scenario or one it is inside already, which no walk can take.
   if (c.missing !== undefined) throw new Error(`The step ${quote(c.missing)} names no flow it can run, nor a scenario it can enter, so the scenario ${quote(scenarioId)} cannot be walked.`);
   if (c.steps.length === 0) throw new Error(`The scenario ${quote(scenarioId)} has no executable steps.`);
   const { steps, blocks, ends, names, starts } = c;
   /** What is said of a scenario that is not walked, at the field that makes it so large; `laid`, where the steps of the scenarios it enters, laid in, are already more than a walk takes. */
-  const tooLarge = (path: string, configurations: number, laid = false): Walked => ({
+  const tooLarge = (path: string, configurations: number, laid = false): Walked | undefined => query ? undefined : ({
     endings: {},
     review: [],
     findings: [
@@ -354,6 +364,7 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
   here = undefined;
   noting = '';
   if (over) return tooLarge('steps', seen.size);
+  if (query) return matchingPath(query);
 
   // A configuration from which no ending can be reached, but by used-up tries that `on` decides nothing of.
   const canEnd = new Set<string>();
@@ -441,6 +452,57 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
     journeys,
     ...(stepPaths.length ? { stepPaths } : {}),
   };
+
+  /** Once two routes merge, the first route alone cannot tell whether the other
+   * passed through a step or broke a rule. Keep at most four visits per configuration. */
+  function matchingPath({ via, rule, ending }: Query): Route | undefined {
+    type Visit = { key: string; hitVia: boolean; hitRule: boolean; previous?: Visit; outcome?: string };
+    const pending: Visit[] = [];
+    const visited = new Set<string>();
+    const enqueue = (visit: Visit) => {
+      const id = `${visit.hitVia}|${visit.hitRule}|${visit.key}`;
+      if (visited.has(id)) return;
+      visited.add(id);
+      pending.push(visit);
+    };
+    const route = (visit: Visit): Route => {
+      const taken: string[] = [];
+      for (let at: Visit | undefined = visit; at; at = at.previous)
+        if (at.outcome !== undefined) taken.push(at.outcome);
+      return { start: seen.get(visit.key)!.from, taken: taken.reverse() };
+    };
+    const breaks = (at: string) => rule !== undefined && breaksAt.get(at)?.has(rule) === true;
+    const allowPrefix = ending === undefined && (via !== undefined || rule !== undefined);
+    let prefix: Visit | undefined;
+    // The walk queued all starting cases before expanding any of them.
+    for (const { key } of queue.slice(0, starts.length)) enqueue({ key, hitVia: !via, hitRule: !rule });
+    for (let head = 0; head < pending.length; head++) {
+      const here = pending[head];
+      const { key } = here;
+      const node = seen.get(key)!;
+      // The walk queued this configuration before testing the guard. A
+      // dead flow passed it and ran entry checks, but has no outgoing edge.
+      if (node.dead && allowPrefix && (here.hitVia || via?.has(node.step)) && (here.hitRule || breaks(`${key}#`))) prefix ??= here;
+      for (const edge of node.out) {
+        const entered = edge.entered === true || edge.outcome !== undefined;
+        const hitVia = here.hitVia || (entered && via?.has(node.step) === true);
+        const onEntry = here.hitRule || (entered && breaks(`${key}#`));
+        if (allowPrefix && hitVia && onEntry) prefix ??= here;
+        const hitRule = onEntry || (edge.outcome !== undefined && breaks(`${key}#${edge.outcome}`));
+        const next = { key: edge.to ?? key, hitVia, hitRule, previous: here, outcome: edge.outcome };
+        if (edge.end !== undefined) {
+          if (ending !== undefined && witnesses.get(edge.end)?.ending !== ending) continue;
+          if (hitVia && (hitRule || breaks(`end#${edge.end}`))) return route(next);
+        } else {
+          // A result break needs this outcome on the replay, even when
+          // the successor was already visited or has no way to an ending.
+          if (allowPrefix && hitVia && hitRule) prefix ??= next;
+          enqueue(next);
+        }
+      }
+    }
+    return prefix && route(prefix);
+  }
 
   /** The edges from a starting case to a configuration, by the way the walk first found it. */
   function pathTo(key: string): { key: string; edge: Edge }[] {

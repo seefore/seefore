@@ -8,7 +8,7 @@ import { issuesOf, outlineOf, replayFrom, scenarioSearch, stageRows, stagesOf } 
 import { readModel } from '../src/model/read.ts';
 import { journeyPlace, standOf } from '../src/model/reading.ts';
 import { readTexts } from '../src/server/files.ts';
-import { DIRTY, enteringModel, goldenModel, read } from './golden.ts';
+import { enteringModel, goldenModel, packingModel, read } from './golden.ts';
 
 function open(model: ModelRead, id = 'scenario-pay') {
   const cat = catalogueOf(model.records);
@@ -34,25 +34,7 @@ const rides = async () => open(readModel(await readTexts(EXAMPLE)), 'scenario-fi
 const unpaid = 'ok.ok.ok.ok.no-answer.exhausted.ok.ok.ok.ok.ok.ok.ok.ok';
 
 test('a step link can follow a branch that merged before the ending, without adding a saved journey', () => {
-  const records = enteringModel();
-  records['flow-check'] = { name: 'Check the order', at: 'app-shop', outcomes: {
-    ok: { name: 'Already shipped', set: { 'data-order': { status: 'shipped' } } },
-    reserved: { name: 'Reserved', set: { 'data-order': { status: 'reserved' } } },
-  } };
-  records['flow-pack'] = { name: 'Pack the order', at: 'app-shop' };
-  records['flow-ship'] = DIRTY['flow-ship'];
-  records['scenario-ship'] = {
-    name: 'Ship', hidden: true, steps: [{ flow: 'flow-ship', on: { ok: 'shipped' } }], ends: { shipped: { name: 'Shipped.' } },
-  };
-  records['scenario-refund'] = {
-    name: 'Refund', feature: 'feature-refund', steps: [
-      { flow: 'flow-check', on: { reserved: 'next' } }, { stage: 'Ship' },
-      { flow: 'flow-pack', when: { 'data-order': { status: 'reserved' } } },
-      { scenario: 'scenario-ship', when: { 'data-order': { status: 'reserved' } }, on: { shipped: 'next' } },
-      { flow: 'flow-pay-back', on: { ok: 'done' } },
-    ], ends: { done: { name: 'Refunded.' } },
-  };
-  const model = read(records);
+  const model = read(packingModel());
   expect(model.problems.filter((p) => p.severity === 'error')).toEqual([]);
   const { replay, journeys } = open(model, 'scenario-refund');
   expect(journeys).toHaveLength(1);

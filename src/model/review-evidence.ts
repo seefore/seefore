@@ -1,4 +1,5 @@
-import type { ModelRead, ModelRecord, Problem } from './answer.ts';
+import type { ModelRead, ModelRecord, Path, Problem } from './answer.ts';
+import type { Course } from './course.ts';
 import { folderOfId } from './folders.ts';
 import { courseIn, follow } from './follow.ts';
 import { enteredOf } from './reading.ts';
@@ -26,13 +27,18 @@ export function reviewTrace(model: ModelRead, show: Extract<ReviewShow, { kind: 
     return { ...failure('scenario', `Walk unavailable. Check ${blocked}.`), unavailable: true };
   }
   const course = courseIn(model, id);
+  return checkedTrace(course, show, follow(course, (show.case ?? 1) - 1, show.took));
+}
+
+/** Validate the position and ending on an exact replay, including one just
+ * followed to choose the evidence position for the command. */
+export function checkedTrace(course: Course, show: Extract<ReviewShow, { kind: 'trace' }>, path: Path) {
   const start = (show.case ?? 1) - 1;
-  const path = follow(course, start, show.took);
   if (path.cannot) {
     const choice = path.cannot.index;
     if (choice !== undefined) return failure(`took[${choice}]`, `Choice ${choice + 1} (${show.took[choice]}) is unavailable on this path.`);
     if (path.cannot.why === 'no-case') return failure('case', `Case ${start + 1} is unavailable.`);
-    return failure('scenario', `${id} cannot be replayed.`);
+    return failure('scenario', `${show.scenario} cannot be replayed.`);
   }
   const entered = enteredOf(path);
   const last = entered.length + (path.end ? 1 : 0);
