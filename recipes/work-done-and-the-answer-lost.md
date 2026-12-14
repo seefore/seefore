@@ -276,7 +276,7 @@ Start with the upload records alone so the deliberate second charge stays out of
 
 For the first swap, remove only `cleanup: failed` from `stored-though-failed`. Both errors remain because each ending checks the API's `put` result. Leave just `require: {data-object: {status: stored}}` on both endings and the mistake passes.
 
-In a fresh copy, route `ok-answer-lost` straight to `stored-though-failed`. The ending fails its check because skipping cleanup leaves its result `unset`. Remove `cleanup: failed` from that ending and the shortcut passes.
+In a fresh copy, route `ok-answer-lost` straight to `stored-though-failed`. The ending fails its check because skipping cleanup leaves its result `unset`. Remove `cleanup: failed` from that ending and the shortcut passes. In both cases `outcome-never-offered` points to `failed-stored`. The only path where the file reached the bucket now skips the delete.
 
 ## What it cannot show
 

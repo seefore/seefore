@@ -41,8 +41,8 @@ export const HELD_RULES: ReadonlySet<string> = new Set(['ending-asks-nothing', '
 /** Whether a problem is none of what `spec/04-held.md` tells: a test of another rule that lists every problem of a file leaves those out. */
 export const notHeld = (problem: Problem): boolean => !HELD_RULES.has(problem.rule);
 
-/** What `spec/05-reach.md` tells of a scenario that waits for a record with an error: a row of another file does not speak of it. */
-export const REACH_RULES: ReadonlySet<string> = new Set(['scenario-not-walked']);
+/** Cross-scenario findings from `spec/05-reach.md` are checked separately from individual records and walks. */
+export const REACH_RULES: ReadonlySet<string> = new Set(['scenario-not-walked', 'outcome-never-offered']);
 
 /** Whether a problem is of a record's own rules: neither the walk's nor the judging's, nor what is held to little, nor what a fault keeps back. */
 const own = (rule: string): boolean => !WALK_RULES.has(rule) && !judged(rule) && !HELD_RULES.has(rule) && !REACH_RULES.has(rule);

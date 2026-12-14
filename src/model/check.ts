@@ -9,7 +9,7 @@ import type { Position } from './problem.ts';
 import { VERBS } from './records.ts';
 import { label } from './shape.ts';
 import { fileSteps, isStage } from './steps.ts';
-import { goesOn, judge } from './judge.ts';
+import { goesOn, judge, pairs } from './judge.ts';
 import type { Back, Judged, Noted } from './judge.ts';
 import { recordsNaming, referencesOf } from './references.ts';
 import { walk } from './walk.ts';
@@ -36,7 +36,7 @@ export type Entry = {
 
 /** The rules whose fault is a warning, and those whose fault is said as information. */
 const WARNINGS = new Set(['connection-via-end', 'connection-dup', 'flow-unused', 'flow-always-acts', 'ending-unused', 'hidden-unused', 'context-many', 'change-no-effect', 'change-same-key', 'review-many', 'review-thread', 'review-behind', 'ending-unreached', 'step-never-entered', 'rule-looks-at-nothing', 'rule-debt-paid']);
-const INFOS = new Set(['record-unused', 'part-alone', 'scenario-assumes', 'scenario-incomplete', 'scenario-not-walked', 'rule-not-judged', 'ending-asks-nothing', 'flow-does-nothing', 'connection-accepts-any']);
+const INFOS = new Set(['record-unused', 'part-alone', 'scenario-assumes', 'scenario-incomplete', 'scenario-not-walked', 'outcome-never-offered', 'rule-not-judged', 'ending-asks-nothing', 'flow-does-nothing', 'connection-accepts-any']);
 
 /** The most context lines a model holds before the check warns. */
 const CONTEXT_MOST = 12;
@@ -1244,6 +1244,37 @@ export function neededBy(records: ReadonlyMap<string, { folder: string; fields: 
   return needed;
 }
 
+/** An unreadable step can hide a call. A known target with a bad route or guard
+ * still tells us exactly which flows the caller could have entered. */
+function callsKnown(entry: Entry, scenarios: ReadonlyMap<string, unknown>, flows: ReadonlySet<string>): boolean {
+  const items = entry.fields['steps'];
+  if (!Array.isArray(items) || items.some((item) => isStage(item) && Object.keys(item).length !== 1)) return false;
+  return fileSteps(items).every(({ step }) => {
+    const { flow, scenario } = step;
+    if (flow !== undefined) return scenario === undefined && typeof flow === 'string' && flows.has(flow);
+    return typeof scenario === 'string' && scenarios.has(scenario);
+  });
+}
+
+/** A flow has a single declaration even when many steps, hosts or starting cases reach it. */
+function unoffered(model: Model, offers: ReadonlyMap<string, Set<string>>): void {
+  for (const [flow, ids] of offers) {
+    const entry = model.one(flow);
+    const outcomes = entry?.fields['outcomes'];
+    if (!entry || !isMap(outcomes)) continue;
+    for (const [id, outcome] of Object.entries(outcomes)) {
+      if (ids.has(id) || !isMap(outcome) || outcome['when'] === undefined) continue;
+      const condition = list_(outcome['when']).map((map) => quote(pairs(map).map(([fact, tags]) => `${fact}: ${tags.join(' | ')}`).join(', '))).join(' or ');
+      model.fault(
+        'outcome-never-offered', entry, `outcomes.${id}`,
+        `No journey that enters ${quote(flow)} offers ${quote(id)}. Its \`when\` requires ${condition}.`,
+        'Check this `when` against the starting cases and what earlier steps set.',
+        undefined, true,
+      );
+    }
+  }
+}
+
 /**
  * Walks every scenario of a model, as `spec/02-run.md` says, and judges every rule of the team,
  * as `spec/types/rule*.md` say. A record's error stops only what needs that record, as
@@ -1291,6 +1322,7 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
   const found = new Map<string, { finding: Finding; shown: Set<string> }>();
   // What every walk reached of each scenario it laid in; and the scenarios a walk that was not whole would have laid in.
   const reached = new Map<string, Reach[string]>();
+  const offers = new Map<string, Set<string>>();
   const unsure = new Set<string>();
   const join = (reach: Reach) => {
     for (const [home, { steps, ends }] of Object.entries(reach)) {
@@ -1301,9 +1333,10 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
     }
   };
   // What the scenarios enter is read from their fields as their files write them, those of a scenario whose form has a fault among them.
-  const steps = new Map(entries.filter((entry) => entry.folder === 'scenarios').map((entry) => [entry.id, entry.fields]));
+  const scenarios = entries.filter((entry) => entry.folder === 'scenarios');
+  const steps = new Map(scenarios.map((entry) => [entry.id, entry.fields]));
   // A hidden scenario has no start of its own: it is walked only inside the scenarios that enter it.
-  const starting = entries.filter((each) => each.folder === 'scenarios' && each.fields['hidden'] !== true);
+  const starting = scenarios.filter((each) => each.fields['hidden'] !== true);
   for (const entry of starting) {
     // By force, one whose form has a fault is not walked, as a walk that is not whole: nothing is told of the reach of what it enters.
     if (force && !entry.sound) {
@@ -1340,12 +1373,17 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
     // A scenario too large to walk has no walk: it is told so, and no rule noted a thing in it.
     if (walked.tooLarge) continue;
     join(walked.reach);
+    for (const [flow, ids] of walked.offers) {
+      const all = offers.get(flow);
+      if (all) for (const id of ids) all.add(id);
+      else offers.set(flow, ids);
+    }
     const course = walked.steps;
     walks[entry.id] = { endings: walked.endings, review: walked.review, broken: walked.broken, journeys: walked.journeys, ...(course !== undefined ? { steps: course } : {}) };
     noted.push(walked.noted);
   }
   // The scenarios that a step of another enters.
-  const entered = new Set(entries.filter((entry) => entry.folder === 'scenarios').flatMap((entry) => fileSteps(entry.fields['steps']).map(({ step }) => entersOf(step)).filter((id): id is string => typeof id === 'string' && id !== entry.id)));
+  const entered = new Set(scenarios.flatMap((entry) => fileSteps(entry.fields['steps']).map(({ step }) => entersOf(step)).filter((id): id is string => typeof id === 'string' && id !== entry.id)));
   for (const { finding, shown } of found.values()) {
     const at = model.one(finding.home);
     if (at === undefined) continue;
@@ -1357,7 +1395,7 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
     if (entered.has(finding.home)) (model.problems.at(-1) as Problem).shownIn = [...shown].sort();
   }
   // A scenario whose file does not read enters nobody knows what: nothing is told then of what no walk reaches.
-  const blind = entries.some((entry) => entry.folder === 'scenarios' && !entry.read);
+  const blind = scenarios.some((entry) => !entry.read);
   // A step or an ending is unreached where no walk reaches it; nothing is told where a walk that would have was not whole.
   for (const [home, { steps: taken, ends }] of reached) {
     const at = model.one(home);
@@ -1366,6 +1404,19 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
       if (!step.entered) model.fault('step-never-entered', at, `steps[${step.at}]`, `The step ${quote(step.own)} is skipped in every journey that reaches it, or none reaches it.`, 'Mend its `when`, or the steps before it.');
     });
     for (const [ending, is] of Object.entries(ends)) if (!is) model.fault('ending-unreached', at, `ends.${ending}`, `No journey reaches the ending ${quote(ending)}.`, 'Mend the conditions before it, or remove it.');
+  }
+  // Resolve calls by folder. A duplicate id in another folder can hide the
+  // scenario in written, even when the caller has no error of its own.
+  const flows = new Set(entries.filter((entry) => entry.folder === 'flows').map((entry) => entry.id));
+  if (!blind && offers.size > 0 && scenarios.every((entry) => callsKnown(entry, steps, flows))) {
+    for (const { id } of starting) {
+      if (Object.hasOwn(walks, id) && !cut.has(id)) continue;
+      // The walk may have stopped before a call, including one through a hidden scenario.
+      for (const home of [id, ...enteredBy(steps, id)]) {
+        for (const { step } of fileSteps(steps.get(home)?.['steps'])) if (typeof step.flow === 'string') offers.delete(step.flow);
+      }
+    }
+    unoffered(model, offers);
   }
   // What keeps the judging back: the parts and connections with an error, and the files that lie where no record does and may be one of them; the flows and scenarios with an error; and the scenarios not walked whole.
   const faultIn = (folders: ReadonlySet<string>): string[] => [...new Set(entries.filter((entry) => atFault.has(entry.id) && folders.has(entry.folder)).map((entry) => entry.id))];

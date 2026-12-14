@@ -40,11 +40,15 @@ The last lines of the check say it: `3 of 4 scenarios walked.`; then `` Not walk
 | ID | Sev | Rule | Fix |
 | :--- | :--- | :--- | :--- |
 | `scenario-not-walked` | info | **IF** a scenario that is not `hidden` needs a record that has an error, **REPORT** it with those records, the first three by name, and do not walk it. **WHERE** the error is the scenario's own, it is not walked, and its error says why. | Mend the records named first. |
+| `outcome-never-offered` | info | **IF** a flow is entered, every caller is walked whole and a declared outcome is never offered, **REPORT** it once at its key with the flow, outcome and `when` condition. | Check the condition against the starting cases and what earlier steps set. |
 | `rule-not-judged` | info | **IF** a rule whose own file has no error needs a record that has an error, or waits for a record or a scenario as said above, **REPORT** it as `not-judged` with what it waits for, and nothing else of it. | Mend the files named first. |
 
 - **`rule-debt-paid` and `rule-looks-at-nothing` are not told of a rule that waits:** what stands in `debt` may break it only in what was kept back, and so may what it looks at.
 - **`step-never-entered` and `ending-unreached` are not told** of a scenario that a scenario not walked enters, nor of any scenario while a scenario's file does not read: nobody knows what that one enters.
-- **An open change** is held against today's model with nothing kept back on either side (`types/change.md`), so a change that mends the error is not told what the walk it frees finds. The model under the change is read as every model is: there too, an error stops what needs its record.
+- **An offer counts** whenever the step is entered and the outcome is possible, even if no saved journey takes it. Combine all starts, calls, hosts and retries by flow id. Ignore the implicit `ok` and synthetic `exhausted`.
+- **A caller** is a starting scenario that names the flow directly or through other scenarios, including hidden ones. A blocked or cut caller withholds this finding even for calls beyond the fault.
+- **Resolve calls by folder.** Follow the steps in the scenario file even if another folder holds the same id. Withhold the finding for all flows if a scenario cannot be read or a call cannot be traced to a flow or scenario file of the right kind.
+- **An open change** is compared with today's model, including findings a forced walk reveals (`types/change.md`). This keeps a repair from being blamed for an existing fault. Under the change, report `outcome-never-offered` only if the ordinary walk establishes it.
 
 ## Golden Cases
 Given the model of `02-run.md`, `rule-burn` of `types/rule.md`, and beside `scenario-pay` a second scenario `scenario-check`, which only verifies the card at the gateway: it needs neither the engine, nor the payment service, nor the payment.
@@ -70,6 +74,17 @@ Given the model of `02-run.md`, `rule-burn` of `types/rule.md`, and beside `scen
 | A fault in `feature-pay`, in a technology or in a repository | Both scenarios are walked, and every rule is judged |
 | The models of `03-enter.md`, where `refund` needs a record with an error, and `cancel`, which enters `roll-back` too, reaches only `stuck` | No `ending-unreached` for `undone` |
 | The same, where the file of `refund` does not read | No `ending-unreached` and no `step-never-entered`, of any scenario |
+| In the booking example of `only-one-part-may-change-a-fact`, add `conflict` to the insert for a taken slot. Only free slots reach it. | One `INFO: outcome-never-offered` at `conflict`. Same configurations, journeys, rules and exit status. |
+| The same change alone and another proposal that also adds a caller starting with a free or taken slot | Only the first proposal reports `conflict`. |
+| A change repairs the booking app's missing system. The insert already declares `conflict`. | The repaired model reports `conflict` at the flow. Nothing is laid on the repair. |
+| A change adds `conflict` while the booking app is blocked, then also repairs the app | Withhold the finding until the repair. Report the new outcome on the change even when an unrelated scenario is blocked. |
+| A system duplicates the direct caller's id, or an app or store duplicates a hidden scenario's id | Withhold the finding for the flows the blocked caller names. Independent findings remain. |
+| Two other folders hold a called scenario's id but its scenario file is missing, or a step misspells a flow id | Withhold `outcome-never-offered` for all flows. |
+| Only `cancel` enters `roll-back` and offers only `failed` at `release`. Then `refund` also calls it through another hidden scenario. | Report `ok` for `cancel` alone. Withhold it if `refund` offers it, is blocked, stops before the call or exceeds the limit. |
+| An unrelated blocked scenario with known steps and an unused copy of the insert. Then a scenario with unreadable or ambiguous steps. | The original insert alone reports `conflict`. With unknown calls no such finding is made. |
+| The gateway verifies a card and the engine verifies it again with the same flow. Only the engine can see an already active card. | No finding until a step condition skips the second call. Withhold it again if a missing send causes `run-absent`. |
+| A choice offered only on retry at `lock`, absent from the saved journeys | Offered in replay. No `outcome-never-offered`. |
+| A step with no possible outcome | `ERROR: run-no-outcome` without `outcome-never-offered` |
 | `app-engine` `in` a system that is not there, and an open change that mends it | Nothing is laid on the change; under it both scenarios are walked |
 | The same error, and an open change that renames `flow-verify` | Under the change too, `scenario-pay` is not walked |
 | A walk that asks for a record with an error all the same | It is stopped there: with the record merely left out, it would be walked as if that record were empty |

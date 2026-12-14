@@ -354,9 +354,9 @@ function proposalProblems(change: Entry, writes: Written[], before: Declarations
  * Each open change with no error of its own, laid over the model: the files the model would have
  * with it are read whole, checked, walked and judged, and what that reading says that today's
  * model does not is told at the change, at the line of the record in it, as "With this change,
- * `path`: …". Both sides are walked and judged by force for this comparison: where a record's error
- * keeps a walk or a rule back, they are run all the same, so that an error elsewhere hides nothing
- * a change brings, and a change that mends the error is not told what the walk it frees finds.
+ * `path`: …". A forced walk of today's model keeps a change that mends an error from being
+ * blamed for what the walk it frees finds. On the proposed side, readLaid keeps findings
+ * about unoffered outcomes only when the ordinary walk establishes them.
  * That a rule is not judged, or a scenario not walked, is not told again: what keeps it back is
  * told itself. A change is held alone, so two open changes may add one record. Each change laid
  * keeps the records it adds and updates as read there, and the problems, the walks and the
@@ -407,16 +407,21 @@ function layChanges(files: readonly SourceFile[], entries: readonly Entry[], bef
  * The files of the model with a change laid over them, read, checked, walked and judged, with no
  * change and no review among them: its records, every problem it has, what the walk of each
  * scenario came to, the scenarios not walked, and what each rule comes to, as the check reads a
- * model. `compared`: its problems with nothing withheld, walked and judged again by force only
- * where something was held back, for the comparison with today's model. Its marker read today,
- * so it reads now.
+ * model. For `compared`, repeat a withheld walk or judging by force. Only the ordinary walk
+ * can establish that no caller offers an outcome in the proposed model.
  */
 function readLaid(files: readonly SourceFile[], cache: Cache): { declarations: Declarations; records: ModelRecord[]; problems: Problem[]; compared: Problem[]; walks: Record<string, Walk>; notWalked: Record<string, string[]>; rulings: Record<string, Ruling> } {
   const { entries, problems, allRead } = readEntries(files, [], cache);
   const declared = declarations(entries, problems);
   problems.push(...checkModel(entries, allRead).problems);
   const walked = walkAndJudge(entries, problems);
-  const compared = [...problems, ...(walked.withheld ? walkAndJudge(entries, problems, true) : walked).problems].sort(compareProblems);
+  const findings = walked.withheld
+    ? [
+        ...walkAndJudge(entries, problems, true).problems.filter((p) => p.rule !== 'outcome-never-offered'),
+        ...walked.problems.filter((p) => p.rule === 'outcome-never-offered'),
+      ]
+    : walked.problems;
+  const compared = [...problems, ...findings].sort(compareProblems);
   problems.push(...walked.problems);
   return { declarations: declared, records: entries.filter((entry) => entry.sound).map(({ folder, id, file, fields }) => ({ kind: folder, id, file, fields })), problems: problems.sort(compareProblems), compared, walks: walked.walks, notWalked: walked.notWalked, rulings: walked.rulings };
 }

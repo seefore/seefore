@@ -27,6 +27,44 @@ test('its journeys: one to `paid`, a `timeout` before `ok` setting nothing; four
   expect(ways).toEqual(['flow-verify.expired', 'flow-lock.duplicate', 'flow-lock.exhausted', 'flow-restore.ok']);
 });
 
+test('an outcome offered only on retry counts even when no saved journey takes it', () => {
+  const m = goldenModel();
+  const lock = outcomes(m, 'flow-lock');
+  lock.timeout.set = { 'data-voucher': { status: 'released' } };
+  lock['ok-retry'] = { name: 'Locked after retry', when: lock.timeout.set, set: lock.ok.set };
+  const result = walk(new Map(Object.entries(m)), 'scenario-pay');
+  expect(result.offers.get('flow-lock')).toEqual(new Set(['ok', 'timeout', 'duplicate', 'ok-retry']));
+  expect(result.offers.has('flow-pass')).toBe(false); // implicit ok
+  expect(result.journeys.flatMap((j) => j.moves.map((move) => move.outcome))).not.toContain('ok-retry');
+  expect(toldOf(m, 'outcome-never-offered')).toEqual([]);
+  const course = courseIn(read(m), 'scenario-pay');
+  const offered = (path: string[]) => {
+    const stop = follow(course, 0, path).stops.at(-1);
+    return stop && 'choices' in stop && stop.choices.find((choice) => choice.id === 'ok-retry')?.offered;
+  };
+  expect(offered(['ok', 'ok'])).toBe(false);
+  expect(offered(['ok', 'ok', 'timeout'])).toBe(true);
+});
+
+test('a shared component offers a result only on its second call, at the engine', () => {
+  const m = goldenModel();
+  m['component-check'] = { name: 'Card check', in: ['app-gateway', 'app-engine'] };
+  m['flow-verify'].at = 'component-check';
+  st(m, 'flow-verify').in = 'app-gateway';
+  outcomes(m, 'flow-verify')['ok-known'] = { name: 'Already active', when: { 'data-card': { status: 'active' } } };
+  const again: Step = { flow: 'flow-verify', id: 'again', in: 'app-engine', on: { expired: 'stopped' } };
+  steps(m).splice(2, 0, again);
+  expect(walkVerdict(m)).toEqual(['PASS']);
+  expect(toldOf(m, 'outcome-never-offered')).toEqual([]);
+
+  again.when = { 'data-card': { status: 'expired' } };
+  expect(toldOf(m, 'step-never-entered')).toHaveLength(1);
+  expect(toldOf(m, 'outcome-never-offered')).toEqual([expect.stringContaining('offers `ok-known`')]);
+  steps(m).splice(1, 1); // without the send the caller is no longer walked whole
+  expect(walkVerdict(m)).toContain('ERROR: run-absent');
+  expect(toldOf(m, 'outcome-never-offered')).toEqual([]);
+});
+
 test('no route for `duplicate`: scenario-incomplete, `lock.duplicate` ends at review', () => {
   const m = changed((m) => delete st(m, 'flow-lock').on?.['duplicate']);
   expect(walkVerdict(m)).toEqual(['INFO: scenario-incomplete']);
@@ -696,6 +734,7 @@ test('`verify` with its only outcome under `when` the card is expired: run-no-ou
     unroute(st(m, 'flow-verify'));
   });
   expect(walkVerdict(m)).toEqual(['ERROR: run-no-outcome', 'WARN: ending-unreached', 'WARN: step-never-entered']);
+  expect(toldOf(m, 'outcome-never-offered')).toEqual([]);
 });
 
 test('`init` that sets the voucher locked: scenario-assumes', () => {
@@ -925,7 +964,7 @@ test('read by force, `cancel`, which alone leaves `roll-back` at `stuck`, with n
 
 test('`refund` too large to walk, and `cancel` reaches only `stuck`: run-too-large for `refund`, and no ending-unreached for `undone`', () => {
   const groups = Object.fromEntries(Array.from({ length: 14 }, (_, index) => [`fact-${index}`, ['up', 'down']]));
-  const m = {
+  const m: Model = {
     ...entering((m) => {
       m['data-flags'] = { name: 'Flags', states: groups };
       m['scenario-refund']['init'] = { 'data-flags': groups };
@@ -935,6 +974,9 @@ test('`refund` too large to walk, and `cancel` reaches only `stuck`: run-too-lar
   };
   expect(walkVerdict(m)).toEqual(['ERROR: run-too-large']);
   expect(toldOf(m, 'run-too-large').map((said) => said.split(' ')[0])).toEqual(['scenarios/scenario-refund.yaml']);
+  expect(toldOf(m, 'outcome-never-offered')).toEqual([]);
+  const { 'scenario-refund': _, ...cancel } = m;
+  expect(toldOf(cancel, 'outcome-never-offered')).toEqual([expect.stringContaining('offers `ok`')]);
 });
 
 /** `top` enters `h1`, and each hidden `h<n>` enters the next twice, the last running one flow: the steps laid in double at each level. */
