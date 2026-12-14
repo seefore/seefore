@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import type { ModelAnswer, ModelRead, ModelRecord, Problem } from '../model/answer.ts';
 import { fileURLToPath } from 'node:url';
 import { applyChange } from '../model/apply.ts';
-import { idFits, ofModel } from '../model/folders.ts';
+import { ofModel } from '../model/folders.ts';
 import { quote, some } from '../model/problem.ts';
 import { guideText } from '../model/guide.ts';
 import { listLines, listed, selectChange } from '../model/list.ts';
@@ -245,11 +245,11 @@ export function readRenameOptions(args: readonly string[], cwd: string): RenameO
   return options;
 }
 
-/** Both read-only views take one bare change ID. */
+/** Reject paths and extensions here. Let the lookup explain typos and misnamed files. */
 function changeOption(arg: string, previous?: string): { id: string } | { error: string } {
   if (previous !== undefined) return { error: 'give --change only once' };
   const id = arg.slice('--change='.length);
-  return idFits('changes', id) ? { id } : { error: 'give a bare change id, as in --change=change-late-cancel-fee' };
+  return /^[^\s./\\]+$/.test(id) ? { id } : { error: 'give a bare change id, as in --change=change-late-cancel-fee' };
 }
 
 /** Reads the options, or says what is wrong with them. `cwd` is the folder without `--workdir`. */

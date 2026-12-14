@@ -165,22 +165,47 @@ test.each([2, 4])('a format %i marker stops check before change selection or any
   ]);
 });
 
+test.each([
+  ['unknown-key', 'name: Shop\nextra: bad'],
+  ['string-format', 'name: " Shop"'],
+])('a selected change keeps the marker’s %s error once in text and JSON', async (rule, marker) => {
+  const folder = await modelFolder({
+    'change-edit': { name: 'Edit', prompt: 'Add a customer.', add: { 'people/person-customer': { name: 'Customer' } } },
+  });
+  await writeFile(join(folder, 'seefore.yaml'), `format: 3\n${marker}\n`);
+  const base = await readFolder(folder);
+  expect(base.problems).toMatchObject([{ file: 'seefore.yaml', rule, severity: 'error' }]);
+  const preview = await checkExits(folder, 1, 1, '--change=change-edit');
+  expect(preview.result).toMatchObject({ change: 'change-edit', records: 1, errors: 1, problems: base.problems });
+  expect(base.laid![0].problems).toEqual(base.problems);
+  const [fault] = base.problems;
+  expect(preview.lines.filter((s) => s.includes('seefore.yaml:'))).toEqual([
+    expect.stringContaining(`seefore.yaml:${fault.line}:${fault.column}: error: ${fault.message}`),
+  ]);
+});
+
 test('check and list distinguish unreadable changes, unavailable previews and unknown IDs', async () => {
   const folder = await modelFolder({
     'change-foo': '[', 'change-bad': { name: 'No prompt' },
+    'changes/refund.yaml': { name: 'Refund', prompt: 'Add a refund.' },
     'change-missing': { name: 'Edit', prompt: 'Edit it.', update: { 'apps/app-absent': { name: 'Edited' } } },
     'change-kept': { name: 'Kept', prompt: 'Keep it.', status: 'applied' },
     'change-refused': { name: 'Refused', prompt: 'Try it.', status: 'rejected', why: 'Remove it.' },
   });
   const { problems } = await readFolder(folder);
   for (const verb of ['check', 'list']) {
-    for (const id of ['change-foo', 'change-bad', 'change-missing']) {
+    for (const id of ['change-foo', 'change-bad', 'change-missing', 'refund']) {
       const fault = problems.find((p) => p.file === `changes/${id}.yaml` && p.severity === 'error')!;
       const result = await runIn(folder, [verb, `--change=${id}`, '--json']);
       expect(result).toMatchObject({ code: 1, out: [], err: [expect.stringContaining(`${fault.file}:${fault.line}:${fault.column}`)] });
       expect(result.err[0]).toContain(fault.message);
     }
-    for (const [id, message] of [['change-kep', 'nearest is `change-kept`'], ['change-kept', 'is applied'], ['change-refused', 'is rejected']]) {
+    for (const [id, message] of [
+      ['change-kep', 'nearest is `change-kept`'],
+      ['chnage-kept', 'nearest is `change-kept`'],
+      ['change-kept', 'is applied'],
+      ['change-refused', 'is rejected'],
+    ]) {
       expect(await runIn(folder, [verb, '--change', id])).toEqual({ code: 1, out: [], err: [expect.stringContaining(message)] });
     }
   }
@@ -188,7 +213,7 @@ test('check and list distinguish unreadable changes, unavailable previews and un
 
 test('check and list take one bare change ID and refuse incompatible options', async () => {
   const option = '--change=change-edit';
-  const wrong = [['--change'], ['--change='], ['--change=changes/change-edit'], ['--change=change-edit.yaml'], [option, '--change', 'change-edit']];
+  const wrong = [['--change'], ['--change='], ['--change=changes/change-edit'], ['--change=changes\\change-edit'], ['--change=change-edit.yaml'], [option, '--change', 'change-edit']];
   for (const args of [...wrong.flatMap((flags) => [['check', ...flags], ['list', ...flags]]), ['check', '--against=.', option], ['--server', option]]) {
     expect(await runIn('/here', args), args.join(' ')).toEqual({ code: 1, out: [], err: [expect.stringContaining('--change')] });
   }

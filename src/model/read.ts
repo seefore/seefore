@@ -466,6 +466,8 @@ function layChanges(files: readonly SourceFile[], entries: readonly Entry[], bef
   // A record whose file does not read has no fields to update: its file stays as it is.
   const unread = new Set(entries.filter((entry) => !entry.read).map((entry) => entry.file));
   const model = files.filter((file) => !file.path.startsWith('changes/') && !file.path.startsWith('reviews/'));
+  // A change cannot edit the marker. Keep its diagnostics when reading each proposed model.
+  const markerProblems = problems.filter((problem) => problem.file === MARKER_FILE);
   const told: Problem[] = [];
   const laid: Laid[] = [];
   for (const change of open) {
@@ -478,7 +480,10 @@ function layChanges(files: readonly SourceFile[], entries: readonly Entry[], bef
     const after = layOver(records, change.fields);
     const gone = new Set(written.map((each) => `${each.path}.yaml`));
     const kept = written.filter((each) => each.verb !== 'remove');
-    const read = readLaid([...model.filter((file) => !gone.has(file.path)), ...kept.map((each) => ({ path: `${each.path}.yaml`, text: stringify(after.get(each.id), { lineWidth: 0, aliasDuplicateObjects: false }) }))], cache);
+    const read = readLaid([
+      ...model.filter((file) => !gone.has(file.path)),
+      ...kept.map((each) => ({ path: `${each.path}.yaml`, text: stringify(after.get(each.id), { lineWidth: 0, aliasDuplicateObjects: false }) })),
+    ], markerProblems, cache);
     told.push(...proposalProblems(change, writesOfChange, before, read.declarations));
     for (const found of read.compared) {
       if (found.rule === 'rule-not-judged' || found.rule === 'scenario-not-walked' || said.has(sameAs(found))) continue;
@@ -504,8 +509,8 @@ function layChanges(files: readonly SourceFile[], entries: readonly Entry[], bef
  * model. For `compared`, repeat a withheld walk or judging by force. Only the ordinary walk
  * can establish that no caller offers an outcome in the proposed model.
  */
-function readLaid(files: readonly SourceFile[], cache: Cache): { declarations: Declarations; records: ModelRecord[]; problems: Problem[]; compared: Problem[]; results: ReturnType<typeof walkResults> } {
-  const { entries, problems, allRead } = readEntries(files, [], cache);
+function readLaid(files: readonly SourceFile[], markerProblems: readonly Problem[], cache: Cache): { declarations: Declarations; records: ModelRecord[]; problems: Problem[]; compared: Problem[]; results: ReturnType<typeof walkResults> } {
+  const { entries, problems, allRead } = readEntries(files, markerProblems, cache);
   const declared = declarations(entries, problems);
   problems.push(...checkModel(entries, allRead).problems);
   const walked = walkAndJudge(entries, problems);
