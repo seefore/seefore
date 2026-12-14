@@ -1,0 +1,173 @@
+import type { Journey, ModelRead, Path } from './answer.ts';
+import type { Course } from './course.ts';
+import { asItWouldBe } from './diff.ts';
+import { eventsOf } from './evidence.ts';
+import type { Event } from './evidence.ts';
+import { courseIn, follow, walkedRule } from './follow.ts';
+import { idFits } from './folders.ts';
+import { selectChange } from './list.ts';
+import { quote } from './problem.ts';
+import { journeyPlace, replaySuffix, searchOf } from './reading.ts';
+import { checkedTrace, fileHasError } from './review-evidence.ts';
+import { walkCourse } from './walk.ts';
+
+export type Selectors = { ending?: string; rule?: string; via?: string; case?: number; took?: string[] };
+type Side = { scenario: string; model: 'before' | 'after'; change?: string };
+type Miss = Side & { selectors: Selectors } & (
+  | { status: 'no-match'; reason: 'no-matching-path' | 'replay-mismatch' }
+  | { status: 'unavailable'; reason: 'run-too-large' | 'walk-unavailable' }
+  | { status: 'unavailable'; reason: 'blocked'; blockers: string[] }
+  | { status: 'unavailable'; reason: 'rule-unavailable'; rule: string; blockers?: string[] }
+);
+
+/** Resolve aliases once, on the whole course. The same flow or callee can occur
+ * more than once, including once under its own name. */
+function targets(course: Course, via: string) {
+  const found = new Set<number>();
+  let alias = false;
+  let target = false;
+  course.steps.forEach((step, index) => {
+    if (step.flow === via || step.enters === via) target = true;
+    else if (step.id === via) alias = true;
+    else return;
+    found.add(index);
+  });
+  if (alias && target) return { error: `${quote(via)} names both a step and a different flow or scenario in ${quote(course.id)}.` };
+  if (!found.size) return { error: `No step, flow or called scenario ${quote(via)} in ${quote(course.id)}.` };
+  return found;
+}
+
+function matches(journey: Journey, via: Set<number> | undefined, { ending, rule }: Selectors): boolean {
+  return (!ending || journey.ending === ending)
+    && (!via || journey.moves.some((move) => (move.entered || move.outcome !== undefined) && via.has(move.step)))
+    && (!rule || journey.broken.includes(rule) || journey.moves.some((move) => move.broken.includes(rule)));
+}
+
+/** Events count positions the same way as the viewer. The stops keep facts,
+ * locations and delivery details, including choices that were not taken. */
+function rowsOf(course: Course, path: Path, events: Event[]) {
+  const entries = events.filter((event) => event.kind !== 'result' && event.kind !== 'end');
+  const results = events.filter((event) => event.kind === 'result');
+  return path.stops.map((stop, index) => {
+    const step = course.steps[stop.step];
+    const entry = entries[index];
+    const row = {
+      id: step.id, at: entry.at, ...(step.enters ? { scenario: step.enters } : { flow: step.flow }),
+      guards: 'skipped' in stop ? stop.skipped : stop.when ?? [],
+      facts: stop.facts, where: stop.where, absent: stop.absent,
+    };
+    if ('skipped' in stop) return { kind: 'skip' as const, ...row };
+    if ('into' in stop) return { kind: 'call' as const, ...row };
+    if (entry.kind !== 'entry') throw new Error('Missing flow entry on the replay.');
+    const { taken } = stop;
+    const result = results[entry.at - 1];
+    // An empty response and a deferred response are different even when
+    // neither delivers a body at this position.
+    const reply = taken && step.outcomes.find(([id]) => id === taken.outcome)?.[1].reply as 'later' | string[] | undefined;
+    return {
+      kind: 'flow' as const, ...row, actor: entry.actor, host: entry.host, attempt: entry.attempt,
+      choices: stop.choices, checks: stop.checks ?? [], callFault: stop.callFault, receiver: stop.receiver,
+      taken: taken && {
+        outcome: taken.outcome, facts: taken.facts, where: taken.where, sets: result.sets, operations: result.operations,
+        reply, request: taken.request, checks: taken.checks ?? [], left: taken.left,
+      },
+    };
+  });
+}
+
+type Trace = {
+  status: 'ended' | 'waiting' | 'stuck';
+  change?: string;
+  show: { kind: 'trace'; model: Side['model']; scenario: string; case: number; took: string[]; at: number; ending?: string };
+  url: string;
+  last: number;
+  start: NonNullable<Path['start']>;
+  steps: ReturnType<typeof rowsOf>;
+  end?: Path['end'];
+  broken: string[];
+};
+export type TraceResult = Trace | Miss;
+
+/** Select exactly one path and verify it on the requested side. No walk graph
+ * or additional example is stored on the model. */
+export function trace(base: ModelRead, scenario: string, selectors: Selectors, change?: string): TraceResult | { error: string } {
+  if (!base.walks) {
+    const marker = base.problems.find((p) => p.file === 'seefore.yaml' && p.severity === 'error');
+    return { error: marker ? `${marker.file}:${marker.line}:${marker.column}: ${marker.message} ${marker.fix}` : 'Cannot read seefore.yaml.' };
+  }
+  let model = base;
+  if (change) {
+    const selected = selectChange(base, change);
+    if ('error' in selected) return selected;
+    model = asItWouldBe(base, change)!;
+  }
+  const side: Side = change ? { scenario, model: 'after', change } : { scenario, model: 'before' };
+  const root = model.records.find((r) => r.kind === 'scenarios' && r.id === scenario);
+  const blockers = model.notWalked?.[scenario];
+  if (!idFits('scenarios', scenario) || (!root && !blockers && !fileHasError(model.problems, scenario)))
+    return { error: `There is no scenario ${quote(scenario)} here. Give a bare scenario ID.` };
+  if (root?.fields.hidden) {
+    const caller = Object.entries(model.walks ?? {}).find(([, walk]) => walk.steps?.some((step) => step.scenario === scenario));
+    return { error: `${quote(scenario)} is hidden. Start at ${caller ? quote(caller[0]) : 'its visible caller'}.` };
+  }
+  const { rule, ending } = selectors;
+  if (rule) {
+    const requested = model.records.find((r) => r.kind === 'rules' && r.id === rule);
+    if (!idFits('rules', rule) || (!requested && !model.rulings?.[rule] && !fileHasError(model.problems, rule)))
+      return { error: `There is no rule ${quote(rule)} here.` };
+    const kind = requested?.fields.kind;
+    if (kind === 'shape' || kind === 'way')
+      return { error: `${quote(rule)} is a ${kind} rule. Only place, state and end rules have journey evidence.` };
+  }
+
+  const unavailable = { ...side, selectors, status: 'unavailable' as const };
+  if (model.walkSizes?.[scenario]?.truncated) return { ...unavailable, reason: 'run-too-large' };
+  if (blockers) return { ...unavailable, reason: 'blocked', blockers };
+  const walk = model.walks?.[scenario];
+  if (!walk) return { ...unavailable, reason: 'walk-unavailable' };
+  if (rule) {
+    const ruling = model.rulings?.[rule];
+    if (!ruling || !walkedRule(ruling)) {
+      const records = ruling?.waits?.records;
+      return { ...unavailable, reason: 'rule-unavailable', rule, ...(records?.length && { blockers: records }) };
+    }
+  }
+
+  const course = courseIn(model, scenario);
+  if (ending && ending !== 'review' && !Object.hasOwn(course.ends, ending))
+    return { error: `There is no ending ${quote(ending)} in ${quote(scenario)}.` };
+  const via = selectors.via ? targets(course, selectors.via) : undefined;
+  if (via && 'error' in via) return via;
+  const miss: Miss = { status: 'no-match', ...side, selectors, reason: selectors.took ? 'replay-mismatch' : 'no-matching-path' };
+  const saved = !selectors.took && walk.journeys.find((journey) => matches(journey, via, selectors));
+  const route = selectors.took ? { start: selectors.case! - 1, taken: selectors.took }
+    : saved ? journeyPlace(saved)
+    : walkCourse(course, { via, ending, rule });
+  if (!route) return miss;
+
+  const start = route.start!;
+  const path = follow(course, start, route.taken);
+  const events = eventsOf(course, path);
+  const through = via && events.find((e) => (e.kind === 'entry' || e.kind === 'call') && via.has(e.step));
+  const broken = new Map<string, number>();
+  for (const event of events)
+    for (const test of event.tests)
+      if (test.kind === 'rule' && test.test.verdict === 'broken' && !broken.has(test.test.id)) broken.set(test.test.id, event.at);
+  const at = (rule ? broken.get(rule) : undefined) ?? through?.at ?? events.at(-1)?.at ?? 0;
+  const show: Trace['show'] = {
+    kind: 'trace', model: side.model, scenario, case: start + 1, took: route.taken, at,
+    ...(path.end && { ending: path.end.ending }),
+  };
+  const checked = checkedTrace(course, show, path);
+  if ('problem' in checked) return { error: checked.problem };
+  if ((ending && ending !== show.ending) || (rule && !broken.has(rule)) || (via && !through))
+    return selectors.took ? miss : { error: `The selected journey of ${quote(scenario)} did not replay as walked.` };
+
+  const url = `${change ? '/changes/' + change : ''}/scenarios/${scenario}${replaySuffix(searchOf(checked.place))}`;
+  const waiting = checked.entered.at(-1)?.choices.some((choice) => choice.offered);
+  return {
+    status: path.end ? 'ended' : waiting ? 'waiting' : 'stuck', ...(change && { change }),
+    show, url, last: checked.last, start: path.start!, steps: rowsOf(course, path, events),
+    end: path.end, broken: [...broken.keys()],
+  };
+}

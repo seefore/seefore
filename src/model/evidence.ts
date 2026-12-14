@@ -1,4 +1,4 @@
-import type { Asked, Entered, Facts, Left, Path, PathEnd, Places, RuleTest } from './answer.ts';
+import type { Asked, Entered, Facts, Left, Path, PathEnd, Places, RuleTest, Taken } from './answer.ts';
 import { EXHAUSTED, assignments, sameShelf } from './course.ts';
 import type { Course, Step } from './course.ts';
 import { factOf, goesOn, repliesOf, targetOf } from './judge.ts';
@@ -32,7 +32,7 @@ export type Event =
   | { kind: 'skip' | 'call'; at: number; step: number; tests: Comparison[] }
   | { kind: 'end'; at: number; ending: string; tests: Comparison[] };
 
-/** Store actions commit together. A request and its response have separate delivery results.
+/** Store writes commit together. Reads, requests and replies each have a delivery result.
  * Exhaustion is a route out of retry, never another operation. */
 export function operationsOf(step: Step, outcome: string, stop: Entered): Operation[] {
   if (outcome === EXHAUSTED) return [];
@@ -40,12 +40,24 @@ export function operationsOf(step: Step, outcome: string, stop: Entered): Operat
     const reply = repliesOf(step.fields, act).find((r) => r.outcome === outcome);
     const target = act.verb === 'reply' && stop.receiver ? stop.receiver : targetOf(act);
     const request = stop.taken?.request;
-    const applied = request?.sent ?? (goesOn(outcome) && !stop.callFault && !stop.absent.length);
+    const applied = act.verb === 'reply' || act.verb === 'read' ? stop.taken?.delivered?.[act.connection] === true
+      : request?.sent ?? (goesOn(outcome) && !stop.callFault && !stop.absent.length);
     return [
       { verb: act.verb, connection: act.connection, target, data: act.data, applied },
       ...(reply ? [{ verb: 'reply', connection: act.connection, target: step.part, data: reply.data, applied: applied && !request?.missing.length }] : []),
     ];
   });
+}
+
+/** A read or reply can supply part of its list. Use the reported misses, since the
+ * receiver may already have a copy. Inline replies report misses at the responder. */
+export function partialDelivery(op: Operation, stop: Pick<Entered, 'absent' | 'callFault'>, taken: Pick<Taken, 'outcome' | 'request'>) {
+  if (op.applied || op.data.length < 2 || (op.verb !== 'read' && op.verb !== 'reply')) return;
+  if (stop.callFault || !goesOn(taken.outcome) || taken.request?.sent === false) return;
+  const absent = new Set(taken.request?.missing ?? stop.absent);
+  const received = op.data.filter((data) => !absent.has(data));
+  if (!received.length || received.length === op.data.length) return;
+  return { received, missing: op.data.filter((data) => absent.has(data)) };
 }
 
 /** A delete at a store also removes Data from its resources. */
@@ -179,10 +191,15 @@ export function storeHistory(c: Course, evidence: Evidence, data: string, shelf:
     if (result.kind !== 'result') continue;
     const operations = result.operations.filter((op) => touches(c, op, data, shelf));
     if (!operations.length) continue;
-    latest = { result, operations };
-    if (!operations[0].applied) continue;
-    success = latest;
-    if (operations.some((op) => op.verb !== 'read')) changed = latest;
+    // A read can supply the item even when a write to the same shelf cannot commit.
+    for (const applied of [true, false]) {
+      const group = operations.filter((op) => op.applied === applied);
+      if (!group.length) continue;
+      latest = { result, operations: group };
+      if (!applied) continue;
+      success = latest;
+      if (group.some((op) => op.verb !== 'read')) changed = latest;
+    }
   }
   return { latest, success, changed };
 }

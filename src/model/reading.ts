@@ -348,10 +348,18 @@ export function searchOf(place: Place): string {
   return [`case=${place.start + 1}`, ...(place.taken.length > 0 ? [`took=${place.taken.join('.')}`] : []), ...(place.at !== undefined ? [`at=${place.at}`] : [])].join('&');
 }
 
+/** Keep ordinary bookmarks unchanged. Put long replays in the fragment so
+ * loading the page never sends thousands of choices to the HTTP server.
+ * The coordinates are ASCII. Leave half of Node's 16 KiB for the path and headers. */
+export function replaySuffix(search: string, anchor?: string): string {
+  if (search.length > 8192) return '#' + search;
+  return (search ? '?' + search : '') + (anchor ? '#' + anchor : '');
+}
+
 /** The address of a scenario's page at a journey of the walk, standing at its move `at` as counted from 1, or at its end. */
 export const journeyAddress = (scenario: string, journey: Journey, at?: number): string => {
   const search = searchOf(journeyPlace(journey, at));
-  return `/scenarios/${scenario}${search === '' ? '' : `?${search}`}`;
+  return `/scenarios/${scenario}${replaySuffix(search)}`;
 };
 
 /**

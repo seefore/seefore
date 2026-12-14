@@ -1,8 +1,9 @@
 import { emptyDelivery, enterOperation } from './delivery.ts';
 import type { Arrival } from './delivery.ts';
-import type { Asked, DataFacts, Entered, Into, Item, Journey, Lead, Left, Look, ModelRead, Path, PathEnd, RuleTest, Skipped } from './answer.ts';
+import type { Asked, DataFacts, Entered, Into, Item, Journey, Lead, Left, Look, ModelRead, Path, PathEnd, RuleTest, Ruling, Skipped } from './answer.ts';
 import { applied, askedOf, courseOf, endTests, factsAt, into, keptAt, keptTo, leaveTests, noteChange, noteEnd, noteEntry, noteStored, optionsOf, owes, passed, placesAt, recall, routed, sameShelf, storeOf, tested } from './course.ts';
 import type { Block, Course, Kept, Memory, Note, Onward, Option, State, Step, Where } from './course.ts';
+import { operationsOf } from './evidence.ts';
 import { ofModel } from './folders.ts';
 import { goesOn, isMap, prefix, targetOf } from './judge.ts';
 
@@ -16,6 +17,11 @@ import { goesOn, isMap, prefix, targetOf } from './judge.ts';
  * the journeys the walk found, for a menu.
  */
 
+/** Even a rule waiting for another scenario may have been judged on this path. */
+export function walkedRule(ruling: Ruling): boolean {
+  return ruling.state !== 'not-judged' || (ruling.waits !== undefined && ruling.waits.named !== true);
+}
+
 /**
  * The scenario of a model as the check walked it, from what `/api/model` answers: its records, and
  * the rules the walks noted, each the judging came to a state for, and each that waits for a
@@ -26,7 +32,7 @@ import { goesOn, isMap, prefix, targetOf } from './judge.ts';
 export function courseIn(model: ModelRead, scenarioId: string): Course {
   const records = new Map(model.records.filter((record) => ofModel(record.kind)).map((record) => [record.id, record.fields]));
   const rules = Object.entries(model.rulings ?? {})
-    .filter(([, ruling]) => ruling.state !== 'not-judged' || (ruling.waits !== undefined && ruling.waits.named !== true))
+    .filter(([, ruling]) => walkedRule(ruling))
     .map(([id]) => id);
   return courseOf(records, scenarioId, rules);
 }
@@ -145,7 +151,11 @@ export function follow(c: Course, start: number, taken: readonly string[]): Path
       onward = routed(c, index, outcome);
       // Each scenario entered that the outcome leaves: what its ending asks, against where the path entered it.
       const left = (onward.left ?? []).map((leave): Left => ({ step: (c.blocks[leave.block] as Block).enter, ending: leave.ending, ...leaveTests(c, index, leave, after.state, kept) }));
-      stop.taken = { outcome, ...(after.request && { request: after.request }), facts: factsAt(c, after.state), where: placesAt(after.where), ...moved.result(), ...(left.length > 0 ? { left } : {}) };
+      stop.taken = {
+        outcome, ...(after.request && { request: after.request }),
+        ...(after.delivered && { delivered: after.delivered }),
+        facts: factsAt(c, after.state), where: placesAt(after.where), ...moved.result(), ...(left.length > 0 ? { left } : {}),
+      };
       state = after.state;
       where = after.where;
     }
@@ -186,12 +196,14 @@ export function looksOf(c: Course, path: Path): Look[] {
   const looks: Look[] = itemsOf(c).map((item) => ({ ...item, look: 'untouched' }));
   const stored = new Set<Look>();
   for (const stop of path.stops) {
-    if (!('choices' in stop) || stop.taken === undefined || stop.absent.length || !goesOn(stop.taken.outcome)) continue;
+    if (!('choices' in stop) || stop.taken === undefined) continue;
     const step = c.steps[stop.step] as Step;
+    if (!step.stored.length) continue;
+    const actions = operationsOf(step, stop.taken.outcome, stop).filter((op) => op.applied);
     for (const look of looks) {
       const place = look.resource ?? look.store;
-      const acts = step.stored.filter((act) => act.data.includes(look.data));
-      const to = (verb: string) => acts.filter((act) => act.verb === verb).map((act) => String(act.fields['to']));
+      const acts = actions.filter((act) => act.data.includes(look.data));
+      const to = (verb: string) => acts.filter((act) => act.verb === verb).map((act) => act.target);
       let now: Look['look'] | undefined;
       if ([...to('create'), ...to('update')].includes(place)) now = 'stored';
       else if (to('delete').some((shelf) => sameShelf(c.records, shelf, place))) now = 'taken-out';

@@ -54,7 +54,7 @@ export type RecordWritten =
 export type ChangeWrites = { records: RecordWritten[]; before: boolean };
 
 /** A value as YAML writes it in its file, as `seefore apply` writes a record whole, with no line break at its end. */
-export const yamlOf = (value: unknown): string => stringify(value, { lineWidth: 0, aliasDuplicateObjects: false }).replace(/\n$/, '');
+export const yamlOf = (value: unknown, collectionStyle?: 'flow'): string => stringify(value, { collectionStyle, lineWidth: 0, aliasDuplicateObjects: false }).replace(/\n$/, '');
 
 /** A value as the page shows it: a string as a sentence, else as YAML. */
 export const valueOf = (value: unknown): Value => (typeof value === 'string' ? { text: value } : { yaml: yamlOf(value) });

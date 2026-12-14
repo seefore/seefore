@@ -9,6 +9,8 @@ import { momentsOf, pathFacts, standOf } from '../src/model/reading.ts';
 import { readModel } from '../src/model/read.ts';
 import { removeRecords } from '../src/model/remove.ts';
 import { renameRecords } from '../src/model/rename.ts';
+import { trace } from '../src/model/trace.ts';
+import { traceLines } from '../src/server/trace.ts';
 import { read, sources } from './golden.ts';
 import type { Files } from './golden.ts';
 
@@ -62,6 +64,19 @@ function replay(model: ModelRead, ...outcomes: string[]) {
   const stops = path.stops.filter((s): s is Entered => 'choices' in s);
   return { c, path, stops, events: eventsOf(c, path), last: stops.at(-1)! };
 }
+
+test('trace separates reply declarations from delivered operations, including an empty reply', () => {
+  for (const reply of [undefined, [], [file], 'later']) {
+    const model = read(files([{ ...call, on: { ok: 'done', timeout: 'done' } }], { 'flow-get': get(reply) }));
+    const result = trace(model, scenario, { case: 1, took: ['ok'] });
+    if (!('show' in result)) throw new Error(JSON.stringify(result));
+    const { taken } = JSON.parse(JSON.stringify(result)).steps[0];
+    if (reply === undefined) expect(taken).not.toHaveProperty('reply');
+    else expect(taken.reply).toEqual(reply);
+    expect(taken.operations.map((op: { verb: string }) => op.verb)).toEqual(Array.isArray(reply) ? ['send', 'reply'] : ['send']);
+    expect(traceLines(result).join('\n')).toContain('reply ' + (Array.isArray(reply) ? `[${reply.join(', ')}]` : reply ?? 'omitted'));
+  }
+});
 
 test('flows require explicit operation lists and response forms', () => {
   const run = (flow: Record<string, unknown>, extra: Files = {}) => read(files([done('flow-get')], { 'flow-get': flow, ...extra }));
@@ -121,6 +136,9 @@ test('a failed delivery blocks consumption. Another state group on the same Data
   const observed = after(noFile);
   expect(errors(observed)).toEqual([]);
   const failedLookup = replay(observed, 'missing', 'ok');
+  expect(trace(observed, scenario, { case: 1, took: ['missing'] })).toMatchObject({
+    steps: [{ taken: { operations: [{ verb: 'read', applied: false }], sets: [{ fact: 'data-lookup.result', to: 'missing' }] } }, { kind: 'flow' }],
+  });
   expect(failedLookup.stops[0].taken?.where).toEqual({ 'data-lookup': [app] });
   expect(failedLookup.last.taken?.where[file]).toBeUndefined();
   const same = { [file]: { lookup: 'missing' } };
@@ -183,6 +201,7 @@ test('different pending calls and misses survive merging otherwise equal configu
   expect(model.rulings?.['rule-body'].state).toBe('not-judged');
   expect(replay(model, 'ok', 'ok').last.callFault).toBeUndefined();
   expect(replay(model, 'ok-sent', 'ok').last.callFault).toBe('run-no-call');
+  expect(trace(model, scenario, { case: 1, took: ['ok-sent', 'ok'] })).toMatchObject({ steps: [{}, { callFault: 'run-no-call' }] });
   // The consumer sees identical facts and locations. Only one branch tried the read.
   const found = { 'data-lookup': { result: 'found' } };
   const branches = read(files([{ flow: 'flow-first', on: { ignored: 'next' } }, { ...check, when: found }, done('flow-use')], {
@@ -228,6 +247,13 @@ test('a deferred reply returns to the selected host, and overlapping calls never
   const base = read(files([first, 'flow-produce', answer], records));
   expect(errors(base)).toEqual([]);
   expect(replay(base, 'ok', 'ok', 'ok').last.taken?.where[file]).toEqual([api, worker]);
+  expect(trace(base, scenario, { case: 1, took: ['ok', 'ok', 'ok'] })).toMatchObject({
+    steps: [
+      { actor: shared, host: worker, taken: { reply: 'later', operations: [{ verb: 'send', data: [] }] } },
+      { kind: 'flow' },
+      { receiver: worker, taken: { operations: [{ verb: 'reply', target: worker, data: [file] }] } },
+    ],
+  });
   expect(base.rulings?.['rule-worker']).toMatchObject({ state: 'holds', looked: 1 });
   for (const host of [app, worker]) {
     const double = read(files([first, { ...call, in: host, id: 'second' }, 'flow-produce', answer], records));
@@ -509,6 +535,108 @@ test('a timeout or refusal cannot set a fact held only at the API, even when ano
   }
 });
 
+test('a read still supplies its Data when an unrelated assignment prevents a write on the same connection', () => {
+  const model = read(files(['flow-note', { flow: 'flow-lookup', on: { ok: 'done', failed: 'done' } }], {
+    'flow-note': { name: 'Note', at: api, outcomes: { ok: { name: 'Noted', set: missing } } },
+    'flow-lookup': { ...lookup, update: { [table]: [file] }, outcomes: {
+      ok: { name: 'Found', set: { ...stored, 'data-lookup': { result: 'found' } } }, failed: { name: 'Rolled back' },
+    } },
+  }));
+  expect(errors(model)).toEqual(['run-absent']);
+  const took = ['ok', 'ok'];
+  const result = trace(model, scenario, { case: 1, took });
+  if (!('show' in result)) throw new Error(JSON.stringify(result));
+  expect(result.steps[1]).toMatchObject({
+    absent: ['data-lookup'],
+    taken: { where: { [file]: [app], 'data-lookup': [api] }, sets: [{ fact: 'data-file.status', to: 'stored' }], operations: [
+      { verb: 'read', connection: table, data: [file], applied: true },
+      { verb: 'update', connection: table, data: [file], applied: false },
+    ] },
+  });
+  expect(traceLines(result)).toContain(`    read [${file}] over ${table} at ${store}`);
+  expect(traceLines(result)).toContain(`    update [${file}] over ${table} at ${store} did not commit`);
+  const { c, path } = replay(model, ...took);
+  const stand = standOf(path, { start: 0, taken: took });
+  const moments = momentsOf(c, path, stand, path.start);
+  expect(moments.now.looks).toContainEqual({ data: file, store, look: 'read', step: 1 });
+  const panel = pathFacts(catalogueOf(model.records), { course: c, path, stand, start: path.start, ...moments }, factsOf(c));
+  expect(panel.entries?.find((entry) => entry.data === file)?.kept[0].did).toBe('only read · Step 2 · update not committed · Step 2');
+  const rollback = replay(model, 'ok', 'failed');
+  expect(rollback.last.taken?.where[file]).toBeUndefined();
+  expect(rollback.events.at(-2)).toMatchObject({ operations: [{ verb: 'read', applied: false }, { verb: 'update', applied: false }] });
+});
+
+test('read delivery is recorded separately for each connection in a store', () => {
+  const model = read(files(['flow-note', done('flow-lookup')], {
+    'flow-note': { name: 'Note', at: api, outcomes: { ok: { name: 'Noted', set: missing } } },
+    'resource-log': { name: 'Log', kind: 'table', in: store },
+    'connection-log': { from: app, to: 'resource-log', access: 'read', data: ['data-lookup'] },
+    'flow-lookup': { name: 'Find', at: app, read: { [table]: [file], 'connection-log': ['data-lookup'] } },
+  }));
+  expect(errors(model)).toEqual(['run-absent']);
+  const { last, events } = replay(model, 'ok', 'ok');
+  expect(last.taken?.where).toEqual({ [file]: [app], 'data-lookup': [api] });
+  expect(events.at(-2)).toMatchObject({ operations: [
+    { verb: 'read', connection: table, applied: true },
+    { verb: 'read', connection: 'connection-log', applied: false },
+  ] });
+});
+
+test('trace names the items that arrived in a partial read or reply', () => {
+  const body = [file, 'data-url'];
+  const respond = { ...sendBack, reply: { [link]: body } };
+  const deferred = read(files([call, 'flow-produce', answer], {
+    'flow-get': get('later'), 'flow-produce': grant, 'flow-return': respond,
+  }));
+  const fromStore = read(files(['flow-produce', done('flow-read')], {
+    'flow-produce': grant, 'flow-read': { name: 'Read', at: app, read: { [table]: body } },
+  }));
+  // The client has a copy of the file already. The responder can only supply the URL.
+  const inline = read(files(['flow-produce', { ...call, on: { ok: 'done', timeout: 'done' } }], {
+    'flow-produce': { ...grant, at: app }, 'flow-get': get(body),
+  }));
+  for (const [model, took, operation, received, missing] of [
+    [deferred, ['ok', 'ok', 'ok'], `reply [${file}, data-url] over ${link} to ${app}`, file, 'data-url'],
+    [fromStore, ['ok', 'ok'], `read [${file}, data-url] over ${table} at ${store}`, 'data-url', file],
+    [inline, ['ok', 'ok'], `reply [${file}, data-url] over ${link} to ${app}`, 'data-url', file],
+  ] as const) {
+    expect(errors(model)).toEqual(['run-absent']);
+    const result = trace(model, scenario, { case: 1, took: [...took] });
+    if (!('show' in result)) throw new Error(JSON.stringify(result));
+    const last = result.steps.at(-1)!;
+    if (last.kind !== 'flow') throw new Error('Expected a flow');
+    expect(last.taken?.operations.at(-1)).toMatchObject({ applied: false, data: body });
+    expect(last.taken?.where[received]).toContain(app);
+    expect(traceLines(result)).toContain(`    ${operation} · partially delivered · received [${received}] · missing [${missing}]`);
+  }
+  // Neither an interrupted reply nor a reply without a caller delivers the available file.
+  const noCall = read(files(['flow-produce', answer], { 'flow-produce': grant, 'flow-return': respond }));
+  for (const [model, took] of [
+    [deferred, ['ok', 'ok', 'truncated']],
+    [noCall, ['ok', 'ok']],
+  ] as const) {
+    const result = trace(model, scenario, { case: 1, took: [...took] });
+    if (!('show' in result)) throw new Error(JSON.stringify(result));
+    expect(traceLines(result)).toContain(`    reply [${file}, data-url] over ${link} to ${app} not delivered`);
+  }
+});
+
+test('a delivered reply stays delivered when a separate assignment on that outcome fails', () => {
+  const model = read(files([call, 'flow-produce', answer], {
+    'flow-get': { ...get('later'), outcomes: { ...get('later').outcomes, ok: { name: 'Requested', reply: 'later', set: missing } } },
+    'flow-produce': grant,
+    'flow-return': { ...sendBack, outcomes: { ...sendBack.outcomes, ok: { name: 'Returned', set: { 'data-lookup': { result: 'found' } } } } },
+  }));
+  expect(errors(model)).toEqual(['run-absent']);
+  const result = trace(model, scenario, { case: 1, took: ['ok', 'ok', 'ok'] });
+  if (!('show' in result)) throw new Error(JSON.stringify(result));
+  expect(result.steps[2]).toMatchObject({
+    absent: ['data-lookup'], where: { [file]: [api] },
+    taken: { where: { [file]: [api, app] }, sets: [], operations: [{ verb: 'reply', target: app, data: [file], applied: true }] },
+  });
+  expect(traceLines(result)).toContain(`    reply [${file}] over ${link} to ${app}`);
+});
+
 test('a deferred reply can test an unrelated local observation but must already hold its body', () => {
   const run = (payload: string[]) => read(files([call, done('flow-return')], {
     'flow-get': get('later'),
@@ -519,9 +647,11 @@ test('a deferred reply can test an unrelated local observation but must already 
   const empty = run([]);
   expect(errors(empty)).toEqual([]);
   expect(replay(empty, 'ok', 'ok').last.where).toEqual({ 'data-lookup': [api] });
+  expect(replay(empty, 'ok', 'ok').events.at(-2)).toMatchObject({ operations: [{ verb: 'reply', applied: true }] });
   const body = run([file]);
   expect(errors(body)).toEqual(['run-absent']);
   expect(replay(body, 'ok', 'ok').last.absent).toEqual([file]);
+  expect(replay(body, 'ok', 'ok').events.at(-2)).toMatchObject({ operations: [{ verb: 'reply', applied: false }] });
 });
 
 test('a missing inline reply belongs to the responder and result, while its request still arrived', () => {
@@ -541,6 +671,12 @@ test('a missing inline reply belongs to the responder and result, while its requ
     const { c, path, last, events } = replay(model, 'ok', 'ok');
     expect(last.absent).toEqual([]);
     expect(last.taken?.where).toEqual({ [file]: [holder], 'data-url': [app, api] });
+    expect(trace(model, scenario, { case: 1, took: ['ok', 'ok'] })).toMatchObject({
+      steps: [{}, { taken: {
+        reply: [file], request: { sent: true, responder: api, missing: [file] },
+        operations: [{ verb: 'send', applied: true }, { verb: 'reply', applied: false }],
+      } }],
+    });
     expect(events.at(-3)).toMatchObject({ kind: 'entry', tests: [] });
     expect(events.at(-2)).toMatchObject({
       kind: 'result', outcome: 'ok',

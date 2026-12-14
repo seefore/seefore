@@ -1,10 +1,6 @@
-// For a page that is opened as plain files, with no command behind it: its router keeps the page
-// after the `#` of the address, so that every page has the one file to load.
-
 /**
- * A link to a place on the page, as the link to skip to it, names the place after the `#`, where
- * such a router keeps the page: the link moves the focus to the place instead, and the address
- * keeps its page. Call it once, before the page is drawn.
+ * Move focus for links such as Skip to content without replacing the fragment. It can hold
+ * a long replay in the local viewer or the whole route in a static demo. Call once at startup.
  */
 export function keepPlaceLinks(): void {
   document.addEventListener(

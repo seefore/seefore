@@ -60,8 +60,8 @@ test('the check reports the README example and warns that the proposal would ove
 test('the commands of the quickstart are commands seefore has, and the skill it names is one the plugin ships', () => {
   const help = readFileSync(root('src/server/command.ts'), 'utf8');
   const commands = blocks.filter((block) => block.kind === 'sh').flatMap((block) => [...block.text.matchAll(/^seefore (\S+)/gm)].map((found) => found[1] as string));
-  expect([...new Set(commands)].sort()).toEqual(['--server', 'check', 'init']);
-  for (const verb of ['init', 'check']) expect(help, verb).toContain(`verb: '${verb}'`);
+  expect([...new Set(commands)].sort()).toEqual(['--server', 'check', 'init', 'trace']);
+  for (const verb of ['init', 'check', 'trace']) expect(help, verb).toContain(`verb: '${verb}'`);
   expect(help).toContain('--server');
   expect(README).toContain('/seefore:model');
   expect(existsSync(root('plugin/skills/model/SKILL.md'))).toBe(true);

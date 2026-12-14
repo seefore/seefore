@@ -10,12 +10,15 @@ import { ofModel } from '../model/folders.ts';
 import { quote, some } from '../model/problem.ts';
 import { guideText } from '../model/guide.ts';
 import { listLines, listed, selectChange } from '../model/list.ts';
+import { trace } from '../model/trace.ts';
+import type { Selectors } from '../model/trace.ts';
 import { removeRecords } from '../model/remove.ts';
 import { readRenames, renameRecords } from '../model/rename.ts';
 import type { Rename, RenameAccount } from '../model/rename.ts';
 import { blockedWrites, newOfRename, readFolder, readTexts, removeFiles, writeApplied, writeRenamed } from './files.ts';
 import { HOST, startServer } from './server.ts';
 import { atReview, previewOf, scenarioEdits, walkLines, walkReport } from './report.ts';
+import { traceLines } from './trace.ts';
 import { ARCHITECTURE, init } from './init.ts';
 
 /** What the command was asked to do. */
@@ -33,7 +36,7 @@ const PAGE = fileURLToPath(new URL('../../dist/ui/', import.meta.url));
 /** The recipes: common situations written in the format, each a model of its own. The skills take them as their examples. */
 const RECIPES = fileURLToPath(new URL('../../recipes/', import.meta.url));
 
-const USAGE = 'run it as "seefore <verb> [<options>]", the verb one of init, check, list, guide, apply, rename, remove and --server; see seefore --help';
+const USAGE = 'run it as "seefore <verb> [<options>]", the verb one of init, check, trace, list, guide, apply, rename, remove and --server; see seefore --help';
 
 const APPLY_USAGE = 'run it as "seefore apply <change> [--workdir=<dir>] [--dry-run]"';
 
@@ -95,6 +98,22 @@ const VERBS: readonly Verb[] = [
       ['--json', 'Report problems and counts, journeys at review, endings, walk sizes and rule verdicts on one line. The base report includes coverage and open change previews'],
       ['--fail-on=<severity>', 'Use warning to fail on warnings too. Defaults to error'],
       ['--allow-review', 'Allow unfinished journeys in drafts. Errors still fail the check, as do warnings with --fail-on=warning'],
+    ],
+  },
+  {
+    verb: 'trace',
+    call: 'seefore trace <scenario> [--change=<id>] [--ending=<id>] [--rule=<id>] [--via=<step|flow|callee>] [--case=<n> --took=<a.b.c>] [--json] [--workdir=<dir>]',
+    what: 'Follow one journey and show its facts, operations, rule checks, viewer link and review evidence',
+    options: [
+      ['<scenario>', 'A visible scenario ID such as scenario-cancel-a-ride'],
+      ['--change=<id>', 'Inspect the model with just this open change'],
+      ['--ending=<id>', 'Reach this ending of the root scenario, including review'],
+      ['--rule=<id>', 'Find a break of this place, state or end rule on the same path'],
+      ['--via=<step|flow|callee>', 'Enter this expanded step, flow or called scenario. Skips do not count'],
+      ['--case=<n>', 'Replay starting case n, counted from 1. Requires --took'],
+      ['--took=<a.b.c>', 'Take exactly these outcomes in order. Use --took= for no choices. Requires --case'],
+      ['--json', 'Print one JSON result. Copy its show object into a review point'],
+      WORKDIR,
     ],
   },
   {
@@ -304,7 +323,8 @@ export function readOptions(args: readonly string[], cwd: string): Options | { e
  */
 export async function run(given: readonly string[], cwd: string, io: Io): Promise<number> {
   const fail = (message: string): number => {
-    io.err(`seefore: ${message}`);
+    // A quoted argument or path can itself contain a line break.
+    io.err(`seefore: ${message.replaceAll('\r', '\\r').replaceAll('\n', '\\n')}`);
     return 1;
   };
   const args = joinValues(given);
@@ -321,14 +341,15 @@ export async function run(given: readonly string[], cwd: string, io: Io): Promis
   if (verb === 'remove') return remove(args, cwd, io, fail);
   if (verb === 'apply') return apply(args, cwd, io, fail);
   if (verb === 'guide') return guide(args, io, fail);
+  if (verb === 'trace') return inspect(args, cwd, io, fail);
   if (verb === 'list') return list(args, cwd, io, fail);
   const options = readOptions(args, cwd);
   if ('error' in options) return fail(options.error);
   if (options.server === options.check) return fail(USAGE);
-  if (options.json && !options.check) return fail('--json goes with "check" and "list"');
+  if (options.json && !options.check) return fail('--json goes with "check", "trace" and "list"');
   if (options.failOn !== 'error' && !options.check) return fail('--fail-on goes with "check"');
   if (options.allowReview && !options.check) return fail('--allow-review goes with "check"');
-  if (options.change && !options.check) return fail('--change goes with "check" and "list"');
+  if (options.change && !options.check) return fail('--change goes with "check", "trace" and "list"');
   if (options.change && options.against) return fail('--change and --against cannot be used together. --against compares base models.');
   if (options.against && !options.check) return fail('--against goes with "check"');
   if (options.open && !options.server) return fail('--open goes with "--server"');
@@ -447,6 +468,59 @@ function guide(args: readonly string[], io: Io, fail: (message: string) => numbe
   if ('error' in said) return fail(said.error);
   for (const line of said.text.replace(/\n$/, '').split('\n')) io.out(line);
   return 0;
+}
+
+async function inspect(args: readonly string[], cwd: string, io: Io, fail: (message: string) => number): Promise<number> {
+  const selectors: Selectors = {};
+  const options = new Set<string>();
+  const words: string[] = [];
+  let workdir: string | undefined;
+  let change: string | undefined;
+  for (const arg of args) {
+    if (!arg.startsWith('--')) {
+      words.push(arg);
+      continue;
+    }
+    const equals = arg.indexOf('=');
+    const key = equals < 0 ? arg : arg.slice(0, equals);
+    if (options.has(key)) return fail(`give ${key} only once`);
+    options.add(key);
+    if (arg === '--json') continue;
+    if (equals < 0 || !VALUED.has(key)) return fail(`unknown option "${arg}"`);
+    const value = arg.slice(equals + 1);
+    if (!value && key !== '--took') return fail(`give ${key} a value, as in ${VALUED.get(key)}`);
+    if (key === '--change') {
+      const selected = changeOption(arg, change);
+      if ('error' in selected) return fail(selected.error);
+      change = selected.id;
+    } else if (key === '--workdir') workdir = value;
+    else if (key === '--ending') selectors.ending = value;
+    else if (key === '--via') selectors.via = value;
+    else if (key === '--rule') selectors.rule = value;
+    else if (key === '--case') {
+      const n = Number(value);
+      if (!/^\d+$/.test(value) || !Number.isSafeInteger(n) || n < 1) return fail('give --case a positive whole number, starting at 1');
+      selectors.case = n;
+    } else if (key === '--took') {
+      selectors.took = value === '' ? [] : value.split('.');
+      if (selectors.took.includes('')) return fail('separate outcomes with one dot, as in --took=ok.started');
+    } else return fail(`"${key}" does not go with "trace"`);
+  }
+  if (words.length !== 2) return fail('give one scenario, as in "seefore trace scenario-cancel-a-ride"');
+  if ((selectors.case === undefined) !== (selectors.took === undefined)) return fail('give --case and --took together');
+  const folder = findModel(cwd, workdir);
+  let model: ModelAnswer;
+  try {
+    model = await readFolder(folder);
+  } catch {
+    return fail(`cannot read the folder "${folder}"`);
+  }
+  if (!existsSync(join(folder, 'seefore.yaml'))) return fail(`"${folder}" is not a model: it has no seefore.yaml`);
+  const result = trace(model, words[1], selectors, change);
+  if ('error' in result) return fail(result.error);
+  if (options.has('--json')) io.out(JSON.stringify(result));
+  else for (const line of traceLines(result)) io.out(line);
+  return 'show' in result ? 0 : 1;
 }
 
 /**

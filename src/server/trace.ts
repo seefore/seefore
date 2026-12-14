@@ -1,0 +1,99 @@
+import type { Asked, RuleTest } from '../model/answer.ts';
+import { yamlOf } from '../model/diff.ts';
+import { partialDelivery } from '../model/evidence.ts';
+import type { TraceResult } from '../model/trace.ts';
+
+const list = (ids: string[]) => `[${ids.join(', ')}]`;
+
+/** When any alternative holds, show the facts that satisfied it. Otherwise
+ * keep the failed alternatives separate so they don't read as one demand. */
+function asks(tests: Asked[]): string {
+  const ways = [...Map.groupBy(tests, (test) => test.way).values()];
+  const met = ways.find((way) => way.every((test) => test.holds));
+  return (met ? [met] : ways).map((way) =>
+    way.map((t) => `${t.fact}=${t.is}${t.holds ? '' : ' (needs ' + t.wants.join(' or ') + ')'}`).join(', ')
+  ).join(' or ');
+}
+
+function explain(result: Exclude<TraceResult, { show: unknown }>): string {
+  switch (result.reason) {
+    case 'no-matching-path': return 'No matching path in this walk.';
+    case 'replay-mismatch': return 'The selectors do not match this replay.';
+    case 'run-too-large': return 'Walk unavailable. The scenario exceeded the walk limit (run-too-large).';
+    case 'walk-unavailable': return 'Walk unavailable. Run seefore check to see why.';
+    case 'blocked': return `Walk blocked by ${result.blockers.join(', ')}.`;
+    case 'rule-unavailable': return `Rule ${result.rule} unavailable. Check ${result.blockers?.join(', ') ?? result.rule}.`;
+  }
+}
+
+/** Show initial facts once and changes at the result that made them. The full
+ * facts and locations for each position stay available in the JSON report. */
+export function traceLines(result: TraceResult): string[] {
+  const side = result.change ? `after ${result.change}` : 'before';
+  if (!('show' in result)) return [`${result.scenario} · ${side} · ${explain(result)}`];
+  const { show, start, end } = result;
+  const lines = [`${show.scenario} · ${side} · case ${show.case}`];
+  const checks = (tests: RuleTest[] = []) => {
+    for (const test of tests)
+      lines.push(`    ${test.id} ${test.verdict} at ${test.moment}${test.asks.length ? ' · ' + asks(test.asks) : ''}`);
+  };
+  const ending = (stop: { require: Asked[]; unchanged: { data: string; holds: boolean }[] }) => {
+    if (stop.require.length) lines.push(`    require ${asks(stop.require)}`);
+    for (const { data, holds } of stop.unchanged) lines.push(`    ${data} ${holds ? 'unchanged' : 'changed'}`);
+  };
+  if (start.trigger) {
+    const { name, by, over, data } = start.trigger;
+    lines.push(`Trigger  ${name}${by ? ' by ' + by : ''}${over ? ' over ' + over : ''} ${list(data)}`);
+  }
+  const assumed = Object.entries(start.assumed).map(([fact, value]) => `${fact}=${value}`);
+  const unset = Object.keys(start.facts).filter((fact) => !Object.hasOwn(start.assumed, fact));
+  lines.push(`Start  ${assumed.join('  ') || 'no assumed facts'}`);
+  if (unset.length) lines.push(`    unset ${list(unset)}`);
+  for (const row of result.steps) {
+    const target = 'flow' in row ? row.flow : row.scenario;
+    const id = row.id === target ? row.id : `${row.id} (${target})`;
+    const label = `${row.at}  ${id}`;
+    if (row.kind !== 'flow') {
+      lines.push(`${label}  ${row.kind}${row.guards.length ? ' · ' + asks(row.guards) : ''}`);
+      if (row.absent.length) lines.push(`    absent ${list(row.absent)}`);
+      continue;
+    }
+    const { taken } = row;
+    const choices = row.choices.filter((choice) => choice.offered).map((choice) => choice.id);
+    const action = taken?.outcome ?? (choices.length ? 'waiting · choose ' + choices.join(' or ') : 'stuck · no outcome offered');
+    const host = row.actor === row.host ? row.host : `${row.actor} in ${row.host}`;
+    lines.push(`${label}  ${action}  at ${host}${row.attempt > 1 ? ' · attempt ' + row.attempt : ''}`);
+    if (!taken) for (const choice of row.choices)
+      if (!choice.offered) lines.push(`    ${choice.id} unavailable · ${asks(choice.asks)}`);
+    if (row.guards.length) lines.push(`    when ${asks(row.guards)}`);
+    if (row.absent.length) lines.push(`    absent ${list(row.absent)}`);
+    if (row.callFault) lines.push(`    ${row.callFault}`);
+    checks(row.checks);
+    if (!taken) continue;
+    for (const op of taken.operations) {
+      const delivery = op.verb === 'send' || op.verb === 'reply';
+      const partial = partialDelivery(op, row, taken);
+      const suffix = partial ? ` · partially delivered · received ${list(partial.received)} · missing ${list(partial.missing)}`
+        : op.applied ? '' : delivery ? ' not delivered' : ' did not commit';
+      lines.push(`    ${op.verb} ${list(op.data)} over ${op.connection} ${delivery ? 'to' : 'at'} ${op.target}${suffix}`);
+    }
+    if (taken.request) {
+      const reply = taken.reply === undefined ? 'omitted' : taken.reply === 'later' ? 'later' : list(taken.reply);
+      const { responder, missing, sent } = taken.request;
+      lines.push(`    request ${sent ? 'sent' : 'failed'} · reply ${reply}${missing.length ? ' · missing ' + list(missing) + ' at ' + responder : ''}`);
+    }
+    for (const set of taken.sets) lines.push(`    ${set.fact}  ${set.from} → ${set.to}`);
+    checks(taken.checks);
+    for (const left of taken.left ?? []) {
+      lines.push(`    return ${left.ending}`);
+      ending(left);
+    }
+  }
+  if (end) {
+    lines.push(`${result.last}  ${end.ending} · ${end.why}`);
+    ending(end);
+    checks(end.checks);
+  }
+  lines.push(result.url, `show: ${yamlOf(show, 'flow')}`);
+  return lines;
+}

@@ -206,6 +206,48 @@ export const DIRTY: Record<string, Record<string, unknown>> = {
   },
 };
 
+/** A fault-free 420-configuration walk whose 400 choices exceed 16 KiB as a query. */
+export function longJourneyModel() {
+  const records = enteringModel();
+  const outcome = 'ok-' + 'x'.repeat(37);
+  records['flow-pay-back'].outcomes = { [outcome]: { name: 'Paid' } };
+  records['scenario-batch'] = {
+    name: 'Process refunds', hidden: true,
+    steps: Array.from({ length: 20 }, (_, i) => ({
+      id: `pay-${i}`, flow: 'flow-pay-back', ...(i === 19 && { on: { [outcome]: 'paid' } }),
+    })),
+    ends: { paid: { name: 'Batch paid.' } },
+  };
+  records['scenario-refund'].steps = Array.from({ length: 20 }, (_, i) => ({
+    id: `batch-${i}`, scenario: 'scenario-batch', on: { paid: i === 19 ? 'refunded' : 'next' },
+  }));
+  records['scenario-refund'].ends = { refunded: { name: 'All refunds paid.' } };
+  return records;
+}
+
+/** Packing and shipping lead to the same facts as the shorter route that skips both. */
+export function packingModel() {
+  const records = enteringModel();
+  records['flow-check'] = { name: 'Check the order', at: 'app-shop', outcomes: {
+    ok: { name: 'Already shipped', set: { 'data-order': { status: 'shipped' } } },
+    reserved: { name: 'Reserved', set: { 'data-order': { status: 'reserved' } } },
+  } };
+  records['flow-pack'] = { name: 'Pack the order', at: 'app-shop' };
+  records['flow-ship'] = DIRTY['flow-ship'];
+  records['scenario-ship'] = {
+    name: 'Ship', hidden: true, steps: [{ flow: 'flow-ship', on: { ok: 'shipped' } }], ends: { shipped: { name: 'Shipped.' } },
+  };
+  records['scenario-refund'] = {
+    name: 'Refund', feature: 'feature-refund', steps: [
+      { flow: 'flow-check', on: { reserved: 'next' } }, { stage: 'Ship' },
+      { flow: 'flow-pack', when: { 'data-order': { status: 'reserved' } } },
+      { scenario: 'scenario-ship', when: { 'data-order': { status: 'reserved' } }, on: { shipped: 'next' } },
+      { flow: 'flow-pay-back', on: { ok: 'done' } },
+    ], ends: { done: { name: 'Refunded.' } },
+  };
+  return records;
+}
+
 /** The verdict of a model, leaving out the rules a row does not speak of. */
 export function verdictBut(files: Files, but: readonly string[]): string[] {
   const said = verdict(files).filter((each) => !but.includes(each));

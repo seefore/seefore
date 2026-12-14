@@ -11,9 +11,10 @@ import { expect, test } from 'vitest';
 import { findChrome, skipsChrome } from '../scripts/chrome.ts';
 import { EXAMPLE } from '../scripts/example.ts';
 import { changeMark } from '../src/model/mark.ts';
+import { trace } from '../src/model/trace.ts';
 import { readTexts } from '../src/server/files.ts';
 import { startServer } from '../src/server/server.ts';
-import { DIRTY, enteringModel, goldenModel, recipe, sources } from './golden.ts';
+import { DIRTY, enteringModel, goldenModel, longJourneyModel, read, recipe, sources } from './golden.ts';
 import type { Files } from './golden.ts';
 import { SIGNING } from './groups.ts';
 
@@ -444,6 +445,32 @@ test.skipIf(SKIPPED).concurrent('Facts follows the same City Rides choices and k
     expect(await visibleText(send, '.panel-body')).not.toContain('Latest result');
   }, { name: 'City rides', records });
 }, 60_000);
+
+test.skipIf(SKIPPED).concurrent('a long trace survives Skip to content, reloading and switching scenario views', async () => {
+  const records = longJourneyModel();
+  const result = trace(read(records), 'scenario-refund', {});
+  if (!('show' in result)) throw new Error(JSON.stringify(result));
+  const end = 'Ends All refunds paid.';
+  await inChrome(async (send, address) => {
+    const url = address + result.url;
+    await send('Page.navigate', { url });
+    expect((await page(send)).title).toBe(end);
+    await key(send, 'Tab');
+    expect(await waitFor(send, `document.activeElement?.matches('a.skip-link')`)).toBe(true);
+    await key(send, 'Enter');
+    expect(await waitFor(send, 'document.activeElement?.id')).toBe('main-content');
+    expect(await waitFor(send, `location.href === ${JSON.stringify(url)}`)).toBe(true);
+    expect((await page(send)).title).toBe(end);
+    await clickOn(send, '.scenario-views a', 'Overview');
+    expect(await waitFor(send, `location.href === ${JSON.stringify(url + '&view=overview')}`)).toBe(true);
+    await send('Page.reload');
+    expect(await waitFor(send, `performance.getEntriesByType('navigation')[0]?.type === 'reload'`)).toBe(true);
+    expect((await page(send)).title).toBe(end);
+    await clickOn(send, '.scenario-views a', 'Full');
+    expect(await waitFor(send, `location.href === ${JSON.stringify(url)}`)).toBe(true);
+    expect((await page(send)).title).toBe(end);
+  }, { records, name: 'Refunds' });
+}, 60000);
 
 test.skipIf(SKIPPED).concurrent('a source opens the exact retry on the chosen change route without substituting a menu journey', () =>
   inChrome(async (send, address) => {
