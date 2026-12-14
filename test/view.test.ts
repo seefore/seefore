@@ -486,3 +486,32 @@ test('Overview lifts both placements of a shared component to their own apps and
   expect(lit?.boxes).not.toContain('app-person');
   expect(pathLight(view, [{ host: 'app-person', connections: [] }])).toEqual({ boxes: ['app-person', 'group-signing', 'system-signing'], arrows: [] });
 });
+
+test('Overview closes the app around private stores while keeping a shared store and active host visible', () => {
+  const { records, problems } = read({
+    'system-files': { name: 'Files' },
+    'app-client': { name: 'Client', kind: 'service', in: 'system-files' },
+    'group-local': { name: 'Local', in: 'app-client' },
+    'store-index': { name: 'Index', kind: 'database', in: 'group-local' },
+    'store-folder': { name: 'Folder', kind: 'files', in: 'app-client' },
+    'store-directory': { name: 'Directory', kind: 'database', in: 'system-files' },
+    'connection-index': { from: 'app-client', to: 'store-index', access: 'read' },
+    'connection-folder': { from: 'app-client', to: 'store-folder', access: 'read' },
+    'connection-directory': { from: 'app-client', to: 'store-directory', access: 'write' },
+    'flow-index': { name: 'Read the index', at: 'app-client', read: 'connection-index' },
+    'flow-scan': { name: 'Scan', at: 'app-client', read: 'connection-folder' },
+    'flow-publish': { name: 'Publish', at: 'app-client', update: 'connection-directory' },
+    'feature-share': { name: 'Share' },
+    'scenario-share': { name: 'Share', feature: 'feature-share', trigger: { name: 'A file changed' }, steps: [
+      { stage: 'Publish changes' }, 'flow-index', 'flow-scan', { flow: 'flow-publish', on: { ok: 'done' } },
+    ], ends: { done: { name: 'Published.' } } },
+  });
+  expect(problems.filter((p) => p.severity === 'error')).toEqual([]);
+  const full = scenarioView(records, 'scenario-share');
+  expect(full.boxes.map((box) => box.id)).toEqual(expect.arrayContaining(['store-index', 'store-folder']));
+  const overview = scenarioView(records, 'scenario-share', 'containers');
+  expect(boxesIn(overview)).toEqual(boxesIn(viewOf(records, 'containers')));
+  expect(boxesIn(overview)).toEqual(['[system-files]', 'app-client in system-files', 'store-directory in system-files']);
+  expect(arrowsIn(overview)).toEqual(['app-client > store-directory: connection-directory']);
+  expect(pathLight(overview, [{ host: 'app-client', connections: ['connection-index'] }])).toEqual({ boxes: ['app-client', 'system-files'], arrows: [] });
+});

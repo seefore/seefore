@@ -94,9 +94,12 @@ export type StageRow = Section & { summary: string[]; occurrences: Occurrence[];
 /** Keep decisions, failures and the final result in the short reading. Show a later
  * save separately from the step that set the fact. Captions are the author's, even
  * when two outcomes tell the caller the same thing. */
-function summaryOf(c: Course, cat: Catalogue, points: Occurrence[], sources: ReadonlyMap<string, Result>): string[] {
+function summaryOf(c: Course, cat: Catalogue, points: Occurrence[]): string[] {
   const lines = new Set<string>();
   const results = points.flatMap((point) => point.result ?? []);
+  // Use the last change within this stage. Later stages cannot erase it, and
+  // a message sent here no longer appears to be waiting in the queue.
+  const { sources } = evidenceAt(results, Infinity);
   const assigned = new Set<string>();
   for (const result of results) {
     const step = c.steps[result.step];
@@ -122,7 +125,6 @@ function summaryOf(c: Course, cat: Catalogue, points: Occurrence[], sources: Rea
 export function stagesOf(c: Course, cat: Catalogue, path: Path): StageRow[] {
   const grouped = new Map<number, Occurrence[]>();
   const events = eventsOf(c, path);
-  const { sources } = evidenceAt(events, Infinity);
   for (const event of events) {
     if (event.kind !== 'entry' && event.kind !== 'result') continue;
     const key = opening(c, event.step);
@@ -138,7 +140,7 @@ export function stagesOf(c: Course, cat: Catalogue, path: Path): StageRow[] {
   return outlineOf(c, cat).flatMap((section) => {
     const occurrences = grouped.get(section.key);
     if (!occurrences) return [];
-    const summary = summaryOf(c, cat, occurrences, sources).filter((line) => line !== section.title);
+    const summary = summaryOf(c, cat, occurrences).filter((line) => line !== section.title);
     return [{ ...section, occurrences, summary, waiting: occurrences.at(-1)?.pending === true }];
   });
 }
@@ -154,9 +156,10 @@ export function stageRows(c: Course, cat: Catalogue, path: Path | undefined, sta
     .filter(({ key }) => reached.has(key) || (!path?.end && key > last))
     .map(({ key, title }, step) => {
       const row = reached.get(key);
+      const target = row?.waiting ? row.occurrences.at(-1) : row?.occurrences[0];
       return {
         step, name: title, state: key === current ? 'current' : row ? 'reached' : 'off',
-        breaks: broken.has(key), k: key === current && stand.kind === 'stop' ? stand.k : row?.occurrences[0].at,
+        breaks: broken.has(key), k: key === current && stand.kind === 'stop' ? stand.k : target?.at,
         result: row?.summary.join(' · ') || undefined,
       };
     });

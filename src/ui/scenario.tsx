@@ -213,6 +213,16 @@ function ScenarioBody({
 
   // The panel stays open as the reader takes results; Escape, its close button or a click on the empty field closes it.
   const [pick, setPick] = useState<Pick>();
+  // A change of depth can fold the selected box, line or store row into an app.
+  // Leave Facts, Data and anything still drawn open at the same replay position.
+  useLayoutEffect(() => {
+    setPick((current) => {
+      if (current?.kind === 'row' && foldedStages) return undefined;
+      if (current?.kind === 'line' && !view.arrows.some((arrow) => arrow.id === current.id)) return undefined;
+      if (current?.kind === 'thing' && !view.boxes.some((box) => box.id === current.id || recordOf(box) === current.id || box.badge?.id === current.id)) return undefined;
+      return current;
+    });
+  }, [foldedStages, view]);
   const onPick = useCallback((id?: string) => setPick(id === undefined ? undefined : view.arrows.some((arrow) => arrow.id === id) ? { kind: 'line', id } : { kind: 'thing', id }), [view]);
   const onRow = useCallback((key: string) => setPick({ kind: 'row', key }), []);
   const opener = useCallback((id: string) => opens({ catalogue, view, data: true }, id), [catalogue, view]);

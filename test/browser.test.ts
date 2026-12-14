@@ -1234,3 +1234,31 @@ test.skipIf(SKIPPED).concurrent('without stages both views show the same steps, 
     expect(await waitFor(send, `document.querySelector('.bar-text')?.innerText.includes('Position 8 is outside')`)).toBe(true);
   }, refundModel());
 }, 60_000);
+
+test.skipIf(SKIPPED).concurrent('revisiting Find a driver shows just the driver choices and closes a hidden connection while keeping Facts', async () => {
+  const records = Object.fromEntries((await readTexts(EXAMPLE)).filter((file) => file.path !== 'seefore.yaml').map((file) => [file.path, file.text]));
+  await inChrome(async (send, address) => {
+    const matched = '?case=1&took=' + Array(14).fill('ok').join('.') + '&at=7';
+    await send('Page.navigate', { url: address + '/scenarios/scenario-ask-for-a-ride' + matched });
+    await click(send, '.react-flow__node[data-id="component-finder"]');
+    await clickOn(send, '.panel-conn .name-link', 'Finds and marks drivers in');
+    expect(await panel(send, (p) => p !== 'closed' && p.head.endsWith('Connection'))).toMatchObject({ head: 'Finds and marks drivers in, Connection' });
+    await clickOn(send, '.scenario-views a', 'Overview');
+    const driver = await page(send, (r) => r.title === 'Find a driver' && r.search === matched + '&view=overview');
+    expect(await panel(send, (p) => p === 'closed')).toBe('closed');
+    expect(driver.results).toHaveLength(4);
+    expect(driver.results.filter((r) => r.includes('No free driver is near'))).toHaveLength(1);
+    expect(driver.results[3]).toContain('The driver does not answer in time');
+    await clickOn(send, '.result', 'The driver turns the ride down');
+    const cancel = await page(send, (r) => r.title === 'Cancel an unmatched ride');
+    expect(cancel.search).toBe('?case=1&took=ok.ok.ok.ok.ok.ok.ok.ok.turned-down.exhausted&view=overview');
+    expect(cancel.results).toHaveLength(3);
+    await press(send, 'ArrowLeft');
+    expect((await page(send, (r) => r.title === 'Find a driver')).search).toBe(driver.search);
+    await clickOn(send, 'button.journey-control', 'Facts');
+    expect(await visibleText(send, '.panel-name')).toBe('Facts');
+    await clickOn(send, '.scenario-views a', 'Full');
+    expect((await page(send, (r) => r.search === matched && r.rows.length === 23)).search).toBe(matched);
+    expect(await visibleText(send, '.panel-name')).toBe('Facts');
+  }, { name: 'Rides', records });
+}, 60_000);

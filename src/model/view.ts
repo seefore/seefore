@@ -118,6 +118,11 @@ function parentOf(things: ReadonlyMap<string, ModelRecord>, chain: readonly stri
   return chain?.find((id) => things.get(id)?.kind !== 'groups');
 }
 
+/** Groups frame the members at their own depth. Apps open only at Components. */
+function visibleAt({ things }: Things, place: Place, depth: Depth): boolean {
+  return place.chain.filter((up) => things.get(up)?.kind !== 'groups').length <= DEPTHS.indexOf(depth);
+}
+
 /** What a thing is in, upwards, in its first place: a system or an app has one. */
 const chainOf = ({ places }: Things, id: string): string[] | undefined => places.get(id)?.[0]?.chain;
 
@@ -180,10 +185,7 @@ export function viewOf(records: readonly ModelRecord[], depth: Depth, focus?: st
   const base = thingsOf(records);
   const { sorted, things, places, at } = base;
 
-  const deepest = DEPTHS.indexOf(depth);
-  const whole = [...things.keys()].flatMap((id) =>
-    (places.get(id) ?? []).filter((place) => place.chain.filter((up) => things.get(up)?.kind !== 'groups').length <= deepest),
-  );
+  const whole = [...things.keys()].flatMap((id) => (places.get(id) ?? []).filter((place) => visibleAt(base, place, depth)));
 
   // The focus, when it can be one at this depth. Within it is the focus and what it holds; with
   // no focus, everything is.
@@ -512,9 +514,8 @@ export function scenarioView(records: readonly ModelRecord[], scenarioId: string
       return [id, here.length > 0 ? here : list];
     }),
   );
-  // Resolve the shared placements before lifting endpoints to apps. Keep stores,
-  // including private ones, and let drawingOf project their resources as usual.
-  const selected = depth === 'components' ? ordered : ordered.filter((box) => all.things.get(all.at.get(box)?.record ?? '')?.kind !== 'components');
+  // Resolve shared placements before lifting components and app-private stores to their host.
+  const selected = depth === 'components' ? ordered : ordered.filter((box) => visibleAt(all, all.at.get(box)!, depth));
   return drawingOf({ ...all, places }, selected, [...used.values()], () => true, hosts);
 }
 

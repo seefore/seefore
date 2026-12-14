@@ -25,8 +25,8 @@ function caption(c: Course, choice: Choice) {
 /** Split the whole group on a common decision, using the one that separates the
  * most options, then refine only the ties. Common prefixes and suffixes drop out.
  * Paths from the same case first diverge at the same occurrence. */
-function distinguish(c: Course, paths: Choice[][]): string[] {
-  const labels = paths.map(() => [] as string[]);
+function distinguish(c: Course, paths: Choice[][], forMenu = false): string[] {
+  const selected = paths.map(() => new Set<Choice>());
   const byKey = paths.map((path) => new Map(path.map((choice) => [keyOf(choice), choice])));
   const split = (indices: number[]) => {
     if (indices.length < 2) return;
@@ -42,12 +42,43 @@ function distinguish(c: Course, paths: Choice[][]): string[] {
     if (!best) return;
     const groups = Map.groupBy(indices, (i) => byKey[i].get(best)!.outcome);
     for (const group of groups.values()) {
-      for (const i of group) labels[i].push(caption(c, byKey[i].get(best)!));
+      for (const i of group) selected[i].add(byKey[i].get(best)!);
       split(group);
     }
   };
-  split(paths.map((_, i) => i));
-  return labels.map((parts) => parts.join(' → '));
+  // Two outages can share an ending even though one happens after the other
+  // service succeeded. Identify the operation that failed before splitting ties.
+  const reason = paths.map((path) => {
+    const last = path.at(-1);
+    const cause = last?.outcome === EXHAUSTED ? path.at(-2) : last;
+    return forMenu && cause && !goesOn(cause.outcome) ? cause : undefined;
+  });
+  const groups = Map.groupBy(paths.map((_, i) => i), (i) => {
+    const cause = reason[i];
+    return cause && caption(c, cause);
+  });
+  for (const group of groups.values()) {
+    if (groups.size > 1) {
+      for (const i of group) {
+        const cause = reason[i];
+        if (cause) selected[i].add(cause);
+      }
+    }
+    split(group);
+  }
+
+  // The most distinguishing choice may come last. Read in actual replay order,
+  // with exhaustion immediately after the attempt that ran out of tries.
+  return paths.map((path, i) => {
+    const parts = selected[i];
+    for (const [k, choice] of path.entries()) {
+      if (choice.outcome !== EXHAUSTED || (forMenu && !parts.has(choice))) continue;
+      if (path[k - 1]?.id === choice.id) parts.add(path[k - 1]);
+      parts.add(choice);
+    }
+    if (!parts.size && path.length) parts.add(path.at(-1)!);
+    return path.filter((choice) => parts.has(choice)).map((choice) => caption(c, choice)).join(' → ');
+  });
 }
 
 /** The menu is a sample. Deduplicate identical addresses, keep menu order within an
@@ -71,7 +102,7 @@ export function savedExamples(c: Course, cat: Catalogue, journeys: readonly Jour
   const examples = [...saved.values()];
   for (const group of Map.groupBy(examples, (e) => `${e.place.start}.${e.ending}`).values()) {
     if (group.length < 2) continue;
-    const labels = distinguish(c, group.map((e) => e.choices));
+    const labels = distinguish(c, group.map((e) => e.choices), true);
     group.forEach((example, i) => { example.label = labels[i]; });
   }
   return examples;
@@ -97,8 +128,8 @@ function preserves(c: Course, current: Choice[], later: Choice[]): boolean {
   return matched;
 }
 
-/** Never splice paths. Each button carries one saved example, fully qualified by
- * case and prefix, even if the current journey has never appeared on the menu. */
+/** Each branch is one decision in this stage. Only one compatible replay of
+ * the reader's later decisions can carry them forward. */
 export function alternatives(c: Course, examples: Example[], start: number, stages: StageRow[], row: StageRow): Branch[] {
   const here = stages.flatMap(({ key, occurrences }) => occurrences.flatMap(({ result }) => result ? [{
     section: key, step: result.step, id: result.id, outcome: result.outcome, attempt: result.attempt,
@@ -119,20 +150,9 @@ export function alternatives(c: Course, examples: Example[], start: number, stag
   if (!row.waiting) paths.push(during(here));
   const labels = distinguish(c, paths);
   const later = after(here);
-  return groups.map((group, i) => {
-    const continuations = group.map((e) => after(e.choices));
-    const differences = distinguish(c, continuations);
-    const options = group.map((e, n) => {
-      const failures = continuations[n].filter((choice) => !goesOn(choice.outcome)).map((choice) => caption(c, choice));
-      const label = [differences[n], ...failures.filter((word) => !differences[n].includes(word))].filter(Boolean).join(' → ');
-      return { ...e, label };
-    });
-    const kept = options.filter((_, n) => preserves(c, later, continuations[n]));
-    const direct = options.length === 1 ? options[0] : kept.length === 1 ? kept[0] : undefined;
-    const decision = labels[i] || caption(c, paths[i].at(-1)!);
-    const exhausted = paths[i].find((choice) => choice.outcome === EXHAUSTED);
-    const label = exhausted && !decision.includes(caption(c, exhausted)) ? `${decision} → ${caption(c, exhausted)}` : decision;
-    return { label, options, direct };
+  return groups.map((options, i) => {
+    const kept = options.filter((option) => preserves(c, later, after(option.choices)));
+    return { label: labels[i], options, direct: kept.length === 1 ? kept[0] : undefined };
   });
 }
 
@@ -146,16 +166,15 @@ export function stageMenu(c: Course, examples: Example[]) {
   })));
 }
 
-export type StageButton = Button & { next: Place; other?: boolean };
+export type StageButton = Button & { next: Place };
 
-/** A forward choice commits only this stage. No later decision is picked from
- * a representative journey. On revisiting a completed path, retain its continuation
- * or offer the distinct replacements and move the cursor one stage forward. */
+/** Choose just the current stage. When revisiting a completed journey,
+ * keep a unique matching continuation and advance by one stage. */
 export function stageButtons(c: Course, cat: Catalogue, examples: Example[], place: Place, stages: StageRow[], row: StageRow): StageButton[] {
   const names = new Map(outlineOf(c, cat).map(({ key, title }) => [key, title]));
   const buttons: StageButton[] = [];
-  const add = (next: Place, caption: string, lead: string, taken = false, other = false) => {
-    buttons.push({ id: searchOf(next), caption, lead, taken, offered: true, why: '', next, other });
+  const add = (next: Place, caption: string, lead: string, taken = false) => {
+    buttons.push({ id: searchOf(next), caption, lead, taken, offered: true, why: '', next });
   };
   const last = row.occurrences.at(-1)!;
   if (last.result) {
@@ -170,24 +189,17 @@ export function stageButtons(c: Course, cat: Catalogue, examples: Example[], pla
   // Changing an earlier stage on an unfinished walk must still stop at the next stage.
   const editing = last.result && !stages.at(-1)?.waiting && place.taken.length > last.at;
   for (const branch of alternatives(c, examples, place.start!, stages, row)) {
-    const example = branch.options[0];
+    const kept = editing ? branch.direct : undefined;
+    const example = kept ?? branch.options[0];
     const count = example.choices.findIndex((choice) => choice.section > row.key);
-    if (!editing) {
-      // The siblings all agree up to this boundary. Use only that common prefix.
-      const taken = count < 0 ? example.place.taken : example.place.taken.slice(0, count);
-      const lead = count < 0 ? `Ends · ${example.title}` : names.get(example.choices[count].section)!;
-      const issues = issuesOf(c, cat, follow(c, place.start!, taken));
-      add({ start: place.start, taken }, branch.label, [lead, ...issues].join(' · '));
+    if (count < 0) {
+      add(example.place, branch.label, [`Ends · ${example.title}`, ...example.issues].join(' · '));
       continue;
     }
-    // Only repeat later decisions when the ending alone cannot tell the options apart.
-    const byTitle = Map.groupBy(branch.options, (option) => option.title);
-    for (const option of branch.options) {
-      const next = count < 0 ? option.place : { ...option.place, at: count + 1 };
-      const detail = byTitle.get(option.title)!.length > 1 ? option.label : '';
-      const lead = [detail, option.title, ...option.issues].filter(Boolean).join(' · ');
-      add(next, branch.label, lead, false, !!branch.direct && option !== branch.direct);
-    }
+    // Every option agrees through this stage. Leave any new decision to the reader.
+    const next = kept ? { ...kept.place, at: count + 1 } : { start: place.start, taken: example.place.taken.slice(0, count) };
+    const issues = kept?.issues ?? issuesOf(c, cat, follow(c, place.start!, next.taken));
+    add(next, branch.label, [names.get(example.choices[count].section), ...issues].join(' · '));
   }
   return buttons;
 }
