@@ -8,7 +8,7 @@ import { concerns, eventsOf, evidenceAt, operationsOf, storeHistory, touches, us
 import type { Comparison, Event, Evidence, Operation, Result } from './evidence.ts';
 import { STORE_VERBS, VERBS } from './folders.ts';
 import { factsOf, follow, looksOf, menuOrder } from './follow.ts';
-import { isMap, strings } from './judge.ts';
+import { isMap, strings, targetOf } from './judge.ts';
 import { recordOf } from './view.ts';
 import type { Things, View } from './view.ts';
 
@@ -193,13 +193,13 @@ export function caseWords(c: Course, catalogue: Catalogue): string[] {
 }
 
 /** The verb of each act, as a sentence says it. */
-const VERB_WORDS: Record<string, string> = { send: 'sends to', create: 'creates in', read: 'reads from', update: 'updates in', delete: 'deletes from' };
+const VERB_WORDS: Record<string, string> = { send: 'sends to', reply: 'replies to', create: 'creates in', read: 'reads from', update: 'updates in', delete: 'deletes from' };
 
 /** The part a step acts at: its `in`, else its flow's `at`; none, the empty text, for a step that enters a scenario. */
 export const partOf = (step: Step): string => step.in ?? (step.enters !== undefined ? '' : String(step.fields['at']));
 
-/** The far end of an act: its connection's `to`. */
-const toOf = (act: Step['acts'][number]): string => (typeof act.fields['to'] === 'string' ? act.fields['to'] : act.connection);
+/** The destination of an act. A reply reverses its request. */
+const toOf = (act: Step['acts'][number]): string => (typeof act.fields['to'] === 'string' ? targetOf(act) : act.connection);
 
 /** What a step's flow does, verb by verb, by the far end of each connection: "reads from order_cart and updates in cart"; only the acts `only` keeps, where given. */
 export function doingWords(c: Course, catalogue: Catalogue, index: number, only?: (act: Step['acts'][number]) => boolean): Words {
@@ -406,7 +406,7 @@ export function momentsOf(c: Course, path: Path | undefined, stand: Stand, start
   const now = momentAt(c, path, start, p);
   const before = enteredOf(path)[p - 2];
   const changed = new Set(before === undefined ? [] : Object.keys(now.facts).filter((fact) => now.facts[fact] !== before.facts[fact] && now.facts[fact] !== 'unset'));
-  const actions = before?.taken ? operationsOf(c.steps[before.step], before.taken.outcome) : [];
+  const actions = before?.taken ? operationsOf(c.steps[before.step], before.taken.outcome, c.format === 3 ? before : undefined) : [];
   const moved = new Set(now.looks.filter((look) => actions.some((op) => op.applied && touches(c, op, look.data, shelfOf(look)))).map(itemKey));
   return { now, changed, moved };
 }
@@ -712,7 +712,7 @@ export function linePanel(scene: Scene, id: string): Panel {
     facts.push({ label: 'From', value: farWords(scene, fields.from) }, { label: 'To', value: farWords(scene, fields.to) });
     if (fields.via !== undefined) facts.push({ label: 'Via', value: joined(strings(fields.via).map((via) => [named(catalogue, via)]), ', ') });
     if (typeof fields.access === 'string') facts.push({ label: 'Access', value: [ACCESS[fields.access] ?? fields.access] });
-    if (fields.data !== undefined) facts.push({ label: 'Data', value: joined(strings(fields.data).map((data) => [named(catalogue, data)]), ', ') });
+    if (fields.data !== undefined) facts.push({ label: 'Data', value: !strings(fields.data).length ? ['No Data allowed'] : joined(strings(fields.data).map((data) => [named(catalogue, data)]), ', ') });
   }
   const on = (act: Step['acts'][number]) => ids.includes(act.connection);
   const rows = panelSteps(
@@ -756,13 +756,13 @@ const position = (event: Event): string => {
 const actor = (catalogue: Catalogue, event: Result): string =>
   catalogue.nameOf(event.actor) + (event.host === event.actor ? '' : ` in ${catalogue.nameOf(event.host)}`);
 
-const operationWords: Record<string, string> = { send: 'Sent to', read: 'Read from', create: 'Created in', update: 'Updated in', delete: 'Deleted from' };
+const operationWords: Record<string, string> = { send: 'Sent to', reply: 'Returned to', read: 'Read from', create: 'Created in', update: 'Updated in', delete: 'Deleted from' };
 
 /** Before and after refer to the transaction as a whole, including a rollback. */
 function operationLines(cat: Catalogue, event: Result, op: Operation): string[] {
   const places = (ids: string[] = []) => ids.map(cat.nameOf).join(', ') || 'no known location';
   const action = op.applied ? operationWords[op.verb] : `Attempted ${op.verb} at`;
-  const failed = op.applied ? '' : op.verb === 'send' ? ' · no confirmed send' : ' · not committed';
+  const failed = op.applied ? '' : op.verb === 'send' ? ' · no confirmed send' : op.verb === 'reply' ? ' · no confirmed receipt' : ' · not committed';
   return [
     `${action} ${cat.nameOf(op.target)}${failed}`,
     op.connection,
@@ -800,6 +800,7 @@ function testRow(c: Course, cat: Catalogue, event: Event, check: Comparison): Ev
     const part = event.kind === 'end' ? '' : cat.nameOf(c.steps[event.step].part);
     return { at, title: `${where} · ${cat.nameOf(check.data)} missing at ${part}`, details: [`At ${check.places.map(cat.nameOf).join(', ') || 'no known location'}`], broken: true };
   }
+  if (check.kind === 'call-fault') return { at, title: `${where} · ${check.fault === 'run-no-call' ? 'No pending call' : 'Conflicting pending calls'}`, details: [check.fault], broken: true };
   if (check.kind === 'stuck') return { at, title: `${where} · No available outcome`, details: [], broken: true };
   if (check.kind === 'rule') {
     const { test, change } = check;
@@ -873,7 +874,7 @@ export function pathFacts(catalogue: Catalogue, reading: Reading, facts: readonl
     const current = event === latest || event.at === seen.at;
     const priorEntry = event.kind === 'entry' && event.at === latest?.at;
     if (!current && !priorEntry) return [];
-    return event.tests.filter((test) => current || test.kind === 'rule' || test.kind === 'absent')
+    return event.tests.filter((test) => current || test.kind === 'rule' || test.kind === 'absent' || test.kind === 'call-fault')
       .map((test) => testRow(course, catalogue, event, test));
   });
   const evidence = checks.length ? [{ title: 'Checks on this path', rows: checks }] : [];

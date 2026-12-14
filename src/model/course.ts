@@ -1,4 +1,7 @@
-import { actsIn, actsOf, arrival, factOf, goesOn, isMap, list, outcomesOf, outsider, pairs, prefix, strings, whereFits } from './judge.ts';
+import type { Format } from './folders.ts';
+import { OUTSIDE, appOf, enterOperation, finishOperation, missed, sameShelf, withPlace } from './delivery.ts';
+import type { Arrival, Delivery, Result } from './delivery.ts';
+import { actsOf, arrival, factOf, goesOn, isMap, list, outcomesOf, outsider, pairs, prefix, strings, whereFits } from './judge.ts';
 import type { Act, Records } from './judge.ts';
 import type { Asked, Facts, Places, RuleTest, StartCase } from './answer.ts';
 import { STORE_VERBS } from './records.ts';
@@ -87,6 +90,8 @@ export type Block = {
  * place, of state and of end that it meets. `starts` is what a reader reads; the rest is for the walk.
  */
 export type Course = {
+  format: Format;
+  replyRules: Ruled[];
   records: Records;
   /** The scenario's id, and its fields. */
   id: string;
@@ -127,7 +132,6 @@ export type Course = {
  */
 export type Where = Readonly<Record<string, readonly string[]>>;
 const SENT = '~sent';
-export const OUTSIDE = '~outside';
 
 /** The facts as the walk holds them: each tracked fact, as `data.group`, with its tag. */
 export type State = Record<string, string>;
@@ -164,12 +168,7 @@ export type Leave = { block: number; ending: string; why: string };
  */
 export type Onward = ({ step: number; again: boolean } | { ending: string; why: string; cause?: { step: number; said: string } }) & { left?: Leave[] };
 
-/** The app a part acts in: an app is its own, a component its first app. */
-const appOf = (records: Records, id: unknown): string => (prefix(String(id)) === 'component' ? (actsIn(records, id)[0] ?? String(id)) : String(id));
-/** The store of a resource; a store is its own. */
-export const storeOf = (records: Records, id: string): string => (prefix(id) === 'resource' ? String(records.get(id)?.['in']) : id);
-/** The same shelf: the very place, or a store and a resource in it. */
-export const sameShelf = (records: Records, shelf: string, place: string): boolean => place === shelf || (prefix(shelf) === 'resource' && place === storeOf(records, shelf)) || (prefix(place) === 'resource' && storeOf(records, place) === shelf);
+export { OUTSIDE, sameShelf, storeOf } from './delivery.ts';
 
 /** Whether a fact has one of the tags a state map asks of it. */
 const meets = (state: State, fact: string, tags: readonly string[]): boolean => tags.includes(state[fact] as string);
@@ -221,7 +220,7 @@ const brought = (records: Records, trigger: Record<string, unknown>): string[] =
 export const MOST_CONFIGURATIONS = 10_000;
 
 /** Makes a scenario of a model ready to walk, with each rule of place, of state and of end among `rules`, each sound in its form. */
-export function courseOf(records: Records, scenarioId: string, rules: readonly string[] = []): Course {
+export function courseOf(records: Records, scenarioId: string, rules: readonly string[] = [], format: Format = 2): Course {
   const scenario = records.get(scenarioId) ?? {};
   const fields = (id: unknown): Readonly<Record<string, unknown>> => (typeof id === 'string' ? (records.get(id) ?? {}) : {});
   const steps: Step[] = [];
@@ -325,17 +324,21 @@ export function courseOf(records: Records, scenarioId: string, rules: readonly s
   // The rules the walk meets: each rule of end; each rule of place where a step's flow brings its thing there; each rule of state of a fact a step sets.
   const ruled = rules.map((id): Ruled => [id, fields(id)]);
   const ended = ruled.filter(([, rule]) => rule['kind'] === 'end');
+  const replyRules = format === 3 && steps.some((step) => step.fields.reply || step.outcomes.some(([, o]) => Array.isArray(o.reply)))
+    ? ruled.filter(([, rule]) => rule.kind === 'place' && (rule.by === undefined || strings(rule.by).includes('reply')))
+    : [];
   const placed = steps.map((step) =>
     // A step that enters a scenario brings nothing in: its flows do, each at its own step.
     (step.enters !== undefined ? [] : ruled)
       .filter(([, rule]) => rule['kind'] === 'place')
-      .map(([id, rule]): Course['placed'][number][number] => [id, rule, arrival(records, step.fields, rule, step.part)])
+      .map(([id, rule]): Course['placed'][number][number] => [id, rule, arrival(records, step.fields, rule, step.part, step.acts.filter((act) => act.verb !== 'reply'))])
       .filter(([, , moments]) => moments.size > 0),
   );
   const set = new Set(steps.flatMap((step) => step.outcomes.flatMap(([, outcome]) => pairs(outcome['set']).map(([fact]) => fact))));
   const stated = ruled.filter(([, rule]) => rule['kind'] === 'state' && set.has(factOf(rule['change'])));
   // A rule of state with `never` and `after` whose fact no step sets: this scenario cannot break it, but whether a journey meets its `after` is noted all the same, outside the configurations.
   const watched = ruled.filter(([, rule]) => rule['kind'] === 'state' && rule['never'] === true && rule['after'] !== undefined && !set.has(factOf(rule['change'])));
+  for (const [, rule] of replyRules) for (const demand of demands(rule)) scan(demand);
   for (const each of placed) for (const [, rule] of each) for (const demand of demands(rule)) scan(demand);
   for (const [, rule] of [...stated, ...ended]) {
     scan(rule['after']);
@@ -353,7 +356,7 @@ export function courseOf(records: Records, scenarioId: string, rules: readonly s
   const starts: StartCase[] = [];
   let tooMany = false;
   triggers.forEach((trigger: unknown, index) => {
-    const data = isMap(trigger) ? brought(records, trigger) : [];
+    const data = isMap(trigger) ? (format === 3 ? strings(trigger.data) : brought(records, trigger)) : [];
     const where: Places = first === undefined || first.outside ? {} : Object.fromEntries(data.map((each) => [each, [first.part]]));
     // Who or what starts it: its `by`, else the one its `over` starts at.
     const over = isMap(trigger) && typeof trigger['over'] === 'string' ? trigger['over'] : undefined;
@@ -378,17 +381,11 @@ export function courseOf(records: Records, scenarioId: string, rules: readonly s
   // The rules with `after` remember, in each configuration, whether it has held.
   const memory = [...stated, ...ended].filter(([, rule]) => rule['after'] !== undefined);
   const afterEnds = ended.filter(([, rule]) => rule['after'] !== undefined);
-  return { records, id: scenarioId, scenario, steps, blocks, ends, names, starts: tooMany ? [] : starts, ...(tooMany ? { tooMany } : {}), ...(tooLong ? { tooLong } : {}), ...(missing !== undefined ? { missing } : {}), placed, stated, ended, watched, memory, afterEnds };
+  return { records, format, replyRules, id: scenarioId, scenario, steps, blocks, ends, names, starts: tooMany ? [] : starts, ...(tooMany ? { tooMany } : {}), ...(tooLong ? { tooLong } : {}), ...(missing !== undefined ? { missing } : {}), placed, stated, ended, watched, memory, afterEnds };
 }
 
 /** Every fact the walk tracks, with its tag: `unset` where nothing set it. */
 export const factsAt = (c: Course, state: State): Facts => Object.fromEntries(c.names.map((name) => [name, state[name] ?? 'unset']));
-/** The places of a Data with one more, where it is not there yet: a real place takes the place of the mark that only a person outside had it. */
-const withPlace = (at: readonly string[], place: string): string[] => {
-  const real = at.filter((each) => each !== OUTSIDE);
-  return real.includes(place) ? real : [...real, place];
-};
-
 /** Where each Data is, without the connections sent on: the parts and the stores, and none for a Data only a person outside has. */
 export const placesAt = (where: Where): Places =>
   Object.fromEntries(
@@ -420,7 +417,7 @@ function comesBack(records: Records, part: string, data: string, where: Where): 
  * skip and leaves each Data where it was. On entry, check every Data named in any map, even
  * a map that did not match. Someone outside and Data nowhere yet need no location check.
  */
-export function tested(c: Course, index: number, state: State, where: Where, again: boolean): { where: Where; absent: string[]; asks: Asked[]; holds: boolean } {
+export function tested(c: Course, index: number, state: State, where: Where, again: boolean, delivery: Delivery): { where: Where; absent: string[]; asks: Asked[]; holds: boolean } {
   const step = c.steps[index] as Step;
   if (step.when === undefined || again) return { where, absent: [], asks: [], holds: true };
   const asks = askedOf(state, step.when);
@@ -428,9 +425,13 @@ export function tested(c: Course, index: number, state: State, where: Where, aga
   let after = where;
   const absent: string[] = [];
   for (const data of step.outside ? [] : dataOf(step.when)) {
+    if (missed(delivery, step.part, data)) {
+      absent.push(data);
+      continue;
+    }
     const at = after[data];
     if (at === undefined || at.length === 0 || at.includes(step.part)) continue;
-    if (comesBack(c.records, step.part, data, after)) after = { ...after, [data]: withPlace(at, step.part) };
+    if (c.format === 2 && comesBack(c.records, step.part, data, after)) after = { ...after, [data]: withPlace(at, step.part) };
     else absent.push(data);
   }
   return { where: after, absent, asks, holds: true };
@@ -445,13 +446,14 @@ export function tested(c: Course, index: number, state: State, where: Where, aga
  * place, one that is nowhere yet is outside from then on. One that a part of ours has stays where
  * it is. Gives where each Data is on entry, and each Data that is not where the step uses it.
  */
-export function arrived(c: Course, index: number, where: Where): { where: Where; absent: string[] } {
+export function arrived(c: Course, index: number, where: Where, delivery: Delivery, guardAbsent: readonly string[]): Arrival {
   const step = c.steps[index] as Step;
+  if (c.format === 3) return enterOperation(c.records, step, where, delivery, guardAbsent);
   if (step.outside) {
     const system = prefix(step.part) === 'system';
     const fresh = [...step.uses].filter((data) => (where[data] ?? []).every((place) => system && place === OUTSIDE));
     const at = system ? step.part : OUTSIDE;
-    return { where: fresh.length === 0 ? where : { ...where, ...Object.fromEntries(fresh.map((data) => [data, [at]])) }, absent: [] };
+    return { delivery, where: fresh.length === 0 ? where : { ...where, ...Object.fromEntries(fresh.map((data) => [data, [at]])) }, absent: [] };
   }
   const w: Record<string, readonly string[]> = { ...where };
   const absent: string[] = [];
@@ -466,7 +468,7 @@ export function arrived(c: Course, index: number, where: Where): { where: Where;
     if (comesBack(c.records, step.part, data, w)) w[data] = withPlace(at, step.part);
     else absent.push(data);
   }
-  return { where: w, absent };
+  return { where: w, absent, delivery };
 }
 
 /** One outcome of a step's flow, in file order, or `exhausted` after them: its id, its fields, each fact its `when` asks, and whether it is offered. */
@@ -492,12 +494,17 @@ export function optionsOf(c: Course, index: number, state: State, again = false)
  * outside to an outside system brings what passed there too. Nothing comes back to someone outside
  * over what they sent on. Gives the facts after it, and where each Data is.
  */
-export function applied(c: Course, index: number, outcome: string, chosen: Record<string, unknown>, state: State, where: Where): { state: State; where: Where } {
+export function applied(c: Course, index: number, outcome: string, chosen: Record<string, unknown>, state: State, entry: Arrival): Result {
+  const { where, delivery } = entry;
   const step = c.steps[index] as Step;
   const next = { ...state };
   for (const [fact, tags] of pairs(chosen['set'])) next[fact] = tags[0] as string;
+  if (c.format === 3) {
+    if (outcome === EXHAUSTED) return { state: next, where, delivery };
+    return finishOperation(c.records, step, entry, outcome, chosen, next);
+  }
   const act = step.acts[0];
-  if (!goesOn(outcome) || act === undefined) return { state: next, where };
+  if (!goesOn(outcome) || act === undefined) return { state: next, where, delivery };
   const after: Record<string, readonly string[]> = { ...where };
   const far = act.verb === 'send' ? act.fields['to'] : act.verb === 'read' ? step.part : undefined;
   const reached = far !== undefined && (['app', 'component'].includes(prefix(String(far))) || (step.outside && act.verb === 'send' && outsider(c.records, far)));
@@ -509,7 +516,7 @@ export function applied(c: Course, index: number, outcome: string, chosen: Recor
     for (const each of step.stored) if (each.verb === 'create' || each.verb === 'update') for (const data of each.data) after[data] = withPlace(after[data] ?? [], String(each.fields['to']));
   }
   if (act.verb === 'send' && !step.outside) after[SENT] = [...new Set([...(after[SENT] ?? []), `${act.connection}|${step.part}`])];
-  return { state: next, where: after };
+  return { state: next, where: after, delivery };
 }
 
 /** The place past the last step of a step's own scenario: past its block where it is inside one, else past the last step. */
@@ -571,9 +578,19 @@ function onward(c: Course, index: number, result: string, route: unknown, left: 
   return onward(c, caller, route, Object.hasOwn(on, route) ? on[route] : undefined, [...left, { block, ending: route, why: said }]);
 }
 
+// The caller of a deferred reply is only known on entry. An immediate reply exists
+// only on the chosen outcome, with the facts after that outcome.
+function noteReply(c: Course, step: Step, state: State, note: Note, reply: Act): void {
+  for (const [id, rule] of c.replyRules) {
+    for (const [moment, acts] of arrival(c.records, step.fields, rule, step.part, [reply]))
+      note(id, rule, step.flow, breaksRule(rule, state), step.flow, moment, state, acts);
+  }
+}
+
 /** A rule of place judges what a step brings in as the step is entered. */
-export function noteEntry(c: Course, index: number, state: State, note: Note): void {
+export function noteEntry(c: Course, index: number, state: State, note: Note, reply?: Act): void {
   const step = c.steps[index] as Step;
+  if (reply) noteReply(c, step, state, note, reply);
   for (const [id, rule, moments] of c.placed[index] ?? []) if (moments.has('entry')) note(id, rule, step.flow, breaksRule(rule, state), step.flow, 'entry', state, moments.get('entry'));
 }
 
@@ -592,9 +609,10 @@ export function noteChange(c: Course, index: number, outcome: string, chosen: Re
 }
 
 /** A rule of place judges what is stored after an `ok`, with the facts after it, and what is read or deleted at it, with those before. */
-export function noteStored(c: Course, index: number, outcome: string, state: State, next: State, note: Note): void {
+export function noteStored(c: Course, index: number, outcome: string, state: State, next: State, note: Note, reply?: Act): void {
   if (!goesOn(outcome)) return;
   const step = c.steps[index] as Step;
+  if (reply) noteReply(c, step, next, note, reply);
   for (const [id, rule, moments] of c.placed[index] ?? []) {
     const brokeOk = moments.has('ok') && note(id, rule, step.flow, breaksRule(rule, next), step.flow, 'ok', next, moments.get('ok'));
     if (!brokeOk && moments.has('before')) note(id, rule, step.flow, breaksRule(rule, state), step.flow, 'before', state, moments.get('before'));

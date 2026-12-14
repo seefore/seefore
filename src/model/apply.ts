@@ -2,6 +2,7 @@ import { isMap, isScalar, stringify } from 'yaml';
 import type { Pair, YAMLMap } from 'yaml';
 import type { ModelRead, ModelRecord, Problem } from './answer.ts';
 import { markerFault, readModel } from './read.ts';
+import type { Format } from './folders.ts';
 import type { SourceFile } from './read.ts';
 import { canonical, changeMark } from './mark.ts';
 import { list, nearest, quote } from './problem.ts';
@@ -129,14 +130,14 @@ function addedText(text: string, record: PairLines): string {
  * or first when the file has none of those; `null` takes the key's lines out; a key whose value is what the file says
  * already is left as the file has it. Every other line stays as it was.
  */
-function updatedText(file: string, folder: string, text: string, record: PairLines, wanted: Record<string, unknown>): string {
+function updatedText(file: string, folder: string, text: string, record: PairLines, wanted: Record<string, unknown>, format: Format): string {
   if (file.includes('\r')) cannot('a file with carriage returns');
   const map = record.pair.value;
   if (!isMap(map)) cannot('a record that is no mapping');
   // The keys of the record's shape, in order; of a rule, those of its kind, as it will be.
   const was = parseText(file);
   const kind = wanted['kind'] ?? (isMap(was.contents) ? was.contents.get('kind') : undefined);
-  const order = keysOf(folder, kind);
+  const order = keysOf(folder, kind, format);
   // A file that ends with no line break gets one: its last line is then a line as any other.
   let out = ended(file);
   for (const key of pairLines(text, map, record.end)) {
@@ -234,7 +235,7 @@ export function applyChange(files: readonly SourceFile[], asked: string): Applie
     return refuse(`There is no change ${quote(id)}.${which}`);
   }
 
-  // ---- what the check says of the change, before anything is moved; a model whose marker does not say format 2 is not read
+  // ---- what the check says of the change, before anything is moved; the marker must select a supported format
   const unread = markerFault(files, 'the change cannot be held against them');
   if (unread !== undefined) return refuse(`${unread.charAt(0).toUpperCase()}${unread.slice(1)}.`);
   const before = readModel(files);
@@ -286,7 +287,7 @@ export function applyChange(files: readonly SourceFile[], asked: string): Applie
       lines.push(`~ ${each}: ${Object.keys(wanted).join(', ')}`);
       counts.updated++;
       const was = files.find((source) => source.path === file)?.text;
-      moved.set(file, at === undefined || was === undefined ? undefined : attempt(() => updatedText(was, each.slice(0, each.indexOf('/')), own.text, at, wanted)));
+      moved.set(file, at === undefined || was === undefined ? undefined : attempt(() => updatedText(was, each.slice(0, each.indexOf('/')), own.text, at, wanted, before.format ?? 2)));
     }
   }
 

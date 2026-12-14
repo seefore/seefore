@@ -47,6 +47,8 @@ export type ModelRecord = {
 
 /** What is read from the files of a model. */
 export type ModelRead = {
+  /** Absent on format 2 answers, including existing saved pages. */
+  format?: 3;
   /** The name in the marker, when the marker has a good one. */
   name?: string;
   records: ModelRecord[];
@@ -239,6 +241,9 @@ export type Into = {
 
 /** A step the path enters: what holds there, its flow's outcomes, and the one taken, where the reader took one. */
 export type Entered = {
+  callFault?: 'run-open-call' | 'run-no-call';
+  /** Actual receiving host of a deferred reply, resolved on this path. */
+  receiver?: string;
   /** The step, by its place in the scenario's steps, from 0. */
   step: number;
   /** Whether a retry entered it again: its `when` is not tested a second time. */

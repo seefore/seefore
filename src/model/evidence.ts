@@ -1,7 +1,7 @@
 import type { Asked, Entered, Facts, Left, Path, PathEnd, Places, RuleTest } from './answer.ts';
 import { EXHAUSTED, sameShelf } from './course.ts';
 import type { Course, Step } from './course.ts';
-import { factOf, goesOn, pairs } from './judge.ts';
+import { factOf, goesOn, pairs, repliesOf, targetOf } from './judge.ts';
 
 /** Evidence on one replay. A position counts choices, not steps in the file. A skip or
  * call belongs to the position it leads to. Entry and a result chosen there stay separate. */
@@ -10,6 +10,7 @@ export type Comparison =
   | { kind: 'choice'; outcome: string; asks: Asked[] }
   | { kind: 'absent'; data: string; places: string[] }
   | { kind: 'stuck' }
+  | { kind: 'call-fault'; fault: string }
   | { kind: 'rule'; test: RuleTest; change?: Assignment }
   | { kind: 'require' | 'unchanged'; ending: string; call?: number; asks: Asked[] };
 
@@ -33,14 +34,22 @@ export type Event =
 
 /** The outcome and all its actions share one transaction boundary. A failed result can
  * still set a tag. Exhaustion is a route out of retry, never another operation. */
-export function operationsOf(step: Step, outcome: string): Operation[] {
+export function operationsOf(step: Step, outcome: string, stop?: Entered): Operation[] {
   if (outcome === EXHAUSTED) return [];
-  return step.acts.map(({ verb, connection, fields, data }) => ({ verb, connection, target: String(fields['to']), data, applied: goesOn(outcome) }));
+  return step.acts.flatMap((act) => {
+    const reply = repliesOf(step.fields, act).find((r) => r.outcome === outcome);
+    const target = act.verb === 'reply' && stop?.receiver ? stop.receiver : targetOf(act);
+    const applied = goesOn(outcome) && !stop?.callFault && !stop?.absent.length;
+    return [
+      { verb: act.verb, connection: act.connection, target, data: act.data, applied },
+      ...(reply ? [{ verb: 'reply', connection: act.connection, target: step.part, data: reply.data, applied }] : []),
+    ];
+  });
 }
 
 /** A delete at a store also removes Data from its resources. */
 export function touches(c: Course, op: Operation, data: string, shelf: string): boolean {
-  return op.verb !== 'send' && op.data.includes(data) && (op.target === shelf || (op.verb === 'delete' && sameShelf(c.records, op.target, shelf)));
+  return op.verb !== 'send' && op.verb !== 'reply' && op.data.includes(data) && (op.target === shelf || (op.verb === 'delete' && sameShelf(c.records, op.target, shelf)));
 }
 
 function rules(c: Course, checks: RuleTest[] = [], sets: Assignment[] = []): Comparison[] {
@@ -93,6 +102,7 @@ export function eventsOf(c: Course, path: Path): Event[] {
       events.push({ kind: 'call', at, step: stop.step, tests });
       continue;
     }
+    if (stop.callFault) tests.push({ kind: 'call-fault', fault: stop.callFault });
     attempt = stop.again ? attempt + 1 : 1;
     const point = { at, step: stop.step, id: step.id, attempt, retryable: Object.values(step.on).includes('retry'), actor: String(step.fields['at']), host: step.part };
     tests.push(...rules(c, stop.checks), ...guards(stop));
@@ -106,7 +116,7 @@ export function eventsOf(c: Course, path: Path): Event[] {
     for (const left of taken.left ?? []) checked.push(...endingTests(left, calls.get(left.step) as Facts, now));
     events.push({
       kind: 'result', ...point, outcome: taken.outcome, sets, tests: checked,
-      operations: operationsOf(step, taken.outcome), before: stop.where, after: taken.where,
+      operations: operationsOf(step, taken.outcome, c.format === 3 ? stop : undefined), before: stop.where, after: taken.where,
     });
     at++;
   }
@@ -121,7 +131,7 @@ export function concerns(test: Comparison, data: string): boolean {
   const ofData = ({ fact }: { fact: string }) => fact.startsWith(`${data}.`);
   if (test.kind === 'absent') return test.data === data;
   if (test.kind === 'rule') return test.test.asks.some(ofData) || !!test.test.acts?.some((act) => act.data.includes(data)) || !!(test.change && ofData(test.change)) || !!test.test.after?.some(ofData);
-  return test.kind !== 'stuck' && test.asks.some(ofData);
+  return test.kind !== 'stuck' && test.kind !== 'call-fault' && test.asks.some(ofData);
 }
 
 /** Which selected steps used this Data, including checks whose only mention is in a rule. */

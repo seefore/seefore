@@ -1,5 +1,5 @@
 import { componentHosts } from './containment.ts';
-import { VERBS } from './records.ts';
+import { connectionsOf, VERBS } from './folders.ts';
 
 /**
  * The judging of the rules of a team, as `spec/types/rule*.md` say it: a rule of shape and a rule
@@ -58,19 +58,35 @@ export function outcomesOf(flow: Readonly<Record<string, unknown>>): [string, Re
 }
 
 /** One act of a flow: its verb, its connection and the Data that pass on it. */
-export type Act = { verb: string; connection: string; fields: Readonly<Record<string, unknown>>; data: string[] };
+export type Act = { verb: string; connection: string; fields: Readonly<Record<string, unknown>>; data: string[]; outcome?: string; receiver?: string };
 
-/** Every act of a flow: one send, or store verbs that commit together, each with the Data that pass on its connection. */
-export function actsOf(m: Records, flow: Readonly<Record<string, unknown>>): Act[] {
-  return VERBS.flatMap((verb) =>
-    strings(flow[verb]).map((connection) => {
-      const c = m.get(connection) ?? {};
-      const accepts = c['data'] === undefined ? undefined : strings(c['data']);
+/** Resolve the declaration once for readers and the checker. Format 2 alone inherits or intersects lists. */
+export function operations<T extends Act['fields'] | undefined>(flow: Act['fields'], lookup: (connection: string) => T) {
+  return VERBS.flatMap((verb) => {
+    const operation = flow[verb];
+    return connectionsOf(operation).map((connection) => {
+      const fields = lookup(connection);
+      if (isMap(operation)) return { verb, connection, fields, data: strings(operation[connection]) };
+      const accepts = fields?.['data'] === undefined ? undefined : strings(fields['data']);
       const data = flow['data'] !== undefined ? strings(flow['data']).filter((each) => accepts === undefined || accepts.includes(each)) : (accepts ?? []);
-      return { verb, connection, fields: c, data };
-    }),
-  );
+      return { verb, connection, fields, data };
+    });
+  });
 }
+
+export function actsOf(m: Records, flow: Act['fields']): Act[] {
+  return operations(flow, (connection) => m.get(connection) ?? {});
+}
+
+/** An inline response belongs to exactly one outcome, even when it carries no Data. */
+export function repliesOf(flow: Act['fields'], send: Act): Act[] {
+  if (send.verb !== 'send') return [];
+  return outcomesOf(flow).flatMap(([outcome, result]) => Array.isArray(result.reply)
+    ? [{ ...send, verb: 'reply', outcome, data: strings(result.reply) }]
+    : []);
+}
+
+export const targetOf = (act: Act): string => act.receiver ?? String(act.fields[act.verb === 'reply' ? 'from' : 'to']);
 
 /** Whether a thing is the place, or is in it at any depth. */
 export function inside(m: Records, id: unknown, place: string): boolean {
@@ -109,15 +125,17 @@ type Arrival = 'entry' | 'ok' | 'before';
  * With `by`, each act is judged by its own verb: a flow that reads one Data and updates another in
  * one transaction brings the first by `read` alone.
  */
-function targets(m: Records, flow: Readonly<Record<string, unknown>>, kind: string, by: readonly string[]): [string, Arrival, Act][] {
+function targets(acts: Act[], kind: string, by: readonly string[]): [string, Arrival, Act][] {
   const out: [string, Arrival, Act][] = [];
-  for (const act of actsOf(m, flow)) {
+  for (const act of acts) {
     const { verb, connection, fields: c } = act;
     if (c['to'] === undefined || (by.length > 0 && !by.includes(verb))) continue;
-    if (kind === 'pass') out.push([connection, 'entry', act]);
+    const moment = act.outcome === undefined ? 'entry' : 'ok';
+    if (kind === 'pass') out.push([connection, moment, act]);
     else if (kind === 'store') {
       if ((by.length > 0 ? by : ['create', 'update']).includes(verb) && ['store', 'resource'].includes(prefix(c['to']))) out.push([String(c['to']), verb === 'read' || verb === 'delete' ? 'before' : 'ok', act]);
     } else if (verb === 'send') out.push([String(c['to']), 'entry', act]);
+    else if (verb === 'reply') out.push(['~caller', moment, act]);
     else if (verb === 'read') out.push(['~flow', 'ok', act]);
   }
   return out;
@@ -125,17 +143,23 @@ function targets(m: Records, flow: Readonly<Record<string, unknown>>, kind: stri
 
 /** The moments a rule judges, with just the actions and Data that matched it.
  * A prohibition on one Data must not implicate the rest of the payload. */
-export function arrival(m: Records, flow: Readonly<Record<string, unknown>>, rule: Readonly<Record<string, unknown>>, host?: string): Map<Arrival, Act[]> {
+export function arrival(m: Records, flow: Readonly<Record<string, unknown>>, rule: Readonly<Record<string, unknown>>, host?: string, actual?: Act[]): Map<Arrival, Act[]> {
   const places = strings(rule['at'] !== undefined ? rule['at'] : rule['outside']);
   const moments = new Map<Arrival, Act[]>();
   const datas = strings(rule['data']);
   if (places.length === 0) return moments;
   const kind = placeKind(places[0]);
-  for (const [where, moment, act] of targets(m, flow, kind, strings(rule['by']))) {
+  // A static prohibition sees every declared response. Dynamic checks pass the exact attempt.
+  const acts = actual ?? actsOf(m, flow).flatMap((a) => [a, ...repliesOf(flow, a)]);
+  for (const [where, moment, act] of targets(acts, kind, strings(rule['by']))) {
     const data = datas.length ? act.data.filter((id) => datas.includes(id)) : act.data;
     if (datas.length && !data.length) continue;
-    for (const h of host !== undefined ? [host] : actsIn(m, flow['at'])) {
-      const within = places.some((place) => (kind === 'pass' ? where === place : where === '~flow' ? flowIn(m, flow, h, place) : inside(m, where, place)));
+    const caller = where === '~caller';
+    const actor = caller ? { at: act.fields.from } : flow;
+    // A deferred reply targets the recorded sender, never the app running the responder.
+    const active = caller ? act.receiver ?? (act.outcome ? host : undefined) : host;
+    for (const h of active !== undefined ? [active] : actsIn(m, actor.at)) {
+      const within = places.some((place) => (kind === 'pass' ? where === place : where === '~flow' || caller ? flowIn(m, actor, h, place) : inside(m, where, place)));
       if (rule['at'] !== undefined ? within : !within) {
         const matches = moments.get(moment) ?? [];
         matches.push(data === act.data ? act : { ...act, data });

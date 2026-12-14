@@ -65,7 +65,7 @@ work as "With several agents" says below.
 3. **Trace decisions and connections.** Find where the app allows or refuses work. Search for
    clients, addresses, queues, topics, stores and outside hosts, including in startup code,
    plugins and background jobs. Add missing connections in scope. An outside service is a system.
-4. **Write the records** with the file tool, many files in one message. Run `seefore guide model` once.
+4. **Write the records** with the file tool, many files in one message. Run `seefore guide model` once. For `format: 3` also read `seefore guide format-3` and use `data: []` for a connection allowing no Data.
    Write repositories, systems, technologies, people, apps, stores, resources, components, connections.
    Write each `groups/` record after its system or app and before its members. Use only a boundary
    the code supports. Each member names it in `in`, once per host app. A group never acts.

@@ -2,6 +2,7 @@ import { Fragment } from 'react';
 import type { ReactNode } from 'react';
 import { useParams } from 'react-router-dom';
 import type { ModelAnswer, ModelRecord } from '../model/answer.ts';
+import { connectionsOf, VERBS } from '../model/folders.ts';
 import { decidesOn } from '../model/catalogue.ts';
 import type { Catalogue } from '../model/catalogue.ts';
 import { outcomesOf, outcomesWritten } from '../model/diff.ts';
@@ -21,7 +22,7 @@ const isMap = (value: unknown): value is Record<string, unknown> => typeof value
 /** The ids of a field that names one or a list. */
 export const ids = (value: unknown): string[] => (typeof value === 'string' ? [value] : Array.isArray(value) ? value.filter((each): each is string => typeof each === 'string') : []);
 const ACCESS: Record<string, string> = { read: 'Reads', write: 'Writes', 'read-write': 'Reads and writes' };
-const VERB_WORDS: Record<string, string> = { send: 'Sends to', create: 'Creates in', read: 'Reads from', update: 'Updates in', delete: 'Deletes from' };
+const VERB_WORDS: Record<string, string> = { send: 'Sends to', reply: 'Replies to', create: 'Creates in', read: 'Reads from', update: 'Updates in', delete: 'Deletes from' };
 const COLS = 'minmax(0, 1fr) minmax(0, 1fr)';
 
 /** The page of one record, at `<tab>/<id>`; an id that names no record of that tab is missing. */
@@ -151,7 +152,7 @@ function Thing({ record, catalogue }: { record: ModelRecord; catalogue: Catalogu
 export function actWords(flow: ModelRecord, catalogue: Catalogue): string {
   return Object.keys(VERB_WORDS)
     .filter((verb) => flow.fields[verb] !== undefined)
-    .map((verb) => `${VERB_WORDS[verb] as string} ${ids(flow.fields[verb]).map((each) => catalogue.nameOf(String(catalogue.record(each)?.fields.to ?? each))).join(', ')}`)
+    .map((verb) => `${VERB_WORDS[verb] as string} ${connectionsOf(flow.fields[verb]).map((each) => catalogue.nameOf(String(catalogue.record(each)?.fields[verb === 'reply' ? 'from' : 'to'] ?? each))).join(', ')}`)
     .join('; ');
 }
 
@@ -167,7 +168,7 @@ function Connection({ record, catalogue }: { record: ModelRecord; catalogue: Cat
           { label: 'To', value: <RecordLink catalogue={catalogue} id={fields.to} />, shown: true },
           { label: 'Via', value: <RecordLinks catalogue={catalogue} ids={ids(fields.via)} />, shown: fields.via !== undefined },
           { label: 'Access', value: ACCESS[String(fields.access)] ?? String(fields.access), shown: fields.access !== undefined },
-          { label: 'Data', value: <RecordLinks catalogue={catalogue} ids={ids(fields.data)} />, shown: fields.data !== undefined },
+          { label: 'Data', value: ids(fields.data).length ? <RecordLinks catalogue={catalogue} ids={ids(fields.data)} /> : 'No Data allowed', shown: fields.data !== undefined },
           { label: 'Technology', value: <RecordLinks catalogue={catalogue} ids={ids(fields.technology)} />, shown: fields.technology !== undefined },
         ]}
       />
@@ -231,7 +232,17 @@ function Flow({ record, catalogue, written }: { record: ModelRecord; catalogue: 
         rows={[
           { label: 'At', value: <RecordLink catalogue={catalogue} id={fields.at} />, shown: true },
           { label: 'Does', value: decides !== undefined ? 'Decides' : actWords(record, catalogue), shown: decides !== undefined || actWords(record, catalogue) !== '' },
-          { label: 'Data', value: <RecordLinks catalogue={catalogue} ids={ids(fields.data)} />, shown: fields.data !== undefined },
+          { label: 'Data', value: ids(fields.data).length ? <RecordLinks catalogue={catalogue} ids={ids(fields.data)} /> : 'No Data allowed', shown: fields.data !== undefined },
+          ...VERBS.flatMap((verb) => {
+            const operation = fields[verb];
+            if (!isMap(operation)) return [];
+            return [{
+              label: verb, shown: true,
+              value: Object.entries(operation).map(([id, data]) => (
+                <div key={id}><RecordLink catalogue={catalogue} id={id} /> · {ids(data).length ? <RecordLinks catalogue={catalogue} ids={ids(data)} /> : 'No Data'}</div>
+              )),
+            }];
+          }),
           { label: 'Tests', value: <RecordLinks catalogue={catalogue} ids={decides?.tests ?? []} />, shown: (decides?.tests.length ?? 0) > 0 },
           { label: 'Sets', value: <RecordLinks catalogue={catalogue} ids={decides?.sets ?? []} />, shown: (decides?.sets.length ?? 0) > 0 },
         ]}
@@ -242,6 +253,7 @@ function Flow({ record, catalogue, written }: { record: ModelRecord; catalogue: 
             id,
             name: typeof outcome.name === 'string' ? outcome.name : '',
             when: outcome.when !== undefined ? <StateWords map={outcome.when} catalogue={catalogue} /> : undefined,
+            reply: outcome.reply === 'later' ? 'Later' : Array.isArray(outcome.reply) ? outcome.reply.length ? <RecordLinks catalogue={catalogue} ids={ids(outcome.reply)} /> : 'No Data' : undefined,
             sets: outcome.set !== undefined ? <StateWords map={outcome.set} catalogue={catalogue} /> : undefined,
             ...(verb !== undefined ? { mark: SIGN[verb] } : {}),
           }))}

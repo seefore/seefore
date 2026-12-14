@@ -201,13 +201,13 @@ function ScenarioBody({
     if (stage) return undefined;
     if (stand.kind === 'stop') {
       const step = course.steps[stand.stop.step];
-      return step === undefined ? undefined : stepLight(view, answer.records, step.flow, step.in);
+      return step === undefined ? undefined : stepLight(view, answer.records, step.flow, step.in, stand.stop.receiver);
     }
     if (stand.kind === 'zero' && shown?.trigger?.over !== undefined) return arrowOf(view, shown.trigger.over, course.steps[0]?.in);
     return undefined;
   }, [stand, course, view, answer.records, shown, stage]);
   const stageLight = useMemo(() => stage && pathLight(view, stage.occurrences.map(({ step, result }) => ({
-    host: course.steps[step].part,
+    host: result?.operations.find((op) => op.verb === 'reply')?.target ?? course.steps[step].part,
     connections: (result?.operations ?? course.steps[step].acts).map((act) => act.connection),
   }))), [course, view, stage]);
 

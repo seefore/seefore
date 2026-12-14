@@ -76,6 +76,7 @@ export function issuesOf(c: Course, cat: Catalogue, path: Path): string[] {
   for (const stop of path.stops) {
     for (const data of stop.absent) issues.add(`Step ${stop.step + 1} needs ${cat.nameOf(data)} here`);
     if (!('choices' in stop)) continue;
+    if (stop.callFault) issues.add(`Step ${stop.step + 1} · ${stop.callFault === 'run-no-call' ? 'No pending call' : 'Conflicting pending calls'}`);
     if (!stop.choices.some((choice) => choice.offered)) issues.add(`Step ${stop.step + 1} has no available outcome`);
     rules(stop.taken?.broken ?? stop.broken);
     stop.taken?.left?.forEach(ending);
@@ -103,7 +104,7 @@ function summaryOf(c: Course, cat: Catalogue, points: Occurrence[]): string[] {
   const assigned = new Set<string>();
   for (const result of results) {
     const step = c.steps[result.step];
-    const writes = result.operations.filter((op) => op.verb !== 'send' && op.verb !== 'read');
+    const writes = result.operations.filter((op) => op.verb !== 'send' && op.verb !== 'reply' && op.verb !== 'read');
     const changed = result.sets.some(({ fact }) => sources.get(fact) === result);
     const failed = !goesOn(result.outcome);
     const external = result.operations.some((op) => op.verb === 'send' && cat.record(op.target)?.fields.external === true);

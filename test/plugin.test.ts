@@ -182,6 +182,8 @@ test('the skills and the readers speak of v1 alone: no key of format 1, the flow
   for (const name of READERS) expect((await readFile(root(`plugin/agents/${name}.md`), 'utf8')).match(FORMAT_1)?.[0], name).toBeUndefined();
   const flows = (await readFile(root('plugin/skills/flows/SKILL.md'), 'utf8')).replace(/\s+/g, ' ');
   expect(flows).toContain('`seefore guide recipes`');
+  expect(flows).toContain('For `format: 3` read `seefore guide format-3`');
+  expect(flows).toContain('Keep a miss on separate Data');
   expect(flows).toContain('Check every clause of an ending against `require`, `unchanged` or a specific rule that judged that path.');
   expect((await readFile(root('plugin/skills/change/SKILL.md'), 'utf8')).replace(/\s+/g, ' ')).toContain('The id is `change-` and a few words of what it does');
 });
@@ -249,7 +251,7 @@ test('flows tests two edits separately and distinguishes a model failure from a 
   expect(flows).toContain('Check the unchanged copy, then each independent edit.');
   expect(flows).toContain('If `seefore check --help` lists `--against`, run `seefore check --workdir=<copy> --against=<original> --json`.');
   expect(flows).toContain('Otherwise use `seefore check --workdir=<copy> --json`.');
-  expect(flows).toContain('Remove the chosen write or send and only the flow `data` this makes invalid. Keep `outcomes`, `set` and routes.');
+  expect(flows).toContain('Remove the chosen write or send. Drop only invalid flow `data` (format 2) or orphaned replies (format 3). Keep outcomes, sets and routes.');
   expect(flows).toContain('Restore the copy. Remove one material `require` fact or `unchanged` target');
   expect(flows).toContain('Read the JSON even on exit 0. Count only new findings for the edit.');
   expect(flows).toContain('Fix `flow-data` or `flow-verb` in the copy and retry.');

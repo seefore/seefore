@@ -84,6 +84,7 @@ coming that they have a part in.
      on every path from one thing to another, or to forbid all such paths. A caller in an
      approved group can still bypass a particular gate. Use `place` for where Data may arrive,
      `state` for when a fact may change and `end` for what must hold at every declared ending.
+   - For `format: 3` read `seefore guide format-3`. Distinguish `by: send` from `by: reply`.
    - For a named boundary, use its group in `about`, `within`, `through`, `at` or `outside`.
      A shared component acts in the group of the app running that step. Name a store or
      resource for a write. Keep an approved list of IDs explicit if a new member needs approval.

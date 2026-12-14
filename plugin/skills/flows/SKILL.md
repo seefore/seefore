@@ -36,7 +36,7 @@ not awaited. Of the last two ask: when this step fails, may the others already h
 
 ## 3. Write only what the trace supports
 
-Run `seefore guide flows`. Use file tools. Keep valid records and ids. Name features as users do.
+Read `seefore.yaml` and `seefore guide flows`. Keep valid records and ids. Name features as users do.
 Use one Data per business identity. Separate saved state, caller knowledge and recovery in `states` when they can differ.
 
 - Name one act per flow, verb first. Set `at` to the acting app or component. For a shared component
@@ -52,14 +52,14 @@ Use one Data per business identity. Separate saved state, caller knowledge and r
   and name the part in the scenario's `description`. If the first step is missing, report the gap and wait to write the scenario.
 - A callback or approval can be a flow at the outside person or system, with one `send` and a
   `never` result for no action. Cite the receiving handler. See `a-code-sent-back`.
-- A `trigger` says how the journey starts. Give `by`, `over` and `data` only as known. Before an
-  outside actor use the sentence alone. Omitted trigger data brings what `over` lists, else nothing.
-- Specify `data` on shared flows with verbs and on triggers where known. Each connection carries the listed
-  Data it accepts, or its own list if the flow omits `data`. A connection without a list accepts any.
-  Two omissions carry nothing. Keep transactions atomic and report any overlap one list cannot describe.
+- A `trigger` names `by`, `over` and `data` as known. Before an outside actor use the sentence alone.
+- Format 2 inherits omitted trigger or flow `data` from each connection. Specify shared payloads explicitly.
+- For `format: 3` read `seefore guide format-3`. Map each verb to connections and exact lists. Use `[]` for none.
+  Triggers bring only declared Data. Put `reply: [data-id]` or `reply: later` on the accepting send result.
+  Keep a miss on separate Data. A retry can check the store input on the read's outcome. Keep writes atomic.
 - Give each result a distinct caption. Name remote effects even when the caller gets no answer.
   Never claim the caller confirmed an unobserved effect. Omit `outcomes` only for one unconditional
-  `ok` with no `when` or `set`. Use `when` to skip a step or offer a result. Even failed results apply their `set`.
+  `ok` with no `when` or `set` and no reply. Use `when` to skip a step or offer a result. Even failed results apply their `set`.
 - Only `ok` and `ok-*` apply the verb and go on by default. On a send both acceptance (`ok`) and
   explicit refusal (`ok-refused`) are answers. A 2xx proves only the acceptance it documents.
   Silence confirms nothing (`silent`). Preserve earlier confirmation. If the effect changes recovery,
@@ -94,7 +94,7 @@ Use file tools to copy the model including `seefore.yaml` to a temporary folder 
 Never alter the original for this test. If no safe copy is available, mark it untested.
 Check the unchanged copy, then each independent edit. If `seefore check --help` lists `--against`, run
 `seefore check --workdir=<copy> --against=<original> --json`. Otherwise use `seefore check --workdir=<copy> --json`.
-1. Remove the chosen write or send and only the flow `data` this makes invalid. Keep `outcomes`, `set` and routes.
+1. Remove the chosen write or send. Drop only invalid flow `data` (format 2) or orphaned replies (format 3). Keep outcomes, sets and routes.
 2. Restore the copy. Remove one material `require` fact or `unchanged` target from an ending.
 
 Read the JSON even on exit 0. Count only new findings for the edit. Fix `flow-data` or `flow-verb` in the copy and retry.

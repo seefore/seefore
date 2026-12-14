@@ -1,5 +1,5 @@
 import type { ModelRecord, Problem } from './answer.ts';
-import { VERBS } from './folders.ts';
+import { connectionsOf, VERBS } from './folders.ts';
 import { recordsNaming } from './references.ts';
 import { fileSteps } from './steps.ts';
 
@@ -152,7 +152,7 @@ export function catalogueOf(records: readonly ModelRecord[]): Catalogue {
   const connections = of('connections');
   const flows = of('flows');
   const scenarios = of('scenarios');
-  const verbsOf = (flow: ModelRecord) => VERBS.flatMap((verb) => ids(flow.fields[verb]));
+  const verbsOf = (flow: ModelRecord) => VERBS.flatMap((verb) => connectionsOf(flow.fields[verb]));
 
   const names = recordsNaming(kept);
   const folderOrder = (record: ModelRecord) => FOLDER_ORDER.indexOf(record.kind);

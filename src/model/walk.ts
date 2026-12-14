@@ -1,3 +1,6 @@
+import type { Format } from './folders.ts';
+import { deliveryKey, emptyDelivery } from './delivery.ts';
+import type { Delivery } from './delivery.ts';
 import type { CourseStep, Journey, Move } from './answer.ts';
 import { EXHAUSTED, MOST_CONFIGURATIONS, OUTSIDE, applied, arrived, courseOf, endTests, factsAt, holds, into, isMet, keptAt, keptTo, leaveTests, noteChange, noteEnd, noteEntry, noteStored, optionsOf, owes, passed, placesAt, recall, routed, tested } from './course.ts';
 import type { Block, Kept, Memory, Note, Onward, State, Step, Where } from './course.ts';
@@ -5,8 +8,8 @@ import type { Noted, Records } from './judge.ts';
 
 /**
  * The walk of a scenario, as `spec/02-run.md` says it. A configuration is one step with the tag
- * of every fact the scenario or a rule it meets names, where each Data is, the connections each
- * part has sent on with an `ok`, the starting case, whether the step is entered again by a
+ * of every fact the scenario or a rule it meets names, where each Data is, the delivery state
+ * (successful sends in format 2, open calls and misses in format 3), the starting case, whether the step is entered again by a
  * retry, so that `exhausted` is offered there, and for a rule with `after` whether that has
  * held. Each configuration is walked once, so the walk ends; a scenario of more configurations than `MOST_CONFIGURATIONS` is not walked. What it finds is said as findings, each at a step or an ending of the
  * scenario, or of a scenario a step of it enters, inside which a configuration also holds what was
@@ -62,14 +65,14 @@ const quote = (text: string): string => `\`${text}\``;
 const counted = (count: number): string => String(count).replace(/\B(?=(\d{3})+$)/g, ' ');
 
 /** One configuration as the queue holds it. */
-type Configuration = { step: number; state: State; from: number; where: Where; key: string; again: boolean; memory: Memory; kept: Kept };
+type Configuration = { delivery: Delivery; step: number; state: State; from: number; where: Where; key: string; again: boolean; memory: Memory; kept: Kept };
 
 /**
  * Walks one scenario whose records, all it needs, have no error, and notes on the way each rule of
  * place, of state and of end among `rules`, each sound in its form.
  */
-export function walk(records: Records, scenarioId: string, rules: readonly string[] = []): Walked {
-  const c = courseOf(records, scenarioId, rules);
+export function walk(records: Records, scenarioId: string, rules: readonly string[] = [], format: Format = 2): Walked {
+  const c = courseOf(records, scenarioId, rules, format);
   // A walk asks that the records its scenario needs have no error. Read by force, a model may have a step that names no flow, or enters no scenario or one it is inside already, which no walk can take.
   if (c.missing !== undefined) throw new Error(`The step ${quote(c.missing)} names no flow it can run, nor a scenario it can enter, so the scenario ${quote(scenarioId)} cannot be walked.`);
   if (c.steps.length === 0) throw new Error(`The scenario ${quote(scenarioId)} has no executable steps.`);
@@ -198,18 +201,18 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
 
   /** What is kept at the entry of each block a configuration is inside: nothing where no ending of them names a Data in `unchanged`. */
   const keptKey = (kept: Kept): string => (kept.every((each) => Object.keys(each).length === 0) ? '' : `|${kept.map((each) => Object.keys(each).map((name) => each[name]).join(',')).join(';')}`);
-  const visit = (step: number, state: State, from: number, where: Where, before: Memory | undefined, again = false, kept: Kept = []) => {
+  const visit = (step: number, state: State, from: number, where: Where, before: Memory | undefined, delivery: Delivery, again = false, kept: Kept = []) => {
     if (over) return;
     // A step a retry entered again is not the step entered afresh: its `when` is not tested, and `exhausted` is offered there.
     const mem = remember(state, before);
-    const key = `${again ? 'again' : ''}${step}|${names.map((name) => state[name]).join(',')}|${from}|${whereKey(where)}|${c.memory.map(([id]) => (mem[id] ? 1 : 0)).join('')}${keptKey(kept)}`;
+    const key = `${again ? 'again' : ''}${step}|${names.map((name) => state[name]).join(',')}|${from}|${whereKey(where)}${deliveryKey(delivery)}|${c.memory.map(([id]) => (mem[id] ? 1 : 0)).join('')}${keptKey(kept)}`;
     if (!seen.has(key)) {
       if (seen.size >= MOST_CONFIGURATIONS) {
         over = true;
         return;
       }
       seen.set(key, { step, edges: [], dead: false, state, where, from, out: [], ...(here !== undefined && moving !== undefined ? { parent: { key: here, edge: moving } } : {}) });
-      queue.push({ step, state, from, where, key, again, memory: mem, kept });
+      queue.push({ delivery, step, state, from, where, key, again, memory: mem, kept });
     }
     if (here !== undefined) {
       seen.get(here)?.edges.push(key);
@@ -249,7 +252,7 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
    * `unchanged` against what was kept where the journey entered it. No rule of end binds a journey
    * there: it has not ended.
    */
-  const toward = (onward: Onward, at: number, state: State, from: number, where: Where, mem: Memory, kept: Kept, exit = true, anew = true) => {
+  const toward = (onward: Onward, at: number, state: State, from: number, where: Where, mem: Memory, kept: Kept, delivery: Delivery, exit = true, anew = true) => {
     for (const leave of onward.left ?? []) {
       leftAt.add(`${leave.block}|${leave.ending}`);
       const scenario = (blocks[leave.block] as Block).scenario;
@@ -260,7 +263,7 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
         if (!same) find('run-changed', path, `A journey reaches the ending ${quote(leave.ending)} after ${quote(leave.why)} with ${quote(data)} changed from the start.`, `Route that outcome to another ending, or undo the change first. ${recipe('refused-and-nothing-changed')} shows it.`, scenario);
     }
     if ('ending' in onward) end(onward.ending, state, from, onward.why, mem, where, exit, anew, onward.cause);
-    else visit(onward.step, state, from, where, mem, onward.again, keptTo(c, kept, onward.step));
+    else visit(onward.step, state, from, where, mem, delivery, onward.again, keptTo(c, kept, onward.step));
   };
   /** The scenarios a move leaves, as a move of a journey says them: the step that entered each, by its place, and the ending. */
   const leaving = (onward: Onward): { left?: { step: number; ending: string }[] } => (onward.left === undefined ? {} : { left: onward.left.map((leave) => ({ step: (blocks[leave.block] as Block).enter, ending: leave.ending })) });
@@ -268,11 +271,11 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
   starts.forEach((start, index) => {
     here = undefined;
     moving = undefined;
-    visit(0, start.facts, index, start.where, undefined);
+    visit(0, start.facts, index, start.where, undefined, emptyDelivery());
   });
   // Breadth first, by a cursor into the queue, which only grows.
   for (let head = 0; head < queue.length && !over; head++) {
-    const { step: index, state, from, where, key, again, memory: mem, kept } = queue[head] as Configuration;
+    const { step: index, state, from, where, delivery, key, again, memory: mem, kept } = queue[head] as Configuration;
     const step = steps[index] as Step;
     here = key;
     const absent = (data: string, w: Where) => {
@@ -283,29 +286,36 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
         'run-absent',
         index,
         `The step ${quote(step.own)} uses ${quote(data)} at ${quote(step.part)}, and it is ${said}: not at that part, nor in the store of its verb.`,
-        `Send it there first, store it where this part fetches it, or let the connection that was sent on accept it, where the far part has it. ${recipe('work-handed-over-through-a-store')} and ${recipe('telling-the-caller')} show the last two.`,
+        format === 3 ? 'Deliver it before use, or route a failed delivery away from the consumer.' : `Send it there first, store it where this part fetches it, or let the connection that was sent on accept it, where the far part has it. ${recipe('work-handed-over-through-a-store')} and ${recipe('telling-the-caller')} show the last two.`,
       );
     };
-    const test = tested(c, index, state, where, again);
+    const reportCall = (fault: 'run-no-call' | 'run-open-call') => {
+      const connection = quote(step.acts[0]!.connection);
+      const why = fault === 'run-no-call' ? 'has no pending call' : 'would have more than one matching call';
+      findAt(fault, index, `The step ${quote(step.own)} ${why} on ${connection}.`,
+        fault === 'run-no-call' ? 'Open the call with reply: later on a successful send.' : 'Finish the previous call before reusing the connection.');
+    };
+    const test = tested(c, index, state, where, again, delivery);
     for (const data of test.absent) absent(data, test.where);
     if (!test.holds) {
       moving = { step: index };
-      toward(passed(c, index), index, state, from, test.where, mem, kept);
+      toward(passed(c, index), index, state, from, test.where, mem, kept, delivery);
       continue;
     }
     entered.add(index);
     // A step that enters a scenario runs no flow: the journey goes on at that scenario's first step, and keeps what its endings ask to be unchanged.
     if (step.enters !== undefined) {
       moving = { step: index, entered: true };
-      toward(into(index), index, state, from, test.where, mem, [...kept, keptAt(c, index, state)]);
+      toward(into(index), index, state, from, test.where, mem, [...kept, keptAt(c, index, state)], delivery);
       continue;
     }
-    const arrival = arrived(c, index, test.where);
-    for (const data of arrival.absent) absent(data, arrival.where);
+    const arrival = arrived(c, index, test.where, delivery, test.absent);
+    if (arrival.fault) reportCall(arrival.fault);
+    for (const data of arrival.absent) if (!test.absent.includes(data)) absent(data, arrival.where);
     // What makes the moves here: all of the configuration but whether a retry entered it, which only offers `exhausted` beside them; and where each Data is once the flow's Data came, as the step entered first left it for the retry.
-    const making = `${index}|${names.map((name) => state[name]).join(',')}|${from}|${whereKey(arrival.where)}|${c.memory.map(([id]) => (mem[id] ? 1 : 0)).join('')}#`;
+    const making = `${index}|${names.map((name) => state[name]).join(',')}|${from}|${whereKey(arrival.where)}${deliveryKey(delivery)}|${c.memory.map(([id]) => (mem[id] ? 1 : 0)).join('')}#`;
     noting = `${key}#`;
-    if (first(making, again)) noteEntry(c, index, state, note);
+    if (first(making, again)) noteEntry(c, index, state, note, arrival.reply);
     // No outcome of the flow can happen: the step is stuck, and `exhausted` is not offered.
     const offered = optionsOf(c, index, state, again).filter((each) => each.offered);
     // Record offers before any routes merge. Neither the implicit ok nor exhausted is a declaration.
@@ -325,13 +335,15 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
       moving = { step: index, outcome, ...(again ? { again: true as const } : {}), ...leaving(onward) };
       const anew = first(`${making}${outcome}`, again);
       if (anew) noteChange(c, index, outcome, chosen, state, mem, note);
-      const after = applied(c, index, outcome, chosen, state, arrival.where);
-      if (anew) noteStored(c, index, outcome, state, after.state, note);
+      const after = applied(c, index, outcome, chosen, state, arrival);
+      if (after.fault) reportCall(after.fault);
+      for (const data of after.absent ?? []) if (!arrival.absent.includes(data)) absent(data, after.where);
+      if (anew) noteStored(c, index, outcome, state, after.state, note, after.reply);
       // Used-up tries are an exit of the step for `run-no-exit` only where `on` sends them to an ending of its scenario or `next`: with no route, or to `review`, nothing is decided.
       const way = Object.hasOwn(step.on, EXHAUSTED) ? step.on[EXHAUSTED] : undefined;
       const own = step.inside.length === 0 ? ends : (blocks[step.inside.at(-1) as number] as Block).ends;
       const exit = outcome !== EXHAUSTED || way === 'next' || (typeof way === 'string' && Object.hasOwn(own, way));
-      toward(onward, index, after.state, from, after.where, mem, kept, exit, anew);
+      toward(onward, index, after.state, from, after.where, mem, kept, after.delivery, exit, anew);
     }
   }
   here = undefined;

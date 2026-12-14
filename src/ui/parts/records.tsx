@@ -77,7 +77,7 @@ export function FactWords({ facts }: { facts: readonly FactWord[] }) {
 }
 
 /** An outcome of a flow: its name and its id, and, where it says them, when it can happen and what it sets; and, where it is given, the mark of what a change does to it. */
-export type Outcome = { id: string; name: string; when?: ReactNode; sets?: ReactNode; mark?: WrittenSign };
+export type Outcome = { id: string; name: string; when?: ReactNode; sets?: ReactNode; reply?: ReactNode; mark?: WrittenSign };
 
 /**
  * The outcomes of a flow in a panel, one under another: each its name, as the results of a step
@@ -87,7 +87,7 @@ export type Outcome = { id: string; name: string; when?: ReactNode; sets?: React
 export function Outcomes({ outcomes }: { outcomes: readonly Outcome[] }) {
   return (
     <Panel className="outcomes">
-      {outcomes.map(({ id, name, when, sets, mark }) => (
+      {outcomes.map(({ id, name, when, sets, reply, mark }) => (
         <div key={id} className="outcome">
           <p className="outcome-head">
             <span className={mark === '−' ? 'outcome-struck' : undefined}>{name}</span>
@@ -104,6 +104,7 @@ export function Outcomes({ outcomes }: { outcomes: readonly Outcome[] }) {
               {when}
             </p>
           )}
+          {reply !== undefined && <p className="outcome-line"><span className="outcome-label">Reply</span>{reply}</p>}
           {sets !== undefined && (
             <p className="outcome-line">
               <span className="outcome-label">Sets</span>

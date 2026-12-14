@@ -38,7 +38,7 @@ export const RECIPES_OF: Readonly<Record<string, readonly string[]>> = {
   resources: ['two-tables-changed-together', 'a-store-and-its-cache'],
   connections: ['telling-the-caller', 'only-one-app-reaches-the-database'],
   data: ['many-of-one-kind', 'two-roles-of-one-kind', 'a-fork-by-kind', 'a-thing-that-expires', 'an-answer-that-comes-later', 'a-setting-that-switches-a-feature'],
-  flows: ['a-lost-reply', 'work-done-and-the-answer-lost', 'work-that-nobody-waits-for', 'one-against-another', 'save-together-deliver-later'],
+  flows: ['format-3', 'a-lost-reply', 'work-done-and-the-answer-lost', 'work-that-nobody-waits-for', 'one-against-another', 'save-together-deliver-later'],
   scenarios: ['start-three-then-wait', 'a-retry-that-runs-out', 'a-job-that-runs-again-later', 'a-rollback-that-two-journeys-run', 'starting-in-the-middle', 'refused-and-nothing-changed', 'hold-across-an-outside-call', 'a-part-the-model-lacks'],
   rules: ['only-one-part-may-change-a-fact', 'only-one-app-reaches-the-database', 'one-boundary-in-two-apps', 'a-batch-tried-again-whole', 'a-fork-by-kind'],
 };
@@ -306,6 +306,8 @@ function folderGuide(folder: string, shared?: Map<string, string>): string {
   if (folder === 'data' || (folder === 'scenarios' && first)) {
     lines.push('', ...wrap(`Tags follow the same spelling as ids and have at most ${TAG_MAX} characters. Reserved tags include ${joined([...RESERVED])}. A condition can test for \`unset\`, but no result may set it.`, 0));
   }
+  if (['connections', 'flows', 'scenarios', 'rules'].includes(folder))
+    lines.push('', 'This guide uses format 2. For explicit payloads and replies see `seefore guide format-3`.');
   if (folder === 'scenarios') lines.push('', 'A heading before a flow written by id:', '  - stage: Collect the fare', '  - flow-ask-charge');
   if (example !== undefined) lines.push('', `Example, ${example.path}:`, ...example.text.split('\n').map((line) => `  ${line}`));
   const recipes = RECIPES_OF[folder];
