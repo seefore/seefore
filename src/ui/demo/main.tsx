@@ -61,6 +61,7 @@ const GROUPS: readonly { title: string; entries: readonly { to: string; title: s
       { to: '/rules', title: 'Rules', icon: iconOf('rules') },
       { to: '/changes/change-cache-sessions', title: 'A change', icon: iconOf('changes') },
       { to: '/changes/change-late-cancel-fee', title: 'A full change', icon: iconOf('changes') },
+      { to: '/problems', title: 'Problems', icon: CircleAlert },
     ],
   },
 ];

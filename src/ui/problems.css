@@ -1,0 +1,37 @@
+.problems-page {
+  max-width: var(--reading-width);
+  overflow-wrap: anywhere;
+}
+.problems-page .large-title {
+  margin-bottom: var(--space-3);
+}
+.problems-summary {
+  padding: 0 var(--space-2);
+  margin-bottom: var(--space-8);
+  color: var(--text-quiet);
+  text-wrap: balance;
+}
+.problems-page .section-label {
+  color: var(--text-strong);
+  font-size: var(--fs-section);
+}
+.problems-page .problem-detailed + .problem-detailed {
+  padding-top: var(--space-6);
+  border-top: var(--divider);
+}
+.problem-notes > summary {
+  cursor: pointer;
+  padding-block: var(--space-5);
+  border-radius: var(--radius-card);
+  background: var(--surface-panel);
+}
+.problem-notes > summary:hover {
+  background: var(--surface-hover);
+}
+.problem-notes > summary:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.problem-notes[open] > summary {
+  margin-bottom: var(--space-6);
+}

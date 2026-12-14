@@ -534,7 +534,8 @@ test.skipIf(SKIPPED).concurrent(
   () =>
     inChrome(async (send, address) => {
       await send('Page.navigate', { url: `${address}/rules` });
-      expect(await waitFor(send, `document.querySelector('nav[aria-label="Main navigation"] .nav-dot-broken') !== null`)).toBe(true);
+      expect(await waitFor(send, `document.querySelector('a[href="/rules"] .nav-dot-broken') !== null`)).toBe(true);
+      expect(await waitFor(send, `document.querySelector('a[href="/problems"] .nav-dot-broken') !== null`)).toBe(true);
       await click(send, 'a[href="/rules/rule-no-voucher-left-locked"]');
       expect(await waitFor(send, `document.querySelector('section[aria-label="Where a journey breaks it"] a')?.getAttribute('href')`)).toBe('/scenarios/scenario-forget-the-restore?case=1&took=ok.declined');
       await click(send, 'section[aria-label="Where a journey breaks it"] a');

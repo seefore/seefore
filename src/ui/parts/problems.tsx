@@ -32,27 +32,35 @@ export function SeverityWord({ severity, children }: { severity: Severity; child
   );
 }
 
-/**
- * One problem as a few lines of text, with no box: the word of its kind where the label of a fact
- * stands, and beside it what is wrong; under that, quietly, how to mend it where that is given,
- * and then, in the mono type, the file with its line and the id of the rule that found it.
- */
-export function ProblemText({ severity, rule, message, fix, file, line }: { severity: Severity; rule: string; message: string; fix: string; file: string; line: number }) {
+/** The full location and links on Problems. On a record's own page the row stays compact. */
+type Detail = { column: number; field?: string; record?: ReactNode; related?: ReactNode; shownIn?: ReactNode };
+type ProblemProps = { severity: Severity; rule: string; message: string; fix: string; file: string; line: number; detail?: Detail };
+
+export function ProblemText({ severity, rule, message, fix, file, line, detail }: ProblemProps) {
+  const word = <SeverityWord severity={severity} />;
   return (
-    <div className="problem">
-      <SeverityWord severity={severity} />
+    <div className={detail ? 'problem problem-detailed' : 'problem'}>
+      {detail ? (
+        <div className="problem-heading">
+          {word}
+          {detail.record && <> · {detail.record}</>}
+        </div>
+      ) : word}
       <div>
         <p className="problem-message">
           <Ticks text={message} />
         </p>
         {fix !== '' && (
           <p className="problem-fix">
+            {detail && <><strong>Mend</strong> · </>}
             <Ticks text={fix} />
           </p>
         )}
         <p className="problem-place mono">
-          {file}:{line} · {rule}
+          {file}:{line}{detail && `:${detail.column}`}{detail?.field && ` · ${detail.field}`} · {rule}
         </p>
+        {detail?.related && <p className="problem-place">Related · {detail.related}</p>}
+        {detail?.shownIn && <p className="problem-place">Shown in · {detail.shownIn}</p>}
       </div>
     </div>
   );
