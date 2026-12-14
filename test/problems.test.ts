@@ -93,6 +93,24 @@ browser('Problems matches check on a faulted model, including open changes and t
   });
 }, 60_000);
 
+browser('Problems links misnamed records when their IDs still lead to the right page', async () => {
+  const files = sources({
+    'systems/shop.yaml': { name: 'Shop' },
+    'systems/system-Shop.yaml': { name: 'Sales' },
+    'systems/shop#branch.yaml': { name: 'Branch' },
+    'systems/shop.backup.yaml': { name: 'Backup' },
+  });
+  await withProblems(files, async (page) => {
+    // A fragment would lead to Shop, and a dotted name would request a static file on reload.
+    const links = await page.value<string[]>(`[...document.querySelectorAll('main .problem-heading a')].map(a => a.href)`);
+    expect(links.map((link) => new URL(link).pathname)).toEqual(['/models/shop', '/models/system-Shop']);
+    await page.value(`document.querySelector('a[href="/models/shop"]').click()`);
+    await page.until(`document.querySelector('main .problem-place')?.textContent === 'systems/shop.yaml:1 · system-id'`);
+    await page.open(links[1]!);
+    await page.until(`document.querySelector('main .problem-place')?.textContent === 'systems/system-Shop.yaml:1 · system-id'`);
+  });
+}, 60_000);
+
 browser('Problems resolves each side of an ID collision by file and opens a review only on its own change', async () => {
   const review = { read: '00000000' };
   const files = sources({

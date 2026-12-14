@@ -25,8 +25,10 @@ function linksFor(catalogue: Catalogue, problems: readonly Problem[]) {
 
   function address(record: ModelRecord) {
     const { kind, id } = record;
+    // A misnamed record still has a page if its ID is a single unreserved path segment.
+    // Exclude dots too, since the server treats extensions as requests for static files.
+    if (kind !== 'reviews') return /^[a-zA-Z0-9_~-]+$/.test(id) ? catalogue.address(id) : undefined;
     if (!idFits(kind, id)) return undefined;
-    if (kind !== 'reviews') return catalogue.address(id);
     const change = 'change-' + id.slice('review-'.length);
     return catalogue.record(change)?.kind === 'changes' ? `/changes/${change}/review` : undefined;
   }
