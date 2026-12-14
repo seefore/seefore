@@ -1,6 +1,6 @@
 import type { ModelRead, ModelRecord } from './answer.ts';
 import { decidesOn } from './catalogue.ts';
-import { baseMark, baseTargets, pathOf, writtenBy } from './change.ts';
+import { baseMark, baseTargets, baseValue, pathOf, writtenBy } from './change.ts';
 import { FOLDER_NAMES, VERBS, ofModel } from './folders.ts';
 import { isMap, outcomesOf, strings } from './judge.ts';
 import { reviewProgress } from './review.ts';
@@ -105,7 +105,7 @@ function currentBase(change: ModelRecord, records: ReadonlyMap<string, ModelReco
   for (const { path, keys } of baseTargets(change.fields)) {
     const record = records.get(path);
     if (!record || !pathOf(path) || Object.hasOwn(marks, path)) return undefined;
-    marks[path] = keys === undefined ? baseMark(record.fields) : Object.fromEntries(keys.map((key) => [key, baseMark(record.fields[key])]));
+    marks[path] = keys === undefined ? baseMark(record.fields) : Object.fromEntries(keys.map((key) => [key, baseMark(baseValue(record.fields, key))]));
   }
   return Object.keys(marks).length ? marks : undefined;
 }

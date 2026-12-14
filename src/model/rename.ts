@@ -1,6 +1,6 @@
 import { isMap, isScalar, isSeq } from 'yaml';
 import type { Document, Scalar, YAMLMap } from 'yaml';
-import { baseMark, baseTargets } from './change.ts';
+import { baseMark, baseTargets, baseValue } from './change.ts';
 import { FOLDER_NAMES, PREFIX, folderOfId, ofModel } from './folders.ts';
 import { idProblem } from './id.ts';
 import { changeMark } from './mark.ts';
@@ -306,9 +306,17 @@ export function renameRecords(files: readonly SourceFile[], renames: readonly Re
       if (target === 'unsure') unsure.push({ file: to, line: lineAt(file.text, (node.range as [number, number, number])[0]), id: String(node.value) });
       else if (target !== undefined) rewrite(node, target.new);
     };
+    // Historical paths may outlive their records. Count an edit and its base mark as one
+    // original path, and compare the final destinations so a batch can swap two names.
+    const changePaths = new Map<string, Set<string>>();
     const referPath = (node: unknown) => {
       if (!isScalar(node) || typeof node.value !== 'string') return;
       const value = renamedPath(node.value);
+      if (kind === 'changes') {
+        const destination = value ?? node.value;
+        const origins = changePaths.get(destination) ?? new Set<string>();
+        changePaths.set(destination, origins.add(node.value));
+      }
       if (value !== undefined) rewrite(node, value);
     };
     if (doc !== undefined && kind !== undefined) {
@@ -330,6 +338,9 @@ export function renameRecords(files: readonly SourceFile[], renames: readonly Re
         }
         const removed = top.get('remove', true);
         if (isSeq(removed)) removed.items.forEach(referPath);
+        for (const [destination, origins] of changePaths) {
+          if (origins.size > 1) refusals.push(`In ${quote(file.path)}, ${list([...origins])} would both name ${quote(destination)}. Give each record its own id.`);
+        }
       }
       if (kind === 'reviews') {
         const points = top.get('points', true);
@@ -387,10 +398,15 @@ export function renameRecords(files: readonly SourceFile[], renames: readonly Re
       const node = doc.getIn(keys, true);
       if (was === now || !isScalar(node) || node.value !== was || !node.range) continue;
       const [start, end] = node.range;
-      const raw = file.text.slice(start, end);
-      if (![was, `"${was}"`, `'${was}'`].includes(raw)) continue;
-      // A replacement such as 32e33733 would be read as a number in an unquoted scalar.
-      edits.push({ start, end, text: raw === was ? JSON.stringify(now) : raw.replace(was, now) });
+      if (node.type === 'BLOCK_LITERAL' || node.type === 'BLOCK_FOLDED') {
+        // A block mark is one word. Leave its header, indentation and line ending intact.
+        const offset = file.text.slice(start, end).lastIndexOf(was);
+        if (offset < 0) refusals.push(`Cannot rewrite the mark at line ${lineAt(file.text, start)} of ${quote(path)}. Write it as "${was}" and rename again.`);
+        else edits.push({ start: start + offset, end: start + offset + was.length, text: now });
+      } else {
+        // Quoted marks can contain escapes, and a bare replacement like 32e33733 would be a number.
+        edits.push({ start, end, text: node.type === 'QUOTE_SINGLE' ? `'${now}'` : JSON.stringify(now) });
+      }
     }
     if (!edits.length) return;
     let text = file.text;
@@ -421,7 +437,7 @@ export function renameRecords(files: readonly SourceFile[], renames: readonly Re
         const current = after.get(`${next}.yaml`);
         if (!old || !current) continue;
         if (!keys) marks.push({ keys: ['base', next], was: baseMark(old), now: baseMark(current) });
-        else for (const key of keys) marks.push({ keys: ['base', next, key], was: baseMark(old[key]), now: baseMark(current[key]) });
+        else for (const key of keys) marks.push({ keys: ['base', next, key], was: baseMark(baseValue(old, key)), now: baseMark(baseValue(current, key)) });
       }
       moveMarks(file.path, marks);
     }
@@ -436,6 +452,7 @@ export function renameRecords(files: readonly SourceFile[], renames: readonly Re
     const now = fromChange(parseText(out.find((each) => each.path === change.to)?.text ?? ''), changeMark);
     if (was && now) moveMarks(path, [{ keys: ['read'], was, now }]);
   }
+  if (refusals.length > 0) return { refusals };
 
   // ---- prose: each line where an old id stands in backticks, alone or in a path
   const prose: RenameAccount['prose'] = [];

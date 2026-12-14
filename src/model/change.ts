@@ -38,6 +38,11 @@ export function writtenBy(change: Fields): Written[] {
   });
 }
 
+/** A draft can name an unknown key such as constructor. Only fields in the record count. */
+export function baseValue(fields: Fields, key: string): unknown {
+  return Object.hasOwn(fields, key) ? fields[key] : undefined;
+}
+
 /** Mark the parsed value, including every field of a record being removed. Only a key can be absent. */
 export function baseMark(value: unknown): string {
   return value === undefined ? 'absent' : sha256(canonical(value)).slice(0, 8);

@@ -90,6 +90,34 @@ test('a removed record can change its mark alone. Rename preserves quotes, comme
   }
 });
 
+test.each(['"\\x6336c8056"', '|-\n      c36c8056', '>-\r\n      c36c8056'])('rename updates a current mark written as %s', (spelling) => {
+  const body = lines('name: Move API', 'prompt: Move the API.', 'base:', '  apps/app-api:', `    in: ${spelling}`, 'update:', '  apps/app-api: {in: system-other}');
+  const files = sources({
+    'system-shop': { name: 'Shop' }, 'system-other': { name: 'Other' },
+    'app-api': { name: 'API', kind: 'service', in: 'system-shop' }, 'change-move': body,
+  });
+  expect(readModel(files).problems.filter((p) => p.severity !== 'info')).toEqual([]);
+  const done = renamed(files, 'system-shop system-store');
+  const after = textAt(done.files, 'changes/change-move.yaml')!;
+  expect(parse(after).base['apps/app-api'].in).toBe(baseMark('system-store'));
+  expect(after).toBe(body.replace(spelling, spelling.startsWith('"') ? '"b3bd71ae"' : spelling.replace('c36c8056', 'b3bd71ae')));
+  expect(readModel(done.files).problems.filter((p) => p.severity !== 'info')).toEqual([]);
+});
+
+test('a batch can swap two marked paths without a collision', () => {
+  const files = sources({
+    'system-shop': { name: 'Shop' }, 'system-store': { name: 'Store' },
+    'change-both': {
+      name: 'Both', prompt: 'Rename both shops.',
+      update: { 'systems/system-shop': { name: 'First' }, 'systems/system-store': { name: 'Second' } },
+      base: { 'systems/system-shop': { name: baseMark('Shop') }, 'systems/system-store': { name: baseMark('Store') } },
+    },
+  });
+  const done = renamed(files, 'system-shop system-store', 'system-store system-shop');
+  expect(readModel(done.files).problems).toEqual([]);
+  expect(parse(textAt(done.files, 'changes/change-both.yaml')!).base['systems/system-store']).toEqual({ name: baseMark('Shop') });
+});
+
 test('decided changes move both kinds of paths and retain historical baseline marks', () => {
   for (const decision of [{ status: 'applied' }, { status: 'rejected', why: 'Keep it.' }]) {
     const files = sources({

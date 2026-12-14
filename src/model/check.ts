@@ -1,5 +1,5 @@
 import type { Held, Problem, Ruling, Walk } from './answer.ts';
-import { addressForm, baseMark, baseTargets, pathOf } from './change.ts';
+import { addressForm, baseMark, baseTargets, baseValue, pathOf } from './change.ts';
 import { componentHosts } from './containment.ts';
 import { EXHAUSTED } from './course.ts';
 import { NOUN, idFits, ofModel } from './folders.ts';
@@ -921,7 +921,7 @@ function change(model: Model, entry: Entry): void {
     if (verb === 'update' && isMap(c['update'])) {
       const keys = (c['update'] as Record<string, unknown>)[path];
       for (const [key, value] of Object.entries(isMap(keys) ? keys : {})) {
-        const now = there.fields[key];
+        const now = baseValue(there.fields, key);
         if (value === null ? now === undefined : canonical(value) === canonical(now))
           model.fault('change-no-effect', entry, `${at}.${key}`, value === null ? `\`update\` takes ${quote(key)} out of ${quote(path)}, but the record has no ${quote(key)}.` : `${quote(key)} of ${quote(path)} under \`update\` is what the record says already.`, 'Take the line out.');
         else if (isMap(saved) && Object.hasOwn(saved, key) && saved[key] !== baseMark(now))

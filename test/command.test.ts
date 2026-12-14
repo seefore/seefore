@@ -731,6 +731,45 @@ test('--allow-review cannot excuse a retry with no exit or a malformed model wit
   expect(malformed.result).not.toHaveProperty('review');
 });
 
+test.each(['applied', 'rejected'])('rename refuses a collision before writing any file when a change is %s', async (status) => {
+  const folder = await modelFolder({
+    'system-shop': { name: 'Shop' },
+    'change-combine': {
+      name: 'Combine', prompt: 'Combine the shops.', status, ...(status === 'rejected' && { why: 'Keep separate shops.' }),
+      update: { 'systems/system-shop': { name: 'Shop' } }, remove: ['systems/system-store'],
+      base: { 'systems/system-shop': { name: 'feedbeef' }, 'systems/system-store': 'deadbeef' },
+    },
+  });
+  const path = join(folder, 'changes/change-combine.yaml');
+  const before = await readFile(path, 'utf8');
+  expect((await runIn(folder, ['check'])).code).toBe(0);
+  for (const flags of [['--dry-run'], []]) {
+    const result = await runIn(folder, ['rename', 'system-shop', 'system-store', ...flags]);
+    expect(result).toMatchObject({ code: 1, out: [], err: [expect.stringMatching(/change-combine.*systems\/system-store/), 'seefore: nothing is renamed'] });
+    expect(await readFile(path, 'utf8')).toBe(before);
+    expect(await readdir(join(folder, 'systems'))).toEqual(['system-shop.yaml']);
+  }
+});
+
+test.each([false, true])('inherited names in updates are diagnosed as unknown keys and remain listable (marked: %s)', async (marked) => {
+  const path = 'apps/app-api';
+  const folder = await modelFolder({
+    'system-shop': { name: 'Shop' },
+    'app-api': { name: 'API', in: 'system-shop', kind: 'service' },
+    'change-edit': {
+      name: 'Edit', prompt: 'Edit the API.', update: { [path]: { constructor: 'New', toString: 'Text' } },
+      ...(marked && { base: { [path]: { constructor: 'absent', toString: 'absent' } } }),
+    },
+  });
+  const check = await runIn(folder, ['check', '--json']);
+  expect(check).toMatchObject({ code: 1, err: [] });
+  expect(JSON.parse(check.out[0]).problems.filter((p: Problem) => p.record === 'change-edit').map((p: Problem) => p.rule)).toEqual(['unknown-key', 'unknown-key']);
+  expect((await runIn(folder, ['list', 'changes'])).code).toBe(0);
+  const listed = await runIn(folder, ['list', 'changes', '--json']);
+  expect(JSON.parse(listed.out[0]).changes[0].currentBase[path]).toEqual({ constructor: 'absent', toString: 'absent' });
+  expect((await runIn(folder, ['rename', 'system-shop', 'system-store'])).code).toBe(0);
+});
+
 test('check, list and apply identify exactly what a stale proposal will overwrite', async () => {
   const proposal = [
     'name: Rename the shop', 'prompt: Rename it and drop the location preference.', 'base:',
