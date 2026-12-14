@@ -1,9 +1,10 @@
 
+import { VERBS } from './folders.ts';
 import { RULE_KEYS, isRuleKind } from './records.ts';
 import { isStage } from './steps.ts';
 
 /**
- * Every place a record of the v1 format names another, by the record's folder: a value that is an
+ * Every place a record names another, by the record's folder: a value that is an
  * id, an item of a list of ids, or a key that is an id, as the Data of a state map. What `rename`
  * rewrites, what `remove` and `list --near` call naming, is this one table, as `spec/types/`
  * gives each key; the keys of a rule are those `RULE_KEYS` of `records.ts` gives its kind. A
@@ -94,11 +95,19 @@ export function referencesOf(folder: string, fields: Readonly<Record<string, unk
       break;
     case 'flows': {
       at('at', ['apps', 'components', 'people', 'systems']);
-      for (const verb of ['send', 'create', 'read', 'update', 'delete']) at(verb, ['connections']);
+      for (const verb of VERBS) {
+        const operation = fields[verb];
+        if (!isMap(operation)) at(verb, ['connections']);
+        else for (const [connection, data] of Object.entries(operation)) {
+          out.push({ path: [verb], id: connection, kinds: ['connections'], key: true });
+          ids([verb, connection], data, ['data']);
+        }
+      }
       at('data', ['data']);
       if (isMap(fields.outcomes))
         for (const [outcome, value] of Object.entries(fields.outcomes)) {
           if (!isMap(value)) continue;
+          if (Array.isArray(value.reply)) ids(['outcomes', outcome, 'reply'], value.reply, ['data']);
           stateMaps(['outcomes', outcome, 'when'], value.when);
           stateMap(['outcomes', outcome, 'set'], value.set);
         }

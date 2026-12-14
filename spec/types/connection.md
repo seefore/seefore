@@ -17,7 +17,7 @@ via: id | list        # optional: ordered pass-through hop(s), nearest to `from`
 name: string          # optional: verb-first arrow label, single line, 1..100 chars
 access: enum          # optional: read | write | read-write (only when `to` is store-* or resource-*)
 technology: id | list # optional: existing tech-* record(s) (protocol/format carried)
-data: id | list       # optional: existing data-* record(s) the connection accepts, either way; left out, any
+data: id | list       # optional: existing data-* record(s) the connection accepts, either way. Omit for any. In format 3, [] allows none
 description: string   # optional: 1..2000 chars
 ```
 
@@ -30,7 +30,7 @@ description: string   # optional: 1..2000 chars
 | `connection-via-end` | warn | **IF** any hop in `via` equals `from` or `to`, **WARN**. | Remove the endpoint from `via`. |
 | `connection-access` | error | **IF** `access` is present and not in `read \| write \| read-write`, or `to` is neither `store-*` nor `resource-*`, **REJECT**. | Use `read`, `write`, or `read-write` only when `to` is a Store or Resource. |
 | `connection-data` | error | **WHERE** `data` is present, **IF** an item is not an existing `data-*` record, **REJECT**. | List existing Data, or leave `data` out. |
-| `connection-dup` | warn | **IF** two connections match on `from`, `to`, `name`, `access`, ordered `via`, `technology` set, and `data` set (normalizing scalar `id` ≡ `[id]`), **WARN**. | Remove duplicate or distinguish by route, name, access, technology, or data. |
+| `connection-dup` | warn | **IF** two connections match on `from`, `to`, `name`, `access`, ordered `via`, `technology` set, and `data` set (scalar `id` ≡ `[id]`, absence differs from `[]`), **WARN**. | Remove duplicate or distinguish by route, name, access, technology, or data. |
 
 ## Golden Cases
 | Input | Expected |

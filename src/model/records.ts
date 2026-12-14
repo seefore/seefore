@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { VERBS } from './folders.ts';
+import type { Format } from './folders.ts';
+import { LEGACY_VERBS, VERBS, STORE_VERBS } from './folders.ts';
 import { ID, ID_MAX, idProblem } from './id.ts';
 import { canonical } from './mark.ts';
 import { capital, quote } from './problem.ts';
@@ -198,6 +199,10 @@ export const MarkerSchema = z
   })
   .meta({ description: 'The marker at the top of a model: `format: 2` and the name of the model.' });
 
+export const Marker3 = MarkerSchema.extend({
+  format: z.literal(3).meta({ rule: 'marker-format', description: '3 for explicit operation payloads.' }),
+}).meta({ description: 'Format 3 model with explicit payloads and replies.' });
+
 export const FeatureSchema = z
   .strictObject({ name: Name('feature-name'), description: Description.optional() })
   .meta({ description: 'A thing the software does for somebody, under the name its own people use for it.' });
@@ -329,6 +334,35 @@ export const FlowSchema = z
       'One act of an app, a component or someone outside. Only `ok` and `ok-*` go on by default. They mean a store action succeeded or a call was answered, even with a refusal. Every chosen result applies its `set`. Omit `outcomes` only for one `ok` with no `when` or `set`.',
   });
 
+// Only these positions allow an empty list. Elsewhere the ordinary nonempty list rule stands.
+function payload(rule: string) {
+  return z.array(ref(rule, 'A Data id.')).superRefine(unique(rule)).meta({ covers: rule, uniqueItems: true });
+}
+
+const operation = (description: string, single = false) => nonEmpty(z.record(ref('flow-verb', 'A connection id.'), payload('flow-data')), 'flow-verb')
+  .meta({ rule: 'flow-verb', minProperties: 1, ...(single && { maxProperties: 1 }), description }).optional();
+
+const Result3 = Outcome.extend({
+  reply: z.union([z.literal('later'), payload('flow-outcomes')]).meta({
+    covers: 'flow-outcomes', description: 'On a successful send, list only the returned Data or use later for a separate reply. Omission returns nothing.',
+  }).optional(),
+});
+
+const Flow3 = z.strictObject({
+  name: FlowSchema.shape.name,
+  description: FlowSchema.shape.description,
+  at: FlowSchema.shape.at,
+  send: operation('One connection mapped to the request Data. Use [] for a call without a body.', true),
+  reply: operation('One open connection mapped to the response Data. Use [] to close it without a body.', true),
+  ...Object.fromEntries(STORE_VERBS.map((verb) => [verb, operation(`For each connection, list the Data to ${verb}. Store operations commit together on ok or ok-*.`)])),
+  outcomes: nonEmpty(z.record(tag('flow-outcomes'), Result3), 'flow-outcomes').meta({ rule: 'flow-outcomes', description: FlowSchema.shape.outcomes.unwrap().description }).optional(),
+}).meta({ description: 'One decision, send, reply or transaction. Each operation names its own payload.' });
+
+const Connection3 = ConnectionSchema.extend({
+  data: z.union([ref('connection-data', 'A Data id.'), payload('connection-data')])
+    .meta({ rule: 'connection-data', description: 'Allowed Data in either direction. Omit for any, use [] for none. This list never supplies a payload.' }).optional(),
+}).meta({ description: ConnectionSchema.description });
+
 const Trigger = z
   .strictObject({
     name: line('name', SENTENCE_MAX, { rule: 'trigger-form', description: `The start as one sentence on one line of 1 to ${SENTENCE_MAX} characters.` }),
@@ -396,6 +430,13 @@ export const ScenarioSchema = z
 
 /** A scenario that is not hidden, as the check holds it: it needs its `feature`. */
 const StartedSchema = z.strictObject(SCENARIO_KEYS).meta({ description: SCENARIO_SAYS });
+
+const Trigger3 = Trigger.extend({
+  data: refs('trigger-form', 'Only these Data arrive. Omission brings nothing. A trigger never opens a call.').optional(),
+}).meta({ ...Trigger.meta(), keys: 'trigger-form' });
+const triggers3 = z.union([Trigger3, z.array(Trigger3).min(1).superRefine(unique())]).meta({ rule: 'trigger-form' }).optional();
+const Scenario3 = ScenarioSchema.extend({ trigger: triggers3 }).meta({ description: SCENARIO_SAYS });
+const Started3 = StartedSchema.extend({ trigger: triggers3 }).meta({ description: SCENARIO_SAYS });
 
 export const RepositorySchema = z
   .strictObject({
@@ -569,7 +610,7 @@ function ruleKey(holds: Holds, says: string): z.ZodType {
     case 'places':
       return someIds(says);
     case 'verbs':
-      return someOf(VERBS, says);
+      return someOf(LEGACY_VERBS, says);
     case 'fact':
       return z.record(z.string(), z.string()).meta({ covers: 'rule-shape', description: says });
     case 'tags':
@@ -718,13 +759,31 @@ export const SHAPES: Readonly<Record<string, z.ZodType>> = {
   reviews: ReviewSchema,
 };
 
+const RULES3 = {
+  ...RULE_SHAPES,
+  place: RULE_SHAPES.place.extend({ by: someOf(VERBS, 'Restrict to the declared verbs. A reply is judged separately from its request.').optional() }).meta({ ...RULE_SHAPES.place.meta() }),
+};
+
+export const SHAPES3: Readonly<Record<string, z.ZodType>> = {
+  ...SHAPES,
+  flows: Flow3,
+  connections: Connection3,
+  scenarios: Scenario3,
+  rules: z.discriminatedUnion('kind', RULE_KINDS.map((kind) => RULES3[kind]) as unknown as [z.ZodObject, ...z.ZodObject[]]).meta({ description: RuleSchema.description }),
+};
+
 /**
  * The shape a record is held to: that of its folder; for a rule, that of its kind, or the keys
  * every rule has where its kind is none of the five, so that the kind is what is told; for a
  * scenario that is not hidden, one that needs its `feature`.
  */
-export function shapeFor(folder: string, fields: unknown): z.ZodType | undefined {
+export function shapeFor(folder: string, fields: unknown, format: Format = 2): z.ZodType | undefined {
   const own = (key: string): unknown => (typeof fields === 'object' && fields !== null ? (fields as Record<string, unknown>)[key] : undefined);
+  if (format === 3) {
+    if (folder === 'scenarios' && own('hidden') !== true) return Started3;
+    if (folder !== 'rules') return SHAPES3[folder];
+    if (own('kind') === 'place') return RULES3.place;
+  }
   if (folder === 'scenarios') return own('hidden') === true ? ScenarioSchema : StartedSchema;
   if (folder !== 'rules') return SHAPES[folder];
   const kind = own('kind');
@@ -732,8 +791,8 @@ export function shapeFor(folder: string, fields: unknown): z.ZodType | undefined
 }
 
 /** The keys a record of a folder may have, in the order of its shape; of a rule, those of its kind. */
-export function keysOf(folder: string, kind?: unknown): string[] {
+export function keysOf(folder: string, kind?: unknown, format: Format = 2): string[] {
   if (folder === 'rules') return ruleKeys(kind);
-  const shape = (SHAPES[folder] as { shape?: Record<string, unknown> } | undefined)?.shape;
+  const shape = ((format === 3 ? SHAPES3 : SHAPES)[folder] as { shape?: Record<string, unknown> } | undefined)?.shape;
   return shape !== undefined ? Object.keys(shape) : [];
 }

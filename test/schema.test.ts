@@ -91,3 +91,23 @@ test('a heading stands alone before a flow or call and is unavailable in hidden 
   expect(passes('scenarios', { name: 'Save', hidden: true, steps: ['flow-check', step] })).toBe(true);
   expect(passes('scenarios', { name: 'Save', hidden: true, steps: [heading, step] })).toBe(false);
 });
+
+test('format 3 selects explicit payloads in records and in changes while format 2 keeps its own syntax', () => {
+  const request = { name: 'Ask', at: 'app-api', send: { 'connection-get': [] }, outcomes: { ok: { name: 'Accepted', reply: 'later' } } };
+  const reply = { name: 'Return', at: 'app-worker', reply: { 'connection-get': ['data-file'] } };
+  const rule = { kind: 'place', name: 'No return', at: 'connection-get', by: 'reply', never: true };
+  const change = { name: 'Add the response', prompt: 'Return a file.', add: { 'flows/flow-return': reply }, update: { 'flows/flow-ask': { outcomes: request.outcomes } } };
+  for (const [folder, value] of Object.entries({
+    seefore: { format: 3, name: 'Files' }, flows: request, rules: rule, changes: change,
+    connections: { from: 'app-client', to: 'app-api', data: [] },
+  })) {
+    expect(passes(`${folder}.3`, value), folder).toBe(true);
+    expect(passes(folder, value), folder).toBe(false);
+  }
+  expect(passes('flows.3', reply)).toBe(true);
+  for (const bad of [
+    { ...request, data: 'data-file' }, { ...request, send: 'connection-get' }, { ...request, send: {} },
+    { ...request, send: { 'connection-get': [], 'connection-other': [] } }, { ...request, ...reply },
+    { ...reply, read: { 'connection-store': [] } }, { ...reply, reply: { 'connection-get': ['data-file', 'data-file'] } },
+  ]) expect(passes('flows.3', bad), JSON.stringify(bad)).toBe(false);
+});

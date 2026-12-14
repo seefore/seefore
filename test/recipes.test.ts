@@ -720,15 +720,20 @@ test('the rule of state that the recipe start-three-then-wait names holds in a r
   expect(model.walks?.['scenario-place-order']?.broken).toEqual(['rule-charge-only-reserved']);
 });
 
-test.each(recipes)('the recipe %s reads with the faults it expects', (name) => {
+function readRecipe(name: string) {
   const { records, expected } = recipe(name);
-  const said = [...new Set(read(records).problems.filter((problem) => problem.severity !== 'info' && !WALK_RULES.has(problem.rule) && !judged(problem.rule)).map((problem) => problem.rule))].sort();
+  const model = read(records, expected.format === 3 ? 'format: 3\nname: Library\n' : undefined);
+  return { model, expected };
+}
+
+test.each(recipes)('the recipe %s reads with the faults it expects', (name) => {
+  const { model, expected } = readRecipe(name);
+  const said = [...new Set(model.problems.filter((problem) => problem.severity !== 'info' && !WALK_RULES.has(problem.rule) && !judged(problem.rule)).map((problem) => problem.rule))].sort();
   expect(said).toEqual([...expected.static].sort());
 });
 
 test.each(recipes)('the scenarios of the recipe %s walk as it expects', (name) => {
-  const { records, expected } = recipe(name);
-  const model = read(records);
+  const { model, expected } = readRecipe(name);
   for (const [id, want] of Object.entries(expected).filter(([key]) => key.startsWith('scenario-')) as [string, Journeys][]) {
     const walked = model.walks?.[id];
     const { review: _review, ...ends } = walked?.endings ?? {};
@@ -749,8 +754,7 @@ function stateOf(model: ReturnType<typeof read>, id: string): string {
 const sorted = (state: string) => state.replace(/^(\w[\w-]*): ([^(]+)/, (_, word: string, breaks: string) => `${word}: ${breaks.trim().split(', ').sort().join(', ')}`).trim();
 
 test.each(recipes)('the rules of the recipe %s come to the states it expects', (name) => {
-  const { records, expected } = recipe(name);
-  const model = read(records);
+  const { model, expected } = readRecipe(name);
   const want = Object.fromEntries(Object.entries(expected).filter(([key]) => key.startsWith('rule-')).map(([id, state]) => [id, sorted(String(state))]));
   const got = Object.fromEntries(Object.keys(model.rulings ?? {}).map((id) => [id, stateOf(model, id)]));
   expect(got).toEqual(want);

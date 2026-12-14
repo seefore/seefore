@@ -1,5 +1,5 @@
 import type { ModelRecord } from './answer.ts';
-import { VERBS } from './folders.ts';
+import { connectionsOf, VERBS } from './folders.ts';
 import { fileSteps } from './steps.ts';
 
 /** How far a view opens the model: the systems alone, their parts, or the parts of apps too. */
@@ -444,7 +444,7 @@ function stepsOf(byId: ReadonlyMap<string, ModelRecord>, scenario: ModelRecord |
 }
 
 /** The connections a flow acts on, by any verb, in the order of the verbs. */
-const actsOn = (flow: ModelRecord | undefined): string[] => VERBS.flatMap((verb) => listed(flow?.fields[verb]));
+const actsOn = (flow: ModelRecord | undefined): string[] => VERBS.flatMap((verb) => connectionsOf(flow?.fields[verb]));
 const listed = (value: unknown): string[] => (typeof value === 'string' ? [value] : Array.isArray(value) ? value.filter((each): each is string => typeof each === 'string') : []);
 
 /** Where a step acts: the part its flow is at; or the app the step names, where that part does not stand in it. */
@@ -494,7 +494,8 @@ export function scenarioView(records: readonly ModelRecord[], scenarioId: string
     const flow = byId.get(step.flow);
     const app = appOf(all, flow?.fields.at, step.in);
     touch(partOf(all, flow?.fields.at, step.in), app);
-    for (const connection of actsOn(flow)) use(connection, app);
+    // A reply uses the existing arrow. Its caller may be shared across apps.
+    for (const connection of actsOn(flow)) if (!flow?.fields.reply || !used.has(connection)) use(connection, app);
   }
   const triggers = scenario?.fields.trigger === undefined ? [] : Array.isArray(scenario.fields.trigger) ? scenario.fields.trigger : [scenario.fields.trigger];
   for (const trigger of triggers) {
@@ -552,11 +553,11 @@ export function arrowOf(view: View, connection: string, host?: string): string |
  * flow acts on, else the box of the part it acts at; none where neither is drawn. A component in
  * several apps is lit in the app the step runs in.
  */
-export function stepLight(view: View, records: readonly ModelRecord[], flowId: string, host?: string): string | undefined {
+export function stepLight(view: View, records: readonly ModelRecord[], flowId: string, host?: string, receiver?: string): string | undefined {
   const flow = records.find((record) => record.id === flowId && record.kind === 'flows');
   const all = thingsOf(records);
   for (const connection of actsOn(flow)) {
-    const arrow = arrowOf(view, connection, appOf(all, flow?.fields.at, host));
+    const arrow = arrowOf(view, connection, receiver ?? appOf(all, flow?.fields.at, host));
     if (arrow !== undefined) return arrow;
   }
   const boxes = new Set(view.boxes.map((box) => box.id));

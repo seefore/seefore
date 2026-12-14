@@ -1,4 +1,4 @@
-import { actsOf, isMap, list, pairs, strings } from './judge.ts';
+import { actsOf, isMap, list, outcomesOf, pairs, strings, targetOf } from './judge.ts';
 import type { Act, Records } from './judge.ts';
 import { list as names, quote } from './problem.ts';
 
@@ -63,7 +63,7 @@ function endings(id: string, before: unknown, scenario: Readonly<Record<string, 
 
 function describe(act: Act): string {
   const data = act.data.length ? names(act.data) : 'no Data';
-  return `${quote(act.verb)} on ${quote(act.connection)} to ${quote(String(act.fields.to))} with ${data}`;
+  return `${quote(act.verb)} on ${quote(act.connection)} to ${quote(targetOf(act))} with ${data}`;
 }
 
 /** Pair identical verb/connection uses first. For replacements, never guess between several candidates. */
@@ -89,13 +89,30 @@ function operations(id: string, before: Records, after: Records, out: Difference
   for (const a of old) {
     const b = now.find((act) => same(a, act));
     if (!b) continue;
-    const target = a.fields.to !== b.fields.to;
+    const end = a.verb === 'reply' ? 'from' : 'to';
+    const target = a.fields[end] !== b.fields[end];
     const lost = a.data.filter((data) => !b.data.includes(data));
     if (!target && !lost.length) continue;
     // If the flow still asks for the missing Data, the connection is what stopped carrying them.
     const requested = strings(after.get(id)?.data ?? a.fields.data);
-    const indirect = target || lost.some((data) => requested.includes(data));
-    report(target ? 'to' : 'data', `changed from ${describe(a)} to ${describe(b)}`, indirect ? a.connection : undefined);
+    const explicit = isMap(after.get(id)?.[a.verb]);
+    const indirect = target || (!explicit && lost.some((data) => requested.includes(data)));
+    report(target ? end : explicit ? `${a.verb}.${a.connection}` : 'data', `changed from ${describe(a)} to ${describe(b)}`, indirect ? a.connection : undefined);
+  }
+  const previous = old.find((a) => a.verb === 'send');
+  if (previous) {
+    const current = now.find((a) => same(a, previous));
+    const results = new Map(outcomesOf(after.get(id) ?? {}));
+    for (const [outcome, result] of outcomesOf(before.get(id) ?? {})) {
+      if (result.reply === undefined) continue;
+      const next = current && results.get(outcome)?.reply;
+      const lost = result.reply === 'later' ? next !== 'later' :
+        !Array.isArray(next) || strings(result.reply).some((item) => !next.includes(item));
+      const moved = current && previous.fields.from !== current.fields.from;
+      if (!lost && !moved) continue;
+      const promise = result.reply === 'later' ? 'deferred reply' : `reply with ${names(strings(result.reply)) || 'no Data'}`;
+      report(moved ? 'from' : `outcomes.${outcome}.reply`, `${moved ? 'redirected' : 'lost or narrowed'} its ${promise} on ${quote(previous.connection)} for ${quote(outcome)}`, moved ? previous.connection : undefined);
+    }
   }
   for (const a of removed) {
     const onConnection = (act: Act) => act.connection === a.connection;

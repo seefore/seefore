@@ -1,0 +1,23 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "format": {
+      "type": "number",
+      "const": 3,
+      "description": "3 for explicit operation payloads."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "The name of the model, one line of 1 to 100 characters."
+    }
+  },
+  "required": [
+    "format",
+    "name"
+  ],
+  "additionalProperties": false,
+  "description": "Format 3 model with explicit payloads and replies."
+}

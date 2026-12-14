@@ -47,6 +47,8 @@ export type ModelRecord = {
 
 /** What is read from the files of a model. */
 export type ModelRead = {
+  /** Absent on format 2 answers, including existing saved pages. */
+  format?: 3;
   /** The name in the marker, when the marker has a good one. */
   name?: string;
   records: ModelRecord[];
@@ -239,6 +241,9 @@ export type Into = {
 
 /** A step the path enters: what holds there, its flow's outcomes, and the one taken, where the reader took one. */
 export type Entered = {
+  callFault?: 'run-open-call' | 'run-no-call';
+  /** Actual receiving host of a deferred reply, resolved on this path. */
+  receiver?: string;
   /** The step, by its place in the scenario's steps, from 0. */
   step: number;
   /** Whether a retry entered it again: its `when` is not tested a second time. */
@@ -258,12 +263,15 @@ export type Entered = {
   taken?: Taken;
 };
 
+/** A successful request may reach its destination even when the responder lacks the inline reply. */
+export type RequestResult = { sent: boolean; responder: string; missing: string[] };
+
 /**
  * An outcome taken at a step: what holds after it, and the rules of the team the move breaks, as
  * `Move.broken` has them (those broken on entry among them); and each scenario entered that it
  * leaves, the innermost first.
  */
-export type Taken = { outcome: string; facts: Facts; where: Places; broken: string[]; left?: Left[]; checks?: RuleTest[] };
+export type Taken = { outcome: string; request?: RequestResult; facts: Facts; where: Places; broken: string[]; left?: Left[]; checks?: RuleTest[] };
 
 /**
  * A scenario entered that a path leaves: the step that entered it, by its place in the course's

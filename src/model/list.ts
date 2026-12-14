@@ -1,7 +1,8 @@
 import type { ModelRead, ModelRecord } from './answer.ts';
 import { decidesOn } from './catalogue.ts';
 import { writtenBy } from './change.ts';
-import { FOLDER_NAMES, VERBS, ofModel } from './folders.ts';
+import { FOLDER_NAMES, connectionsOf, VERBS, ofModel } from './folders.ts';
+import { outcomesOf, strings } from './judge.ts';
 import { changeMark } from './mark.ts';
 import { list, nearest, quote } from './problem.ts';
 import { namesOf } from './references.ts';
@@ -65,7 +66,14 @@ function recordLine(record: ModelRecord): string {
   }
   if (record.kind === 'flows') {
     parts.push(`at ${String(fields.at)}`);
-    for (const verb of VERBS) if (fields[verb] !== undefined) parts.push(`${verb} ${ids(fields[verb]).join(', ')}`);
+    for (const verb of VERBS) {
+      const operation = fields[verb];
+      if (operation === undefined) continue;
+      const lines = connectionsOf(operation).map((id) => isMap(operation) ? `${id} [${strings(operation[id]).join(', ')}]` : id);
+      parts.push(`${verb} ${lines.join(', ')}`);
+    }
+    for (const [outcome, result] of outcomesOf(fields)) if (result.reply !== undefined)
+      parts.push(`${outcome} reply ${result.reply === 'later' ? 'later' : `[${strings(result.reply).join(', ')}]`}`);
     // A flow with no verb names no `data`: what it decides on is read from its results.
     const decides = decidesOn(fields);
     if (decides !== undefined && decides.tests.length > 0) parts.push(`tests ${decides.tests.join(', ')}`);

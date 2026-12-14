@@ -1,5 +1,7 @@
 # Telling the caller
 
+This recipe uses format 2. For explicit replies in format 3, see `format-3.md`.
+
 A part calls another, and later uses what the other found out: the gateway asks the engine to take a payment, then tells the shopper how it went. An answer has no step and no verb of its own.
 
 **The way to write it**

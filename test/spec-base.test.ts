@@ -14,9 +14,9 @@ test('a model folder with no `seefore.yaml`: marker-missing', () => {
   expect(verdict(SHOP, false, null)).toEqual(['ERROR: marker-missing']);
 });
 
-test('`format: "2"`, or `format: 3`: marker-format', () => {
+test('`format: "2"`, or `format: 4`: marker-format', () => {
   expect(verdict(SHOP, false, 'format: "2"\nname: Shop\n')).toEqual(['ERROR: marker-format']);
-  expect(verdict(SHOP, false, 'format: 3\nname: Shop\n')).toEqual(['ERROR: marker-format']);
+  expect(verdict(SHOP, false, 'format: 4\nname: Shop\n')).toEqual(['ERROR: marker-format']);
 });
 
 test('`format: 1`: marker-format, the earlier format', () => {

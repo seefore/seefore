@@ -182,7 +182,8 @@ The comparison reports lost or changed ending checks, missing or replaced calls 
 ## Good to know
 
 - **Local-only and read-only server:** `seefore --server` binds strictly to `127.0.0.1`, validates the `Host` header, only serves `GET`/`HEAD`, and makes zero outbound network calls.
-- **Format status:** Models currently use `format: 2` (`trial` status). Expect refinements before 1.0.
+- **Model formats** · `seefore init` and the folder guides use `format: 2`. Existing models keep their behavior.
+- **Trying format 3** · Run `seefore guide format-3` for a complete [download example](recipes/format-3.md). In a separate model, declare `format: 3` in `seefore.yaml`, list each operation's payload and make replies explicit. See [delivery rules](spec/06-delivery.md). Use the `*.3.schema.json` schema where available. Changing the marker alone does not convert an existing model.
 - **A review starts four readers:** `/seefore:review` launches four parallel review subagents on the Opus model so each reads the change with an independent lens.
 
 ## Learn more

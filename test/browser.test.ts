@@ -49,9 +49,9 @@ async function debugPort(profile: string): Promise<string> {
 type Send = (method: string, params?: object) => Promise<{ result?: { result?: { value?: unknown } } }>;
 
 /** Records written as a model folder: the marker, and each record in its file. */
-async function modelFolder(records: Files, name: string): Promise<string> {
+async function modelFolder(records: Files, name: string, format: 2 | 3 = 2): Promise<string> {
   const folder = await mkdtemp(join(tmpdir(), 'seefore-recipe-'));
-  for (const file of sources(records, `format: 2\nname: ${name}\n`)) {
+  for (const file of sources(records, `format: ${format}\nname: ${name}\n`)) {
     await mkdir(dirname(join(folder, file.path)), { recursive: true });
     await writeFile(join(folder, file.path), file.text);
   }
@@ -63,11 +63,11 @@ async function modelFolder(records: Files, name: string): Promise<string> {
  * gives `run` a way to send it commands and the page's address. Chrome, the server and the folder
  * go whatever happens.
  */
-async function inChrome(run: (send: Send, address: string) => Promise<void>, model: { records: Files; name: string } = { records: recipe(RECIPE).records, name: RECIPE.replace(/\.md$/, '') }) {
+async function inChrome(run: (send: Send, address: string) => Promise<void>, model: { records: Files; name: string; format?: 2 | 3 } = { records: recipe(RECIPE).records, name: RECIPE.replace(/\.md$/, '') }) {
   expect(existsSync(join(PAGE, 'index.html')), 'the page is built: run "npm run build" first').toBe(true);
   if (CHROME === undefined) throw new Error('Chrome is not found: install it, or name it in CHROME.');
   const profile = await mkdtemp(join(tmpdir(), 'seefore-chrome-'));
-  const folder = await modelFolder(model.records, model.name);
+  const folder = await modelFolder(model.records, model.name, model.format);
   let server: Server | undefined;
   let chrome: ChildProcess | undefined;
   let socket: WebSocket | undefined;
@@ -1262,3 +1262,25 @@ test.skipIf(SKIPPED).concurrent('revisiting Find a driver shows just the driver 
     expect(await visibleText(send, '.panel-name')).toBe('Facts');
   }, { name: 'Rides', records });
 }, 60_000);
+
+test.skipIf(SKIPPED).concurrent('format 3 replays the reply on the request arrow and distinguishes a broken transfer from receipt', () =>
+  inChrome(async (send, address) => {
+    const url = `${address}/scenarios/scenario-fetch?case=1&took=ok.ok`;
+    await send('Page.navigate', { url });
+    const read = await page(send, (each) => each.title === 'Return the file' && each.lit !== null);
+    expect(read).toMatchObject({ says: ['Library API replies to Reader.'], lit: 'app-client->app-api' });
+    await clickOn(send, '.result', 'Transfer interrupted');
+    await page(send, (each) => each.title.startsWith('Ends'));
+    await clickOn(send, 'button.journey-control', 'Facts');
+    const latest = '[aria-label="Latest result"]';
+    expect(await visibleText(send, latest)).toContain('no confirmed receipt');
+    await send('Page.navigate', { url: `${url}.ok` });
+    await page(send, (each) => each.title === 'Confirm receipt');
+    await clickOn(send, 'button.journey-control', 'Facts');
+    expect(await visibleText(send, latest)).toContain('Returned to Reader');
+    await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 800, deviceScaleFactor: 1, mobile: false });
+    await send('Page.navigate', { url: `${address}/flows/flow-request` });
+    expect(await visibleText(send, '.outcomes')).toContain('Later');
+    expect(await visibleText(send, '.facts')).toContain('No Data');
+    expect(await waitFor(send, 'document.documentElement.scrollWidth')).toBe(320);
+  }, { name: 'Files', format: 3, records: recipe('format-3.md').records }), 60_000);

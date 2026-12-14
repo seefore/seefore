@@ -1,3 +1,4 @@
+import type { Format } from './folders.ts';
 import type { Held, Problem, Ruling, Walk } from './answer.ts';
 import { layOver, names, partsOf, pathOf } from './change.ts';
 import { componentHosts } from './containment.ts';
@@ -6,10 +7,9 @@ import { NOUN, idFits, ofModel } from './folders.ts';
 import { canonical, changeMark } from './mark.ts';
 import { START, capital, error, info, list, nearest, quote, some, warning } from './problem.ts';
 import type { Position } from './problem.ts';
-import { VERBS } from './records.ts';
 import { label } from './shape.ts';
 import { fileSteps, isStage } from './steps.ts';
-import { goesOn, judge, pairs } from './judge.ts';
+import { goesOn, judge, operations, pairs } from './judge.ts';
 import type { Back, Judged, Noted } from './judge.ts';
 import { recordsNaming, referencesOf } from './references.ts';
 import { walk } from './walk.ts';
@@ -313,7 +313,7 @@ function connection(model: Model, entry: Entry): void {
 /** `connection-dup`: two connections alike in every field but their words are told, each at its file. */
 function twins(model: Model): void {
   const set = (value: unknown) => [...strings(value)].sort();
-  const keyOf = (fields: Record<string, unknown>) => JSON.stringify([fields['from'], fields['to'], fields['name'], fields['access'], strings(fields['via']), set(fields['technology']), set(fields['data'])]);
+  const keyOf = (fields: Record<string, unknown>) => JSON.stringify([fields['from'], fields['to'], fields['name'], fields['access'], strings(fields['via']), set(fields['technology']), fields.data === undefined ? null : set(fields.data)]);
   const groups = new Map<string, Entry[]>();
   for (const entry of model.sound('connections')) groups.set(keyOf(entry.fields), [...(groups.get(keyOf(entry.fields)) ?? []), entry]);
   for (const same of groups.values()) {
@@ -365,20 +365,17 @@ function stateRefs(model: Model, entry: Entry, path: string, value: unknown, sai
   else stateRef(model, entry, path, value, false, said);
 }
 
-/** Every act of a flow: one send, or store verbs that commit together, each on its own connection, with the Data that pass on it. */
-type Act = { verb: string; connection: string; fields: Record<string, unknown> | undefined; data: string[] };
+function actsOf(model: Model, flow: Record<string, unknown>) {
+  return operations(flow, (id) => model.kindOf(id) === 'connections' && !model.faulty(id) ? model.fields(id) : undefined);
+}
 
-function actsOf(model: Model, flow: Record<string, unknown>): Act[] {
-  const acts: Act[] = [];
-  for (const verb of VERBS) {
-    for (const id of strings(flow[verb])) {
-      const fields = model.kindOf(id) === 'connections' && !model.faulty(id) ? model.fields(id) : undefined;
-      const accepts = fields?.['data'] === undefined ? undefined : strings(fields['data']);
-      const data = flow['data'] !== undefined ? strings(flow['data']).filter((each) => accepts === undefined || accepts.includes(each)) : (accepts ?? []);
-      acts.push({ verb, connection: id, fields, data });
-    }
-  }
-  return acts;
+function checkPayload(model: Model, entry: Entry, path: string, data: string[], connection: string, fields: Record<string, unknown> | undefined, rule: string): void {
+  data.forEach((id, i) => {
+    if (model.twice(id)) return;
+    if (model.kindOf(id) !== 'data') model.fault(rule, entry, `${path}[${i}]`, `${quote(id)} does not name Data.`, 'List existing Data ids.');
+    else if (fields?.data !== undefined && !strings(fields.data).includes(id))
+      model.fault(rule, entry, `${path}[${i}]`, `${quote(connection)} does not accept ${quote(id)}.`, 'Use only Data accepted on this connection.');
+  });
 }
 
 /** The store a connection's end is in: the store itself, or the store of a resource. */
@@ -395,6 +392,9 @@ function flow(model: Model, entry: Entry): void {
     model.fault('flow-at', entry, 'at', `\`at\` names ${quote(String(f['at']))}, a system of ours: a flow of ours acts at the app or the component that does it, and only a system marked \`external: true\` acts as a whole.`, atFix);
   const outside = !model.twice(f['at']) && !model.faulty(f['at']) && outsider(model, f['at']);
   const acts = actsOf(model, f);
+  for (const act of acts) {
+    if (isMap(f[act.verb])) checkPayload(model, entry, `${act.verb}.${act.connection}`, act.data, act.connection, act.fields, 'flow-data');
+  }
   const outsideFix = 'Give the flow one `send` on a connection from them, to an app or a component of ours or to another outside system.';
   const verbFix = outside ? outsideFix : 'Keep one `send`, or store verbs of one transaction, on connections from this part: `send` to a part in one app, the others to one store with the access they need.';
   const stores = new Set(acts.filter((act) => act.fields !== undefined).map((act) => storeOf(model, act.fields?.['to'])));
@@ -408,6 +408,7 @@ function flow(model: Model, entry: Entry): void {
       `The flow is at ${quote(String(f['at']))}, someone outside, and ${kept === undefined ? 'has no verb' : `holds \`${kept.verb}\``}. Someone outside acts in a flow only by a \`send\`.`,
       outsideFix,
     );
+  else if (acts.length > 1 && f.reply !== undefined) model.fault('flow-verb', entry, 'reply', 'A reply must name exactly one connection and be the only operation.', 'Keep one reply on the request connection.');
   else if (acts.length > 1 && acts.some((act) => act.verb === 'send')) model.fault('flow-verb', entry, 'send', 'The flow holds a `send` beside another verb. A flow is one act: a call, or store verbs that commit together.', verbFix);
   else if (acts.length > 1 && stores.size > 1) model.fault('flow-verb', entry, undefined, `The store verbs of the flow end in more than one store: ${list([...stores].map(String))}. Store verbs commit together in one store.`, verbFix);
   else {
@@ -417,6 +418,13 @@ function flow(model: Model, entry: Entry): void {
       // Where someone outside sends to a record with a fault of its own, that fault is told, and the send is not held against it.
       const unsure = outside && c !== undefined && (model.twice(c['to']) || model.faulty(c['to']));
       const targets = c !== undefined && model.kindOf(c['to']) === 'components' ? appsOf(model, c['to']) : undefined;
+      if (act.verb === 'reply' && c !== undefined) {
+        const sender = model.kindOf(c.from);
+        const canSend = sender === 'apps' || sender === 'components' || (sender === 'systems' && outsider(model, c.from));
+        if (!canSend || !['apps', 'components'].includes(model.kindOf(c.to) ?? '') || !endAt(model, c.to, f.at) || (targets && targets.length !== 1))
+          model.fault('flow-verb', entry, `reply.${act.connection}`, `Only the receiving app can reply on ${quote(act.connection)} to an app, component or external system.`, 'Use the connection on which the request arrived.', undefined, true);
+        continue;
+      }
       const why =
         c === undefined
           ? model.kindOf(act.connection) === undefined
@@ -440,7 +448,7 @@ function flow(model: Model, entry: Entry): void {
                   ? `\`${act.verb}\` needs \`access\` ${act.verb === 'read' ? '`read` or `read-write`' : '`write` or `read-write`'}, and the connection says ${c['access'] === undefined ? 'none' : quote(String(c['access']))}`
                   : undefined;
       if (why !== undefined) {
-        model.fault('flow-verb', entry, act.verb, `\`${act.verb}\` names ${quote(act.connection)}, but ${why}.`, verbFix);
+        model.fault('flow-verb', entry, isMap(f[act.verb]) ? `${act.verb}.${act.connection}` : act.verb, `\`${act.verb}\` names ${quote(act.connection)}, but ${why}.`, verbFix, undefined, isMap(f[act.verb]));
         break;
       }
     }
@@ -461,6 +469,13 @@ function flow(model: Model, entry: Entry): void {
   for (const [id, outcome] of Object.entries(outcomes)) {
     if (id === EXHAUSTED) model.fault('flow-outcomes', entry, `outcomes.${id}`, 'A result cannot be called `exhausted`: the word is the way out of a step whose tries are used up.', 'Give the result a name of its own.');
     if (!isMap(outcome)) continue;
+    if (outcome.reply !== undefined) {
+      const send = acts[0];
+      const path = `outcomes.${id}.reply`;
+      if (send?.verb !== 'send' || !goesOn(id) || model.kindOf(f.at) === 'people' || model.kindOf(send.fields?.from) === 'people')
+        model.fault('flow-outcomes', entry, path, 'Only a successful send from an app, a component or an external system can request a reply.', 'Use reply on an ok or ok-* outcome of that send.');
+      else if (Array.isArray(outcome.reply)) checkPayload(model, entry, path, strings(outcome.reply), send.connection, send.fields, 'flow-outcomes');
+    }
     const caption = plain(outcome['name']);
     const first = captions.get(caption);
     if (first !== undefined) model.fault('outcome-name', entry, `outcomes.${id}.name`, `The outcomes ${quote(first)} and ${quote(id)} have one caption.`, 'Give each outcome its own caption.');
@@ -635,7 +650,7 @@ function scenario(model: Model, entry: Entry): void {
             : `At ${theStep}, the flow ${quote(String(flowId))} acts in one app, so the step names none in \`in\`.`,
         'Name the app that runs the shared component in this journey, and only there.',
       );
-    else if (typeof host === 'string' && actsOf(model, f).some((act) => act.fields !== undefined && !endAt(model, act.fields['from'], f['at'], host)))
+    else if (typeof host === 'string' && actsOf(model, f).some((act) => act.fields !== undefined && !endAt(model, act.fields[act.verb === 'reply' ? 'to' : 'from'], f['at'], host)))
       model.fault('step-host', entry, `${at}.in`, `At ${theStep}, a connection of ${quote(String(flowId))} does not start in ${quote(host)}.`, 'Name the app whose connection the flow uses there.');
     stateRefs(model, entry, `${at}.when`, step['when'], `\`when\` of ${theStep}`);
     const outcomes = outcomesOf(f);
@@ -1205,7 +1220,7 @@ export class Guarded extends Map<string, Readonly<Record<string, unknown>>> {
 }
 
 /** The rules of the walk whose fault cuts a walk short, so that a rule that needs a journey is not judged where it found no break. */
-const CUTS = new Set(['run-absent', 'run-no-outcome', 'run-no-exit', 'run-too-large']);
+const CUTS = new Set(['run-absent', 'run-no-call', 'run-open-call', 'run-no-outcome', 'run-no-exit', 'run-too-large']);
 
 /** The scenarios a scenario's steps enter, straight or through others, by the fields of each as given; each once, and none past a circle. */
 function enteredBy(records: ReadonlyMap<string, Readonly<Record<string, unknown>>>, id: string): Set<string> {
@@ -1293,7 +1308,7 @@ function unoffered(model: Model, offers: ReadonlyMap<string, Set<string>>): void
  * along, to be held against what a change makes. `withheld` says whether anything was held
  * back, so that a reading by force would say more.
  */
-export function walkAndJudge(entries: readonly Entry[], problems: readonly Problem[], force = false): { problems: Problem[]; walks: Record<string, Walk>; notWalked: Record<string, string[]>; rulings: Record<string, Ruling>; withheld: boolean } {
+export function walkAndJudge(entries: readonly Entry[], problems: readonly Problem[], force = false, format: Format = 2): { problems: Problem[]; walks: Record<string, Walk>; notWalked: Record<string, string[]>; rulings: Record<string, Ruling>; withheld: boolean } {
   const model = new Model(entries);
   const sound = entries.filter((entry) => entry.sound && ofModel(entry.folder));
   const records = new Map(sound.map((entry) => [entry.id, entry.fields]));
@@ -1346,10 +1361,10 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
     // One that needs a record with an error is not walked, and is told which; the guard stops a walk that asks for one all the same.
     const lacking = atFault.size > 0 ? waitsFor(entry.id) : [];
     let walked: ReturnType<typeof walk> | undefined;
-    if (force) walked = attempt(() => walk(records, entry.id, rules));
+    if (force) walked = attempt(() => walk(records, entry.id, rules, format));
     else if (lacking.length === 0)
       try {
-        walked = walk(guarded, entry.id, rules);
+        walked = walk(guarded, entry.id, rules, format);
       } catch (thrown) {
         if (!(thrown instanceof Barred)) throw thrown;
         lacking.push(thrown.id);
