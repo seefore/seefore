@@ -51,7 +51,7 @@ A component is in its app or apps, an app in its system, a resource in its store
 | `unknown-key` | error | **IF** a file contains a key not defined in its spec, **REJECT**. | Remove the key or fix its spelling. |
 | `id-unique` | error | **IF** two records across any folders share one `id`, **REJECT** at each file; what names that `id` is not faulted until one of them goes. | Give each record a globally unique `id`. |
 | `string-format` | error | **IF** a `string` is blank, exceeds its max length, has outer spaces, or has a line break (`\n`, `\r`, U+0085, U+2028 or U+2029) on a single-line field, **REJECT**. | Trim text, keep within limit, or omit if empty. |
-| `list-unique` | error | **IF** a `list` or a `map` is empty, or a `list` repeats an item, **REJECT**. The exceptions are `[]` for connection `data`, operation payloads and inline replies. | Keep ≥ 1 unique items, or ≥ 1 key, or omit the key. |
+| `list-unique` | error | **IF** a `list` or a `map` is empty, or a `list` repeats an item, **REJECT**. Allow `[]` for connection `data`, operation payloads, inline replies and review `took`. Review `took` and `comments` may repeat items. | Keep ≥ 1 unique items, or ≥ 1 key, or omit the key. |
 | `record-unused` | info | **WHERE** every file reads, **IF** no other record names a technology or a Data, or a group has no direct members, **REPORT** it. | Name it where it is used, put members in the group or remove the unused record. |
 | `part-alone` | info | **WHERE** every file reads, **IF** no connection names an app, a store or a component at `from`, `to` or `via`, nor a component of that app (including one in a group) or a resource of that store, **REPORT** it. | Draw the connection it has, or remove it. |
 

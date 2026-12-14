@@ -453,6 +453,9 @@ const REFUND_SCENARIO = { name: 'Refund an order', feature: 'feature-ordering', 
 const REFUND = { ...INPUT, add: { 'flows/flow-refund-order': REFUND_FLOW, 'scenarios/scenario-refund': REFUND_SCENARIO } };
 const MARK = changeMark(REFUND);
 /** A point in form: a note about the need, with the keys given over it. */
+const author = (say: string) => ({ by: 'author', say });
+const reviewer = (say: string) => ({ by: 'reviewer', say });
+const person = (say: string) => ({ by: 'person', say });
 const POINT = (fields: Record<string, unknown> = {}) => ({ name: 'A point', severity: 'note', about: ['need'], finding: 'Something is not right.', ...fields });
 const REVIEW = (review: Record<string, unknown>, change: Record<string, unknown> = REFUND) => ({ ...ORDERS, 'change-refund': change, 'review-refund': { read: MARK, ...review } });
 
@@ -471,18 +474,18 @@ test('review: `read` alone; points about records, outcomes, endings and steps; s
     ['PASS'],
     REVIEW({
       points: {
-        a: POINT({ status: 'fixed', comments: ['Done.'] }),
-        b: POINT({ status: 'closed', comments: ['Done.'] }),
-        c: POINT({ status: 'declined', comments: ['No.'] }),
-        d: POINT({ status: 'reopened', comments: ['Done.', 'Not yet.'] }),
-        e: POINT({ status: 'settled', comments: ['No.', 'The person said it stands.'] }),
+        a: POINT({ status: 'fixed', comments: [author('Done.')] }),
+        b: POINT({ status: 'closed', comments: [reviewer('Done.')] }),
+        c: POINT({ status: 'declined', comments: [author('No.')] }),
+        d: POINT({ status: 'reopened', comments: [author('Done.'), reviewer('Not yet.')] }),
+        e: POINT({ status: 'settled', comments: [author('No.'), person('It stands.')] }),
       },
     }),
   );
 });
 
 test('review: a `reopened` point whose two comments say the same words: PASS, a thread is a sequence', () => {
-  each(['PASS'], REVIEW({ points: { a: POINT({ status: 'reopened', comments: ['Done.', 'Done.'] }) } }));
+  each(['PASS'], REVIEW({ points: { a: POINT({ status: 'reopened', comments: [author('Done.'), reviewer('Done.')] }) } }));
 });
 
 test('review: `review-returns`, where no `change-returns` is there: review-no-change', () => {
@@ -508,16 +511,16 @@ test('review: a point with no name, no finding, a severity of its own, no addres
 });
 
 test('review: a block with no recommendation, `fixed` with no comment, `reopened` with one, `status: done`: review-status; a note with no recommendation: PASS', () => {
-  each(['ERROR: review-status'], REVIEW({ points: { p: POINT({ severity: 'block' }) } }), REVIEW({ points: { p: POINT({ status: 'fixed' }) } }), REVIEW({ points: { p: POINT({ status: 'reopened', comments: ['Done.'] }) } }), REVIEW({ points: { p: POINT({ status: 'done' }) } }));
+  each(['ERROR: review-status'], REVIEW({ points: { p: POINT({ severity: 'block' }) } }), REVIEW({ points: { p: POINT({ status: 'fixed' }) } }), REVIEW({ points: { p: POINT({ status: 'reopened', comments: [author('Done.')] }) } }), REVIEW({ points: { p: POINT({ status: 'done' }) } }));
   each(['PASS'], REVIEW({ points: { p: POINT() } }));
 });
 
 test('review: thirteen points: review-many; a reopened point with five comments: review-thread; a settled one with five: PASS', () => {
   const thirteen = Object.fromEntries(Array.from({ length: 13 }, (_, at) => [`point-${at + 1}`, POINT()]));
   each(['WARN: review-many'], REVIEW({ points: thirteen }));
-  const five = ['One.', 'Two.', 'Three.', 'Four.', 'Five.'];
+  const five = [author('One.'), reviewer('Two.'), author('Three.'), reviewer('Four.'), reviewer('Five.')];
   each(['WARN: review-thread'], REVIEW({ points: { p: POINT({ status: 'reopened', comments: five }) } }));
-  each(['PASS'], REVIEW({ points: { p: POINT({ status: 'settled', comments: five }) } }));
+  each(['PASS'], REVIEW({ points: { p: POINT({ status: 'settled', comments: [...five.slice(0, 4), person('Five.')] }) } }));
 });
 
 test('review: a line added to `given` after the reading: review-behind; the change decided after it: PASS', () => {

@@ -6,7 +6,7 @@ import { useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { FileDiff, FileText, MessagesSquare } from 'lucide-react';
-import { matchPath, Outlet, useMatch, useOutletContext, useParams } from 'react-router-dom';
+import { matchPath, Outlet, useLocation, useMatch, useOutletContext, useParams } from 'react-router-dom';
 import type { ModelAnswer, ModelRecord } from '../model/answer.ts';
 import { catalogueOf, problemsOf } from '../model/catalogue.ts';
 import type { Catalogue } from '../model/catalogue.ts';
@@ -17,52 +17,30 @@ import { ModelProblem, NameOf, SIGN, useModel } from './common.tsx';
 import { List } from './models.tsx';
 import { SideNavigation } from './parts/frame.tsx';
 import { iconOf, KindTile } from './parts/kinds.tsx';
-import { Code, Missing, NameLink, Quiet } from './parts/links.tsx';
+import { Missing, NameLink, Quiet } from './parts/links.tsx';
 import { GridRow } from './parts/lists.tsx';
 import { EmptyState, Section, SectionStack, TextPanel } from './parts/panels.tsx';
 import { ProblemList } from './parts/problems.tsx';
-import { ReviewPoints, SentenceList, WrittenMark, WrittenRecords } from './parts/records.tsx';
-import type { ReviewRow, WrittenRow } from './parts/records.tsx';
+import { SentenceList, WrittenMark, WrittenRecords } from './parts/records.tsx';
+import type { WrittenRow } from './parts/records.tsx';
 import { Mark } from './parts/tiles.tsx';
 import type { Tone } from './parts/tiles.tsx';
 import { Crumbs, LargeTitle, TitleRow, useTitle } from './parts/titles.tsx';
+import { ReviewContent, reviewWords } from './review.tsx';
 import { ids, RecordBody } from './record.tsx';
 import type { Written } from './record.tsx';
 import type { ModelState } from './shell.tsx';
 
 const COLS = 'minmax(0, 1fr) 120px 200px';
 const LIST = { to: '/changes', title: 'Changes' };
-const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const STATUS: Record<string, { words: string; tone?: Tone }> = { open: { words: 'Open', tone: 'info' }, applied: { words: 'Applied', tone: 'success' }, rejected: { words: 'Rejected' } };
 const statusOf = (change: ModelRecord): string => (typeof change.fields.status === 'string' ? change.fields.status : 'open');
-
-/** The review of a change: the record of the same name, with `review-` for `change-`. */
-const reviewOf = (catalogue: Catalogue, change: ModelRecord): ModelRecord | undefined => catalogue.record(`review-${change.id.slice('change-'.length)}`);
-
-/** The points of a review, each by its id. */
-const pointsOf = (review: ModelRecord | undefined): [string, Record<string, unknown>][] => (isMap(review?.fields.points) ? Object.entries(review.fields.points).map(([id, point]): [string, Record<string, unknown>] => [id, isMap(point) ? point : {}]) : []);
-
-/**
- * A review in words, as `seefore list changes` tells who is next: none; how many blocks are open;
- * else how many points are fixed and wait to be read again; else how many blocks are declined or
- * reopened; else nothing open.
- */
-function reviewWords(review: ModelRecord | undefined): string {
-  if (review === undefined) return 'Not reviewed';
-  const points = pointsOf(review).map(([, point]) => ({ block: point.severity === 'block', status: typeof point.status === 'string' ? point.status : 'open' }));
-  const blocks = (...statuses: string[]) => points.filter((point) => point.block && statuses.includes(point.status)).length;
-  const words = (count: number) => `${count} ${count === 1 ? 'block' : 'blocks'} open`;
-  const fixed = points.filter((point) => point.status === 'fixed').length;
-  if (blocks('open') > 0) return words(blocks('open'));
-  if (fixed > 0) return `${fixed} fixed, not read again`;
-  return blocks('declined', 'reopened') > 0 ? words(blocks('declined', 'reopened')) : 'Nothing open';
-}
 
 /** The changes, `/changes`: the open ones first, each with its status and its review. */
 export function ChangesList() {
   useTitle('Changes');
-  const { catalogue, line } = useModel();
-  if (catalogue === undefined) return line;
+  const { answer, catalogue, line } = useModel();
+  if (catalogue === undefined || answer === undefined) return line;
   const changes = catalogue.of('changes').sort((a, b) => Number(statusOf(a) !== 'open') - Number(statusOf(b) !== 'open'));
   return (
     <>
@@ -80,7 +58,7 @@ export function ChangesList() {
                 cols={COLS}
                 tile={<KindTile kind="changes" size="sm" />}
                 name={<NameOf record={change} />}
-                cells={[<Mark tone={status.tone}>{status.words}</Mark>, statusOf(change) === 'open' ? reviewWords(reviewOf(catalogue, change)) : '']}
+                cells={[<Mark tone={status.tone}>{status.words}</Mark>, statusOf(change) === 'open' ? reviewWords(answer, change) : '']}
               />
             );
           })}
@@ -258,12 +236,13 @@ export function ChangeRecords() {
   const { change, answer, catalogue } = useChange();
   useTitle(`${catalogue.nameOf(change.id)} · Records`);
   const written = changeWrites(change, catalogue);
+  const target = useLocation().hash.slice(1);
   const flows = wouldBeOf(answer, change.id)?.flows;
   const address = (id: string): string | undefined => (flows?.has(id) === true ? `/changes/${change.id}/flows/${id}` : catalogue.address(id));
   return (
     <>
       <ChangeTitle change={change} />
-      <SectionStack>{written.records.length === 0 ? <EmptyState title="It writes no record." /> : <WrittenRecords title="Records" rows={writtenRows(written, address)} note={written.before ? undefined : APPLIED} />}</SectionStack>
+      <SectionStack>{written.records.length === 0 ? <EmptyState title="It writes no record." /> : <WrittenRecords key={target} target={target} title="Records" rows={writtenRows(written, address)} note={written.before ? undefined : APPLIED} />}</SectionStack>
     </>
   );
 }
@@ -327,88 +306,16 @@ export function ChangeScenarios() {
   );
 }
 
-const POINT_STATUS: Record<string, Tone | undefined> = { open: 'info', fixed: 'caution', declined: 'warning', closed: 'success', reopened: 'warning', settled: undefined };
-/** Whether a point is still open: no one has answered it yet, or it was read again and opened anew. */
-const stillOpen = (status: string): boolean => status === 'open' || status === 'reopened';
-
-/** The page Review of a change, `/changes/<change>/review`: its review, or that it has none. */
 export function ChangeReview() {
   const { change, answer, catalogue } = useChange();
   useTitle(`${catalogue.nameOf(change.id)} · Review`);
-  const review = reviewOf(catalogue, change);
   return (
     <>
       <ChangeTitle change={change} />
-      <SectionStack>
-        {review === undefined ? (
-          <EmptyState title="Not reviewed yet.">No review has read this change.</EmptyState>
-        ) : (
-          <Review review={review} catalogue={catalogue} answer={answer} />
-        )}
-      </SectionStack>
+      <ReviewContent change={change} answer={answer} catalogue={catalogue} after={wouldBeOf(answer, change.id)} />
     </>
   );
 }
-
-/**
- * The review of a change: the problems of its own file, in no section of their own, then a row for
- * each point, its name, its weight and its status, that opens on where to look, the finding, what
- * must hold for it to close, and its thread. The points still open come first, and are open at
- * the start; the rest are closed.
- */
-function Review({ review, catalogue, answer }: { review: ModelRecord; catalogue: Catalogue; answer: ModelAnswer }) {
-  const own = problemsOf(answer.problems, review.file);
-  const problems =
-    own.length > 0 ? (
-      <ProblemList>
-        {own.map((problem, index) => (
-          <ModelProblem key={index} problem={problem} />
-        ))}
-      </ProblemList>
-    ) : undefined;
-  const rows = reviewRows(review, catalogue);
-  if (rows.length === 0)
-    return (
-      <Section title="Review">
-        <SectionStack>
-          {problems}
-          <EmptyState title="No points.">The reading found nothing to answer.</EmptyState>
-        </SectionStack>
-      </Section>
-    );
-  return <ReviewPoints title="Review" points={rows} above={problems} />;
-}
-
-/** The points of a review as its rows show them: those still open first, and open at the start, then the rest, closed; each in the order of the file. */
-export function reviewRows(review: ModelRecord, catalogue: Catalogue): ReviewRow[] {
-  const points = pointsOf(review).map(([id, point]) => ({ id, point, status: typeof point.status === 'string' ? point.status : 'open' }));
-  return [...points.filter((each) => stillOpen(each.status)), ...points.filter((each) => !stillOpen(each.status))].map(
-    ({ id, point, status }): ReviewRow => ({
-      key: id,
-      name: typeof point.name === 'string' ? point.name : id,
-      block: point.severity === 'block',
-      status: status.charAt(0).toUpperCase() + status.slice(1),
-      tone: POINT_STATUS[status],
-      opened: stillOpen(status),
-      about: ids(point.about).map((address) => ({ key: address, node: <Address address={address} catalogue={catalogue} /> })),
-      finding: typeof point.finding === 'string' ? point.finding : undefined,
-      closes: typeof point.recommendation === 'string' ? point.recommendation : undefined,
-      thread: ids(point.comments),
-    }),
-  );
-}
-
-/** An address of a point: the need, or a record with what follows `#`, linked to the record's page where it is there. */
-function Address({ address, catalogue }: { address: string; catalogue: Catalogue }) {
-  if (address === 'need') return <Quiet>the need</Quiet>;
-  const [path = '', part] = address.split('#');
-  const id = path.slice(path.indexOf('/') + 1);
-  const to = catalogue.address(id);
-  const words = `${catalogue.nameOf(id)}${part !== undefined ? ` · ${part}` : ''}`;
-  return to !== undefined ? <NameLink to={to}>{words}</NameLink> : <Code>{address}</Code>;
-}
-
-// ---- under a change: the model as it would be
 
 /**
  * A flow under a change, `/changes/<change>/flows/<flow>`: its page as it would be with the

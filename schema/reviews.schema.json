@@ -7,6 +7,12 @@
       "pattern": "^[0-9a-f]{8}$",
       "description": "The mark of the change as it was read: eight characters 0-9 a-f, in quotes."
     },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300,
+      "description": "Business takeaway in one line. The viewer supplies counts and progress."
+    },
     "points": {
       "type": "object",
       "propertyNames": {
@@ -21,15 +27,16 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 100,
-            "description": "The fault, as one sentence that reads alone."
+            "description": "The fault or question in one sentence."
           },
           "severity": {
             "type": "string",
             "enum": [
               "block",
+              "question",
               "note"
             ],
-            "description": "block or note."
+            "description": "block for a defect, question for a human decision, note for advice."
           },
           "about": {
             "minItems": 1,
@@ -38,19 +45,131 @@
             "items": {
               "type": "string"
             },
-            "description": "Where to look: 1 to 3 addresses, the nearest first."
+            "uniqueItems": true,
+            "description": "One to three distinct addresses, nearest first. Use need, folder/id, flows/id#outcome or scenarios/id#step or #ending."
           },
           "finding": {
             "type": "string",
             "minLength": 1,
             "maxLength": 500,
-            "description": "One fault: what the records say, and what goes wrong for whom."
+            "description": "What happens and who it affects."
           },
           "recommendation": {
             "type": "string",
             "minLength": 1,
             "maxLength": 300,
-            "description": "Needed on a block. What must be true of the change for the point to close, or a question."
+            "description": "Required on a block (what closes it) or a question (ask it directly)."
+          },
+          "show": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "trace",
+                    "description": "trace"
+                  },
+                  "model": {
+                    "type": "string",
+                    "enum": [
+                      "before",
+                      "after"
+                    ],
+                    "description": "Use before for the baseline or after (default) for this proposal alone."
+                  },
+                  "scenario": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "pattern": "^scenario-[a-z0-9]+(?:-[a-z0-9]+)*$",
+                    "description": "A visible scenario with a walk. Start at the caller to show a hidden scenario."
+                  },
+                  "case": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991,
+                    "description": "Starting case, from 1. Defaults to 1."
+                  },
+                  "took": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 40,
+                      "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$"
+                    },
+                    "description": "Outcome IDs in order, including retries and entered scenarios. A partial path is enough without an ending."
+                  },
+                  "at": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991,
+                    "description": "Position on the replay. Zero is the start, 1 the first entered step. Defaults to the last position."
+                  },
+                  "ending": {
+                    "type": "string",
+                    "maxLength": 40,
+                    "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
+                    "description": "The ending the choices must reach, even when at points earlier."
+                  }
+                },
+                "required": [
+                  "kind",
+                  "scenario",
+                  "took"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "diagram",
+                    "description": "diagram"
+                  },
+                  "model": {
+                    "type": "string",
+                    "enum": [
+                      "before",
+                      "after"
+                    ],
+                    "description": "Use before for the baseline or after (default) for this proposal alone."
+                  },
+                  "focus": {
+                    "minItems": 1,
+                    "maxItems": 6,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 80,
+                      "pattern": "^(?:person|system|group|app|component|store|resource)-[a-z0-9]+(?:-[a-z0-9]+)*$",
+                      "description": "An architecture record ID."
+                    },
+                    "uniqueItems": true,
+                    "description": "One to six distinct IDs to draw with their parents and connecting arrows."
+                  },
+                  "highlight": {
+                    "minItems": 1,
+                    "maxItems": 6,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 80,
+                      "pattern": "^(?:person|system|group|app|component|store|resource)-[a-z0-9]+(?:-[a-z0-9]+)*$",
+                      "description": "An architecture record ID."
+                    },
+                    "uniqueItems": true,
+                    "description": "IDs from focus to emphasise."
+                  }
+                },
+                "required": [
+                  "kind",
+                  "focus"
+                ],
+                "additionalProperties": false
+              }
+            ],
+            "description": "One checked trace or focused diagram."
           },
           "status": {
             "type": "string",
@@ -62,17 +181,37 @@
               "reopened",
               "settled"
             ],
-            "description": "Left out, it is open."
+            "description": "Defaults to open. Only a person can settle a question. A reviewer can close a block or note."
           },
           "comments": {
             "minItems": 1,
             "type": "array",
             "items": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 300
+              "type": "object",
+              "properties": {
+                "by": {
+                  "type": "string",
+                  "enum": [
+                    "author",
+                    "reviewer",
+                    "person"
+                  ],
+                  "description": "author for fixed or declined, reviewer for closed or reopened, person for settled."
+                },
+                "say": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300,
+                  "description": "What they said, on one line."
+                }
+              },
+              "required": [
+                "by",
+                "say"
+              ],
+              "additionalProperties": false
             },
-            "description": "One line for each change of status."
+            "description": "Append one comment per change of status. Reopened and settled need two, except a person can answer a question directly."
           }
         },
         "required": [
@@ -82,7 +221,98 @@
           "finding"
         ],
         "additionalProperties": false,
-        "description": "One point of a review."
+        "description": "One point of a review.",
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "severity": {
+                  "enum": [
+                    "block",
+                    "question"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "recommendation"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "severity": {
+                  "const": "question"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "status": {
+                  "not": {
+                    "const": "closed"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "status"
+              ],
+              "properties": {
+                "status": {
+                  "not": {
+                    "const": "open"
+                  }
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "comments"
+              ]
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "status"
+              ],
+              "anyOf": [
+                {
+                  "properties": {
+                    "status": {
+                      "const": "reopened"
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "status": {
+                      "const": "settled"
+                    },
+                    "severity": {
+                      "not": {
+                        "const": "question"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "then": {
+              "properties": {
+                "comments": {
+                  "minItems": 2
+                }
+              }
+            }
+          }
+        ]
       },
       "description": "Point id to point, the weightiest first."
     }

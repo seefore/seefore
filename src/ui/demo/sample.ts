@@ -69,7 +69,8 @@ points:
     finding: Sessions live only in the cache, so a restart of it signs out everyone at once.
     status: fixed
     comments:
-      - "Fixed: a line of \`given\` now says that the rider or the driver signs in again."
+      - by: author
+        say: "A line of \`given\` now says that the rider or the driver signs in again."
 `,
 };
 
@@ -167,6 +168,7 @@ ends:
   // stands in each status, with the comments each needs. Two blocks and two notes are still open.
   'reviews/review-late-cancel-fee.yaml': `
 read: "6826b8ac"
+summary: "A late cancellation can leave the driver unpaid, and Billing keeps no separate fee outcome."
 points:
   fee-never-reaches-driver:
     name: "Nothing takes the fee to the driver, though the need asks for it."
@@ -176,20 +178,22 @@ points:
       - "scenarios/scenario-cancel-a-ride#cancelled-with-fee"
       - "flows/flow-charge-fee#ok"
     finding: "The need says \\"pay it to the driver\\", and \`given\` says the whole fee goes to the driver. \`flow-charge-fee\` takes the fee from the rider's hold and stops there. No flow, connection or Data moves the fee, or a claim to it, to the driver, and the ending \`cancelled-with-fee\` asks only that the fee is charged. The rider pays, and the driver still gets nothing."
-    recommendation: "A path ends with the whole fee paid to the driver of the ride, or kept as owed to them. Or ask the person: is paying drivers outside this system, and to be named as such?"
+    recommendation: "Show where the driver receives the fee or where it remains owed. If another system pays the driver, show the handoff to that system."
   rider-not-told-of-fee:
     name: "The rider is charged a fee with no word before the cancel and none after."
-    severity: block
+    severity: question
     about:
       - "scenarios/scenario-cancel-a-ride#cancelled-with-fee"
       - "scenarios/scenario-cancel-a-ride#tell-driver-of-fee"
       - "need"
     finding: "No step warns the rider of a fee before \`flow-ask-cancel\`. The messages after it, \`tell-driver\`, \`tell-driver-of-fee\` and \`tell-driver-fee-later\`, are all for the driver. In \`scenario-finish-and-pay\`, the Notifier submits a receipt for the rider to the Push service after a confirmed charge. The change removes the promise of a free cancel without saying where the rider agrees to a fee from the hold."
-    recommendation: "Ask the person: must the rider be told of the fee, and be able to keep the ride, before a late cancel goes through? Do they agree to it before a driver takes the ride? Should the Notifier also send a receipt for the fee to the Push service?"
+    recommendation: "Must the rider be told of the fee, and be able to keep the ride, before a late cancel goes through? Do they agree to it before a driver takes the ride? Should the Notifier also send a receipt for the fee to the Push service?"
     status: reopened
     comments:
-      - "Fixed: the step \`tell-driver-of-fee\` sends a message after a late cancel."
-      - "Reopened: that message goes to the driver. The rider is still told nothing, before the cancel or after it."
+      - by: author
+        say: "The step \`tell-driver-of-fee\` sends a message after a late cancel."
+      - by: reviewer
+        say: "That message goes to the driver. The rider is still told nothing, before the cancel or after it."
   fee-kept-in-no-store:
     name: "No store keeps the fee, and a hold charged for a fee looks like one charged for a fare."
     severity: block
@@ -201,29 +205,32 @@ points:
     recommendation: "The fee's outcome for each ride, charged or refused, is kept in a named store by a named part, and a hold charged for a fee can be told from one charged for a fare."
   declined-fee-is-lost:
     name: "A declined fee leaves the driver unpaid and looks like a free cancel in the message."
-    severity: block
+    severity: question
     about:
       - "flows/flow-charge-fee#declined"
       - "scenarios/scenario-cancel-a-ride#cancelled"
       - "need"
     finding: "\`assumed\` says that a fee the card declines is lost, and the cancel goes on free. \`flow-charge-fee#declined\` sets the fee \`refused\`, the journey goes on to release the whole hold, and it ends at \`cancelled\`, \\"cancelled with no fee\\", which takes a fee \`waived\` or \`refused\` alike. \`given\` says the whole fee goes to the driver. The driver gets nothing. Both paths use \`tell-driver\`, with no sign in the event of a declined fee."
-    recommendation: "Ask the person: when the card declines the fee, does the driver still get it, and who carries the loss? And is the driver told that a fee was due and not paid?"
+    recommendation: "When the card declines the fee, does the driver still get it, and who carries the loss? And is the driver told that a fee was due and not paid?"
     status: settled
     comments:
-      - "Declined: a fee the card declines is lost, as \`assumed\` says; to chase it would cost more than it brings."
-      - "Settled: the person agrees. A declined fee is lost, and the driver gets nothing for it."
+      - by: author
+        say: "Collecting a declined fee would cost more than it brings."
+      - by: person
+        say: "A declined fee is lost, and the driver gets nothing for it."
   fee-larger-than-hold:
     name: "Nothing says what happens when the fixed fee is more than the fare held on the card."
-    severity: block
+    severity: question
     about:
       - "flows/flow-charge-fee"
       - "data/data-hold"
       - "need"
     finding: "\`given\` says the fee is fixed and the same in every city. \`data-hold\` is the fare of one ride, so its size differs from ride to ride. The fee is taken from the hold alone, and \`flow-charge-fee\` has no outcome for a hold smaller than the fee. For a short ride the fare may be less than the fee, and no line of the need, of \`given\` or of \`assumed\` says what the rider then pays and what the driver gets."
-    recommendation: "Ask the person: may the fee ever be more than the fare held on the card, and if so, what does the rider pay?"
+    recommendation: "May the fee ever be more than the fare held on the card, and if so, what does the rider pay?"
     status: declined
     comments:
-      - "Declined: the fee is less than the least fare a ride can have, so the hold always covers it."
+      - by: author
+        say: "The fee is less than the least fare a ride can have, so the hold always covers it."
   clock-of-the-two-minutes:
     name: "The change takes the server's clock for the two minutes, and the ride keeps no time of the take."
     severity: block
@@ -232,11 +239,13 @@ points:
       - "data/data-ride"
       - "need"
     finding: "\`assumed\` says the Ride API tells a late cancel by the time the ride was matched, kept in its row. \`flow-check-late\` runs at \`app-api\` after the cancel has arrived, so the two minutes end when the server gets the request, and a rider who cancels at 1:58 on a slow line pays. \`given\` says only \\"within two minutes of a driver taking the ride\\". \`data-ride\` names no time of the take, and the change adds none."
-    recommendation: "Ask the person: do the two minutes end when the rider cancels on the phone, or when the server gets the cancel? And the ride keeps the time a driver took it."
+    recommendation: "Identify the clock used to check the two minutes and where the ride records the time a driver took it."
     status: closed
     comments:
-      - "Fixed: \`assumed\` says that the Ride API tells a late cancel by the time the ride was matched, kept in its row."
-      - "Closed: read again, the server's clock is one the rider cannot set, and the person agrees to it."
+      - by: author
+        say: "\`assumed\` says that the Ride API tells a late cancel by the time the ride was matched, kept in its row."
+      - by: reviewer
+        say: "Verified the server uses the match time stored with the ride."
   part-of-a-hold-unconfirmed:
     name: "No record says that the Payment service can take part of a hold and free the rest."
     severity: block
@@ -248,7 +257,8 @@ points:
     recommendation: "Whoever holds the contract with the Payment service confirms that it takes part of a hold, frees the rest, and takes a repeated charge once; or the change stops leaning on it."
     status: fixed
     comments:
-      - "Fixed: the contract with the Payment service is read. It takes part of a hold, frees the rest, and takes a charge with the same number once."
+      - by: author
+        say: "The Payment service contract confirms partial charges, release of the balance and one charge per number."
   driver-message-has-no-fee:
     name: "The message for the driver about the fee comes from an event that carries no fee."
     severity: note
@@ -267,7 +277,8 @@ points:
     recommendation: "The free two minutes and their reason stand in a line of context."
     status: declined
     comments:
-      - "Declined: the free two minutes are the person's word, in \`given\`; a line of context would say them twice."
+      - by: author
+        say: "The person already specified the free two minutes in \`given\`."
   payment-connection-unnamed-fee:
     name: "The charge of the fee sends more to the Payment service than its connection names."
     severity: note

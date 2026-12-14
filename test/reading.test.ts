@@ -725,6 +725,8 @@ test('a step from a flow\'s page is found by its place in its scenario\'s own fi
   const journeys = model.walks?.['scenario-refund']?.journeys ?? [];
   const params = (search: string) => (name: string) => new URLSearchParams(search).get(name);
   // `pay-back` is the third step of the file, and the fourth the journey takes.
+  // A call has no outcome of its own. Its first entered child holds the second choice.
+  expect(placeFrom(params('step=2'), journeys, c.steps)).toEqual({ place: { start: 0, taken: ['ok', 'ok', 'ok'], at: 2 }, old: true });
   expect(placeFrom(params('step=3'), journeys, c.steps)).toEqual({ place: { start: 0, taken: ['ok', 'ok', 'ok'], at: 3 }, old: true });
   expect(placeFrom(params('step=1'), journeys, c.steps)).toEqual({ place: { start: 0, taken: ['ok', 'ok', 'ok'], at: 1 }, old: true });
 });

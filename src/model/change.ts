@@ -1,4 +1,6 @@
+import { EXHAUSTED } from './course.ts';
 import { FOLDER_NAMES, idFits, ofModel } from './folders.ts';
+import { isTag } from './records.ts';
 
 /**
  * A change of `spec/types/change.md` as the model sees it: the record each of its paths names,
@@ -57,6 +59,18 @@ export function layOver(records: ReadonlyMap<string, Fields>, change: Fields): M
     }
   }
   return after;
+}
+
+/** Historical addresses keep their syntax even when the target has disappeared. */
+export function addressForm(address: string): boolean {
+  if (address === 'need') return true;
+  const [path = '', part, ...rest] = address.split('#');
+  const record = pathOf(path);
+  if (!record || rest.length) return false;
+  if (part === undefined) return true;
+  if (record.folder === 'flows') return isTag(part) && part !== EXHAUSTED;
+  // Explicit steps and endings use tags. An unnamed step takes the full ID of its flow or callee.
+  return record.folder === 'scenarios' && (isTag(part) || idFits('flows', part) || idFits('scenarios', part));
 }
 
 /**

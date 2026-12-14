@@ -1,5 +1,5 @@
 import { stringify } from 'yaml';
-import type { ModelAnswer, ModelRecord } from './answer.ts';
+import type { ModelAnswer, ModelRead, ModelRecord } from './answer.ts';
 import type { Catalogue } from './catalogue.ts';
 import { pathOf, writtenBy } from './change.ts';
 import { isMap } from './judge.ts';
@@ -302,13 +302,15 @@ export function entriesBetween(key: string, before: unknown, after: unknown): Pi
  * problems, the walks of its scenarios and what each rule comes to. The changes and the reviews
  * stay as they are. None where the change is not laid: decided, or with an error of its own.
  */
-export function asItWouldBe(answer: ModelAnswer, id: string): ModelAnswer | undefined {
+export function asItWouldBe(answer: ModelAnswer, id: string): ModelAnswer | undefined;
+export function asItWouldBe(answer: ModelRead, id: string): ModelRead | undefined;
+export function asItWouldBe(answer: ModelRead, id: string): ModelRead | undefined {
   const laid = answer.laid?.find((each) => each.change === id);
   const change = answer.records.find((record) => record.kind === 'changes' && record.id === id);
   if (laid === undefined || change === undefined) return undefined;
   const written = new Set(writtenBy(change.fields).map((each) => `${each.path}.yaml`));
   const records = [...answer.records.filter((record) => !written.has(record.file)), ...laid.records].sort((a, b) => (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
-  return { ...(answer.name !== undefined ? { name: answer.name } : {}), folder: answer.folder, records, problems: laid.problems, walks: laid.walks, ...(laid.notWalked !== undefined ? { notWalked: laid.notWalked } : {}), rulings: laid.rulings };
+  return { ...(answer.name !== undefined ? { name: answer.name } : {}), ...('folder' in answer ? { folder: answer.folder } : {}), records, problems: laid.problems, walks: laid.walks, ...(laid.notWalked !== undefined ? { notWalked: laid.notWalked } : {}), rulings: laid.rulings };
 }
 
 /** What a change does to a record or a part of one: adds it, changes it or takes it out. */

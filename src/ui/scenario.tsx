@@ -135,7 +135,7 @@ function ScenarioBody({
   const params = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const overview = params.get('view') === 'overview';
   const { place, path, stale } = useMemo((): ReturnType<typeof replayFrom> =>
-    walk ? replayFrom(course, journeys, (name) => params.get(name)) : { place: { taken: [] } }, [walk, course, journeys, params]);
+    walk ? replayFrom(course, walk, (name) => params.get(name)) : { place: { taken: [] } }, [walk, course, params]);
   const search = stale || (overview && !walk) ? location.search.slice(1) : scenarioSearch(place, overview);
   const written = search === '' ? '' : `?${search}`;
   useEffect(() => {

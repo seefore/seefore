@@ -393,6 +393,61 @@ button.point-toggle:focus-visible {
   line-height: 1.5;
   color: var(--text-body);
 }
+.review-progress,
+.review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.review-progress {
+  padding: var(--space-3) var(--space-6) 0;
+  font-size: var(--fs-body);
+}
+.review-evidence {
+  margin-top: var(--space-5);
+  padding: var(--space-5);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  border: var(--divider);
+  border-radius: var(--radius-panel);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  color: var(--text-body);
+  overflow-wrap: anywhere;
+}
+.review-evidence .canvas-frame {
+  height: clamp(240px, 36vh, 360px);
+}
+.review-evidence .mark,
+.review-progress .mark,
+.review-actions .button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.review-actions .button {
+  max-width: 100%;
+}
+.review-evidence + .point-thread {
+  margin-top: var(--space-4);
+}
+.point-thread .mark {
+  color: var(--text-strong);
+}
+@media (max-width: 600px) {
+  .point-toggle {
+    display: grid;
+    grid-template-columns: var(--point-chevron) minmax(0, 1fr);
+    row-gap: var(--space-2);
+  }
+  .point-toggle .marks {
+    grid-column: 2;
+  }
+  .point-body {
+    padding-left: var(--space-6);
+  }
+}
 .point-thread {
   display: flex;
   flex-direction: column;

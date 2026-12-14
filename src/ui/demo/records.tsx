@@ -7,7 +7,8 @@ import { catalogueOf, problemsOf } from '../../model/catalogue.ts';
 import { asItWouldBe, changeWrites, outcomesWritten } from '../../model/diff.ts';
 import type { OutcomeWritten } from '../../model/diff.ts';
 import { readModel } from '../../model/read.ts';
-import { APPLIED, reviewRows, writtenRows } from '../changes.tsx';
+import { APPLIED, writtenRows } from '../changes.tsx';
+import { reviewRows } from '../review.tsx';
 import { ModelProblem, RecordLink, RecordLinks, SIGN } from '../common.tsx';
 import { Code, NameLink } from '../parts/links.tsx';
 import { ProblemList } from '../parts/problems.tsx';
@@ -299,7 +300,7 @@ export function ChangePartsPage() {
         </Example>
       </Group>
       <Group title="ReviewPoints, the points of a review in rows that open">
-        <Example name="the review of the sample's fuller change: the points still open first, and open, a block reopened among them; those answered after them, closed: blocks fixed, declined, closed and settled, and a note declined; Close all at the head" wide>
+        <Example name="a review with questions, blocks and notes, including a decision made by the person and fixes checked by the reviewer" wide>
           <ReviewPoints title="Review" points={reviewRows(record('review-late-cancel-fee'), catalogue)} />
         </Example>
         <Example name="the review of the sample's small change: one block open, one note fixed" wide>
@@ -322,7 +323,7 @@ export function ChangePartsPage() {
           />
         </Example>
         <Example name="one point alone, with nothing to say but its name: no chevron, it does not open, and there is no Open all" wide>
-          <ReviewPoints title="Review" points={[{ key: 'settled', name: String(point('lost-on-restart').name), block: false, status: 'Settled', opened: false, about: [], thread: [] }]} />
+          <ReviewPoints title="Review" points={[{ key: 'settled', name: String(point('lost-on-restart').name), severity: 'note', status: 'Settled', opened: false, about: [], thread: [] }]} />
         </Example>
         <Example name="each status in its tone, with nothing to say: open, fixed, declined, closed, reopened and settled" wide>
           <ReviewPoints
@@ -334,7 +335,7 @@ export function ChangePartsPage() {
               ['Closed', 'success'],
               ['Reopened', 'warning'],
               ['Settled', undefined],
-            ].map(([status, tone]) => ({ key: String(status), name: String(point('no-limit').name), block: true, status: String(status), tone: tone as Tone | undefined, opened: false, about: [], thread: [] }))}
+            ].map(([status, tone]) => ({ key: String(status), name: String(point('no-limit').name), severity: 'block', status: String(status), tone: tone as Tone | undefined, opened: false, about: [], thread: [] }))}
           />
         </Example>
       </Group>

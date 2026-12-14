@@ -45,7 +45,7 @@ const point = (id: string, severity = 'block', status = 'open') => [
   '    about: [need]',
   '    finding: Something is not right.',
   ...(severity === 'block' ? ['    recommendation: Something is right.'] : []),
-  ...(status === 'open' ? [] : [`    status: ${status}`, '    comments:', '      - Said why.', ...(status === 'reopened' || status === 'settled' ? ['      - Said more.'] : [])]),
+  ...(status === 'open' ? [] : [`    status: ${status}`, '    comments:', `      - {by: ${status === 'closed' ? 'reviewer' : 'author'}, say: Said why.}`, ...(status === 'reopened' || status === 'settled' ? [`      - {by: ${status === 'settled' ? 'person' : 'reviewer'}, say: Said more.}`] : [])]),
 ];
 const review = (change: string, points: string[]) => file(`reviews/review-${change.slice('change-'.length)}`, `read: "${changeMark(parse(changeText[change] as string))}"\n${points.length > 0 ? `points:\n${points.join('\n')}\n` : ''}`);
 const CHANGED: SourceFile[] = [...MODEL, ...Object.entries(changeText).map(([id, text]) => file(`changes/${id}`, text))];

@@ -81,6 +81,21 @@ export function schemas(): Record<string, string> {
       const mixed = [['send', 'reply'], ...STORE_VERBS.flatMap((verb) => [['send', verb], ['reply', verb]])];
       Object.assign(schema, { not: { anyOf: mixed.map((required) => ({ required })) } });
     }
+    if (name === 'reviews') {
+      const point = schema.properties.points.additionalProperties as Record<string, unknown>;
+      point.allOf = [
+        { if: { properties: { severity: { enum: ['block', 'question'] } } }, then: { required: ['recommendation'] } },
+        { if: { properties: { severity: { const: 'question' } } }, then: { properties: { status: { not: { const: 'closed' } } } } },
+        { if: { required: ['status'], properties: { status: { not: { const: 'open' } } } }, then: { required: ['comments'] } },
+        {
+          if: { required: ['status'], anyOf: [
+            { properties: { status: { const: 'reopened' } } },
+            { properties: { status: { const: 'settled' }, severity: { not: { const: 'question' } } } },
+          ] },
+          then: { properties: { comments: { minItems: 2 } } },
+        },
+      ];
+    }
     if (name === 'changes') withBody(schema);
     if (name === 'scenarios') withScenario(schema);
     files[schemaName(name)] = JSON.stringify(schema, null, 2) + '\n';

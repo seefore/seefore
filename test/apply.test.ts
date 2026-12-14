@@ -197,7 +197,7 @@ const point = (status: string, severity = 'block') => [
   '    about: [need]',
   '    finding: Something is not right.',
   ...(severity === 'block' ? ['    recommendation: Something is right.'] : []),
-  ...(status === 'open' ? [] : [`    status: ${status}`, '    comments:', '      - Said why.', ...(status === 'reopened' ? ['      - Said what is still open.'] : [])]),
+  ...(status === 'open' ? [] : [`    status: ${status}`, '    comments:', `      - {by: ${status === 'closed' ? 'reviewer' : 'author'}, say: Said why.}`, ...(status === 'reopened' ? ['      - {by: reviewer, say: Said what is still open.}'] : [])]),
 ];
 
 test('it says what waits and what is wrong elsewhere, and applies all the same', () => {
@@ -238,7 +238,7 @@ test('a fixed note is fixed and not read again, as a fixed block is; the word "b
 
 test('it says when the review read the change before it moved, after its line of the review', () => {
   const body = 'remove:\n  - stores/store-old\n';
-  expect(applied(withChange(body, [...SHOP, file('reviews/review-a', 'read: "3f9a0c21"')])).said).toEqual(['Review: nothing open.', `The review read the change as \`3f9a0c21\`; it is \`${markOf(body)}\` now.`]);
+  expect(applied(withChange(body, [...SHOP, file('reviews/review-a', 'read: "3f9a0c21"')])).said).toEqual(['Review: another reading needed.', `The review read the change as \`3f9a0c21\`; it is \`${markOf(body)}\` now.`]);
   expect(applied(withChange(body, [...SHOP, file('reviews/review-a', `read: "${markOf(body)}"`)])).said).toEqual(['Review: nothing open.']);
 });
 

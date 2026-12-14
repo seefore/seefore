@@ -656,22 +656,55 @@ export const ChangeSchema = z
   })
   .meta({ description: 'A proposal: what a person asked for, what they answered, what was assumed, and the records it adds, updates and removes.' });
 
+const side = z.enum(['before', 'after']).meta({ description: 'Use before for the baseline or after (default) for this proposal alone.' }).optional();
+const focusId = z.string().max(ID_MAX)
+  .regex(/^(?:person|system|group|app|component|store|resource)-[a-z0-9]+(?:-[a-z0-9]+)*$/, { error: 'Use an architecture record ID such as app-api.' })
+  .meta({ description: 'An architecture record ID.' });
+const focusIds = z.array(focusId).min(1).max(6).superRefine(unique('review-show'));
+const Trace = z.strictObject({
+  kind: z.literal('trace').meta({ description: 'trace' }),
+  model: side,
+  scenario: z.string().max(ID_MAX).regex(/^scenario-[a-z0-9]+(?:-[a-z0-9]+)*$/, { error: 'Use a scenario ID such as scenario-refund.' }).meta({ description: 'A visible scenario with a walk. Start at the caller to show a hidden scenario.' }),
+  case: z.int().min(1).meta({ description: 'Starting case, from 1. Defaults to 1.' }).optional(),
+  took: z.array(tag('review-show')).meta({ description: 'Outcome IDs in order, including retries and entered scenarios. A partial path is enough without an ending.' }),
+  at: z.int().nonnegative().meta({ description: 'Position on the replay. Zero is the start, 1 the first entered step. Defaults to the last position.' }).optional(),
+  ending: tag('review-show', 'The ending the choices must reach, even when at points earlier.').optional(),
+});
+const FocusedDiagram = z.strictObject({
+  kind: z.literal('diagram').meta({ description: 'diagram' }),
+  model: side,
+  focus: focusIds.meta({ uniqueItems: true, description: 'One to six distinct IDs to draw with their parents and connecting arrows.' }),
+  highlight: focusIds.meta({ uniqueItems: true, description: 'IDs from focus to emphasise.' }).optional(),
+}).superRefine(({ focus, highlight }, ctx) => {
+  highlight?.forEach((id, index) => {
+    if (!focus.includes(id)) ctx.addIssue({ code: 'custom', path: ['highlight', index], message: `${quote(id)} is outside the focus.`, params: { mend: 'Highlight only records listed in focus.' } });
+  });
+});
+const Show = z.discriminatedUnion('kind', [Trace, FocusedDiagram]).meta({ covers: 'review-show', rule: 'review-show', description: 'One checked trace or focused diagram.' });
+export type ReviewShow = z.infer<typeof Show>;
+
 const Point = z
   .strictObject({
-    name: line('name', NAME_MAX, { rule: 'review-point', description: 'The fault, as one sentence that reads alone.' }),
-    severity: z.enum(['block', 'note']).meta({ rule: 'review-point', description: 'block or note.' }),
+    name: line('name', NAME_MAX, { rule: 'review-point', description: 'The fault or question in one sentence.' }),
+    severity: z.enum(['block', 'question', 'note']).meta({ rule: 'review-point', description: 'block for a defect, question for a human decision, note for advice.' }),
     about: z
       .array(z.string().meta({ rule: 'review-point' }))
       .min(1)
       .max(ABOUT_MAX)
       .superRefine(unique('review-point'))
-      .meta({ rule: 'review-point', own: true, description: 'Where to look: 1 to 3 addresses, the nearest first.' }),
-    finding: prose('finding', FINDING_MAX, { rule: 'review-point', description: 'One fault: what the records say, and what goes wrong for whom.' }),
-    recommendation: prose('recommendation', LINE_MAX, { description: 'Needed on a block. What must be true of the change for the point to close, or a question.' }).optional(),
-    status: z.enum(['open', 'fixed', 'declined', 'closed', 'reopened', 'settled']).meta({ rule: 'review-status', description: 'Left out, it is open.' }).optional(),
-    comments: z.array(line('comment', LINE_MAX, {})).min(1).meta({ rule: 'review-status', description: 'One line for each change of status.' }).optional(),
+      .meta({ rule: 'review-point', own: true, uniqueItems: true, description: 'One to three distinct addresses, nearest first. Use need, folder/id, flows/id#outcome or scenarios/id#step or #ending.' }),
+    finding: prose('finding', FINDING_MAX, { rule: 'review-point', description: 'What happens and who it affects.' }),
+    recommendation: prose('recommendation', LINE_MAX, { description: 'Required on a block (what closes it) or a question (ask it directly).' }).optional(),
+    show: Show.optional(),
+    status: z.enum(['open', 'fixed', 'declined', 'closed', 'reopened', 'settled']).meta({ rule: 'review-status', description: 'Defaults to open. Only a person can settle a question. A reviewer can close a block or note.' }).optional(),
+    comments: z.array(z.strictObject({
+      by: z.enum(['author', 'reviewer', 'person']).meta({ description: 'author for fixed or declined, reviewer for closed or reopened, person for settled.' }),
+      say: line('say', LINE_MAX, { description: 'What they said, on one line.' }),
+    })).min(1).meta({ rule: 'review-status', covers: 'review-status', description: 'Append one comment per change of status. Reopened and settled need two, except a person can answer a question directly.' }).optional(),
   })
   .meta({ description: 'One point of a review.' });
+
+export type ReviewPoint = z.infer<typeof Point>;
 
 export const ReviewSchema = z
   .strictObject({
@@ -679,6 +712,7 @@ export const ReviewSchema = z
       .string()
       .regex(/^[0-9a-f]{8}$/, { error: '`read` is not eight characters of 0-9 and a-f.' })
       .meta({ rule: 'review-read', description: 'The mark of the change as it was read: eight characters 0-9 a-f, in quotes.' }),
+    summary: line('summary', LINE_MAX, { description: 'Business takeaway in one line. The viewer supplies counts and progress.' }).optional(),
     points: nonEmpty(
       z.record(
         z

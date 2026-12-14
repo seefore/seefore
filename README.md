@@ -179,6 +179,12 @@ seefore check --workdir=architecture --against=../previous/architecture --fail-o
 
 The comparison reports lost or changed ending checks, missing or replaced calls and writes, lost payload items, removed rules and new exceptions in `debt`. It compares records by ID, so a rename can appear as a removal. The two folders contribute their base records only. Current open changes still get their own checks. Warnings invite review and leave `seefore apply` available.
 
+## Reviewing a proposed change
+
+Run `seefore list changes` to see who needs to act. A [review](spec/types/review.md) separates defects to fix, questions for a person and advisory notes. In the [City Rides review](examples/city-rides/reviews/review-late-cancel-fee.yaml), replay a declined fee or inspect the connection between Billing and Card holds. Each example uses the baseline **Before** or the proposal **After**.
+
+Run `seefore guide review` for the YAML fields. Each comment records `by` (author, reviewer or person) and `say`. Convert older string comments and confirm any unclear authorship. Record policy decisions in the change's `given` and read the amended proposal again. Review findings and errors on a review file are advisory for `seefore apply`.
+
 ## Good to know
 
 - **Local-only and read-only server:** `seefore --server` binds strictly to `127.0.0.1`, validates the `Host` header, only serves `GET`/`HEAD`, and makes zero outbound network calls.

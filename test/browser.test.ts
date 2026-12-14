@@ -13,8 +13,9 @@ import { EXAMPLE } from '../scripts/example.ts';
 import { changeMark } from '../src/model/mark.ts';
 import { readTexts } from '../src/server/files.ts';
 import { startServer } from '../src/server/server.ts';
-import { goldenModel, recipe, sources } from './golden.ts';
+import { DIRTY, enteringModel, goldenModel, recipe, sources } from './golden.ts';
 import type { Files } from './golden.ts';
+import { SIGNING } from './groups.ts';
 
 // The built page, served by the command, drawn in the Chrome that is installed and driven over
 // its debugging protocol. `npm run check` builds the page first. The model is a recipe of
@@ -256,6 +257,121 @@ async function scrollAndClick(send: Send, selector: string, words = '') {
   await clickOn(send, selector, words);
 }
 
+test.skipIf(SKIPPED).concurrent('Review distinguishes unreadable files and missing addresses from a decision that needs another reading', async () => {
+  const change = { name: 'Refunds', prompt: 'Agree on a deadline.', update: { 'flows/flow-pay-back': { name: 'Return the money' } } };
+  const question = { name: 'Refund limit', severity: 'question', finding: 'The refund has no deadline.', recommendation: 'How long?', about: ['need'] };
+  const answer = { ...question, status: 'settled', comments: [{ by: 'person', say: 'Fourteen days.' }] };
+  const draft = { name: 'Delivery', prompt: 'Add a delivery.' };
+  const records = {
+    ...enteringModel(),
+    'change-refund': { ...change, given: ['Fourteen days.'] },
+    'review-refund': { read: changeMark(change), points: { window: answer } },
+    'change-bad': draft,
+    'review-bad': { read: changeMark(draft), points: { lost: { ...question, severity: 'note', about: ['flows/flow-gone'] } } },
+    'change-unreadable': { name: 'Unreadable', prompt: 'Draft a change.' },
+    'review-unreadable': 'read: [',
+  };
+  await inChrome(async (send, address) => {
+    await send('Page.navigate', { url: address + '/changes' });
+    for (const id of ['bad', 'unreadable']) expect(await visibleText(send, `a[href="/changes/change-${id}"]`)).toContain('Invalid review');
+    expect(await visibleText(send, 'a[href="/changes/change-refund"]')).toContain('Needs another reading');
+    await click(send, 'a[href="/changes/change-refund"]');
+    await click(send, 'nav[aria-label="The change"] a[href="/changes/change-refund/review"]');
+    expect(await visibleText(send, '.review-progress')).toContain('Needs another reading');
+    expect(await waitFor(send, `document.querySelector('.point-toggle')?.getAttribute('aria-expanded')`)).toBe('false');
+    await click(send, '.point-toggle');
+    expect(await visibleText(send, '.point-thread')).toContain('Person Fourteen days.');
+    await send('Page.navigate', { url: address + '/changes/change-unreadable/review' });
+    expect(await waitFor(send, `document.querySelector('main')?.textContent.includes('Invalid review')`)).toBe(true);
+  }, { name: 'Shop', records });
+}, 60_000);
+
+test.skipIf(SKIPPED).concurrent('Review opens the first flow inside a call, even when another proposed scenario cannot be read', async () => {
+  const change = {
+    name: 'Refunds', prompt: 'Check the release.',
+    update: { 'flows/flow-release': { name: 'Release the reserved order' } },
+    add: { 'scenarios/scenario-check': { feature: 'feature-refund', steps: [{ flow: 'flow-hold', on: { ok: 'done' } }], ends: { done: { name: 'Checked.' } } } },
+  };
+  const points = {
+    release: { name: 'Release', severity: 'block', finding: 'An order may stay held.', recommendation: 'Show who releases it.', about: ['scenarios/scenario-refund#scenario-roll-back'] },
+    check: { name: 'Check', severity: 'question', finding: 'The order is held.', recommendation: 'How long?', about: ['scenarios/scenario-check#done'], show: { kind: 'trace', scenario: 'scenario-check', took: ['ok'], ending: 'done' } },
+  };
+  const records = { ...enteringModel(), 'change-refund': change, 'review-refund': { read: changeMark(change), points } };
+  await inChrome(async (send, address) => {
+    await send('Page.navigate', { url: address + '/changes/change-refund/review' });
+    expect(await visibleText(send, '.review-progress')).toContain('1 question · 1 block');
+    expect(await visibleText(send, '.review-evidence')).toContain('Walk unavailable. Check scenario-check.');
+    await scrollAndClick(send, '.point-about a[href$="#scenario-roll-back"]');
+    const landed = await page(send, (state) => state.title === 'Release the reserved order' && state.search.includes('&at=2'));
+    expect(landed.search).toBe('?case=1&took=ok.ok.ok&at=2');
+  }, { name: 'Shop', records });
+}, 60_000);
+
+test.skipIf(SKIPPED).concurrent('Review opens a removed step on the baseline when the only saved journey skips it', async () => {
+  const finish = { flow: 'flow-pay-back', on: { ok: 'done' } };
+  const scenario = {
+    name: 'Refund after shipping', feature: 'feature-refund', init: { 'data-order': { status: ['shipped', 'reserved'] } },
+    steps: [{ stage: 'Ship' }, { flow: 'flow-ship', when: { 'data-order': { status: 'reserved' } } }, finish],
+    ends: { done: { name: 'Refunded.' } },
+  };
+  const change = { name: 'Refunds', prompt: 'Allow refunds before shipping.', update: { 'scenarios/scenario-ship': { steps: [finish] } } };
+  const point = {
+    name: 'Shipping', severity: 'question', finding: 'A refund used to require shipping.', recommendation: 'Can we refund a reservation?',
+    about: ['scenarios/scenario-ship#flow-ship'], show: { kind: 'trace', model: 'before', scenario: 'scenario-ship', case: 2, took: ['ok', 'ok'], at: 1, ending: 'done' },
+  };
+  const records = {
+    ...enteringModel(), 'flow-ship': DIRTY['flow-ship'], 'scenario-ship': scenario,
+    'change-refund': change, 'review-refund': { read: changeMark(change), points: { shipping: point } },
+  };
+  await inChrome(async (send, address) => {
+    await send('Page.navigate', { url: address + '/changes/change-refund/review' });
+    expect(await visibleText(send, '.review-evidence [aria-live]')).toContain('Ship the order');
+    await scrollAndClick(send, '.point-about a[href$="#flow-ship"]');
+    const landed = await page(send, (state) => state.title === 'Ship the order' && state.search === '?case=2');
+    expect(landed.title).toBe('Ship the order');
+    expect(landed.search).toBe('?case=2');
+    expect(await waitFor(send, 'location.pathname')).toBe('/scenarios/scenario-ship');
+  }, { name: 'Shop', records });
+}, 60_000);
+
+test.skipIf(SKIPPED).concurrent('Review marks an edited group when its only visible member carries the group badge', async () => {
+  const change = { name: 'Signing', prompt: 'Name the corporate group.', update: { 'groups/group-corporate-crypto': { name: 'Corporate crypto' } } };
+  const point = {
+    name: 'Key ownership', severity: 'question', about: ['components/component-kms'], finding: 'Keys are shared.', recommendation: 'Who owns them?',
+    show: { kind: 'diagram', focus: ['component-kms'] },
+  };
+  const records = { ...SIGNING, 'change-signing': change, 'review-signing': { read: changeMark(change), points: { keys: point } } };
+  await inChrome(async (send, address) => {
+    await send('Page.navigate', { url: address + '/changes/change-signing/review' });
+    expect(await visibleText(send, '.review-evidence .react-flow__nodes')).toContain('Corporate crypto');
+    expect(await visibleText(send, '.review-evidence')).toContain('~ Corporate crypto');
+  }, { name: 'Signing', records });
+}, 60_000);
+
+test.skipIf(SKIPPED).concurrent('Review shows the checked journey, real storage, and links to the correct side', async () => {
+  const records = Object.fromEntries((await readTexts(EXAMPLE)).filter((file) => file.path !== 'seefore.yaml').map((file) => [file.path, file.text]));
+  const file = 'reviews/review-late-cancel-fee.yaml';
+  records[file] = records[file].replace('      - "need"', '      - "scenarios/scenario-cancel-a-ride#flow-ask-release"');
+  await inChrome(async (send, address) => {
+    const url = address + '/changes/change-late-cancel-fee/review';
+    await send('Page.navigate', { url });
+    expect(await visibleText(send, '.review-progress')).toContain('5 questions · 2 blocks');
+    expect(await visibleText(send, '.review-evidence [aria-live]')).toContain('Step 8');
+    expect(await waitFor(send, `document.querySelector('.review-evidence a')?.getAttribute('href')`)).toBe('/changes/change-late-cancel-fee/scenarios/scenario-cancel-a-ride?case=1&took=ok.ok.late.ok.ok.ok.ok.declined.ok.ok.ok.ok.ok.ok&at=8');
+    expect(await waitFor(send, `document.querySelector('a[href^="/scenarios/scenario-cancel-a-ride?step="]')?.hash`)).toBe('#flow-ask-release');
+    expect(await waitFor(send, `document.querySelector('a[href$="flow-charge-fee#declined"]')?.pathname`)).toBe('/changes/change-late-cancel-fee/flows/flow-charge-fee');
+    expect(await waitFor(send, BOXES('store-db'))).toEqual(expect.arrayContaining(['system-rides', 'app-billing', 'store-db']));
+    expect(await visibleText(send, '.review-evidence [data-item="resource-holds"]')).toContain('Card holds');
+    expect(await waitFor(send, `document.querySelectorAll('.review-evidence .react-flow__edge').length`)).toBe(1);
+    await send('Runtime.evaluate', { expression: `document.querySelector('.review-evidence button[aria-label="Next step"]').click()` });
+    expect(await waitFor(send, `document.querySelector('.review-evidence a')?.search.endsWith('&at=9')`)).toBe(true);
+    await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 720, deviceScaleFactor: 1, mobile: false });
+    expect(await waitFor(send, `document.documentElement.scrollWidth <= 320 && document.querySelector('.review-evidence').getBoundingClientRect().right <= 320`)).toBe(true);
+    await send('Runtime.evaluate', { expression: `document.querySelector('a[href$="/records#data-fee"]').click()` });
+    expect(await waitFor(send, `document.querySelector('#data-fee .written-toggle')?.getAttribute('aria-expanded')`)).toBe('true');
+  }, { name: 'City rides', records });
+}, 90_000);
+
 test.skipIf(SKIPPED).concurrent('Facts follows the same City Rides choices and keyboard focus, separating the decision from the save', async () => {
   const records = Object.fromEntries((await readTexts(EXAMPLE)).filter((file) => file.path !== 'seefore.yaml').map((file) => [file.path, file.text]));
   await inChrome(async (send, address) => {
@@ -280,7 +396,9 @@ test.skipIf(SKIPPED).concurrent('Facts follows the same City Rides choices and k
         const step = [1, 2, 3, 4, 5, 5, 6, 7, 8, 9, 10, 11, 12, 14, 'Ends'][i];
         const read = await page(send, (read) => read.search === search && read.rows.some((row) => row.startsWith(`> ${step} ·`)) && (i !== 5 || read.results.length === 5));
         expect(read.search).toBe(search);
-        const focus = await waitFor(send, `document.activeElement?.className || 'page'`);
+        // The new row can paint before useFocusKept moves focus off the document body.
+        const focus = await waitFor(send, `document.activeElement?.className`);
+        expect(focus).toBeTruthy();
         trail.push([read.title, read.results, read.lines, focus]);
         const state = await waitFor(send, `document.querySelector('.side-panel') ? 'open' : 'closed'`);
         expect(state).toBe(open ? 'open' : 'closed');
@@ -688,7 +806,7 @@ function tillModel(): { records: Files; name: string } {
   records['changes/change-refund.yaml'] = { name: 'Refunds', prompt: 'Let a shopper get the money back.' };
   records['reviews/review-refund.yaml'] = {
     read: '1e9035db',
-    points: { 'no-window': { name: 'No refund window is said', severity: 'block', about: ['need'], finding: 'The need names no window.', recommendation: 'Ask the person: how long?', status: 'fixed', comments: ['Asked; thirty days.'] } },
+    points: { 'no-window': { name: 'No refund window is said', severity: 'block', about: ['need'], finding: 'The need names no window.', recommendation: 'Enforce the thirty-day window.', status: 'fixed', comments: [{ by: 'author', say: 'Added the agreed thirty-day limit.' }] } },
   };
   return { records, name: 'till' };
 }
@@ -794,7 +912,7 @@ test.skipIf(SKIPPED).concurrent(
       await click(send, 'main .empty-state a[href="/"]');
       expect(await waitFor(send, `document.querySelector('.react-flow__node[data-id="system-shop"]') !== null`)).toBe(true);
       await send('Page.navigate', { url: `${address}/changes` });
-      expect(await waitFor(send, `[...document.querySelectorAll('a[href="/changes/change-refund"] .row-cell')].map((cell) => cell.textContent).join(' | ')`)).toBe('Open | 1 fixed, not read again');
+      expect(await waitFor(send, `[...document.querySelectorAll('a[href="/changes/change-refund"] .row-cell')].map((cell) => cell.textContent).join(' | ')`)).toBe('Open | 1 to verify');
     }, tillModel()),
   60_000,
 );
@@ -832,7 +950,7 @@ function refundModel(): { records: Files; name: string } {
       'scenarios/scenario-pay': { name: 'Pay, and try again on no answer', steps: steps({ declined: 'next', 'no-answer': 'retry' }) },
     },
   };
-  const point = (name: string, severity: string, status?: string) => ({ name, severity, about: ['flows/flow-pay'], finding: `${name} The finding.`, ...(status !== undefined ? { status, comments: [`${status} once.`] } : {}) });
+  const point = (name: string, severity: string, status?: string) => ({ name, severity, about: ['flows/flow-pay'], finding: `${name} The finding.`, recommendation: 'Clarify the window.', ...(status !== undefined ? { status, comments: [{ by: 'author', say: `${status} once.` }, ...(status === 'reopened' ? [{ by: 'reviewer', say: 'Still unanswered.' }] : [])] } : {}) });
   return {
     records: {
       ...records,
@@ -912,14 +1030,14 @@ test.skipIf(SKIPPED).concurrent(
       // The review: the points still open first, and open; one closed opens with Enter and closes with Space, reached by Tab.
       await click(send, 'nav[aria-label="The change"] a[href="/changes/change-refund/review"]');
       const POINTS = `(() => { const rows = [...document.querySelectorAll('main .point-row')]; return rows.length > 0 && rows.map((row) => { const toggle = row.querySelector('.point-toggle'); const body = row.querySelector('.point-body'); return toggle.querySelector('.point-name').textContent + ' | ' + toggle.querySelector('.marks').textContent + ' | ' + toggle.getAttribute('aria-expanded') + ' | ' + (body !== null && !body.hidden); }); })()`;
-      expect(await waitFor(send, POINTS)).toEqual(['No refund window is said. | Block · Open | true | true', 'A late answer is lost. | Block · Reopened | true | true', 'A refund could be paid twice. | Note · Fixed | false | false']);
+      expect(await waitFor(send, POINTS)).toEqual(['A late answer is lost. | Block · Reopened | true | true', 'No refund window is said. | Block · Open | true | true', 'A refund could be paid twice. | Note · Fixed | false | false']);
       await send('Runtime.evaluate', { expression: `document.querySelector('main .point-row .point-toggle').focus()` });
       const focused = `document.activeElement.closest('.point-row')?.querySelector('.point-name')?.textContent ?? document.activeElement.textContent`;
       for (let tries = 0; tries < 6 && (await waitFor(send, focused)) !== 'A refund could be paid twice.'; tries++) await key(send, 'Tab');
       expect(await waitFor(send, focused)).toBe('A refund could be paid twice.');
       await key(send, 'Enter');
       expect(await until<string[]>(send, POINTS, (rows) => rows[2]?.endsWith('true | true') === true)).toContain('A refund could be paid twice. | Note · Fixed | true | true');
-      expect(await waitFor(send, `[...document.querySelectorAll('main .point-row')][2].querySelector('.point-thread')?.textContent`)).toBe('fixed once.');
+      expect(await waitFor(send, `[...document.querySelectorAll('main .point-row')][2].querySelector('.point-thread')?.textContent`)).toBe('Author fixed once.');
       await key(send, ' ');
       expect(await until<string[]>(send, POINTS, (rows) => rows[2]?.endsWith('false | false') === true)).toContain('A refund could be paid twice. | Note · Fixed | false | false');
     }, refundModel()),

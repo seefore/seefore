@@ -17,40 +17,35 @@ id, take the one open change; with several, name them and stop. Its review is
 
 ## Where the change stands
 
-Run `seefore list changes`. The end of the change's line says what you do. If the shell finds
-no `seefore`, tell the person to run `npm install -g seefore`, and stop.
+Run `seefore list changes`. If the shell finds no `seefore`, tell the person to run
+`npm install -g seefore`, and stop. A decided change ends in `applied` or `rejected`.
+Stop there. For an open change the last word is its mark. Several actions can appear together.
 
-| The line ends with | With the id alone | With `yes` | With `no <why>` |
-| --- | --- | --- | --- |
-| `applied` or `rejected` | Say so, and stop | The same | The same |
-| `no review` | Write nothing: "Next: `/seefore:review <id>`, or yes" | Apply | Reject |
-| `the corrector: n open` | Answer every open block, as the steps say | Apply | Reject |
-| `the second reading: n fixed` | Write nothing: "Next: `/seefore:review <id>`" | Apply | Reject |
-| `the person: n declined, m reopened` | Ask their word on each, and write it | Apply | Reject |
-| `nothing open` | Write nothing: "Read Review on the page, then yes or no" | Apply | Reject |
+With `yes` or `no <why>` go straight to the decision below. The review is advisory. Name
+any outstanding points after applying. Neither decision edits the review.
 
-A yes with points still open is theirs to give: ask nothing first, and name those points
-after you applied. A yes or a no writes nothing into the review.
+With the id alone, handle each outstanding action.
+- With `no review`, suggest `/seefore:review <id>`. For an `invalid review`, run `seefore check`
+  and report what needs repair. Keep its file. Ask the person before attributing old comments
+  whose speaker is unclear.
+- Take open questions and disputed blocks or questions to the person. Correct open blocks.
+- For `the second reading`, including `review behind` with zero fixes, direct the person
+  to `/seefore:review <id>` after answering. Never update `read`.
+- With `nothing open`, leave the files alone and invite the person to decide.
 
 ## The rules that matter most
 
-1. **A recommendation is an order, and a question in it is the person's.** Do the outcome it
-   names, by the smallest design that makes it true. Never answer its question yourself.
-2. **Ask three at a time.** Each question of a block is numbered, with its point's id and
-   what the draft has now: "The draft has: …". Below them, list each note that asks, by
-   what the draft has: "Stands unless you say otherwise: the draft has …". Then end your
-   turn. Then ask what the blocks still ask, until none is left: a question not yet put,
-   and once more one whose answer spoke of something else. Announce no question. An answer
-   to one point answers no other. A point that tells an outcome needs no question.
+1. **Fix a block against its closing condition.** A question is the person's to answer.
+   A note gives advice. Keep the decision separate from work needed to implement it.
+2. **Ask three at a time.** Number each question with its point ID, the recommendation and
+   what the draft does today. End your turn and wait. Ask about any unanswered decisions
+   in the next round. An answer to one point answers no other.
 3. **Only the person's words become `given`, each as the kind it was**: what they know, as a
    fact; what they believe, with their "I believe"; what was done before, as what was done.
    A line of `assumed` that they confirm moves to `given`; one that they turn goes out, and
    the records follow what they said.
-4. **"I do not know" and a belief decide nothing.** After either, a point is `fixed` only
-   where the design holds whichever way the answer falls; else decline it, and write what
-   is not known as a line of `assumed`. "That is yours to propose" hands you the choice:
-   make it, never against the need, as a line of `assumed`. A belief or an old way never
-   becomes a step, a connection or a sentence of a record.
+4. **Leave unanswered questions open.** A belief, an old practice or "I do not know"
+   settles nothing. A choice explicitly delegated to you belongs in `assumed`.
 5. **A correction moves what its point is about, and every place that says the same**: the
    record, the steps that walk it, the prose that tells it. It moves nothing else. Where
    two points pull against each other, `given` or a `must` wins over a number you chose.
@@ -58,44 +53,37 @@ after you applied. A yes or a no writes nothing into the review.
    the finding untrue, the answer that decided nothing, the line of context that a
    correction would break. Never for size, and never to keep the draft as it was.
 
-## Answering the open blocks
+## Answering questions and correcting the change
 
 1. Read `reviews/review-<name>.yaml` and `changes/<id>.yaml` whole, every record of
    `context/` and `rules/`, and each record that a point is about. The shell is for `seefore`
    alone, one command a call. The records lie in `architecture/`, or here when this folder
    holds `seefore.yaml`.
-2. Sort the open points: one that tells an outcome you correct unasked; one that asks, or
-   whose correction needs a choice that is the person's, goes to the questions. Plan each
-   correction before you ask. A choice it needs, where no record decides it, is one more
-   line of what stands: "Unless you say otherwise I will …". A choice that gives work or
-   a field to a team that is not the person's says so, and names who of that team can
-   turn it.
-3. **Ask** (rule 2), and end your turn. With nothing to ask, go on.
-4. **When the answers come**, write them into `given` (rule 3). Where an answer needs a
-   choice that no record decides, who does it above all, put it once as one more "Unless
-   you say otherwise I will …", ask "Go on, or what should change?", and end your turn.
-   Then correct point by point (rule 5).
+2. Sort questions from fixes. Correct independent defects without asking. If a fix depends
+   on a policy choice, put that choice to the person too.
+3. **Ask** (rule 2) and wait for the answers. Skip this step if nothing needs deciding.
+4. **For a direct decision on a question**, set `status: settled` and append
+   `{by: person, say: ...}` with their ruling. This can be the first comment. Put policy in
+   `given` and reconcile conflicting `assumed` lines. Implement the decision where agreed.
+   Leave any outstanding implementation block open and report work still missing.
    Under `update` a key is written whole: `steps` of a scenario is the whole list, in order.
    Every sentence in a record is true of the system once built, and the check walks it.
 5. **Read every open point again against the change as it now is**: a correction can undo
    another. Then run `seefore list --change=<id>` and `seefore check`, and mend your own
    files, three rounds at most.
-6. **Write each answered point's `status` and one line more under `comments`**: `fixed` with
-   what you changed and where, by the records' ids; or `declined` with its ground (rule 6).
-   A note that tells an outcome you correct as you do a block; one that asks is `fixed`
-   only when the person turned it, and else stays as it is. Write no other key of the
-   review.
-7. End with a short message that asks nothing: the points you fixed and those you declined,
-   a line each; what you wrote into `given` and `assumed`; "Next: `/seefore:review <id>`
-   reads what was fixed." Declined points wait for the person.
+6. For each block or note you addressed, append `{by: author, say: ...}` to `comments` with
+   the change and record IDs for `fixed`, or the verifiable reason for `declined`. Keep
+   all earlier comments. Leave `read`, point wording, addresses and evidence alone.
+7. Check the files again and run `seefore list changes`. Report fixes, decisions and
+   assumptions. If the mark moved or a point is fixed, request `/seefore:review <id>`,
+   including when only `given` changed.
 
 ## The person's word, and the decision
 
-- **A declined or reopened point**: show each by its name, with both sides from its
-  comments, numbered, three at a time: "It stands, or what should change?" "It stands" is
-  `status: settled`, with their words and what therefore stays in the design as the next
-  comment. "Change it" is a line of `given`, the correction, and `settled` with their words
-  and what you changed. Nobody reads that correction again: say so in your last message.
+- **A declined or reopened block or question** goes to the person. Show both sides and
+  ask what stands or must change. Append their ruling as `{by: person, say: ...}`, keep
+  the earlier comments and set `settled`. Record policy in `given`, correct the proposal
+  as instructed and send any amendment for another reading.
 - **`yes`**: run `seefore apply <id>` once, and give its lines as they are. Where it refuses,
   say each error with its mend and "Not applied", and mend nothing: a change that you mend
   is not the one that got the yes.

@@ -3,7 +3,7 @@ import { decidesOn } from './catalogue.ts';
 import { writtenBy } from './change.ts';
 import { FOLDER_NAMES, VERBS, ofModel } from './folders.ts';
 import { isMap, outcomesOf, strings } from './judge.ts';
-import { changeMark } from './mark.ts';
+import { reviewProgress } from './review.ts';
 import { list, nearest, quote } from './problem.ts';
 import { namesOf } from './references.ts';
 import { fileSteps } from './steps.ts';
@@ -89,27 +89,6 @@ function recordLine(record: ModelRecord): string {
   return parts.join('  ');
 }
 
-/** The points of a review, each with its severity and status; a point with none is open. */
-const pointsOf = (review: ModelRecord | undefined): { severity: unknown; status: string }[] =>
-  isMap(review?.fields.points) ? Object.values(review.fields.points).map((point) => ({ severity: isMap(point) ? point.severity : undefined, status: isMap(point) && typeof point.status === 'string' ? point.status : 'open' })) : [];
-
-/**
- * Who is next on a change, from its review: the corrector while a block is open, the second reading
- * while a point of either severity is fixed, the person while a block is declined or reopened. A
- * note that is open, declined or reopened waits for nobody; one that is fixed was corrected, and the
- * correction is read again as a block's is.
- */
-function nextOn(review: ModelRecord | undefined): string {
-  if (review === undefined) return 'no review';
-  const points = pointsOf(review);
-  const count = (status: string) => points.filter((point) => point.severity === 'block' && point.status === status).length;
-  const fixed = points.filter((point) => point.status === 'fixed').length;
-  if (count('open') > 0) return `the corrector: ${count('open')} open`;
-  if (fixed > 0) return `the second reading: ${fixed} fixed`;
-  const person = (['declined', 'reopened'] as const).filter((status) => count(status) > 0).map((status) => `${count(status)} ${status}`);
-  return person.length > 0 ? `the person: ${person.join(', ')}` : 'nothing open';
-}
-
 /**
  * One line a change: its path, its name, who is next, and its mark, which a review writes into
  * `read`; or, once it is decided, `applied` or `rejected`, since its reading is over.
@@ -120,10 +99,12 @@ function changeLine(change: ListedChange): string {
 }
 
 /** The changes, by id, each with who is next on it and its mark while it is not decided. */
-function changesOf(records: readonly ModelRecord[]): ListedChange[] {
-  const changes = records.filter((record) => record.kind === 'changes').sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  const review = (change: ModelRecord) => records.find((record) => record.kind === 'reviews' && record.id === `review-${change.id.slice('change-'.length)}`);
-  return changes.map((change) => (text(change.fields.status) !== undefined ? change : { ...change, next: nextOn(review(change)), mark: changeMark(change.fields) }));
+function changesOf(model: ModelRead): ListedChange[] {
+  return model.records.filter((record) => record.kind === 'changes').sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map((change) => {
+    if (text(change.fields.status) !== undefined) return change;
+    const { next, mark } = reviewProgress(model, change);
+    return { ...change, next, mark };
+  });
 }
 
 /**
@@ -137,7 +118,7 @@ function find(model: ModelRead, asked: ListAsked): Found | { error: string } {
   const folders = asked.folders ?? [];
   if (folders.length === 1 && folders[0] === 'changes') {
     if (asked.near !== undefined || asked.change !== undefined) return { error: 'The changes are listed alone, with no record near and no change laid over the model.' };
-    return { changes: changesOf(model.records) };
+    return { changes: changesOf(model) };
   }
   for (const folder of folders) {
     if (folder === 'changes' || folder === 'reviews') return { error: `${quote(folder)} holds no records of the model. The changes are listed alone: \`changes\` gives each, with who is next.` };
