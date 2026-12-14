@@ -289,6 +289,11 @@ const direct = {
   ends: { done: { name: 'The insert finished.', require: { 'data-booking': { status: ['saved', 'failed'] } } }, full: { name: 'The slot was taken.', require: conflict.when } },
 };
 
+const blockedVisit = {
+  'flow-other': { name: 'Another operation', at: 'app-no-such' },
+  'scenario-other': { name: 'Another visit', feature: 'feature-booking', steps: [{ flow: 'flow-other', on: { ok: 'done' } }], ends: { done: { name: 'Done.' } } },
+};
+
 test('only a free slot reaches the insert. Report conflict once at its key until another caller offers it', () => {
   const m = booking();
   const before = read(m);
@@ -330,6 +335,23 @@ test('each proposed model checks its own callers, including the second starting 
   expect(neverOffered(blocked)).toEqual([]);
 });
 
+test('mending a dependency exposes an existing conflict on the flow without blaming the repair', () => {
+  const m = booking();
+  m['app-booking-api'].in = 'system-no-such';
+  const mend = { 'apps/app-booking-api': { in: 'system-clinic' } };
+  const outcomes = { ...bookingOutcomes(m), conflict };
+  // A different blocked caller still forces a comparison on the proposed side.
+  const added = read({ ...m, ...blockedVisit, 'change-a': { ...CHANGE, update: { ...mend, 'flows/flow-save-booking': { outcomes } } } });
+  expect(added.laid?.[0].notWalked).toEqual({ 'scenario-other': ['flow-other'] });
+  expect(neverOffered(added)).toMatchObject([{ record: 'change-a' }]);
+
+  bookingOutcomes(m).conflict = conflict;
+  const repaired = read({ ...m, 'change-a': { ...CHANGE, update: mend } });
+  expect(repaired.notWalked).toEqual({ 'scenario-book-a-visit': ['app-booking-api'] });
+  expect(atChange(repaired)).toEqual([]);
+  expect(repaired.laid?.[0].problems).toMatchObject([{ rule: 'outcome-never-offered', record: 'flow-save-booking' }]);
+});
+
 test('a blocked or cut caller may reach release through two hidden scenarios, even beyond the fault', () => {
   const m = entering();
   const { 'scenario-refund': refund, ...cancel } = m;
@@ -349,14 +371,44 @@ test('a blocked or cut caller may reach release through two hidden scenarios, ev
   expect(neverOffered(cut)).toEqual([]);
 });
 
+test('a system with the same id as a blocked caller cannot hide its call to the insert', () => {
+  const m = booking();
+  bookingOutcomes(m).conflict = conflict;
+  const model = read({ ...m, 'scenario-direct': direct, 'systems/scenario-direct.yaml': { name: 'Collision' } });
+  expect(model.notWalked).toEqual({ 'scenario-direct': ['scenario-direct'] });
+  expect(neverOffered(model)).toEqual([]);
+});
+
+test('a hidden call resolves only through its scenario file, regardless of which folder duplicates its id', () => {
+  const m = entering();
+  m['scenario-cancel'].steps = ['flow-ship', { flow: 'flow-release', on: { failed: 'cancel-stuck' } }];
+  const other = booking();
+  bookingOutcomes(other).conflict = conflict;
+  const app = { 'apps/scenario-roll-back.yaml': { name: 'Collision' } };
+  const store = { 'stores/scenario-roll-back.yaml': { name: 'Collision' } };
+  for (const collision of [app, store]) {
+    const model = read({ ...m, ...other, ...collision });
+    expect(model.notWalked).toEqual({ 'scenario-refund': ['scenario-roll-back'] });
+    expect(model.walks?.['scenario-cancel'].endings).toEqual({ 'cancel-stuck': 1 });
+    expect(neverOffered(model)).toMatchObject([{ record: 'flow-save-booking' }]);
+  }
+  delete m['scenario-roll-back'];
+  const missing = read({ ...m, ...other, ...app, ...store });
+  expect(missing.notWalked).toEqual({ 'scenario-refund': ['scenario-roll-back'] });
+  expect(neverOffered(missing)).toEqual([]);
+});
+
 test('an unrelated blocked caller and an unused flow leave the finding intact. An unknown caller withholds it', () => {
   const m = booking();
   bookingOutcomes(m).conflict = conflict;
   m['flow-unused'] = m['flow-save-booking'];
-  const unrelated = read({ ...m, 'scenario-other': { ...direct, steps: ['flow-no-such'] } });
-  expect(unrelated.notWalked).toHaveProperty('scenario-other');
+  const unrelated = read({ ...m, ...blockedVisit });
+  expect(unrelated.notWalked).toEqual({ 'scenario-other': ['flow-other'] });
   expect(toldAs(unrelated, 'flow-unused')).toMatchObject([{ record: 'flow-unused' }]);
   expect(neverOffered(unrelated)).toMatchObject([{ record: 'flow-save-booking' }]);
+  const typo = read({ ...m, 'scenario-direct': { ...direct, steps: [{ ...direct.steps[0], flow: 'flow-save-bookng' }] } });
+  expect(errors(typo)).toEqual(['scenario-steps scenarios/scenario-direct.yaml']);
+  expect(neverOffered(typo)).toEqual([]);
   for (const bad of [OPEN, { ...direct, steps: [{}] }, { ...direct, steps: [{ scenario: 'scenario-no-such' }] }]) {
     expect(neverOffered(read({ ...m, 'scenario-other': bad }))).toEqual([]);
   }

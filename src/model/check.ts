@@ -1246,13 +1246,13 @@ export function neededBy(records: ReadonlyMap<string, { folder: string; fields: 
 
 /** An unreadable step can hide a call. A known target with a bad route or guard
  * still tells us exactly which flows the caller could have entered. */
-function callsKnown(model: Model, entry: Entry): boolean {
+function callsKnown(entry: Entry, scenarios: ReadonlyMap<string, unknown>, flows: ReadonlySet<string>): boolean {
   const items = entry.fields['steps'];
   if (!Array.isArray(items) || items.some((item) => isStage(item) && Object.keys(item).length !== 1)) return false;
   return fileSteps(items).every(({ step }) => {
     const { flow, scenario } = step;
-    if (flow !== undefined) return scenario === undefined && typeof flow === 'string' && idFits('flows', flow);
-    return typeof scenario === 'string' && model.kindOf(scenario) === 'scenarios';
+    if (flow !== undefined) return scenario === undefined && typeof flow === 'string' && flows.has(flow);
+    return typeof scenario === 'string' && scenarios.has(scenario);
   });
 }
 
@@ -1301,8 +1301,7 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
   const faulty = new Set(problems.filter((problem) => problem.severity === 'error').map((problem) => problem.file));
   const own = entries.filter((entry) => entry.folder === 'rules' && entry.sound && !faulty.has(entry.file) && model.one(entry.id) !== undefined).map((entry) => entry.id);
   // The records with an error, by id: a file whose form has a fault, one a rule of the records faults, and an id that two files hold. An error of a feature, a technology or a repository stops nothing: no walk reads them. By force, none is held back.
-  const barred = new Set(entries.filter((entry) => !APART.has(entry.folder) && !UNREAD.has(entry.folder) && (!entry.sound || faulty.has(entry.file) || model.twice(entry.id))).map((entry) => entry.id));
-  const atFault = force ? new Set<string>() : barred;
+  const atFault = new Set(force ? [] : entries.filter((entry) => !APART.has(entry.folder) && !UNREAD.has(entry.folder) && (!entry.sound || faulty.has(entry.file) || model.twice(entry.id))).map((entry) => entry.id));
   // Each record as its file writes it, by id, one whose form has a fault among them: what a record needs is read from what it names. Where two files hold an id, the one a walk reads is kept, so that a file no walk reads does not hide it.
   const written = new Map<string, Entry>();
   for (const entry of entries) if (ofModel(entry.folder) && (!written.has(entry.id) || (!UNREAD.has(entry.folder) && !APART.has(entry.folder)))) written.set(entry.id, entry);
@@ -1334,9 +1333,10 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
     }
   };
   // What the scenarios enter is read from their fields as their files write them, those of a scenario whose form has a fault among them.
-  const steps = new Map(entries.filter((entry) => entry.folder === 'scenarios').map((entry) => [entry.id, entry.fields]));
+  const scenarios = entries.filter((entry) => entry.folder === 'scenarios');
+  const steps = new Map(scenarios.map((entry) => [entry.id, entry.fields]));
   // A hidden scenario has no start of its own: it is walked only inside the scenarios that enter it.
-  const starting = entries.filter((each) => each.folder === 'scenarios' && each.fields['hidden'] !== true);
+  const starting = scenarios.filter((each) => each.fields['hidden'] !== true);
   for (const entry of starting) {
     // By force, one whose form has a fault is not walked, as a walk that is not whole: nothing is told of the reach of what it enters.
     if (force && !entry.sound) {
@@ -1383,7 +1383,7 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
     noted.push(walked.noted);
   }
   // The scenarios that a step of another enters.
-  const entered = new Set(entries.filter((entry) => entry.folder === 'scenarios').flatMap((entry) => fileSteps(entry.fields['steps']).map(({ step }) => entersOf(step)).filter((id): id is string => typeof id === 'string' && id !== entry.id)));
+  const entered = new Set(scenarios.flatMap((entry) => fileSteps(entry.fields['steps']).map(({ step }) => entersOf(step)).filter((id): id is string => typeof id === 'string' && id !== entry.id)));
   for (const { finding, shown } of found.values()) {
     const at = model.one(finding.home);
     if (at === undefined) continue;
@@ -1395,7 +1395,7 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
     if (entered.has(finding.home)) (model.problems.at(-1) as Problem).shownIn = [...shown].sort();
   }
   // A scenario whose file does not read enters nobody knows what: nothing is told then of what no walk reaches.
-  const blind = entries.some((entry) => entry.folder === 'scenarios' && !entry.read);
+  const blind = scenarios.some((entry) => !entry.read);
   // A step or an ending is unreached where no walk reaches it; nothing is told where a walk that would have was not whole.
   for (const [home, { steps: taken, ends }] of reached) {
     const at = model.one(home);
@@ -1405,17 +1405,15 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
     });
     for (const [ending, is] of Object.entries(ends)) if (!is) model.fault('ending-unreached', at, `ends.${ending}`, `No journey reaches the ending ${quote(ending)}.`, 'Mend the conditions before it, or remove it.');
   }
-  // A cut may precede the call itself. Follow the written dependencies through
-  // hidden calls, including past a faulty record. A forced comparison cannot
-  // prove that a blocked caller would never offer an outcome.
-  const unknownCalls = blind || entries.some((entry) => entry.folder === 'scenarios' && barred.has(entry.id) && !callsKnown(model, entry));
-  if (!unknownCalls && offers.size > 0) {
+  // Resolve calls by folder. A duplicate id in another folder can hide the
+  // scenario in written, even when the caller has no error of its own.
+  const flows = new Set(entries.filter((entry) => entry.folder === 'flows').map((entry) => entry.id));
+  if (!blind && offers.size > 0 && scenarios.every((entry) => callsKnown(entry, steps, flows))) {
     for (const { id } of starting) {
-      const incomplete = !Object.hasOwn(walks, id) || cut.has(id);
-      if (!incomplete && !force) continue;
-      const needs = neededBy(written, id);
-      if (incomplete || [...needs].some((need) => barred.has(need))) {
-        for (const need of needs) offers.delete(need);
+      if (Object.hasOwn(walks, id) && !cut.has(id)) continue;
+      // The walk may have stopped before a call, including one through a hidden scenario.
+      for (const home of [id, ...enteredBy(steps, id)]) {
+        for (const { step } of fileSteps(steps.get(home)?.['steps'])) if (typeof step.flow === 'string') offers.delete(step.flow);
       }
     }
     unoffered(model, offers);
