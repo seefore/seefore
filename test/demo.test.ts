@@ -269,7 +269,7 @@ test.skipIf(SKIPPED)(
 );
 
 /** The pages of the product the demo shows, under Pages in its sidebar. */
-const PRODUCT = ['#/', '#/models', '#/models/app-matching', '#/scenarios/scenario-cancel-a-ride', '#/rules', '#/changes/change-cache-sessions', '#/changes/change-late-cancel-fee', '#/changes/change-late-cancel-fee/scenarios/scenario-cancel-a-ride'];
+const PRODUCT = ['#/', '#/models', '#/models/app-matching', '#/scenarios/scenario-cancel-a-ride', '#/rules', '#/problems', '#/changes/change-cache-sessions', '#/changes/change-late-cancel-fee', '#/changes/change-late-cancel-fee/scenarios/scenario-cancel-a-ride'];
 
 /** How the frame stands: how far the page runs out of the window, whether the sidebar is drawn, whether the page behind it can be used, and what the button says. */
 const FRAME = `(() => {
@@ -306,6 +306,15 @@ test.skipIf(SKIPPED)(
             await page.until(SHOWS).catch(() => undefined);
             expect(await page.value<boolean>(SHOWS), `${entry} shows its page`).toBe(true);
             expect(await page.value(FRAME), `${entry} is folded, and no wider than the window`).toEqual({ over: 0, sidebar: false, inert: false, button: entry.includes('/scenarios/') ? 'Open the steps' : 'Open the sidebar' });
+            if (entry === '#/problems') {
+              // Two findings share one place and rule. Keep both messages, in order.
+              const endings = SAMPLE.problems.filter((p) => p.rule === 'change-ending');
+              expect(await page.value(`[...document.querySelectorAll('main .problem')]
+                .filter(row => row.querySelector('.problem-place').textContent.endsWith(' · change-ending'))
+                .map(row => row.querySelector('.problem-message').textContent)`)).toEqual(endings.map((p) => p.message.replaceAll('`', '')));
+              expect(await page.value(`document.querySelector('.drawer-button .nav-dot')`)).toBeNull();
+              expect(page.errors()).toEqual([]);
+            }
           }
 
           // By the keys: the focus goes onto the entry of the page, and Escape gives it back to the button.

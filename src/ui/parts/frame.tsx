@@ -203,7 +203,7 @@ export function NavEntry({ to, icon: Icon, title, end, lit, dot }: { to: string;
   );
 }
 
-/** The dot an entry may hold, a mark of a state with a name a screen reader hears: red where a rule is broken, else yellow. It stands where the row puts it. */
+/** A dot on a navigation entry or the drawer button, red for an error or broken rule, otherwise amber. A screen reader hears its name. */
 export function NavDot({ state, name }: { state: 'broken' | 'not-judged'; name: string }) {
   return <span className={`nav-dot nav-dot-${state}`} role="img" aria-label={name} />;
 }

@@ -65,7 +65,7 @@ test.skipIf(SKIPPED)(
         await page.until(SHOWS);
         const sidebar = await page.value<Sidebar>(SIDEBAR);
         expect(sidebar.project).toBe('City rides');
-        expect(sidebar.entries.map((entry) => entry.title)).toEqual(['Architecture', 'Context', 'Features', 'Models', 'Rules', 'Changes']);
+        expect(sidebar.entries.map((entry) => entry.title)).toEqual(['Architecture', 'Context', 'Features', 'Models', 'Rules', 'Changes', 'Problems']);
         // The way out leads one folder up, to the website the demo stands on.
         expect(sidebar.out).toEqual({ title: 'seefore.dev', leads: '/' });
         // The example has no fault: no rule is broken.
@@ -76,6 +76,12 @@ test.skipIf(SKIPPED)(
           await page.open(`${address}${to}`);
           await page.until(SHOWS).catch(() => undefined);
           expect(await page.value<boolean>(SHOWS), `${title} shows its page`).toBe(true);
+          if (title === 'Problems') {
+            expect(to).toBe('#/problems');
+            expect(await page.value('document.querySelector("main").innerText')).toContain('No errors or warnings.');
+            expect(await page.value('document.querySelector("details").open')).toBe(false);
+            expect(await page.value('document.querySelector("summary").textContent')).toBe('Notes (3)');
+          }
           expect(page.errors(), `${title} writes no error`).toEqual([]);
         }
         // A scenario, by its address alone: its steps stand in the sidebar, where the way out is not.
@@ -114,7 +120,7 @@ test.skipIf(SKIPPED)(
         await page.open(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
         await page.until(SHOWS);
         const sidebar = await page.value<Sidebar>(SIDEBAR);
-        expect(sidebar.entries.length).toBe(6);
+        expect(sidebar.entries.length).toBe(7);
         expect(sidebar.out).toBeNull();
       });
     } finally {

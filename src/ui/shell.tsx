@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Boxes, Compass, ListChecks, PencilRuler, Puzzle, Waypoints } from 'lucide-react';
+import { Boxes, CircleAlert, Compass, ListChecks, PencilRuler, Puzzle, Waypoints } from 'lucide-react';
 import { NavigationType, Outlet, useLocation, useMatch, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
 import type { ModelAnswer } from '../model/answer.ts';
 import { catalogueOf } from '../model/catalogue.ts';
@@ -9,6 +9,7 @@ import { DEPTHS, depthOf, diagramAt, focusesOf, focusFor } from '../model/view.t
 import type { Depth, Focus } from '../model/view.ts';
 import { changeAt, wouldBeOf } from './changes.tsx';
 import { tabAt } from './models.tsx';
+import { problemCounts } from './problems.tsx';
 import { AppFade, AppInset, AppShell, CrumbsPlace, DrawerButton, HistoryGroup, NavDot, NavEntry, Navigation, PageMain, SideOut, SidePlace, Sidebar, SkipLink, TopRow, useFolded } from './parts/frame.tsx';
 import { FocusMenu } from './parts/menus.tsx';
 import type { FocusOption } from './parts/menus.tsx';
@@ -98,6 +99,21 @@ async function fromServer(): Promise<ModelAnswer> {
   return (await response.json()) as ModelAnswer;
 }
 
+/** Each entry has its own dot. The closed drawer shows the more severe one and describes both. */
+function navigationDots(answer: ModelAnswer) {
+  const states = Object.values(answer.rulings ?? {}).map((ruling) => ruling.state);
+  const broken = states.includes('broken');
+  const rules = broken ? 'A rule is broken' : states.some((state) => state !== 'holds') ? 'A rule is not judged, or looks at nothing' : '';
+  const { error, warning, review } = problemCounts(answer);
+  const problems = [error && 'The model has errors', warning && 'The model has warnings', review && 'Journeys await review'].filter(Boolean).join('. ');
+  const dot = (red: boolean, name: string) => name ? <NavDot state={red ? 'broken' : 'not-judged'} name={name} /> : undefined;
+  return {
+    rules: dot(broken, rules),
+    problems: dot(error > 0, problems),
+    drawer: dot(broken || error > 0, [problems, rules].filter(Boolean).join('. ')),
+  };
+}
+
 /**
  * The window: the sidebar with the name and its entries, the top bar with a back and a forward
  * arrow, each off where the history has nowhere to go its way, and, on the Architecture page, the choice of depth and of focus, and the page beside them.
@@ -107,7 +123,7 @@ async function fromServer(): Promise<ModelAnswer> {
  * breadcrumb stands in the top bar.
  *
  * In a narrow window the sidebar is folded away, and the page takes the whole width: a button
- * first in the top row opens it over the page, with the dot of Rules where the entry holds one.
+ * first in the top row opens it over the page, with a dot for Rules and Problems.
  * Closed by the reader, the focus goes back to that button; the window made wide again, the
  * sidebar is in its place, and the focus stays where it is.
  *
@@ -185,11 +201,7 @@ export function Shell({ load = fromServer, navigation, home = '/', site }: { loa
     (): ModelState => ({ ...model, ...(catalogue !== undefined ? { catalogue } : {}), slots: { side: side !== undefined ? place : null, crumbs: crumbed ? crumbs : null }, folded }),
     [model, catalogue, side, place, crumbed, crumbs, folded],
   );
-  // A dot on Rules: red while a rule is broken, else yellow while one is not judged or looks at
-  // nothing. The button that opens the sidebar holds it too, where the sidebar holds Rules.
-  const states = Object.values(model.answer?.rulings ?? {}).map((ruling) => ruling.state);
-  const dot = states.includes('broken') ? 'broken' : states.some((state) => state !== 'holds') ? 'not-judged' : undefined;
-  const rulesDot = dot !== undefined && <NavDot state={dot} name={dot === 'broken' ? 'A rule is broken' : 'A rule is not judged, or looks at nothing'} />;
+  const dots = useMemo(() => model.answer && navigationDots(model.answer), [model.answer]);
 
   // The project's name stands beside the tool's: the model's name, or its folder's.
   const project = model.answer ? (model.answer.name ?? model.answer.folder) : undefined;
@@ -209,8 +221,9 @@ export function Shell({ load = fromServer, navigation, home = '/', site }: { loa
                   <NavEntry to="/context" icon={Compass} title="Context" />
                   <NavEntry to="/features" icon={Puzzle} title="Features" lit={pathname.startsWith('/scenarios/')} />
                   <NavEntry to="/models" icon={Boxes} title="Models" lit={inModels} />
-                  <NavEntry to="/rules" icon={ListChecks} title="Rules" dot={rulesDot} />
+                  <NavEntry to="/rules" icon={ListChecks} title="Rules" dot={dots?.rules} />
                   <NavEntry to="/changes" icon={PencilRuler} title="Changes" />
+                  <NavEntry to="/problems" icon={CircleAlert} title="Problems" dot={dots?.problems} />
                 </>
               )}
             </Navigation>
@@ -220,7 +233,7 @@ export function Shell({ load = fromServer, navigation, home = '/', site }: { loa
       </Sidebar>
       <AppInset inert={open}>
         <TopRow>
-          {folded && <DrawerButton ref={opener} opens={reading ? 'steps' : 'sidebar'} open={open} dot={side === undefined && navigation === undefined && rulesDot} onClick={() => setDrawer(true)} />}
+          {folded && <DrawerButton ref={opener} opens={reading ? 'steps' : 'sidebar'} open={open} dot={side === undefined && navigation === undefined && dots?.drawer} onClick={() => setDrawer(true)} />}
           <HistoryGroup home={side !== undefined ? home : undefined} canGoBack={moves.back} canGoForward={moves.forward} onBack={() => void navigate(-1)} onForward={() => void navigate(1)} />
           {crumbed && <CrumbsPlace ref={setCrumbs} />}
           {pathname === '/' && <Tabs label="Depth" look="pill" tabs={links.map((link) => ({ to: link.to, title: DEPTH_WORDS[link.depth] }))} current={links.find((link) => link.depth === depth)?.to} />}

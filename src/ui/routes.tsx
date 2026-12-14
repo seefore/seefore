@@ -40,6 +40,7 @@ import './parts/bar.css';
 import './parts/controls.css';
 import './parts/sidepanel.css';
 import './overview.css';
+import './problems.css';
 import { Architecture } from './architecture.tsx';
 import { AsItWouldBe, ChangeFlow, ChangeFrame, ChangeNeed, ChangeRecords, ChangeReview, ChangeScenarios, ChangesList } from './changes.tsx';
 import { ContextList, ContextPage } from './context.tsx';
@@ -47,6 +48,7 @@ import { FeaturePage, FeaturesList } from './features.tsx';
 import { ConnectionsList, FlowsList, NamesList, SoftwareList, TABS } from './models.tsx';
 import { Missing } from './parts/links.tsx';
 import { useTitle } from './parts/titles.tsx';
+import { ProblemsPage } from './problems.tsx';
 import { RecordPage } from './record.tsx';
 import { RulePage, RulesList } from './rules.tsx';
 import { ScenarioPage } from './scenario.tsx';
@@ -85,6 +87,7 @@ export const PAGE_ROUTES = (
     <Route path="rules" element={<RulesList />} />
     <Route path="rules/:id" element={<RulePage />} />
     <Route path="changes" element={<ChangesList />} />
+    <Route path="problems" element={<ProblemsPage />} />
     {/* A change and its pages, a flow under it, and a scenario under it, which is handed the model as it would be with the change. */}
     <Route path="changes/:change" element={<ChangeFrame />}>
       <Route index element={<ChangeNeed />} />
