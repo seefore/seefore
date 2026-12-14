@@ -1,3 +1,4 @@
+import type { RequestResult } from './answer.ts';
 import type { State, Step, Where } from './course.ts';
 import { actsIn, goesOn, isMap, list, prefix, repliesOf } from './judge.ts';
 import type { Act, Records } from './judge.ts';
@@ -25,7 +26,8 @@ export const deliveryKey = ({ open, failed }: Delivery): string =>
 
 type CallFault = 'run-open-call' | 'run-no-call';
 export type Arrival = { where: Where; delivery: Delivery; absent: string[]; reply?: Act; fault?: CallFault };
-export type Result = { where: Where; delivery: Delivery; state: State; absent?: string[]; reply?: Act; fault?: CallFault };
+type Effects = { where: Where; delivery: Delivery; absent?: string[]; request?: RequestResult; reply?: Act; fault?: CallFault };
+export type Result = Effects & { state: State };
 
 const key = (part: string, data: string) => `${part}:${data}`;
 export const missed = (delivery: Delivery, part: string, data: string) => delivery.failed.has(key(part, data));
@@ -56,50 +58,55 @@ export function enterOperation(records: Records, step: Step, before: Where, deli
     const read = here.some((a) => a.verb === 'read');
     const remote = at.length > 0 && !here.some((a) => at.some((place) => sameShelf(records, String(a.fields.to), place)));
     const needsInput = (guards.has(data) && !read) || act?.verb === 'send' || here.some((a) => a.verb === 'delete');
-    if (remote || act?.verb === 'reply' || (needsInput && missed(delivery, part, data))) entry.absent.push(data);
+    const body = act?.verb === 'reply' && act.data.includes(data);
+    if (remote || body || (needsInput && missed(delivery, part, data))) entry.absent.push(data);
     else if (!read && !at.length && !missed(delivery, part, data)) where[data] = [part];
   }
   return entry;
 }
 
 /** One branch of a step. Each choice gets its own sets, including choices previewed by replay. */
-export function finishOperation(records: Records, step: Step, entry: Arrival, outcome: string, chosen: Record<string, unknown>, state: State): Result {
+export function finishOperation(records: Records, step: Step, entry: Arrival, outcome: string, chosen: Record<string, unknown>): Effects {
   const { part, stored } = step;
   const ok = goesOn(outcome);
   const act = step.acts[0];
   const where = { ...entry.where };
   const open = new Set(entry.delivery.open);
   const failed = new Set(entry.delivery.failed);
-  const result: Result = { state, where, delivery: { open, failed } };
+  const result: Effects = { where, delivery: { open, failed } };
   const absent = new Set<string>(entry.absent);
   const attempted = new Set<string>();
   const supply = (receiver: string, data: string) => {
     where[data] = withPlace(where[data] ?? [], receiver);
     failed.delete(key(receiver, data));
   };
-  const miss = (receiver: string, data: string) => {
+  const markMissing = (receiver: string, data: string) => {
+    if (where[data]?.includes(receiver)) return;
     if (receiver === part) attempted.add(data);
-    if (!where[data]?.includes(receiver)) failed.add(key(receiver, data));
+    failed.add(key(receiver, data));
   };
 
   if (act?.verb === 'send') {
     const far = appOf(records, act.fields.to);
-    if (ok) for (const data of act.data) if (!absent.has(data)) supply(far, data);
+    const sent = ok && act.data.every((data) => !absent.has(data));
+    result.request = { sent, responder: far, missing: [] };
+    if (sent) for (const data of act.data) supply(far, data);
     const replies = repliesOf(step.fields, act);
     const reply = replies.find((r) => r.outcome === outcome);
-    if (ok && reply) {
+    if (sent && reply) {
       result.reply = { ...reply, receiver: part };
       for (const data of reply.data) {
         const at = where[data] ?? [];
-        if (at.length && !at.includes(far)) absent.add(data);
+        if (at.length && !at.includes(far)) result.request.missing.push(data);
         else {
           supply(far, data);
           supply(part, data);
         }
       }
     }
-    for (const r of replies) for (const data of r.data) if (!reply?.data.includes(data)) miss(part, data);
-    if (ok && chosen.reply === 'later') {
+    // Check every possible body against what the caller actually has after this response.
+    for (const r of replies) for (const data of r.data) markMissing(part, data);
+    if (sent && chosen.reply === 'later') {
       const call = key(act.connection, part);
       if (open.has(call)) result.fault = 'run-open-call';
       else open.add(call);
@@ -109,14 +116,14 @@ export function finishOperation(records: Records, step: Step, entry: Arrival, ou
     open.delete(key(act.connection, receiver));
     for (const data of act.data) {
       if (ok && !absent.has(data)) supply(receiver, data);
-      else miss(receiver, data);
+      else markMissing(receiver, data);
     }
   }
   for (const op of stored) {
     if (op.verb !== 'read') continue;
     for (const data of op.data) {
       if (ok && !absent.has(data)) supply(part, data);
-      else miss(part, data);
+      else markMissing(part, data);
     }
   }
 
@@ -124,13 +131,15 @@ export function finishOperation(records: Records, step: Step, entry: Arrival, ou
   // rolled-back write cannot supply it. A write alone is no proof of receipt.
   const sets = isMap(chosen.set) ? Object.keys(chosen.set) : [];
   for (const data of new Set([...sets, ...step.touched])) {
-    if (absent.has(data) || attempted.has(data) || where[data]?.includes(part)) continue;
+    if (absent.has(data) || result.request?.missing.includes(data) || where[data]?.includes(part)) continue;
     const at = where[data] ?? [];
     const access = stored.some((op) => op.data.includes(data) && at.some((p) => sameShelf(records, String(op.fields.to), p)));
     if (at.length && !access && !step.outside) {
       absent.add(data);
       continue;
     }
+    // A miss prevents local production but cannot grant access to someone else's Data.
+    if (attempted.has(data)) continue;
     // A caller can still observe a failed lookup on its own, separate Data.
     if (stored.length && !ok && (step.touched.has(data) || failed.has(key(part, data)))) continue;
     const create = stored.some((op) => op.verb === 'create' && op.data.includes(data));

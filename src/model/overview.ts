@@ -76,6 +76,9 @@ export function issuesOf(c: Course, cat: Catalogue, path: Path): string[] {
   for (const stop of path.stops) {
     for (const data of stop.absent) issues.add(`Step ${stop.step + 1} needs ${cat.nameOf(data)} here`);
     if (!('choices' in stop)) continue;
+    const taken = stop.taken;
+    if (taken?.request) for (const data of taken.request.missing)
+      issues.add(`Step ${stop.step + 1} · ${taken.outcome} · ${cat.nameOf(data)} missing at ${cat.nameOf(taken.request.responder)}`);
     if (stop.callFault) issues.add(`Step ${stop.step + 1} · ${stop.callFault === 'run-no-call' ? 'No pending call' : 'Conflicting pending calls'}`);
     if (!stop.choices.some((choice) => choice.offered)) issues.add(`Step ${stop.step + 1} has no available outcome`);
     rules(stop.taken?.broken ?? stop.broken);

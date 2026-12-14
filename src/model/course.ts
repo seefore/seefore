@@ -3,7 +3,7 @@ import { OUTSIDE, appOf, enterOperation, finishOperation, missed, sameShelf, wit
 import type { Arrival, Delivery, Result } from './delivery.ts';
 import { actsOf, arrival, factOf, goesOn, isMap, list, outcomesOf, outsider, pairs, prefix, strings, whereFits } from './judge.ts';
 import type { Act, Records } from './judge.ts';
-import type { Asked, Facts, Places, RuleTest, StartCase } from './answer.ts';
+import type { Asked, Facts, Places, RequestResult, RuleTest, StartCase } from './answer.ts';
 import { STORE_VERBS } from './records.ts';
 import { fileSteps } from './steps.ts';
 import type { FileStep, Stage } from './steps.ts';
@@ -487,22 +487,24 @@ export function optionsOf(c: Course, index: number, state: State, again = false)
   return again && own.some((each) => each.offered) ? [...own, { id: EXHAUSTED, outcome: { name: EXHAUSTED_NAME }, asks: [], offered: true }] : own;
 }
 
-/**
- * Applies the chosen outcome: its `set` at once; after an `ok`, a send has brought what passed to
- * the far part, a read to the flow's own; what passed on a store verb is at the flow's part, a
- * create or an update has put it in the store, and a delete has taken it out. A send of someone
- * outside to an outside system brings what passed there too. Nothing comes back to someone outside
- * over what they sent on. Gives the facts after it, and where each Data is.
- */
+/** Only assignments to accessible Data take effect, including when a tag would stay the same. */
+export function assignments(set: unknown, absent?: string[], request?: RequestResult) {
+  const all = pairs(set);
+  if (!absent?.length && !request?.missing.length) return all;
+  return all.filter(([fact]) => {
+    const data = fact.split('.')[0]!;
+    return !absent?.includes(data) && !request?.missing.includes(data);
+  });
+}
+
+/** Resolve format 3 delivery before applying the chosen assignments. Format 2 keeps its implicit returns. */
 export function applied(c: Course, index: number, outcome: string, chosen: Record<string, unknown>, state: State, entry: Arrival): Result {
   const { where, delivery } = entry;
   const step = c.steps[index] as Step;
   const next = { ...state };
-  for (const [fact, tags] of pairs(chosen['set'])) next[fact] = tags[0] as string;
-  if (c.format === 3) {
-    if (outcome === EXHAUSTED) return { state: next, where, delivery };
-    return finishOperation(c.records, step, entry, outcome, chosen, next);
-  }
+  const effects = c.format === 3 && outcome !== EXHAUSTED ? finishOperation(c.records, step, entry, outcome, chosen) : undefined;
+  for (const [fact, tags] of assignments(chosen['set'], effects?.absent, effects?.request)) next[fact] = tags[0] as string;
+  if (c.format === 3) return { state: next, ...(effects ?? { where, delivery }) };
   const act = step.acts[0];
   if (!goesOn(outcome) || act === undefined) return { state: next, where, delivery };
   const after: Record<string, readonly string[]> = { ...where };
@@ -595,10 +597,10 @@ export function noteEntry(c: Course, index: number, state: State, note: Note, re
 }
 
 /** A rule of state judges a change just before it: an outcome that gives a fact a tag it has not, where the rule looks, once its `after` has held. */
-export function noteChange(c: Course, index: number, outcome: string, chosen: Record<string, unknown>, state: State, mem: Memory, note: Note): void {
+export function noteChange(c: Course, index: number, outcome: string, chosen: Record<string, unknown>, state: State, next: State, mem: Memory, note: Note): void {
   const step = c.steps[index] as Step;
   for (const [fact, tags] of pairs(chosen['set'])) {
-    if (state[fact] === tags[0]) continue;
+    if (state[fact] === next[fact]) continue;
     for (const [id, rule] of c.stated) {
       if (factOf(rule['change']) !== fact || !whereFits(c.records, step.fields, rule, step.part, outcome)) continue;
       if (rule['to'] !== undefined && !strings(rule['to']).includes(tags[0] as string)) continue;

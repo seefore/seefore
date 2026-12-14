@@ -263,12 +263,15 @@ export type Entered = {
   taken?: Taken;
 };
 
+/** A successful request may reach its destination even when the responder lacks the inline reply. */
+export type RequestResult = { sent: boolean; responder: string; missing: string[] };
+
 /**
  * An outcome taken at a step: what holds after it, and the rules of the team the move breaks, as
  * `Move.broken` has them (those broken on entry among them); and each scenario entered that it
  * leaves, the innermost first.
  */
-export type Taken = { outcome: string; facts: Facts; where: Places; broken: string[]; left?: Left[]; checks?: RuleTest[] };
+export type Taken = { outcome: string; request?: RequestResult; facts: Facts; where: Places; broken: string[]; left?: Left[]; checks?: RuleTest[] };
 
 /**
  * A scenario entered that a path leaves: the step that entered it, by its place in the course's

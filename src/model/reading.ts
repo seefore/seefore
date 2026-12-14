@@ -797,8 +797,9 @@ function testRow(c: Course, cat: Catalogue, event: Event, check: Comparison): Ev
   const at = event.at;
   const where = position(event);
   if (check.kind === 'absent') {
-    const part = event.kind === 'end' ? '' : cat.nameOf(c.steps[event.step].part);
-    return { at, title: `${where} · ${cat.nameOf(check.data)} missing at ${part}`, details: [`At ${check.places.map(cat.nameOf).join(', ') || 'no known location'}`], broken: true };
+    const part = event.kind === 'end' ? '' : cat.nameOf(check.part ?? c.steps[event.step].part);
+    const point = event.kind === 'result' ? `${where} · ${event.outcome}` : where;
+    return { at, title: `${point} · ${cat.nameOf(check.data)} missing at ${part}`, details: [`At ${check.places.map(cat.nameOf).join(', ') || 'no known location'}`], broken: true };
   }
   if (check.kind === 'call-fault') return { at, title: `${where} · ${check.fault === 'run-no-call' ? 'No pending call' : 'Conflicting pending calls'}`, details: [check.fault], broken: true };
   if (check.kind === 'stuck') return { at, title: `${where} · No available outcome`, details: [], broken: true };

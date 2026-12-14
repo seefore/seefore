@@ -1,14 +1,14 @@
 import type { Asked, Entered, Facts, Left, Path, PathEnd, Places, RuleTest } from './answer.ts';
-import { EXHAUSTED, sameShelf } from './course.ts';
+import { EXHAUSTED, assignments, sameShelf } from './course.ts';
 import type { Course, Step } from './course.ts';
-import { factOf, goesOn, pairs, repliesOf, targetOf } from './judge.ts';
+import { factOf, goesOn, repliesOf, targetOf } from './judge.ts';
 
 /** Evidence on one replay. A position counts choices, not steps in the file. A skip or
  * call belongs to the position it leads to. Entry and a result chosen there stay separate. */
 export type Comparison =
   | { kind: 'guard' | 'skip'; asks: Asked[] }
   | { kind: 'choice'; outcome: string; asks: Asked[] }
-  | { kind: 'absent'; data: string; places: string[] }
+  | { kind: 'absent'; data: string; places: string[]; part?: string }
   | { kind: 'stuck' }
   | { kind: 'call-fault'; fault: string }
   | { kind: 'rule'; test: RuleTest; change?: Assignment }
@@ -32,17 +32,18 @@ export type Event =
   | { kind: 'skip' | 'call'; at: number; step: number; tests: Comparison[] }
   | { kind: 'end'; at: number; ending: string; tests: Comparison[] };
 
-/** The outcome and all its actions share one transaction boundary. A failed result can
- * still set a tag. Exhaustion is a route out of retry, never another operation. */
+/** Store actions commit together. A request and its response have separate delivery results.
+ * Exhaustion is a route out of retry, never another operation. */
 export function operationsOf(step: Step, outcome: string, stop?: Entered): Operation[] {
   if (outcome === EXHAUSTED) return [];
   return step.acts.flatMap((act) => {
     const reply = repliesOf(step.fields, act).find((r) => r.outcome === outcome);
     const target = act.verb === 'reply' && stop?.receiver ? stop.receiver : targetOf(act);
-    const applied = goesOn(outcome) && !stop?.callFault && !stop?.absent.length;
+    const request = stop?.taken?.request;
+    const applied = request?.sent ?? (goesOn(outcome) && !stop?.callFault && !stop?.absent.length);
     return [
       { verb: act.verb, connection: act.connection, target, data: act.data, applied },
-      ...(reply ? [{ verb: 'reply', connection: act.connection, target: step.part, data: reply.data, applied }] : []),
+      ...(reply ? [{ verb: 'reply', connection: act.connection, target: step.part, data: reply.data, applied: applied && !request?.missing.length }] : []),
     ];
   });
 }
@@ -111,8 +112,11 @@ export function eventsOf(c: Course, path: Path): Event[] {
     if (!taken) continue;
     now = taken.facts;
     const selected = step.outcomes.find(([id]) => id === taken.outcome)?.[1];
-    const sets = pairs(selected?.['set']).map(([fact]) => ({ fact, from: stop.facts[fact], to: taken.facts[fact] }));
+    const sets = assignments(selected?.['set'], c.format === 3 ? stop.absent : undefined, taken.request)
+      .map(([fact]) => ({ fact, from: stop.facts[fact], to: taken.facts[fact] }));
     const checked = rules(c, taken.checks, sets);
+    if (taken.request) for (const data of taken.request.missing)
+      checked.push({ kind: 'absent', data, part: taken.request.responder, places: taken.where[data] ?? [] });
     for (const left of taken.left ?? []) checked.push(...endingTests(left, calls.get(left.step) as Facts, now));
     events.push({
       kind: 'result', ...point, outcome: taken.outcome, sets, tests: checked,

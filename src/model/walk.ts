@@ -278,14 +278,16 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
     const { step: index, state, from, where, delivery, key, again, memory: mem, kept } = queue[head] as Configuration;
     const step = steps[index] as Step;
     here = key;
-    const absent = (data: string, w: Where) => {
+    const absent = (data: string, w: Where, response?: { part: string; outcome: string }) => {
       // A Data that only a person outside has is at no place: no send of theirs that goes on brought it.
       const places = (w[data] ?? []).filter((place) => place !== OUTSIDE);
       const said = places.length > 0 ? `at ${places.map(quote).join(', ')}` : (w[data] ?? []).includes(OUTSIDE) ? 'only with someone outside, who has not sent it here' : 'nowhere';
       findAt(
         'run-absent',
         index,
-        `The step ${quote(step.own)} uses ${quote(data)} at ${quote(step.part)}, and it is ${said}: not at that part, nor in the store of its verb.`,
+        response
+          ? `At step ${quote(step.own)}, outcome ${quote(response.outcome)} requires ${quote(response.part)} to reply with ${quote(data)}, but it is ${said}.`
+          : `The step ${quote(step.own)} uses ${quote(data)} at ${quote(step.part)}, and it is ${said}: not at that part, nor in the store of its verb.`,
         format === 3 ? 'Deliver it before use, or route a failed delivery away from the consumer.' : `Send it there first, store it where this part fetches it, or let the connection that was sent on accept it, where the far part has it. ${recipe('work-handed-over-through-a-store')} and ${recipe('telling-the-caller')} show the last two.`,
       );
     };
@@ -334,9 +336,10 @@ export function walk(records: Records, scenarioId: string, rules: readonly strin
       const onward = routed(c, index, outcome);
       moving = { step: index, outcome, ...(again ? { again: true as const } : {}), ...leaving(onward) };
       const anew = first(`${making}${outcome}`, again);
-      if (anew) noteChange(c, index, outcome, chosen, state, mem, note);
       const after = applied(c, index, outcome, chosen, state, arrival);
+      if (anew) noteChange(c, index, outcome, chosen, state, after.state, mem, note);
       if (after.fault) reportCall(after.fault);
+      if (after.request) for (const data of after.request.missing) absent(data, after.where, { part: after.request.responder, outcome });
       for (const data of after.absent ?? []) if (!arrival.absent.includes(data)) absent(data, after.where);
       if (anew) noteStored(c, index, outcome, state, after.state, note, after.reply);
       // Used-up tries are an exit of the step for `run-no-exit` only where `on` sends them to an ending of its scenario or `next`: with no route, or to `review`, nothing is decided.

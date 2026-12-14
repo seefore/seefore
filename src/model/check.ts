@@ -419,8 +419,10 @@ function flow(model: Model, entry: Entry): void {
       const unsure = outside && c !== undefined && (model.twice(c['to']) || model.faulty(c['to']));
       const targets = c !== undefined && model.kindOf(c['to']) === 'components' ? appsOf(model, c['to']) : undefined;
       if (act.verb === 'reply' && c !== undefined) {
-        if (!['apps', 'components', 'systems'].includes(model.kindOf(c.from) ?? '') || !['apps', 'components'].includes(model.kindOf(c.to) ?? '') || !endAt(model, c.to, f.at) || (targets && targets.length !== 1))
-          model.fault('flow-verb', entry, `reply.${act.connection}`, `Only the receiving app can reply on ${quote(act.connection)} to an app, component or system.`, 'Use the connection on which the request arrived.', undefined, true);
+        const sender = model.kindOf(c.from);
+        const canSend = sender === 'apps' || sender === 'components' || (sender === 'systems' && outsider(model, c.from));
+        if (!canSend || !['apps', 'components'].includes(model.kindOf(c.to) ?? '') || !endAt(model, c.to, f.at) || (targets && targets.length !== 1))
+          model.fault('flow-verb', entry, `reply.${act.connection}`, `Only the receiving app can reply on ${quote(act.connection)} to an app, component or external system.`, 'Use the connection on which the request arrived.', undefined, true);
         continue;
       }
       const why =
