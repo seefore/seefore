@@ -73,7 +73,7 @@ test('an option that takes a value takes it after a space as after =, one that t
   const folder = await mkdtemp(join(tmpdir(), 'seefore-spaced-'));
   const architecture = join(folder, 'architecture');
   expect((await runIn(folder, ['init', '--name', 'Corner shop'])).out[0]).toBe('Wrote architecture/seefore.yaml, the marker of the model "Corner shop".');
-  expect(await readFile(join(architecture, 'seefore.yaml'), 'utf8')).toBe('format: 2\nname: Corner shop\n');
+  expect(await readFile(join(architecture, 'seefore.yaml'), 'utf8')).toBe('format: 3\nname: Corner shop\n');
   const checked = await runIn('/here', ['check', `--workdir=${architecture}`]);
   expect(checked).toEqual({ code: 0, out: ['0 records read. No problem.'], err: [] });
   expect(await runIn('/here', ['check', '--workdir', architecture])).toEqual(checked);
@@ -165,7 +165,7 @@ test('every verb finds the model: the folder given, else this folder, else archi
   expect(await runIn(join(architecture, 'systems'), ['list'])).toEqual({ code: 0, out: ['No records yet.'], err: [] });
   // A model nearer by wins over one further up.
   await mkdir(join(folder, 'src/architecture'));
-  await writeFile(join(folder, 'src/architecture/seefore.yaml'), 'format: 2\nname: Inner\n');
+  await writeFile(join(folder, 'src/architecture/seefore.yaml'), 'format: 3\nname: Inner\n');
   expect(findModel(join(folder, 'src/deep'))).toBe(join(folder, 'src/architecture'));
   await rm(join(folder, 'src/architecture'), { recursive: true });
   // It looks no further up than the top of a repository: a model above that is another's.
@@ -306,7 +306,7 @@ test('list --json gives one line of JSON: the records listed, each whole with wh
     await mkdir(join(folder, path, '..'), { recursive: true });
     await writeFile(join(folder, path), text);
   };
-  await lay('seefore.yaml', 'format: 2\nname: Shop\n');
+  await lay('seefore.yaml', 'format: 3\nname: Shop\n');
   await lay('systems/system-shop.yaml', 'name: Shop\n');
   await lay('apps/app-api.yaml', 'name: API\nin: system-shop\nkind: service\n');
   await lay('data/data-order.yaml', 'name: Order\nstates:\n  status: [placed, paid]\n');
@@ -350,7 +350,7 @@ test('list --json gives one line of JSON: the records listed, each whole with wh
   expect((await runIn(folder, ['list', '--json', '--near=app-apy'])).err).toEqual(['seefore: No record has the id `app-apy`. The nearest id is `app-api`.']);
   // An empty model gives no records, where the lines say "No records yet."
   const empty = await mkdtemp(join(tmpdir(), 'seefore-list-empty-'));
-  await writeFile(join(empty, 'seefore.yaml'), 'format: 2\nname: Shop\n');
+  await writeFile(join(empty, 'seefore.yaml'), 'format: 3\nname: Shop\n');
   expect(JSON.parse((await runIn(empty, ['list', '--json'])).out[0] as string)).toEqual({ folder: empty.split(sep).at(-1), name: 'Shop', records: [], notListed: [] });
   await rm(folder, { recursive: true, force: true });
   await rm(empty, { recursive: true, force: true });
@@ -382,7 +382,7 @@ test('the server with port 0 takes a free port and says which; with --open it gi
   const root = (path: string): string => fileURLToPath(new URL(`../${path}`, import.meta.url));
   expect(await readFile(root('dist/ui/index.html'), 'utf8').catch(() => ''), 'the page is built: run "npm run build" first').not.toBe('');
   const folder = await mkdtemp(join(tmpdir(), 'seefore-open-'));
-  await writeFile(join(folder, 'seefore.yaml'), 'format: 2\nname: Shop\n');
+  await writeFile(join(folder, 'seefore.yaml'), 'format: 3\nname: Shop\n');
   // In place of a browser: a program that writes down each word it is given, a line each; and one that starts and ends with a fault, as `xdg-open` does on a machine with no screen.
   const opened = join(folder, 'opened');
   const browser = join(folder, 'browser');
@@ -542,7 +542,7 @@ test('check --against reports the lost write when another connection in the same
     'connection-orders': 'name: [',
     'connection-archive': { from: 'app-api', to: 'store-db', access: 'write' },
   };
-  const folder = (create: string[]) => modelFolder({ ...shared, 'flow-save': { name: 'Save', at: 'app-api', create } });
+  const folder = (create: string[]) => modelFolder({ ...shared, 'flow-save': { name: 'Save', at: 'app-api', create: Object.fromEntries(create.map((id) => [id, []])) } });
   const ref = await folder(['connection-orders', 'connection-archive']);
   const { result } = await checkExits(await folder(['connection-orders']), 1, 1, `--against=${ref}`);
   expect(result.problems.filter((p: { rule: string }) => p.rule === 'change-operation')).toMatchObject([
@@ -556,7 +556,6 @@ test('check --against attributes a missing connection to the side whose flow nee
   delete records['connection-charges-processor'];
   const invalid = await modelFolder(records);
   delete records['flow-submit-charge']['send'];
-  delete records['flow-submit-charge']['data'];
   const clean = await modelFolder(records);
   for (const [current, ref, severity] of [[clean, invalid, 'error'], [invalid, clean, 'info']]) {
     const { result } = await checkExits(current, 1, 1, `--against=${ref}`);
@@ -582,7 +581,7 @@ test('an unreadable declaration prevents comparison on either side without inven
   }
 });
 
-test('only check accepts --against and the reference must name a readable format 2 model', async () => {
+test('only check accepts --against and the reference must name a readable format 3 model', async () => {
   const folder = await modelFolder({});
   expect((await runIn(folder, ['--server', '--against=.'])).err).toEqual(['seefore: --against goes with "check"']);
   expect((await runIn(folder, ['check', '--against='])).code).toBe(1);
@@ -591,8 +590,10 @@ test('only check accepts --against and the reference must name a readable format
   await rm(join(ref, 'seefore.yaml'));
   const option = `--against=${ref}`;
   expect((await checkExits(folder, 1, 1, option)).result.problems).toMatchObject([{ rule: 'change-incomplete', message: expect.stringContaining('seefore.yaml') }]);
-  await writeFile(join(ref, 'seefore.yaml'), 'format: 1\nname: Old\n');
-  expect((await checkExits(folder, 1, 1, option)).result.problems).toMatchObject([{ rule: 'change-incomplete', message: expect.stringContaining('format 2') }]);
+  for (const format of [1, 2]) {
+    await writeFile(join(ref, 'seefore.yaml'), `format: ${format}\nname: Old\n`);
+    expect((await checkExits(folder, 1, 1, option)).result.problems).toMatchObject([{ rule: 'change-incomplete', message: expect.stringContaining('format 3') }]);
+  }
 });
 
 test('only check takes --allow-review', async () => {
@@ -705,7 +706,7 @@ test('--allow-review cannot excuse a retry with no exit or a malformed model wit
 
 test('check --fail-on=warning ends with 1 where the model has a warning, as for an error, and prints the same as without it', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'seefore-fail-on-'));
-  await writeFile(join(folder, 'seefore.yaml'), 'format: 2\nname: Shop\n');
+  await writeFile(join(folder, 'seefore.yaml'), 'format: 3\nname: Shop\n');
   await mkdir(join(folder, 'systems'));
   await writeFile(join(folder, 'systems/system-shop.yaml'), 'name: Shop\n');
   await mkdir(join(folder, 'rules'));
@@ -735,7 +736,7 @@ test('the check opens no folder but the model’s: it says the same with another
   const workspace = await mkdtemp(join(tmpdir(), 'seefore-workspace-'));
   const model = join(workspace, 'architecture');
   await mkdir(model, { recursive: true });
-  await writeFile(join(model, 'seefore.yaml'), 'format: 2\nname: Shop\n');
+  await writeFile(join(model, 'seefore.yaml'), 'format: 3\nname: Shop\n');
   // What the check says, and every path it reads, each of which lies in the model's folder.
   const said = async () => {
     reads.paths.length = 0;
@@ -772,13 +773,13 @@ test('init writes the marker and the lines in CLAUDE.md, once', async () => {
     out: ['Wrote architecture/seefore.yaml, the marker of the model "Shop".', 'Wrote CLAUDE.md, with five lines under "## Architecture".', 'Next, in Claude Code: /seefore:model'],
     err: [],
   });
-  expect(await readFile(join(folder, 'architecture/seefore.yaml'), 'utf8')).toBe('format: 2\nname: Shop\n');
+  expect(await readFile(join(folder, 'architecture/seefore.yaml'), 'utf8')).toBe('format: 3\nname: Shop\n');
   expect(await readFile(join(folder, 'CLAUDE.md'), 'utf8')).toBe(`${CLAUDE_LINES.join('\n')}\n`);
   expect((await readFolder(join(folder, 'architecture'))).problems).toEqual([]);
 
   // A second model where one is already: refused, and nothing is written.
   expect(await runIn(folder, ['init', '--name=Other'])).toEqual({ code: 1, out: [], err: ['seefore: "architecture" is a model already: it has seefore.yaml. Nothing is written.'] });
-  expect(await readFile(join(folder, 'architecture/seefore.yaml'), 'utf8')).toBe('format: 2\nname: Shop\n');
+  expect(await readFile(join(folder, 'architecture/seefore.yaml'), 'utf8')).toBe('format: 3\nname: Shop\n');
   expect(await runIn(join(folder, 'architecture'), ['init', 'inner', '--name=Other'])).toEqual({ code: 1, out: [], err: ['seefore: this folder is a model already: it has seefore.yaml. Nothing is written.'] });
   expect((await readdir(folder, { recursive: true })).sort()).toEqual(['CLAUDE.md', 'architecture', 'architecture/seefore.yaml']);
 });
@@ -794,7 +795,7 @@ test('init adds to a CLAUDE.md that is there, after a blank line, and not twice'
   const lines = [CLAUDE_LINES[0], CLAUDE_LINES[1]?.replace('architecture/', 'models/shop/'), ...CLAUDE_LINES.slice(2)];
   const written = `# Shop\nRun the tests with npm test.\n\n${lines.join('\n')}\n`;
   expect(await readFile(join(folder, 'CLAUDE.md'), 'utf8')).toBe(written);
-  expect(await readFile(join(folder, 'models/shop/seefore.yaml'), 'utf8')).toBe('format: 2\nname: Corner shop\n');
+  expect(await readFile(join(folder, 'models/shop/seefore.yaml'), 'utf8')).toBe('format: 3\nname: Corner shop\n');
 
   // The marker is gone, the lines are not: init writes the marker again and leaves CLAUDE.md as it is.
   await rm(join(folder, 'models'), { recursive: true });
@@ -822,6 +823,6 @@ test('a name YAML would misread is written in quotes, and reads back as it was g
     const text = markerText(name);
     expect(readModel([{ path: 'seefore.yaml', text }]), text).toEqual({ name, records: [], problems: [], rulings: {}, laid: [], walks: {}, held: { endings: { held: 0, of: 0 }, flows: { held: 0, of: 0 }, connections: { held: 0, of: 0 }, facts: { held: 0, of: 0, not: [] } } });
   }
-  expect(markerText('Corner shop')).toBe('format: 2\nname: Corner shop\n');
-  expect(markerText('true')).toBe('format: 2\nname: "true"\n');
+  expect(markerText('Corner shop')).toBe('format: 3\nname: Corner shop\n');
+  expect(markerText('true')).toBe('format: 3\nname: "true"\n');
 });

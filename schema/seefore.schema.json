@@ -4,8 +4,8 @@
   "properties": {
     "format": {
       "type": "number",
-      "const": 2,
-      "description": "The format of the model: 2. A model of the earlier format says 1."
+      "const": 3,
+      "description": "The model format. Use 3."
     },
     "name": {
       "type": "string",
@@ -19,5 +19,5 @@
     "name"
   ],
   "additionalProperties": false,
-  "description": "The marker at the top of a model: `format: 2` and the name of the model."
+  "description": "The marker at the top of a model: `format: 3` and the name of the model."
 }

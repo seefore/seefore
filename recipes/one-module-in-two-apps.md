@@ -58,7 +58,7 @@ data-cart:
 flow-take-cart-lock:
   name: Take the lock on the cart
   at: component-locks
-  create: connection-locks-cart-locks
+  create: {connection-locks-cart-locks: [data-cart-lock]}
   outcomes:
     ok:
       name: The lock is held
@@ -69,7 +69,7 @@ flow-take-cart-lock:
 flow-release-cart-lock:
   name: Release the lock on the cart
   at: component-locks
-  delete: connection-locks-cart-locks
+  delete: {connection-locks-cart-locks: [data-cart-lock]}
   outcomes:
     ok:
       name: The lock is released

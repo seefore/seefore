@@ -1,6 +1,3 @@
 name: Ask for a ride
 at: app-rider
-send: connection-rider-app-api
-data:
-  - data-card
-  - data-ride
+send: {connection-rider-app-api: [data-card, data-ride]}

@@ -1,7 +1,6 @@
 name: Save how the hold ended
 at: app-billing
-update: connection-billing-holds
-data: data-hold
+update: {connection-billing-holds: [data-hold]}
 outcomes:
   ok:
     name: Billing saves the status of the hold

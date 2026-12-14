@@ -1,14 +1,12 @@
 # Telling the caller
 
-This recipe uses format 2. For explicit replies in format 3, see `format-3.md`.
-
-A part calls another, and later uses what the other found out: the gateway asks the engine to take a payment, then tells the shopper how it went. An answer has no step and no verb of its own.
+The gateway asks the engine to take a payment. The engine charges the card and returns the decision before the gateway answers the shopper.
 
 **The way to write it**
-- The part that was called sets a fact.
-- The connection that was called on lists that Data among what it accepts. A Data comes back over a connection that was sent on with an `ok` and accepts it, from the part at its far end.
-- "The caller was answered" is a fact too, which a flow at the calling part sets and an ending requires. It says what that part did, not what the caller knows.
-- A rule of place says where the answer may travel: only on the caller's own connection.
+- Use `reply: later` when the engine has work to do before it can answer.
+- Return the payment on the connection the gateway used. The connection allows the return. The `reply` flow delivers it.
+- Track what the gateway actually sends to the shopper with a separate fact. For a response a client app receives, see `follow-a-download.md`.
+- A rule of place limits which connections may carry a receipt.
 
 ```yaml
 feature-card-payment:
@@ -79,13 +77,21 @@ data-receipt:
 flow-ask-engine:
   name: Ask the engine to take the payment
   at: app-gateway
-  send: connection-gateway-engine
-  data: data-card
+  send: {connection-gateway-engine: [data-card]}
+  outcomes:
+    ok:
+      name: The engine accepts the request
+      reply: later
+
+flow-return-payment:
+  name: Return the payment decision
+  at: app-engine
+  reply: {connection-gateway-engine: [data-payment]}
 
 flow-charge-card:
   name: Charge the card
   at: app-engine
-  send: connection-engine-payment
+  send: {connection-engine-payment: [data-card]}
   outcomes:
     ok:
       name: Payment is approved
@@ -145,6 +151,7 @@ scenario-pay:
     - flow-ask-engine
     - flow: flow-charge-card
       on: {declined: next}
+    - flow-return-payment
     - flow: flow-answer-shopper
       on: {ok: answered, declined: answered, lost: not-answered}
   ends:
@@ -201,13 +208,12 @@ expect:
   rule-receipt-only-to-the-shopper: "broken: connection-partner-gateway"
 ```
 
-- **The first scenario is complete.** The gateway may test the payment, because it sent on a connection that accepts the payment.
-- **The second fails `run-absent`.** The engine knows the risk; the connection does not list it, so the gateway never has it.
+- **The first scenario is complete.** The gateway may test the payment, because the engine returned it.
+- **The second fails `run-absent`.** The engine knows the risk; no step returns it to the gateway. Widening the connection alone cannot deliver it.
 - **The rule is broken by the partner's connection,** which accepts the receipt. No flow uses that connection; what it accepts is enough.
 
 ## What it cannot show
 
 - **That the shopper has read the answer.** The receipt's state is what the gateway sent.
 - **Another shopper.** The model has one, so a receipt sent to the wrong shopper looks the same. Only another part or another connection can be told apart.
-- **A call that never answers.** A call is taken to return. Write a result such as `no-answer` on the flow that calls, if it matters.
-- **The answer as a step of its own** on the diagram.
+- **How long the gateway waited.** Model a missing answer as an outcome and route it explicitly.

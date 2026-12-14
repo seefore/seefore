@@ -1,4 +1,4 @@
-// `seefore rename` on models of the v1 format: every place an id stands is rewritten, and only its
+// `seefore rename` on models of the model format: every place an id stands is rewritten, and only its
 // characters; a change's paths and records and a review's addresses follow; a connection follows
 // its end; a refusal does nothing; and a rename leaves a model saying what it said.
 import { readdirSync } from 'node:fs';
@@ -13,7 +13,7 @@ import type { Rename, Renamed } from '../src/model/rename.ts';
 import { RECIPES, enteringModel, goldenModel, recipe, sources } from './golden.ts';
 import { CORE } from './groups.ts';
 
-const MARKER: SourceFile = { path: 'seefore.yaml', text: 'format: 2\nname: Shop\n' };
+const MARKER: SourceFile = { path: 'seefore.yaml', text: 'format: 3\nname: Shop\n' };
 const file = (path: string, text: string): SourceFile => ({ path: `${path}.yaml`, text });
 const lines = (...written: string[]): string => `${written.join('\n')}\n`;
 const pairs = (...written: string[]): Rename[] => written.map((line) => ({ old: line.split(' ')[0] as string, new: line.split(' ')[1] as string }));
@@ -36,7 +36,7 @@ const problems = (files: readonly SourceFile[]): string[] => readModel(files).pr
 /** The files that still name an id as a whole word, anywhere in their text. */
 const naming = (files: readonly SourceFile[], id: string): string[] => files.filter((each) => new RegExp(`(?<![a-z0-9-])${id}(?![a-z0-9-])`).test(each.text)).map((each) => each.path);
 
-/** A shop in which every key of the v1 format that holds an id holds one: values, lists, the Data of state maps, a rule's selectors and picks. */
+/** A shop in which every key of the model format that holds an id holds one: values, lists, the Data of state maps, a rule's selectors and picks. */
 const SHOP: SourceFile[] = [
   MARKER,
   file('features/feature-ordering', 'name: Ordering\n'),
@@ -57,9 +57,9 @@ const SHOP: SourceFile[] = [
   file('data/data-order', lines('name: Order', 'states:', '  status: [saved, paid]')),
   file(
     'flows/flow-save',
-    lines('name: Save the order', 'at: component-checkout', 'create: connection-checkout-orders', 'data: [data-order]', 'outcomes:', '  ok:', '    name: Saved', '    set: {data-order: {status: saved}}'),
+    lines('name: Save the order', 'at: component-checkout', 'create: {connection-checkout-orders: [data-order]}', 'outcomes:', '  ok:', '    name: Saved', '    set: {data-order: {status: saved}}'),
   ),
-  file('flows/flow-pay', lines('name: Pay', 'at: app-api', 'send: connection-api-bank', 'outcomes:', '  ok:', '    name: Paid', '    when:', '      data-order: {status: saved}', '    set: {data-order: {status: paid}}')),
+  file('flows/flow-pay', lines('name: Pay', 'at: app-api', 'send: {connection-api-bank: [data-order]}', 'outcomes:', '  ok:', '    name: Paid', '    when:', '      data-order: {status: saved}', '    set: {data-order: {status: paid}}')),
   file(
     'scenarios/scenario-order',
     lines(
@@ -79,7 +79,7 @@ const SHOP: SourceFile[] = [
       '    unchanged: []',
     ).replace('    unchanged: []\n', ''),
   ),
-  file('flows/flow-pass', lines('name: Pass the order on', 'at: app-web', 'send: connection-web-api')),
+  file('flows/flow-pass', lines('name: Pass the order on', 'at: app-web', 'send: {connection-web-api: [data-order]}')),
   file('rules/rule-only-checkout-writes', lines('kind: shape', 'name: Only the checkout writes the orders', 'each: {to: {id: resource-orders}, access: [write, read-write], data: [data-order]}', 'must: {from: {id: component-checkout, technology: none, not: {within: store-db}}}')),
   file('rules/rule-bank-through-api', lines('kind: way', 'name: The bank is reached through the API', 'from: {kind: people}', 'to: [system-bank]', 'through: app-api')),
   file('rules/rule-paid-once-saved', lines('kind: state', 'name: An order is paid only once saved', 'change: {data-order: status}', 'to: paid', 'at: app-api', 'must: {data-order: {status: saved}}')),
@@ -92,7 +92,7 @@ test('the shop reads with no problem', () => {
   expect(problems(SHOP)).toEqual([]);
 });
 
-test('every place the v1 format holds an id is rewritten, and the shop reads as it did after', () => {
+test('every place the model format holds an id is rewritten, and the shop reads as it did after', () => {
   const before = problems(SHOP);
   const list = [
     'feature-ordering feature-buying',
@@ -256,7 +256,7 @@ test('a rename that would give two steps of one scenario one id is refused, in a
   expect(problems(renamed(own, 'flow-pay flow-charge').files)).toEqual([]);
 });
 
-test('a model whose marker does not say format 2 is not renamed: what names a record there is not known', () => {
+test('a model whose marker does not say format 3 is not renamed: what names a record there is not known', () => {
   for (const marker of ['format: 1\nname: Shop\n', 'format: [\n']) expect(refused([{ path: 'seefore.yaml', text: marker }, ...SHOP.slice(1)], 'app-api app-backend')).toHaveLength(1);
   expect(refused(SHOP.slice(1), 'app-api app-backend')).toEqual(['There is no `seefore.yaml`, so this is no model.']);
 });

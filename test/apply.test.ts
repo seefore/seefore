@@ -1,4 +1,4 @@
-// `seefore apply` on models of the v1 format: a change laid onto the texts of the files, lines
+// `seefore apply` on a model: a change laid onto the texts of the files, lines
 // moved and never written anew where they can be, `status: applied` its one new last line; what
 // the check faults refused; and what it says of the review and the rest of the model.
 import { expect, test } from 'vitest';
@@ -17,7 +17,7 @@ const file = (path: string, ...lines: string[]): SourceFile => ({ path: `${path}
 
 /** A small shop as a person writes it, with folded text: a customer calls the API, which writes the orders. One store stands alone. */
 const SHOP: SourceFile[] = [
-  { path: 'seefore.yaml', text: 'format: 2\nname: Shop\n' },
+  { path: 'seefore.yaml', text: 'format: 3\nname: Shop\n' },
   file('systems/system-shop', 'name: Shop', 'description: Sells things online.'),
   file('apps/app-api', 'name: API', 'in: system-shop', 'description: >-', '  Takes the orders', '  and keeps them.', 'kind: service', 'technology:', '  - tech-go'),
   file('stores/store-orders', 'name: Orders', 'in: system-shop', 'kind: database'),
@@ -54,7 +54,7 @@ test('the shop reads with no error and no warning', () => {
 test('apply still reports a dropped operation when the connection has a pre-existing technology error', () => {
   const { records } = recipe('one-boundary-in-two-apps.md');
   records['connection-charges-processor']['technology'] = 'tech-missing';
-  const done = applied(withChange('update:\n  flows/flow-submit-charge: {send: null, data: null}\n', sources(records)));
+  const done = applied(withChange('update:\n  flows/flow-submit-charge: {send: null}\n', sources(records)));
   expect(done.after.problems.map((p) => p.rule)).toContain('tech-ref');
   expect(done.warnings).toMatchObject([{ rule: 'change-operation', message: expect.stringMatching(/flow-submit-charge.*send.*connection-charges-processor/) }]);
 });
@@ -67,7 +67,7 @@ test('apply keeps each loss warning once and writes the change without changing 
     'change-a': {
       name: 'Record an exception',
       prompt: 'Allow the worker to finish without an answer.',
-      update: { 'flows/flow-submit-charge': { send: null, data: null }, 'rules/rule-answered': { debt: 'scenario-worker-charge' } },
+      update: { 'flows/flow-submit-charge': { send: null }, 'rules/rule-answered': { debt: 'scenario-worker-charge' } },
       remove: ['rules/rule-shop-through-billing'],
     },
   });
@@ -267,7 +267,7 @@ test('a record in braces and a file with carriage returns are written by the lib
 });
 
 test('the example change of the guide applies, and the check is clean afterwards with the change decided', () => {
-  const files = [{ path: 'seefore.yaml', text: 'format: 2\nname: Shop\n' }, ...Object.values(EXAMPLES).map((example) => ({ path: example.path, text: `${example.text}\n` }))];
+  const files = [{ path: 'seefore.yaml', text: 'format: 3\nname: Shop\n' }, ...Object.values(EXAMPLES).map((example) => ({ path: example.path, text: `${example.text}\n` }))];
   const done = applied(files, 'change-api-on-node');
   expect(done.lines).toEqual(['+ technologies/tech-node', '~ apps/app-order-api: technology']);
   expect(done.warnings).toEqual([]);

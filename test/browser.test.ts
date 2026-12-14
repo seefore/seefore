@@ -49,9 +49,9 @@ async function debugPort(profile: string): Promise<string> {
 type Send = (method: string, params?: object) => Promise<{ result?: { result?: { value?: unknown } } }>;
 
 /** Records written as a model folder: the marker, and each record in its file. */
-async function modelFolder(records: Files, name: string, format: 2 | 3 = 2): Promise<string> {
+async function modelFolder(records: Files, name: string): Promise<string> {
   const folder = await mkdtemp(join(tmpdir(), 'seefore-recipe-'));
-  for (const file of sources(records, `format: ${format}\nname: ${name}\n`)) {
+  for (const file of sources(records, `format: 3\nname: ${name}\n`)) {
     await mkdir(dirname(join(folder, file.path)), { recursive: true });
     await writeFile(join(folder, file.path), file.text);
   }
@@ -63,11 +63,11 @@ async function modelFolder(records: Files, name: string, format: 2 | 3 = 2): Pro
  * gives `run` a way to send it commands and the page's address. Chrome, the server and the folder
  * go whatever happens.
  */
-async function inChrome(run: (send: Send, address: string) => Promise<void>, model: { records: Files; name: string; format?: 2 | 3 } = { records: recipe(RECIPE).records, name: RECIPE.replace(/\.md$/, '') }) {
+async function inChrome(run: (send: Send, address: string) => Promise<void>, model: { records: Files; name: string } = { records: recipe(RECIPE).records, name: RECIPE.replace(/\.md$/, '') }) {
   expect(existsSync(join(PAGE, 'index.html')), 'the page is built: run "npm run build" first').toBe(true);
   if (CHROME === undefined) throw new Error('Chrome is not found: install it, or name it in CHROME.');
   const profile = await mkdtemp(join(tmpdir(), 'seefore-chrome-'));
-  const folder = await modelFolder(model.records, model.name, model.format);
+  const folder = await modelFolder(model.records, model.name);
   let server: Server | undefined;
   let chrome: ChildProcess | undefined;
   let socket: WebSocket | undefined;
@@ -239,7 +239,7 @@ const PANEL = `(() => {
 type Panel = { back: boolean; head: string; facts: string[]; sections: string[][]; entries: string[]; open: string | null };
 const panel = (send: Send, holds: (read: Panel | 'closed') => boolean) => until<Panel | 'closed'>(send, PANEL, holds);
 
-const unpaid = 'ok.ok.ok.ok.no-answer.exhausted.ok.ok.ok.ok.ok.ok.ok';
+const unpaid = 'ok.ok.ok.ok.no-answer.exhausted.ok.ok.ok.ok.ok.ok.ok.ok';
 const holdEntry = '.facts-entry[data-data="data-hold"]';
 const visibleText = (send: Send, selector: string) => waitFor(send, `document.querySelector(${JSON.stringify(selector)})?.innerText`);
 
@@ -277,7 +277,7 @@ test.skipIf(SKIPPED).concurrent('Facts follows the same City Rides choices and k
         else if (i === outcomes.length) await clickOn(send, '.result', 'The Push service accepts');
         else await press(send, 'ArrowRight');
         const search = '?case=1' + (i ? `&took=${outcomes.slice(0, i).join('.')}` : '');
-        const step = [1, 2, 3, 4, 5, 5, 6, 7, 8, 9, 10, 11, 13, 'Ends'][i];
+        const step = [1, 2, 3, 4, 5, 5, 6, 7, 8, 9, 10, 11, 12, 14, 'Ends'][i];
         const read = await page(send, (read) => read.search === search && read.rows.some((row) => row.startsWith(`> ${step} ·`)) && (i !== 5 || read.results.length === 5));
         expect(read.search).toBe(search);
         const focus = await waitFor(send, `document.activeElement?.className || 'page'`);
@@ -298,17 +298,17 @@ test.skipIf(SKIPPED).concurrent('Facts follows the same City Rides choices and k
     const closed = await run(false);
     expect(await run(true)).toEqual(closed);
     expect(closed.at(-1)?.[0]).toContain('The ride is finished');
-    for (const [at, step] of [[7, 'Leave the charge'], [8, 'Save how the hold ended'], [9, 'Ask the Matching service']] as const) {
+    for (const [at, step] of [[7, 'Leave the charge'], [8, 'Save how the hold ended'], [9, 'Return the status of the hold'], [10, 'Ask the Matching service']] as const) {
       await scrollAndClick(send, '.journey-row', step);
       const read = await page(send, (each) => each.search.endsWith(`&at=${at}`) && each.title.startsWith(step));
       expect(read.search).toBe(`?case=1&took=${unpaid}&at=${at}`);
       expect(await visibleText(send, holdEntry)).toContain(at === 7 ? 'held' : 'Billing service · Step 6');
-      expect(await visibleText(send, holdEntry)).toContain(at === 9 ? 'updated · Step 7' : 'only read · Step 4');
+      expect(await visibleText(send, holdEntry)).toContain(at >= 9 ? 'updated · Step 7' : 'only read · Step 4');
       expect(await visibleText(send, '[aria-label="Chosen here · after entry"]')).toContain(`Step ${at - 1}`);
     }
     await scrollAndClick(send, holdEntry);
     expect(await visibleText(send, '[aria-label="History on this path"]')).toContain('Source · Step 6');
-    expect(await visibleText(send, '[aria-label="Next use on this path"]')).toContain('Step 10');
+    expect(await visibleText(send, '[aria-label="Next use on this path"]')).toContain('Step 11');
     await click(send, '.panel-back');
     expect(await visibleText(send, holdEntry)).toContain('updated · Step 7');
     await scrollAndClick(send, '.journey-row', 'Charge the fare from the hold');
@@ -681,9 +681,9 @@ function tillModel(): { records: Files; name: string } {
   records['app-till'] = { name: 'Till', in: 'system-shop', kind: 'service' };
   records['connection-till-gateway'] = { from: 'app-till', to: 'app-gateway', data: ['data-card', 'data-voucher'] };
   records['connection-gateway-till'] = { from: 'app-gateway', to: 'app-till' };
-  records['flow-tell-till'] = { name: 'Tell the till', at: 'app-gateway', send: 'connection-gateway-till' };
+  records['flow-tell-till'] = { name: 'Tell the till', at: 'app-gateway', send: { 'connection-gateway-till': [] } };
   const pay = records['scenario-pay'] as { trigger: unknown; steps: unknown[] };
-  pay.trigger = [{ name: 'The till sends a sale', by: 'app-till', over: 'connection-till-gateway' }, pay.trigger];
+  pay.trigger = [{ name: 'The till sends a sale', by: 'app-till', over: 'connection-till-gateway', data: ['data-card', 'data-voucher'] }, pay.trigger];
   pay.steps.splice(1, 0, 'flow-tell-till');
   records['changes/change-refund.yaml'] = { name: 'Refunds', prompt: 'Let a shopper get the money back.' };
   records['reviews/review-refund.yaml'] = {
@@ -824,7 +824,7 @@ function refundModel(): { records: Files; name: string } {
     name: 'Refunds',
     prompt: 'Let a shopper get the money back.',
     add: {
-      'flows/flow-refund': { name: 'Give the money back', at: 'app-engine', send: 'connection-engine-payment', outcomes: { ok: { name: 'Given back' } } },
+      'flows/flow-refund': { name: 'Give the money back', at: 'app-engine', send: { 'connection-engine-payment': ['data-card'] }, outcomes: { ok: { name: 'Given back' } } },
       'scenarios/scenario-refund': { name: 'Get the money back', feature: 'feature-pay', trigger: { name: 'A shopper asks for the money back', by: 'person-shopper' }, steps: [{ flow: 'flow-refund', on: { ok: 'refunded' } }], ends: { refunded: { name: 'The money is back.' } } },
     },
     update: {
@@ -1150,7 +1150,7 @@ test.skipIf(SKIPPED).concurrent('Overview walks four City Rides stages in the sa
   await inChrome(async (send, address) => {
     const url = `${address}/scenarios/scenario-finish-and-pay`;
     await send('Page.navigate', { url });
-    expect((await page(send)).rows).toHaveLength(14);
+    expect((await page(send)).rows).toHaveLength(15);
     await clickOn(send, '.scenario-views a', 'Overview');
     const start = await page(send, (r) => r.rows.length === 5 && r.search === '?view=overview');
     expect(start.title).toBe('A driver ends the ride');
@@ -1166,7 +1166,7 @@ test.skipIf(SKIPPED).concurrent('Overview walks four City Rides stages in the sa
     expect(await waitFor(send, `!/Explore in Full|Steps in this stage|Copy Overview link|Saved examples/.test(document.body.innerText)`)).toBe(true);
     await scrollAndClick(send, '.result', 'No answer from the Payment service');
     const free = await page(send, (r) => r.title === 'Free the driver');
-    expect(free.search).toBe('?case=1&took=ok.ok.ok.ok.no-answer.exhausted.ok.ok&view=overview');
+    expect(free.search).toBe('?case=1&took=ok.ok.ok.ok.no-answer.exhausted.ok.ok.ok&view=overview');
     expect(free.rows[2]).toContain('The charge is left to a later try');
     await press(send, 'ArrowRight');
     expect((await page(send, (r) => r.title === 'Send the update')).results).toHaveLength(2);
@@ -1181,7 +1181,7 @@ test.skipIf(SKIPPED).concurrent('Overview walks four City Rides stages in the sa
     expect(await waitFor(send, `!document.querySelector('[data-item]')`)).toBe(true);
     await clickOn(send, '.journey-step', 'Collect the fare');
     await clickOn(send, '.scenario-views a', 'Full');
-    const full = await page(send, (r) => r.rows.length === 15 && r.title === 'Charge the fare from the hold');
+    const full = await page(send, (r) => r.rows.length === 16 && r.title === 'Charge the fare from the hold');
     expect(full.search).toBe(`?case=1&took=${unpaid}&at=6`);
     expect(full.results).toContainEqual(expect.stringContaining('* The tries are used up'));
     expect(await waitFor(send, `!document.body.innerText.includes('Saved examples')`)).toBe(true);
@@ -1190,7 +1190,7 @@ test.skipIf(SKIPPED).concurrent('Overview walks four City Rides stages in the sa
 
     await scrollAndClick(send, '.journey-step', 'Send the update');
     const notify = await page(send, (r) => r.title === 'Send the update');
-    expect(notify.search).toBe(`?case=1&took=${unpaid}&at=11&view=overview`);
+    expect(notify.search).toBe(`?case=1&took=${unpaid}&at=12&view=overview`);
     await scrollAndClick(send, '.result', 'No answer from the Push service');
     const changed = `?case=1&took=${unpaid.split('.').slice(0, -1).join('.')}.no-answer.exhausted&view=overview`;
     expect((await page(send, (r) => r.title.includes('did not confirm'))).search).toBe(changed);
@@ -1238,7 +1238,7 @@ test.skipIf(SKIPPED).concurrent('without stages both views show the same steps, 
 test.skipIf(SKIPPED).concurrent('revisiting Find a driver shows just the driver choices and closes a hidden connection while keeping Facts', async () => {
   const records = Object.fromEntries((await readTexts(EXAMPLE)).filter((file) => file.path !== 'seefore.yaml').map((file) => [file.path, file.text]));
   await inChrome(async (send, address) => {
-    const matched = '?case=1&took=' + Array(14).fill('ok').join('.') + '&at=7';
+    const matched = '?case=1&took=' + Array(16).fill('ok').join('.') + '&at=8';
     await send('Page.navigate', { url: address + '/scenarios/scenario-ask-for-a-ride' + matched });
     await click(send, '.react-flow__node[data-id="component-finder"]');
     await clickOn(send, '.panel-conn .name-link', 'Finds and marks drivers in');
@@ -1251,19 +1251,19 @@ test.skipIf(SKIPPED).concurrent('revisiting Find a driver shows just the driver 
     expect(driver.results[3]).toContain('The driver does not answer in time');
     await clickOn(send, '.result', 'The driver turns the ride down');
     const cancel = await page(send, (r) => r.title === 'Cancel an unmatched ride');
-    expect(cancel.search).toBe('?case=1&took=ok.ok.ok.ok.ok.ok.ok.ok.turned-down.exhausted&view=overview');
+    expect(cancel.search).toBe('?case=1&took=ok.ok.ok.ok.ok.ok.ok.ok.ok.turned-down.exhausted&view=overview');
     expect(cancel.results).toHaveLength(3);
     await press(send, 'ArrowLeft');
     expect((await page(send, (r) => r.title === 'Find a driver')).search).toBe(driver.search);
     await clickOn(send, 'button.journey-control', 'Facts');
     expect(await visibleText(send, '.panel-name')).toBe('Facts');
     await clickOn(send, '.scenario-views a', 'Full');
-    expect((await page(send, (r) => r.search === matched && r.rows.length === 23)).search).toBe(matched);
+    expect((await page(send, (r) => r.search === matched && r.rows.length === 27)).search).toBe(matched);
     expect(await visibleText(send, '.panel-name')).toBe('Facts');
   }, { name: 'Rides', records });
 }, 60_000);
 
-test.skipIf(SKIPPED).concurrent('format 3 replays the reply on the request arrow and distinguishes a broken transfer from receipt', () =>
+test.skipIf(SKIPPED).concurrent('replay shows the reply on the request arrow and distinguishes a broken transfer from receipt', () =>
   inChrome(async (send, address) => {
     const url = `${address}/scenarios/scenario-fetch?case=1&took=ok.ok`;
     await send('Page.navigate', { url });
@@ -1283,4 +1283,4 @@ test.skipIf(SKIPPED).concurrent('format 3 replays the reply on the request arrow
     expect(await visibleText(send, '.outcomes')).toContain('Later');
     expect(await visibleText(send, '.facts')).toContain('No Data');
     expect(await waitFor(send, 'document.documentElement.scrollWidth')).toBe(320);
-  }, { name: 'Files', format: 3, records: recipe('format-3.md').records }), 60_000);
+  }, { name: 'Files', records: recipe('follow-a-download.md').records }), 60_000);

@@ -1,7 +1,6 @@
 name: Send the message to the Push service
 at: app-notifier
-send: connection-notifier-push
-data: data-event
+send: {connection-notifier-push: [data-event]}
 outcomes:
   ok:
     name: The Push service accepts the message. Delivery to the phone is unconfirmed.

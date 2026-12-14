@@ -11,7 +11,7 @@ A compact, YAML-backed C4 architecture workbench for humans and AI agents. A mod
 | [`03-enter.md`](03-enter.md) | A step that enters another scenario, how the walk goes in and comes back, and a scenario that is only entered. |
 | [`04-held.md`](04-held.md) | How much of a model is held to something: what asks nothing, told for information, and what the check counts. |
 | [`05-reach.md`](05-reach.md) | What an error stops: the walks and the rules that need the record with the error, and no other. |
-| [`06-delivery.md`](06-delivery.md) | Explicit operations, deliveries and pending calls for format 3. |
+| [`06-delivery.md`](06-delivery.md) | Explicit operations, deliveries and pending calls. |
 
 ## The records
 One file a kind, each with its shape, its rules and its golden cases.

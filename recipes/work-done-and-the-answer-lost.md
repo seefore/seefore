@@ -52,7 +52,7 @@ data-payment:
 flow-charge-card:
   name: Ask the payment service to charge the card
   at: app-orders
-  send: connection-orders-charge
+  send: {connection-orders-charge: [data-card]}
   outcomes:
     ok:
       name: The card is charged, and Orders is told
@@ -69,7 +69,7 @@ flow-charge-card:
 flow-ask-how-it-went:
   name: Ask the payment service how the charge went
   at: app-orders
-  send: connection-orders-ask
+  send: {connection-orders-ask: [data-payment]}
   outcomes:
     ok:
       name: The service says the card was charged
@@ -179,7 +179,7 @@ data-upload:
 flow-put-object:
   name: Put the file in the bucket
   at: app-api
-  create: connection-api-bucket
+  create: {connection-api-bucket: [data-object]}
   outcomes:
     ok:
       name: The bucket stores the file and confirms the write
@@ -194,7 +194,7 @@ flow-put-object:
 flow-delete-object:
   name: Remove the file if present
   at: app-api
-  delete: connection-api-bucket
+  delete: {connection-api-bucket: [data-object]}
   outcomes:
     ok:
       name: The bucket confirms the key is empty

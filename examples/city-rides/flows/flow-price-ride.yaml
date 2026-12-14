@@ -1,7 +1,6 @@
 name: Get the route and the price
 at: app-api
-send: connection-api-maps
-data: data-route
+send: {connection-api-maps: [data-route]}
 outcomes:
   ok:
     name: The route and the price are found

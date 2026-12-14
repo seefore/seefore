@@ -52,25 +52,24 @@ test('operations compare the Data that pass on each connection, including action
     ['connection-orders', { to, data }],
     ['connection-events', { to: 'resource-events' }],
   ]);
-  const write = { create: ['connection-orders', 'connection-events'] };
-  const reordered = { create: ['connection-events', 'connection-orders'] };
+  const write = { create: { 'connection-orders': ['data-order', 'data-note'], 'connection-events': [] } };
+  const reordered = { create: { 'connection-events': [], 'connection-orders': ['data-note', 'data-order'] } };
   const original = model(write, ['data-order', 'data-note']);
   expect(compareModels(original, model(reordered, ['data-note', 'data-order', 'data-more']))).toEqual([]);
-  expect(compareModels(original, model(write, ['data-order']))).toMatchObject([
-    { rule: 'change-operation', connection: 'connection-orders', message: expect.stringMatching(/data-note.*to .*data-order/) },
+  expect(compareModels(original, model(write, ['data-order']))).toEqual([]);
+  expect(compareModels(original, model({ create: { 'connection-orders': ['data-order'], 'connection-events': [] } }))).toMatchObject([
+    { rule: 'change-operation', field: 'create.connection-orders', message: expect.stringMatching(/data-note.*to .*data-order/) },
   ]);
-  expect(compareModels(original, model({ create: 'connection-orders' }, ['data-order', 'data-note']))).toMatchObject([
+  expect(compareModels(original, model({ create: { 'connection-orders': ['data-order', 'data-note'] } }))).toMatchObject([
     { rule: 'change-operation', message: expect.stringMatching(/create.*connection-events.*no Data/) },
   ]);
-  const send = { send: 'connection-orders' };
-  const explicit = model({ ...send, data: 'data-order' }, ['data-order'], 'app-orders');
-  const inherited = model(send, ['data-order'], 'app-orders');
-  expect(compareModels(explicit, inherited)).toEqual([]);
-  expect(compareModels(inherited, explicit)).toEqual([]);
-  expect(compareModels(inherited, model(send, ['data-order'], 'app-archive'))).toMatchObject([
+  const send = { send: { 'connection-orders': ['data-order'] } };
+  const sent = model(send, ['data-order'], 'app-orders');
+  expect(compareModels(sent, model(send, ['data-order', 'data-note'], 'app-orders'))).toEqual([]);
+  expect(compareModels(sent, model(send, ['data-order'], 'app-archive'))).toMatchObject([
     { rule: 'change-operation', field: 'to', connection: 'connection-orders', message: expect.stringMatching(/app-orders.*app-archive/) },
   ]);
-  expect(compareModels(model({ read: 'connection-orders' }), new Map())).toEqual([]);
+  expect(compareModels(model({ read: { 'connection-orders': [] } }), new Map())).toEqual([]);
 });
 
 test('debt is compared as declared IDs even if the number of exceptions stays the same', () => {
@@ -89,7 +88,7 @@ const file = (path: string, ...lines: string[]): SourceFile => ({ path: `${path}
 
 /** A small shop: an API that writes the orders, an old store, and a scenario of four steps. */
 const SHOP: SourceFile[] = [
-  { path: 'seefore.yaml', text: 'format: 2\nname: Shop\n' },
+  { path: 'seefore.yaml', text: 'format: 3\nname: Shop\n' },
   file('systems/system-shop', 'name: Shop'),
   file('apps/app-api', 'name: API', 'in: system-shop', 'kind: service', 'description: Takes the orders.', 'technology:', '  - tech-go', '  - tech-sqlite'),
   file('stores/store-orders', 'name: Orders', 'in: system-shop', 'kind: database'),

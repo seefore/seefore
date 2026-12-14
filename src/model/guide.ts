@@ -4,7 +4,7 @@ import { nearest } from './problem.ts';
 import { PickSchema, RESERVED, RULE_KINDS, RULE_SHAPES, SHAPES, SelectorSchema, TAG_MAX } from './records.ts';
 
 /**
- * What `seefore guide` prints: the words of the v1 format, for a folder or for a skill. What a
+ * What `seefore guide` prints: the model language, for a folder or for a skill. What a
  * record is, each key and what it holds come from the shapes the check uses, a rule's from the
  * shape of each kind with its selector and its pick; the examples are written here, one small
  * shop, which a test reads as one model.
@@ -38,7 +38,7 @@ export const RECIPES_OF: Readonly<Record<string, readonly string[]>> = {
   resources: ['two-tables-changed-together', 'a-store-and-its-cache'],
   connections: ['telling-the-caller', 'only-one-app-reaches-the-database'],
   data: ['many-of-one-kind', 'two-roles-of-one-kind', 'a-fork-by-kind', 'a-thing-that-expires', 'an-answer-that-comes-later', 'a-setting-that-switches-a-feature'],
-  flows: ['format-3', 'a-lost-reply', 'work-done-and-the-answer-lost', 'work-that-nobody-waits-for', 'one-against-another', 'save-together-deliver-later'],
+  flows: ['follow-a-download', 'a-lost-reply', 'work-done-and-the-answer-lost', 'work-that-nobody-waits-for', 'one-against-another', 'save-together-deliver-later'],
   scenarios: ['start-three-then-wait', 'a-retry-that-runs-out', 'a-job-that-runs-again-later', 'a-rollback-that-two-journeys-run', 'starting-in-the-middle', 'refused-and-nothing-changed', 'hold-across-an-outside-call', 'a-part-the-model-lacks'],
   rules: ['only-one-part-may-change-a-fact', 'only-one-app-reaches-the-database', 'one-boundary-in-two-apps', 'a-batch-tried-again-whole', 'a-fork-by-kind'],
 };
@@ -73,8 +73,7 @@ export const EXAMPLES: Readonly<Record<string, { path: string; text: string }>> 
     text: [
       'name: Save the order',
       'at: component-checkout',
-      'create: connection-checkout-orders',
-      'data: [data-order]',
+      'create: {connection-checkout-orders: [data-order]}',
       'outcomes:',
       '  ok:',
       '    name: The order is saved',
@@ -306,8 +305,7 @@ function folderGuide(folder: string, shared?: Map<string, string>): string {
   if (folder === 'data' || (folder === 'scenarios' && first)) {
     lines.push('', ...wrap(`Tags follow the same spelling as ids and have at most ${TAG_MAX} characters. Reserved tags include ${joined([...RESERVED])}. A condition can test for \`unset\`, but no result may set it.`, 0));
   }
-  if (['connections', 'flows', 'scenarios', 'rules'].includes(folder))
-    lines.push('', 'This guide uses format 2. For explicit payloads and replies see `seefore guide format-3`.');
+  if (folder === 'flows') lines.push('', 'A call and its immediate reply:', '  send: {connection-files: [data-query]}', '  outcomes:', '    ok: {name: File received, reply: [data-file]}', '    timeout: {name: No answer}');
   if (folder === 'scenarios') lines.push('', 'A heading before a flow written by id:', '  - stage: Collect the fare', '  - flow-ask-charge');
   if (example !== undefined) lines.push('', `Example, ${example.path}:`, ...example.text.split('\n').map((line) => `  ${line}`));
   const recipes = RECIPES_OF[folder];

@@ -59,7 +59,7 @@ const ORDERS = {
   'resource-orders': { name: 'Orders', in: 'store-db', kind: 'table' },
   'connection-api-orders': { from: 'app-api', to: 'resource-orders', access: 'read-write', data: 'data-order' },
   'data-order': { name: 'Order', states: { status: ['saved', 'refunded'] } },
-  'flow-save-order': { name: 'Save the order', at: 'app-api', create: 'connection-api-orders', outcomes: { ok: { name: 'Saved', set: { 'data-order': { status: 'saved' } } } } },
+  'flow-save-order': { name: 'Save the order', at: 'app-api', create: { 'connection-api-orders': ['data-order'] }, outcomes: { ok: { name: 'Saved', set: { 'data-order': { status: 'saved' } } } } },
   'scenario-order': { name: 'Place an order', feature: 'feature-ordering', steps: [{ flow: 'flow-save-order', on: { ok: 'placed' } }], ends: { placed: { name: 'The order is saved.', require: { 'data-order': { status: 'saved' } } } } },
   'rule-refund-needs-a-saved-order': { kind: 'state', name: 'An order is refunded only once it is saved', change: { 'data-order': 'status' }, to: 'refunded', must: { 'data-order': { status: 'saved' } } },
 };
@@ -141,7 +141,7 @@ const atChange = (model: Files, id = 'change-refund'): string[] => {
 };
 /** Whether a change was laid over the model. */
 const laid = (model: Files, id = 'change-refund'): boolean => (read(model).laid ?? []).some((each) => each.change === id);
-const REFUND_ORDER = { name: 'Refund the order', at: 'app-api', update: 'connection-api-orders', outcomes: { ok: { name: 'Refunded', set: { 'data-order': { status: 'refunded' } } } } };
+const REFUND_ORDER = { name: 'Refund the order', at: 'app-api', update: { 'connection-api-orders': ['data-order'] }, outcomes: { ok: { name: 'Refunded', set: { 'data-order': { status: 'refunded' } } } } };
 const REFUNDING = (steps: unknown[]) => ({ name: 'Refund an order', feature: 'feature-ordering', steps, ends: { refunded: { name: 'The order is refunded.', require: { 'data-order': { status: 'refunded' } } } } });
 /** The model with its changes, changed as a row says. */
 const withChanges = (changes: Record<string, Record<string, unknown>>, change?: (m: Record<string, Record<string, unknown>>) => void) => {
@@ -210,14 +210,16 @@ test('change, laid: only the proposal dropping a check is warned, independently 
   expect(result.held).toEqual(read(ORDERS).held);
 });
 
-test('change, laid: dropping the verb warns at the key. An inherited payload loss points at the connection edit', () => {
+test('change, laid: dropping the verb warns at the key. Changing permissions alone cannot narrow a write', () => {
   const drop = read(CHANGE({ update: { 'flows/flow-save-order': { create: null } } }));
   expect(drop.problems.filter((p) => p.rule === 'change-operation')).toMatchObject([
     { file: 'changes/change-refund.yaml', line: 5, column: 5, message: expect.stringMatching(/flow-save-order.*create.*connection-api-orders.*resource-orders.*data-order/) },
   ]);
-  const shrink = read(CHANGE({ update: { 'connections/connection-api-orders': { data: null } } }));
+  const wider = read(CHANGE({ update: { 'connections/connection-api-orders': { data: null } } }));
+  expect(wider.problems.filter((p) => p.rule === 'change-operation')).toEqual([]);
+  const shrink = read(CHANGE({ update: { 'flows/flow-save-order': { create: { 'connection-api-orders': [] } } } }));
   expect(shrink.problems.filter((p) => p.rule === 'change-operation')).toMatchObject([
-    { file: 'changes/change-refund.yaml', line: 5, column: 5, message: expect.stringMatching(/flow-save-order.*data-order.*no Data/) },
+    { file: 'changes/change-refund.yaml', line: 6, column: 7, message: expect.stringMatching(/flow-save-order.*data-order.*no Data/) },
   ]);
 });
 
@@ -279,10 +281,10 @@ test('change, laid: malformed flow data only affect comparisons on the connectio
 
 test('change, laid: a faulty sibling connection cannot hide the loss of another write', () => {
   const m = {
-    ...CHANGE({ update: { 'flows/flow-save-order': { create: ['connection-api-orders'] } } }),
+    ...CHANGE({ update: { 'flows/flow-save-order': { create: { 'connection-api-orders': ['data-order'] } } } }),
     'resource-archive': { name: 'Archive', in: 'store-db', kind: 'table' },
     'connection-api-archive': { ...ORDERS['connection-api-orders'], to: 'resource-archive' },
-    'flow-save-order': { ...ORDERS['flow-save-order'], create: ['connection-api-orders', 'connection-api-archive'] },
+    'flow-save-order': { ...ORDERS['flow-save-order'], create: { 'connection-api-orders': ['data-order'], 'connection-api-archive': ['data-order'] } },
   };
   for (const sibling of [{ ...ORDERS['connection-api-orders'], technology: 'tech-missing' }, 'name: [']) {
     const { problems } = read({ ...m, 'connection-api-orders': sibling });
@@ -305,8 +307,8 @@ test('change, laid: an invalid flow or connection prevents comparison without re
 
 test('change, laid: a delete can still pass a rule about the store that performed the update', () => {
   const m = {
-    ...CHANGE({ update: { 'flows/flow-save-order': { update: null, delete: 'connection-api-orders' } } }),
-    'flow-save-order': { name: 'Save the order', at: 'app-api', update: 'connection-api-orders', outcomes: ORDERS['flow-save-order'].outcomes },
+    ...CHANGE({ update: { 'flows/flow-save-order': { update: null, delete: { 'connection-api-orders': ['data-order'] } } } }),
+    'flow-save-order': { name: 'Save the order', at: 'app-api', update: { 'connection-api-orders': ['data-order'] }, outcomes: ORDERS['flow-save-order'].outcomes },
     'rule-saved-at-orders': { kind: 'state', name: 'Saved at Orders', change: { 'data-order': 'status' }, to: 'saved', outside: 'resource-orders', never: true },
   };
   const result = read(m);
@@ -383,7 +385,7 @@ test('change, laid: a step of a flow at a shared component with no `in` today, a
     m['app-worker'] = { name: 'Worker', in: 'system-shop', kind: 'worker' };
     m['component-orders'] = { name: 'Orders module', in: ['app-api', 'app-worker'] };
     m['connection-module-orders'] = { from: 'component-orders', to: 'resource-orders', access: 'read-write', data: 'data-order' };
-    m['flow-save-order'] = { ...m['flow-save-order'], at: 'component-orders', create: 'connection-module-orders' };
+    m['flow-save-order'] = { ...m['flow-save-order'], at: 'component-orders', create: { 'connection-module-orders': ['data-order'] } };
     m['scenario-order']['steps'] = [{ flow: 'flow-save-order' }, { flow: 'flow-save-order', id: 'save-again', in: 'app-worker', on: { ok: 'placed' } }];
   };
   const moved = { update: { 'scenarios/scenario-order': { steps: [{ flow: 'flow-save-order', in: 'app-api' }, { flow: 'flow-save-order', id: 'save-again', on: { ok: 'placed' } }] } } };
@@ -445,7 +447,7 @@ test('change, laid: two open changes are each held alone, so both may add the sa
 
 // ---- review.md
 
-const REFUND_FLOW = { name: 'Refund the order', at: 'app-api', update: 'connection-api-orders', outcomes: { ok: { name: 'Refunded', set: { 'data-order': { status: 'refunded' } } } } };
+const REFUND_FLOW = { name: 'Refund the order', at: 'app-api', update: { 'connection-api-orders': ['data-order'] }, outcomes: { ok: { name: 'Refunded', set: { 'data-order': { status: 'refunded' } } } } };
 /** The change of the review rows: it adds the refund, and a scenario that saves an order and refunds it. */
 const REFUND_SCENARIO = { name: 'Refund an order', feature: 'feature-ordering', steps: ['flow-save-order', { flow: 'flow-refund-order', on: { ok: 'refunded' } }], ends: { refunded: { name: 'The order is refunded.' } } };
 const REFUND = { ...INPUT, add: { 'flows/flow-refund-order': REFUND_FLOW, 'scenarios/scenario-refund': REFUND_SCENARIO } };

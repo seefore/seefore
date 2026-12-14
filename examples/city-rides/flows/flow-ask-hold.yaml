@@ -1,7 +1,7 @@
 name: Ask the Billing service to hold the fare
 at: app-api
-send: connection-api-billing
-data:
-  - data-card
-  - data-route
-  - data-ride
+send: {connection-api-billing: [data-card, data-route, data-ride]}
+outcomes:
+  ok:
+    name: The Billing service accepts the request
+    reply: later

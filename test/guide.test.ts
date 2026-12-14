@@ -1,4 +1,4 @@
-// `seefore guide`: the words of the v1 format for a folder and for a skill, made from the shapes the
+// `seefore guide`: the words of the model for a folder and for a skill, made from the shapes the
 // check uses; the keys of each kind of rule; and one example of each folder, which read together
 // as one model with no problem at all.
 import { expect, test } from 'vitest';
@@ -58,7 +58,7 @@ test('a folder: what a record is, the word of its ids, each key needed or not wi
   expect(apps).toContain('\nKeys:\n  name (needed)\n    What people call it: one line of 1 to 100 characters.\n  in (needed)\n    The system it is in, directly or through a group of that system.\n  kind (needed)\n');
   expect(apps).toContain(`\nExample, apps/app-order-api.yaml:\n${EXAMPLES['apps']?.text.split('\n').map((line) => `  ${line}`).join('\n')}`);
   // A nested shape shows its keys under the key that holds it.
-  expect(text('flows')).toMatch(/\n {2}outcomes \(may be left out\)\n {4}Each result by its tag; left out, one result `ok`\. None may be called `exhausted`: that word is\n {4}a step's way out once its tries are used up\.\n {4}One result of a flow[^\n]*\n {6}name \(needed\)\n/);
+  expect(text('flows')).toMatch(/\n {2}outcomes \(may be left out\)\n {4}Each result by its tag\.[^\n]*\n {4}One result of a flow[^\n]*\n {6}name \(needed\)\n/);
   expect(text('scenarios')).toContain('\n      id (may be left out)\n        Its own id, needed where one flow is in two steps; left out, the id of its flow.\n');
   // A review is named as its change, with its own word.
   expect(text('changes')).toContain('Its id begins with `change-` and says what it is, as `change-api-on-node`');
@@ -68,8 +68,12 @@ test('a folder: what a record is, the word of its ids, each key needed or not wi
 test('the flow guide gives limits for nested fields and explains what a missing payload or result means', () => {
   const flows = text('flows').replace(/\s+/g, ' ');
   expect(flows).toContain('Only `ok` and `ok-*` go on by default');
-  expect(flows).toContain('Each connection carries the listed Data it accepts');
-  expect(flows).toContain('If both lists are absent, nothing passes');
+  expect(flows).toContain('create: {connection-checkout-orders: [data-order]}');
+  expect(flows).toContain('Use [] for a call without a body');
+  expect(flows).toContain('reply: [data-file]');
+  expect(flows).toContain('later for a separate reply');
+  expect(flows).not.toContain('guide format-');
+  expect(text('connections')).toContain('Omit for any, use [] for none');
   expect(flows).toContain('A distinct caption for this result, one line of 1 to 100 characters');
   for (const topic of ['flows', 'scenarios']) {
     const guide = text(topic).replace(/\s+/g, ' ');
@@ -79,7 +83,7 @@ test('the flow guide gives limits for nested fields and explains what a missing 
     expect(guide).toContain('- stage: Place the order - flow: flow-save-order');
     expect(guide).toContain('The start as one sentence on one line of 1 to 200 characters');
     expect(guide).toContain('The ending as one sentence on one line of 1 to 200 characters');
-    expect(guide).toContain('Omission brings everything listed on `over`, otherwise nothing');
+    expect(guide).toContain('Omission brings nothing. A trigger never opens a call.');
     expect(guide).toContain('`next`, `retry`, `review` and `exhausted` are reserved');
   }
 });
@@ -167,7 +171,7 @@ test('the example review bears the mark of the example change in `read`, so that
 test('every example is a file of its folder, and all examples read together as one model with no problem at all: its rule holds, its scenario reaches both endings, its change is laid', () => {
   expect(Object.keys(EXAMPLES).sort()).toEqual([...FOLDER_NAMES].sort());
   for (const [folder, example] of Object.entries(EXAMPLES)) expect(example.path).toMatch(new RegExp(`^${folder}/[a-z0-9-]+\\.yaml$`));
-  const model = readModel([{ path: 'seefore.yaml', text: 'format: 2\nname: Shop\n' }, ...Object.values(EXAMPLES).map((example) => ({ path: example.path, text: `${example.text}\n` }))]);
+  const model = readModel([{ path: 'seefore.yaml', text: 'format: 3\nname: Shop\n' }, ...Object.values(EXAMPLES).map((example) => ({ path: example.path, text: `${example.text}\n` }))]);
   expect(model.problems).toEqual([]);
   expect(model.records.map((record) => record.kind).sort()).toEqual([...FOLDER_NAMES].sort());
   expect(Object.entries(model.rulings ?? {}).map(([id, ruling]) => [id, ruling.state])).toEqual([['rule-orders-saved-by-checkout', 'holds']]);

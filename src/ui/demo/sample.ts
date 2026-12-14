@@ -20,8 +20,7 @@ const ADDED: Record<string, string> = {
   'flows/flow-refund-no-show.yaml': `
 name: Give the fare back to a rider whose driver did not come within ten minutes of taking the ride
 at: app-billing
-send: connection-billing-payment
-data: data-card
+send: {connection-billing-payment: [data-card]}
 `,
   // A store no connection names, so that the check tells it for information. The small change names it.
   'stores/store-sessions.yaml': `
@@ -118,6 +117,7 @@ steps:
       no-answer: retry
       exhausted: hold-left
   - flow-update-hold
+  - flow-return-hold
   - flow-queue-event
   - flow-take-event
   - flow: flow-push-message
@@ -166,7 +166,7 @@ ends:
   // The review of the fuller change: the example's ten points, six of them answered, so that one
   // stands in each status, with the comments each needs. Two blocks and two notes are still open.
   'reviews/review-late-cancel-fee.yaml': `
-read: "7f76e0e0"
+read: "6826b8ac"
 points:
   fee-never-reaches-driver:
     name: "Nothing takes the fee to the driver, though the need asks for it."
@@ -255,7 +255,7 @@ points:
     about:
       - "scenarios/scenario-cancel-a-ride#tell-driver-of-fee"
       - "flows/flow-queue-event"
-    finding: "The step \`tell-driver-of-fee\` sends the event that \`flow-queue-event\` put on the queue at \`app-api\`. That flow and \`connection-api-events\` carry \`data-event\`, \`data-ride\` and \`data-hold\`, not \`data-fee\`, and \`flow-tell-billing-cancel\` brings no result of the charge back to \`app-api\`. The one sign of a fee in the message is a hold that is \`charged\`, as after a fare."
+    finding: "The step \`tell-driver-of-fee\` sends the event that \`flow-queue-event\` put on the queue at \`app-api\`. That flow and \`connection-api-events\` carry \`data-event\`, \`data-ride\` and \`data-hold\`, not \`data-fee\`, and \`flow-return-hold\` brings only the hold back to \`app-api\`. The one sign of a fee in the message is a hold that is \`charged\`, as after a fare."
     recommendation: "The event carries the fee's outcome, and the part that queues it learns that outcome."
   free-window-in-no-context:
     name: "With the line of context gone, the free two minutes stand in no record of context."

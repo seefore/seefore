@@ -54,7 +54,7 @@
                   "type": "string",
                   "maxLength": 80,
                   "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-                  "description": "The Data it brings. Omission brings everything listed on `over`, otherwise nothing. Leave out for a first step by someone outside."
+                  "description": "Only these Data arrive. Omission brings nothing. A trigger never opens a call."
                 },
                 {
                   "minItems": 1,
@@ -63,11 +63,11 @@
                     "type": "string",
                     "maxLength": 80,
                     "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-                    "description": "The Data it brings. Omission brings everything listed on `over`, otherwise nothing. Leave out for a first step by someone outside."
+                    "description": "Only these Data arrive. Omission brings nothing. A trigger never opens a call."
                   }
                 }
               ],
-              "description": "The Data it brings. Omission brings everything listed on `over`, otherwise nothing. Leave out for a first step by someone outside."
+              "description": "Only these Data arrive. Omission brings nothing. A trigger never opens a call."
             }
           },
           "required": [
@@ -106,7 +106,7 @@
                     "type": "string",
                     "maxLength": 80,
                     "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-                    "description": "The Data it brings. Omission brings everything listed on `over`, otherwise nothing. Leave out for a first step by someone outside."
+                    "description": "Only these Data arrive. Omission brings nothing. A trigger never opens a call."
                   },
                   {
                     "minItems": 1,
@@ -115,11 +115,11 @@
                       "type": "string",
                       "maxLength": 80,
                       "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-                      "description": "The Data it brings. Omission brings everything listed on `over`, otherwise nothing. Leave out for a first step by someone outside."
+                      "description": "Only these Data arrive. Omission brings nothing. A trigger never opens a call."
                     }
                   }
                 ],
-                "description": "The Data it brings. Omission brings everything listed on `over`, otherwise nothing. Leave out for a first step by someone outside."
+                "description": "Only these Data arrive. Omission brings nothing. A trigger never opens a call."
               }
             },
             "required": [

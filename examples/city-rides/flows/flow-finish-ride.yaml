@@ -1,7 +1,6 @@
 name: Mark the ride finished
 at: app-api
-update: connection-api-rides
-data: data-ride
+update: {connection-api-rides: [data-ride]}
 outcomes:
   ok:
     name: The ride is finished

@@ -63,7 +63,7 @@ data-receipt:
 flow-save-order:
   name: Save the order
   at: app-orders
-  create: connection-orders-table
+  create: {connection-orders-table: [data-order]}
   outcomes:
     ok:
       name: The order is saved
@@ -72,7 +72,7 @@ flow-save-order:
 flow-mail-receipt:
   name: Mail the receipt
   at: app-orders
-  send: connection-orders-mail
+  send: {connection-orders-mail: [data-receipt]}
   outcomes:
     ok:
       name: The receipt is mailed
@@ -84,7 +84,7 @@ flow-mail-receipt:
 flow-confirm-order:
   name: Confirm the order
   at: app-orders
-  update: connection-orders-table
+  update: {connection-orders-table: [data-order]}
   outcomes:
     ok:
       name: The order is confirmed

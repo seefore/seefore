@@ -43,7 +43,7 @@ test('the sample model of the demo is the example as it is on disk, with four fi
 
 test('the demo has a broken rule and unused parts, and the late fee mends the rule while changing two endings', () => {
   expect(SAMPLE.name).toBe('City rides');
-  expect(SAMPLE.records).toHaveLength(99);
+  expect(SAMPLE.records).toHaveLength(102);
   expect(SAMPLE.problems.map((problem) => `${problem.severity} ${problem.rule} ${problem.file}`)).toEqual([
     'warning change-ending changes/change-late-cancel-fee.yaml',
     'warning change-ending changes/change-late-cancel-fee.yaml',
@@ -341,19 +341,19 @@ test.skipIf(SKIPPED)(
           // This scenario has one starting case, which the right arrow takes again at step 0; where there are several, the reader picks one.
           await page.open(`${address}#/scenarios/scenario-ask-for-a-ride`);
           await page.until(`document.querySelector('.result:not(:disabled)') !== null`);
-          expect(await page.value<string>(BAR)).toMatch(/^Step 0 of 21/);
+          expect(await page.value<string>(BAR)).toMatch(/^Step 0 of 25/);
           await page.value(`document.querySelector('.result:not(:disabled)').click()`);
-          await page.until(`(${BAR}).startsWith('Step 1 of 21')`);
+          await page.until(`(${BAR}).startsWith('Step 1 of 25')`);
           await press('ArrowLeft');
-          await page.until(`(${BAR}).startsWith('Step 0 of 21')`);
+          await page.until(`(${BAR}).startsWith('Step 0 of 25')`);
           await press('ArrowRight');
-          await page.until(`(${BAR}).startsWith('Step 1 of 21')`);
+          await page.until(`(${BAR}).startsWith('Step 1 of 25')`);
           // The steps open from the same button, the focus on the step the reader stands at; a step picked goes there and closes them.
           await page.value(`document.querySelector('.drawer-button').click()`);
           await page.until(IN_SIDEBAR);
           expect(await page.value<string | null>(`document.activeElement.getAttribute('aria-current')`)).toBe('step');
           await page.value(`document.querySelector('.journey-steps .journey-step').click()`);
-          await page.until(`(${BAR}).startsWith('Step 0 of 21') && document.querySelector('.sidebar-scrim') === null`);
+          await page.until(`(${BAR}).startsWith('Step 0 of 25') && document.querySelector('.sidebar-scrim') === null`);
           expect(await page.value<string>(FOCUSED)).toBe('button Open the steps');
           // Overview uses the same controls. A match skips the cancellation stage.
           await page.value(`document.querySelector('[aria-label="Scenario view"] a:last-child').click()`);

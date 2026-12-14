@@ -39,7 +39,7 @@ data-seat:
 flow-book-seat:
   name: Book the held seat
   at: app-shop
-  send: connection-shop-venue
+  send: {connection-shop-venue: [data-seat]}
   outcomes:
     ok:
       name: The seat is booked
@@ -53,7 +53,7 @@ flow-book-seat:
 flow-release-seat:
   name: Let the held seat go
   at: app-shop
-  send: connection-shop-venue
+  send: {connection-shop-venue: [data-seat]}
   outcomes:
     ok:
       name: The seat is free again

@@ -51,7 +51,7 @@ data-message:
 flow-post-to-followed:
   name: Post the message to the endpoint that is followed
   at: app-worker
-  send: connection-worker-endpoint
+  send: {connection-worker-endpoint: [data-message]}
   outcomes:
     ok:
       name: The endpoint takes the message
@@ -62,7 +62,7 @@ flow-post-to-followed:
 flow-post-to-others:
   name: Post the message to the other endpoints
   at: app-worker
-  send: connection-worker-others
+  send: {connection-worker-others: [data-message]}
   outcomes:
     ok:
       name: Each of them takes the message

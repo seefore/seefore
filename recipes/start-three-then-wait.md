@@ -62,7 +62,7 @@ data-order:
 flow-reserve-stock:
   name: Reserve the stock
   at: app-orders
-  send: connection-orders-stock
+  send: {connection-orders-stock: [data-order]}
   outcomes:
     ok:
       name: Stock is reserved
@@ -74,7 +74,7 @@ flow-reserve-stock:
 flow-charge-card:
   name: Charge the card
   at: app-orders
-  send: connection-orders-payment
+  send: {connection-orders-payment: [data-order]}
   outcomes:
     ok:
       name: Card is charged
@@ -86,7 +86,7 @@ flow-charge-card:
 flow-book-courier:
   name: Book the courier
   at: app-orders
-  send: connection-orders-courier
+  send: {connection-orders-courier: [data-order]}
   outcomes:
     ok:
       name: Courier is booked
@@ -119,7 +119,7 @@ flow-wait-for-all:
 flow-release-stock:
   name: Release the stock
   at: app-orders
-  send: connection-orders-stock
+  send: {connection-orders-stock: [data-order]}
   outcomes:
     ok:
       name: Stock is released
@@ -128,7 +128,7 @@ flow-release-stock:
 flow-refund-card:
   name: Refund the card
   at: app-orders
-  send: connection-orders-payment
+  send: {connection-orders-payment: [data-order]}
   outcomes:
     ok:
       name: Card is refunded
@@ -137,7 +137,7 @@ flow-refund-card:
 flow-cancel-courier:
   name: Cancel the courier
   at: app-orders
-  send: connection-orders-courier
+  send: {connection-orders-courier: [data-order]}
   outcomes:
     ok:
       name: Courier is cancelled

@@ -6,7 +6,7 @@ A model directory MUST contain `seefore.yaml` at its root, with record files in 
 
 ```yaml
 # seefore.yaml (strict YAML, no unknown keys)
-format: 2             # required integer 2 (default) or 3 (explicit payloads)
+format: 3             # required integer
 name: string          # required: model name, single line, 1..100 chars
 ```
 
@@ -44,24 +44,24 @@ A component is in its app or apps, an app in its system, a resource in its store
 
 | ID | Sev | Rule | Fix |
 | :--- | :--- | :--- | :--- |
-| `marker-missing` | error | **IF** `seefore.yaml` is missing from the model root, **REJECT**, and read no record. | Add `seefore.yaml` with `format: 2` and `name`. |
-| `marker-format` | error | **IF** `seefore.yaml` does not read, is missing `name`, or `format` is neither integer `2` nor integer `3`, **REJECT**, and read no record. | Keep the model's format (2 or 3) and set `name: <string>`. A model that says `format: 1` is of the earlier format: migrate it, do not renumber it. |
+| `marker-missing` | error | **IF** `seefore.yaml` is missing from the model root, **REJECT**, and read no record. | Add `seefore.yaml` with `format: 3` and `name`. |
+| `marker-format` | error | **IF** `seefore.yaml` does not read, is missing `name`, or `format` is not the integer `3`, **REJECT**, and read no record. | Supply `name` and `format: 3`. For older models first migrate operations, trigger inputs and responses. |
 | `yaml-strict` | error | **IF** a file is not one plain YAML mapping (or has comments, anchors, aliases, custom tags, directives, duplicate keys, or a key that is not a string), **REJECT**. | Rewrite as one plain YAML mapping. |
 | `unknown-folder` | error | **IF** a `.yaml` file lies in a folder of the model root that is not one of the eighteen, **REJECT**. | Move the record to the folder of its type, or remove it. The fix names the eighteen. |
 | `unknown-key` | error | **IF** a file contains a key not defined in its spec, **REJECT**. | Remove the key or fix its spelling. |
 | `id-unique` | error | **IF** two records across any folders share one `id`, **REJECT** at each file; what names that `id` is not faulted until one of them goes. | Give each record a globally unique `id`. |
 | `string-format` | error | **IF** a `string` is blank, exceeds its max length, has outer spaces, or has a line break (`\n`, `\r`, U+0085, U+2028 or U+2029) on a single-line field, **REJECT**. | Trim text, keep within limit, or omit if empty. |
-| `list-unique` | error | **IF** a `list` or a `map` is empty, or a `list` repeats an item, **REJECT**. Format 3 permits `[]` as connection `data`, operation payload or inline reply. | Keep ≥ 1 unique items, or ≥ 1 key, or omit the key. |
+| `list-unique` | error | **IF** a `list` or a `map` is empty, or a `list` repeats an item, **REJECT**. The exceptions are `[]` for connection `data`, operation payloads and inline replies. | Keep ≥ 1 unique items, or ≥ 1 key, or omit the key. |
 | `record-unused` | info | **WHERE** every file reads, **IF** no other record names a technology or a Data, or a group has no direct members, **REPORT** it. | Name it where it is used, put members in the group or remove the unused record. |
 | `part-alone` | info | **WHERE** every file reads, **IF** no connection names an app, a store or a component at `from`, `to` or `via`, nor a component of that app (including one in a group) or a resource of that store, **REPORT** it. | Draw the connection it has, or remove it. |
 
 ## Golden Cases
 | Input | Expected |
 | :--- | :--- |
-| `seefore.yaml` (`format: 2`, `name: Shop`) + plain YAML record | `PASS` |
+| `seefore.yaml` (`format: 3`, `name: Shop`) + plain YAML record | `PASS` |
 | Model folder with no `seefore.yaml` | `ERROR: marker-missing` |
-| `seefore.yaml` (`format: "2"`, `name: Shop`) or (`format: 4`, `name: Shop`) | `ERROR: marker-format` |
-| `seefore.yaml` (`format: 1`, `name: Shop`) | `ERROR: marker-format` (the earlier format) |
+| `seefore.yaml` (`format: "3"`, `name: Shop`) or (`format: 4`, `name: Shop`) | `ERROR: marker-format` |
+| `seefore.yaml` (`format: 1` or `format: 2`, `name: Shop`) | `ERROR: marker-format` |
 | `seefore.yaml` with `format: 1`, or one that does not read, beside `owners/owner-team.yaml` and an app with `owner: owner-team` | `ERROR: marker-format` alone: no record is read |
 | File containing `# comment`, `&anchor`, or duplicate key | `ERROR: yaml-strict` |
 | A key `1: x` or `true: x`, or a `%YAML 1.2` directive | `ERROR: yaml-strict` |

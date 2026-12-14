@@ -93,11 +93,7 @@ function operations(id: string, before: Records, after: Records, out: Difference
     const target = a.fields[end] !== b.fields[end];
     const lost = a.data.filter((data) => !b.data.includes(data));
     if (!target && !lost.length) continue;
-    // If the flow still asks for the missing Data, the connection is what stopped carrying them.
-    const requested = strings(after.get(id)?.data ?? a.fields.data);
-    const explicit = isMap(after.get(id)?.[a.verb]);
-    const indirect = target || (!explicit && lost.some((data) => requested.includes(data)));
-    report(target ? end : explicit ? `${a.verb}.${a.connection}` : 'data', `changed from ${describe(a)} to ${describe(b)}`, indirect ? a.connection : undefined);
+    report(target ? end : `${a.verb}.${a.connection}`, `changed from ${describe(a)} to ${describe(b)}`, target ? a.connection : undefined);
   }
   const previous = old.find((a) => a.verb === 'send');
   if (previous) {

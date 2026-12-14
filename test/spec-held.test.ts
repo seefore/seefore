@@ -106,7 +106,7 @@ test('a flow with no verb that no step names: flow-unused alone, and it is not c
   const orphan = changed((m) => {
     m['connection-engine-gateway'] = { from: 'app-engine', to: 'app-gateway' };
     m['data-note'] = { name: 'Note', states: { kept: ['once', 'twice'] } };
-    m['flow-note'] = { ...NOTE, send: 'connection-engine-gateway', outcomes: { ok: { name: 'Noted', when: { 'data-card': { status: 'active' } }, set: { 'data-note': { kept: 'once' } } } } };
+    m['flow-note'] = { ...NOTE, send: { 'connection-engine-gateway': ['data-payment'] }, outcomes: { ok: { name: 'Noted', when: { 'data-card': { status: 'active' } }, set: { 'data-note': { kept: 'once' } } } } };
   });
   expect(verdict(orphan)).toEqual(['WARN: flow-unused']);
   expect(heldLines(orphan)).toEqual(['ending-asks-nothing scenario-pay#stopped']);
@@ -211,7 +211,7 @@ test('an open change that brings an ending that asks nothing is told so at the c
 
 test('each count falls short by the lines told of it, in the golden model, in the example and in every recipe; and in the example every count is whole', async () => {
   const example = await readFolder(EXAMPLE);
-  expect(example.held).toEqual({ endings: { held: 14, of: 14 }, flows: { held: 30, of: 30 }, connections: { held: 15, of: 15 }, facts: { held: 5, of: 5, not: [] } });
+  expect(example.held).toEqual({ endings: { held: 14, of: 14 }, flows: { held: 33, of: 33 }, connections: { held: 15, of: 15 }, facts: { held: 5, of: 5, not: [] } });
   expect(heldLine(example)).toBeUndefined();
   const models: [string, Pick<ModelRead, 'problems' | 'held'>][] = readdirSync(RECIPES).filter((name) => name.endsWith('.md') && name !== 'README.md').map((name) => [name, read(recipe(name).records)]);
   for (const [name, model] of [['the golden model', read(goldenModel())] as [string, Pick<ModelRead, 'problems' | 'held'>], ['the example', example] as [string, Pick<ModelRead, 'problems' | 'held'>], ...models]) {

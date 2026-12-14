@@ -6,13 +6,12 @@ import { compareModels } from './compare.ts';
 import type { Difference } from './compare.ts';
 import { checkModel, walkAndJudge } from './check.ts';
 import type { Entry } from './check.ts';
-import type { Format } from './folders.ts';
 import { connectionsOf, FOLDER_NAMES, NOUN, PREFIX, VERBS, folderOfId, idFits, ofModel } from './folders.ts';
 import { idProblem } from './id.ts';
 import { strings } from './judge.ts';
 import { START, compareProblems, error, info, list, quote, some, warning } from './problem.ts';
 import type { Position } from './problem.ts';
-import { Marker3, MarkerSchema, shapeFor } from './records.ts';
+import { MarkerSchema, shapeFor } from './records.ts';
 import { checkShape, dotted } from './shape.ts';
 import { readYaml } from './yaml.ts';
 import type { YamlFile } from './yaml.ts';
@@ -25,12 +24,12 @@ export type Reference = { folder: string; files: readonly SourceFile[] };
 export const MARKER_FILE = 'seefore.yaml';
 
 /**
- * Reads a model of the v1 format from the texts of its files, holds it to every rule of `spec/`
+ * Reads a model from the texts of its files, holds it to every rule of `spec/`
  * that its records alone can break, walks each scenario and judges each rule of the team: a
  * record's error stops only the walks and the rules that need that record. Each open change is
  * laid over the model, and what the model would say with it, that it does not say today, is told
  * at the change. While the marker is missing or faulty no record is read, so a model of the
- * earlier format gets that one problem. A file that does not read still holds its id, and the
+ * older format gets that one problem. A file that does not read still holds its id, and the
  * others are read all the same.
  */
 export function readModel(files: readonly SourceFile[], against?: Reference): ModelRead {
@@ -55,9 +54,10 @@ export function markerFault(files: readonly SourceFile[], so: string): string | 
   const marker = files.find((file) => file.path === MARKER_FILE);
   if (marker === undefined) return `there is no ${quote(MARKER_FILE)}, so this is no model`;
   const yaml = readYaml(MARKER_FILE, marker.text, 'The marker file', { notesIn: null });
-  if (yaml.problems.length === 0 && checkShape<unknown>(MARKER_FILE, yaml, markerShape(yaml), 'the marker').problems.every((problem) => problem.rule !== 'marker-format')) return undefined;
-  const then = yaml.map?.get('format') === 1 ? 'a model of the earlier format is moved to format 2 first' : 'mend it first';
-  return `${quote(MARKER_FILE)} does not read as format ${yaml.map?.get('format') === 3 ? 3 : 2}, so no record is read, and ${so}: ${then}`;
+  if (yaml.problems.length === 0 && checkShape<unknown>(MARKER_FILE, yaml, MarkerSchema, 'the marker').problems.every((problem) => problem.rule !== 'marker-format')) return undefined;
+  const version = yaml.map?.get('format');
+  const then = version === 1 || version === 2 ? 'rewrite the earlier model for format 3 first' : 'mend it first';
+  return `${quote(MARKER_FILE)} does not read as format 3, so no record is read, and ${so}: ${then}`;
 }
 
 /** One file as it is read alone: its entry, none for a file where no record lies, and the problems of its own form. */
@@ -67,15 +67,13 @@ type FileRead = { entry?: Entry; problems: Problem[] };
  * The files read so far, by path, each with the text it was read from and whether two files held
  * its id: a change laid over the model reads the files it does not write as they were read.
  */
-type Cache = { format: Format; files: Map<string, { text: string; twice: boolean; read: FileRead }> };
-
-const markerShape = (yaml: YamlFile) => yaml.map?.get('format') === 3 ? Marker3 : MarkerSchema;
+type Cache = Map<string, { text: string; twice: boolean; read: FileRead }>;
 
 /** The reading of a model, where its marker reads: the model, and what it says with nothing withheld, for a comparison. */
 function readAll(files: readonly SourceFile[], against?: Reference): { model: ModelRead; compared: () => Problem[] } {
   const marker = files.find((file) => file.path === MARKER_FILE);
   if (marker === undefined) {
-    const problems = [error(MARKER_FILE, START, 'marker-missing', `There is no ${quote(MARKER_FILE)} here, so this is not a seefore model.`, 'Add `seefore.yaml` with `format: 2` and `name`.')];
+    const problems = [error(MARKER_FILE, START, 'marker-missing', `There is no ${quote(MARKER_FILE)} here, so this is not a seefore model.`, 'Add `seefore.yaml` with `format: 3` and `name`.')];
     return { model: { records: [], problems }, compared: () => [] };
   }
   const markerYaml = readYaml(MARKER_FILE, marker.text, 'The marker file', { notesIn: null });
@@ -83,35 +81,37 @@ function readAll(files: readonly SourceFile[], against?: Reference): { model: Mo
     const problems = markerYaml.problems.map((problem) => ({ ...problem, rule: 'marker-format' }));
     return { model: { records: [], problems }, compared: () => [] };
   }
-  const marked = checkShape<unknown>(MARKER_FILE, markerYaml, markerShape(markerYaml), 'the marker');
+  const marked = checkShape<unknown>(MARKER_FILE, markerYaml, MarkerSchema, 'the marker');
   const name: unknown = markerYaml.map?.get('name');
   const named = typeof name === 'string' && name.trim() !== '' ? { name } : {};
   if (marked.problems.some((problem) => problem.rule === 'marker-format')) {
     const format: unknown = markerYaml.map?.get('format');
-    const earlier = format === 1 ? ' A model that says `format: 1` is of the earlier format, and its records are written otherwise: write them anew for the format that says `format: 2`. To change the number alone does not move it.' : '';
-    const problems = marked.problems.map((problem) => (problem.rule === 'marker-format' ? { ...problem, fix: `Set \`format: ${format === 3 ? 3 : 2}\` and \`name\` of one line.${earlier}` } : problem));
+    const earlier = format === 1 || format === 2;
+    const fix = earlier
+      ? 'Rewrite the earlier model for `format: 3`. List the Data on each operation, declare trigger inputs and make replies explicit. Changing the marker alone cannot convert the records. See `seefore guide flows`.'
+      : 'Set `format: 3` and `name` of one line.';
+    const problems = marked.problems.map((problem) => problem.rule === 'marker-format' ? { ...problem, fix } : problem);
     return { model: { ...named, records: [], problems }, compared: () => [] };
   }
 
-  const format = markerYaml.map?.get('format') === 3 ? 3 : 2;
-  const cache: Cache = { format, files: new Map() };
+  const cache: Cache = new Map();
   const { entries, problems, allRead } = readEntries(files, marked.problems, cache);
   const declared = declarations(entries, problems);
   const checked = checkModel(entries, allRead);
   problems.push(...checked.problems);
   // What the records alone say: the walk and the judging are held back by these, and by nothing they find themselves.
   const alone = [...problems];
-  const walked = walkAndJudge(entries, alone, false, format);
+  const walked = walkAndJudge(entries, alone);
   problems.push(...walked.problems);
   const before = [...problems];
   // What today's model says with nothing withheld: walked and judged again by force only where a record's error, or a cut walk, held something back.
   let forced: Problem[] | undefined;
-  const compared = (): Problem[] => (forced ??= walked.withheld ? [...before, ...walkAndJudge(entries, alone, true, format).problems] : before);
+  const compared = (): Problem[] => (forced ??= walked.withheld ? [...before, ...walkAndJudge(entries, alone, true).problems] : before);
   const changes = layChanges(files, entries, declared, alone, compared, cache);
   problems.push(...changes.problems);
   if (against) problems.push(...againstFolder(against, declared, cache));
   const records: ModelRecord[] = entries.filter((entry) => entry.sound).map(({ folder, id, file, fields }) => ({ kind: folder, id, file, fields }));
-  return { model: { ...named, ...(format === 3 && { format }), records, problems: problems.sort(compareProblems), walks: walked.walks, ...waiting(walked.notWalked), rulings: walked.rulings, laid: changes.laid, ...(checked.held !== undefined ? { held: checked.held } : {}) }, compared };
+  return { model: { ...named, records, problems: problems.sort(compareProblems), walks: walked.walks, ...waiting(walked.notWalked), rulings: walked.rulings, laid: changes.laid, ...(checked.held !== undefined ? { held: checked.held } : {}) }, compared };
 }
 
 /** The scenarios that were not walked, as an answer holds them: left out where there is none. */
@@ -135,9 +135,9 @@ function readEntries(files: readonly SourceFile[], first: readonly Problem[], ca
   let allRead = true;
   for (const file of sorted) {
     const twice = (holders.get(idOf(file.path) ?? '') ?? 0) > 1;
-    const hit = cache.files.get(file.path);
-    const one = hit !== undefined && hit.text === file.text && hit.twice === twice ? hit.read : readFile(file, twice, cache.format);
-    cache.files.set(file.path, { text: file.text, twice, read: one });
+    const hit = cache.get(file.path);
+    const one = hit !== undefined && hit.text === file.text && hit.twice === twice ? hit.read : readFile(file, twice);
+    cache.set(file.path, { text: file.text, twice, read: one });
     problems.push(...one.problems);
     if (one.entry === undefined) continue;
     entries.push(one.entry);
@@ -158,7 +158,7 @@ function idOf(path: string): string | undefined {
  * read all the same, and what names it is not told as unknown; a file that does not read still
  * holds its id. `twice`: another file holds the id too.
  */
-function readFile(file: SourceFile, twice: boolean, format: Format): FileRead {
+function readFile(file: SourceFile, twice: boolean): FileRead {
   const parts = file.path.split('/');
   const folder = parts[0] as string;
   const name = parts[1] ?? '';
@@ -174,9 +174,9 @@ function readFile(file: SourceFile, twice: boolean, format: Format): FileRead {
   entry.read = true;
   entry.fields = yaml.doc.toJS() as Record<string, unknown>;
   Object.assign(entry, placesOf(yaml));
-  const shape = checkShape(file.path, yaml, shapeFor(folder, entry.fields, format) as never, NOUN[folder] as string);
+  const shape = checkShape(file.path, yaml, shapeFor(folder, entry.fields) as never, NOUN[folder] as string);
   for (const problem of shape.problems) {
-    if (format === 3 && folder === 'flows' && problem.rule === 'unknown-key' && problem.field === 'data') {
+    if (folder === 'flows' && problem.rule === 'unknown-key' && problem.field === 'data') {
       problems.push({ ...problem, record: id, rule: 'flow-data', fix: 'List the Data on each operation instead.' });
     } else problems.push({ ...problem, record: id });
   }
@@ -211,8 +211,7 @@ function idFault(folder: string, id: string, twice: boolean): Problem {
 const sameAs = (problem: Problem): string => `${problem.rule}\n${problem.file}\n${problem.message}`;
 
 const OPERATIONS = VERBS.filter((verb) => verb !== 'read');
-const COMPARED: Record<string, readonly string[]> = { scenarios: ['ends'], rules: ['debt'], connections: ['data', 'to'], flows: [...OPERATIONS, 'data'] };
-const COMPARED3: Record<string, readonly string[]> = { ...COMPARED, connections: ['data', 'to', 'from'], flows: [...OPERATIONS, 'outcomes'] };
+const COMPARED: Record<string, readonly string[]> = { scenarios: ['ends'], rules: ['debt'], connections: ['data', 'to', 'from'], flows: [...OPERATIONS, 'outcomes'] };
 
 /** Take only file and form faults, before checking references. A bad actor or technology
  * does not prevent us from resolving an operation. Unreadable records still hold their IDs. */
@@ -270,10 +269,8 @@ function position(entry: Entry, field: string): Position {
 function againstFolder(reference: Reference, after: Declarations, cache: Cache): Problem[] {
   const source = `Against ${quote(reference.folder)}`;
   const broken = markerFault(reference.files, 'comparison is incomplete');
-  if (broken) return [error(MARKER_FILE, START, 'change-incomplete', `${source}, ${broken}.`, 'Choose a readable model folder with a format 2 or 3 marker.')];
-  const marker = reference.files.find((file) => file.path === MARKER_FILE)!;
-  const format = readYaml(marker.path, marker.text, 'The marker file', { notesIn: null }).map?.get('format') === 3 ? 3 : 2;
-  const base = readEntries(reference.files.filter((file) => ofModel(file.path.split('/')[0])), [], format === cache.format ? cache : { format, files: new Map() });
+  if (broken) return [error(MARKER_FILE, START, 'change-incomplete', `${source}, ${broken}.`, 'Choose a readable model folder with a format 3 marker.')];
+  const base = readEntries(reference.files.filter((file) => ofModel(file.path.split('/')[0])), [], cache);
   const before = declarations(base.entries, base.problems);
   const diffs = differences(before, after);
   const affected = (id: string) => {
@@ -316,8 +313,7 @@ function skippedCallers(connection: string, before: Declarations, after: Declara
 }
 
 /** Point at the edit that caused the loss, even when it was a connection used by an untouched flow. */
-function proposalProblems(change: Entry, writes: Written[], format: Format, before: Declarations, after?: Declarations): Problem[] {
-  const compared = format === 3 ? COMPARED3 : COMPARED;
+function proposalProblems(change: Entry, writes: Written[], before: Declarations, after?: Declarations): Problem[] {
   const out: Problem[] = [];
   const diffs = after ? differences(before, after) : [];
   const edits = new Map(writes.map((write) => [write.id, write]));
@@ -337,7 +333,7 @@ function proposalProblems(change: Entry, writes: Written[], format: Format, befo
       out.push({ ...warning(change.file, position(change, key), 'change-rule', message, CONFIRM), record: change.id, field: verb });
     }
     if (!after || (folder === 'rules' && verb === 'remove') || (verb === 'add' && folder !== 'rules')) continue;
-    const field = editedKey(edit, compared[folder] ?? []);
+    const field = editedKey(edit, COMPARED[folder] ?? []);
     if (!field) continue;
     const callers = folder === 'connections' ? skippedCallers(id, before, after) : [];
     if (!before.faults.has(id) && !after.faults.has(id) && !callers.length) continue;
@@ -350,8 +346,8 @@ function proposalProblems(change: Entry, writes: Written[], format: Format, befo
       if (reported.has(diff.connection)) continue;
       const flow = edits.get(diff.id);
       const connection = edits.get(diff.connection);
-      const via = connection && editedKey(connection, compared.connections);
-      const field = via ?? (flow && editedKey(flow, [diff.field, format === 3 ? 'outcomes' : 'data']));
+      const via = connection && editedKey(connection, COMPARED.connections);
+      const field = via ?? (flow && editedKey(flow, [diff.field, 'outcomes']));
       if (field) out.push({ ...info(change.file, position(change, field), diff.rule, diff.message, 'Mend the connection reference.'), record: change.id, field: via ? connection?.verb : flow?.verb });
       continue;
     }
@@ -389,7 +385,7 @@ function layChanges(files: readonly SourceFile[], entries: readonly Entry[], bef
   for (const change of open) {
     const writesOfChange = writtenBy(change.fields);
     if (faulty.has(change.file)) {
-      told.push(...proposalProblems(change, writesOfChange, cache.format, before));
+      told.push(...proposalProblems(change, writesOfChange, before));
       continue;
     }
     const written = writesOfChange.filter((each) => !(each.verb === 'update' && unread.has(`${each.path}.yaml`)));
@@ -397,7 +393,7 @@ function layChanges(files: readonly SourceFile[], entries: readonly Entry[], bef
     const gone = new Set(written.map((each) => `${each.path}.yaml`));
     const kept = written.filter((each) => each.verb !== 'remove');
     const read = readLaid([...model.filter((file) => !gone.has(file.path)), ...kept.map((each) => ({ path: `${each.path}.yaml`, text: stringify(after.get(each.id), { lineWidth: 0, aliasDuplicateObjects: false }) }))], cache);
-    told.push(...proposalProblems(change, writesOfChange, cache.format, before, read.declarations));
+    told.push(...proposalProblems(change, writesOfChange, before, read.declarations));
     for (const found of read.compared) {
       if (found.rule === 'rule-not-judged' || found.rule === 'scenario-not-walked' || said.has(sameAs(found))) continue;
       // At the key at fault where the change writes it, else at the line that names the record in the change; what the change does not write is told at what it takes away, or at its body.
@@ -426,10 +422,10 @@ function readLaid(files: readonly SourceFile[], cache: Cache): { declarations: D
   const { entries, problems, allRead } = readEntries(files, [], cache);
   const declared = declarations(entries, problems);
   problems.push(...checkModel(entries, allRead).problems);
-  const walked = walkAndJudge(entries, problems, false, cache.format);
+  const walked = walkAndJudge(entries, problems);
   const findings = walked.withheld
     ? [
-        ...walkAndJudge(entries, problems, true, cache.format).problems.filter((p) => p.rule !== 'outcome-never-offered'),
+        ...walkAndJudge(entries, problems, true).problems.filter((p) => p.rule !== 'outcome-never-offered'),
         ...walked.problems.filter((p) => p.rule === 'outcome-never-offered'),
       ]
     : walked.problems;

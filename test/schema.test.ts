@@ -1,13 +1,17 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Ajv } from 'ajv';
 import { expect, test } from 'vitest';
+import { FOLDER_NAMES } from '../src/model/folders.ts';
 import { schemas } from '../src/model/schema.ts';
 import { goldenModel } from './golden.ts';
 
 const SCHEMA = fileURLToPath(new URL('../schema/', import.meta.url));
 
 test('the files in schema/ are what the shapes write now', () => {
+  const names = [...FOLDER_NAMES, 'seefore'].map((name) => `${name}.schema.json`).sort();
+  expect(Object.keys(schemas()).sort()).toEqual(names);
+  expect(readdirSync(SCHEMA).filter((name) => name.endsWith('.json')).sort()).toEqual(names);
   for (const [name, text] of Object.entries(schemas())) expect(readFileSync(SCHEMA + name, 'utf8'), `${name}: run "npm run schema"`).toBe(text);
 });
 
@@ -32,7 +36,7 @@ test('the schemas refuse a key not known, a kind not known and a missing key', (
   expect(passes('apps', { name: 'API', in: 'system-shop', kind: 'service', colour: 'red' })).toBe(false);
   expect(passes('apps', { name: 'API', in: 'system-shop', kind: 'command' })).toBe(false);
   expect(passes('stores', { name: 'Orders', kind: 'database' })).toBe(false);
-  expect(passes('seefore', { format: 2, name: 'Shop' })).toBe(true);
+  expect(passes('seefore', { format: 3, name: 'Shop' })).toBe(true);
   expect(passes('seefore', { format: 1, name: 'Shop' })).toBe(false);
 });
 
@@ -92,7 +96,7 @@ test('a heading stands alone before a flow or call and is unavailable in hidden 
   expect(passes('scenarios', { name: 'Save', hidden: true, steps: [heading, step] })).toBe(false);
 });
 
-test('format 3 selects explicit payloads in records and in changes while format 2 keeps its own syntax', () => {
+test('the default schemas require explicit payloads in records and proposed changes', () => {
   const request = { name: 'Ask', at: 'app-api', send: { 'connection-get': [] }, outcomes: { ok: { name: 'Accepted', reply: 'later' } } };
   const reply = { name: 'Return', at: 'app-worker', reply: { 'connection-get': ['data-file'] } };
   const rule = { kind: 'place', name: 'No return', at: 'connection-get', by: 'reply', never: true };
@@ -101,13 +105,15 @@ test('format 3 selects explicit payloads in records and in changes while format 
     seefore: { format: 3, name: 'Files' }, flows: request, rules: rule, changes: change,
     connections: { from: 'app-client', to: 'app-api', data: [] },
   })) {
-    expect(passes(`${folder}.3`, value), folder).toBe(true);
-    expect(passes(folder, value), folder).toBe(false);
+    expect(passes(folder, value), folder).toBe(true);
   }
-  expect(passes('flows.3', reply)).toBe(true);
+  expect(passes('seefore', { format: 2, name: 'Files' })).toBe(false);
+  expect(passes('changes', { ...change, add: { 'flows/flow-return': { ...reply, reply: 'connection-get' } } })).toBe(false);
+  expect(passes('changes', { ...change, update: { 'flows/flow-ask': { data: 'data-file' } } })).toBe(false);
+  expect(passes('flows', reply)).toBe(true);
   for (const bad of [
     { ...request, data: 'data-file' }, { ...request, send: 'connection-get' }, { ...request, send: {} },
     { ...request, send: { 'connection-get': [], 'connection-other': [] } }, { ...request, ...reply },
     { ...reply, read: { 'connection-store': [] } }, { ...reply, reply: { 'connection-get': ['data-file', 'data-file'] } },
-  ]) expect(passes('flows.3', bad), JSON.stringify(bad)).toBe(false);
+  ]) expect(passes('flows', bad), JSON.stringify(bad)).toBe(false);
 });

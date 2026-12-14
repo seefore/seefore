@@ -49,10 +49,10 @@ export function claudeLines(folder: string): string[] {
 
 /** The text of the marker. A name that YAML would read as something else, or not at all, is written in double quotes. */
 export function markerText(name: string): string {
-  const plain = `format: 2\nname: ${name}\n`;
+  const plain = `format: 3\nname: ${name}\n`;
   const doc = parseText(plain);
   if (doc.errors.length === 0 && doc.warnings.length === 0 && doc.get('name') === name) return plain;
-  return `format: 2\nname: ${JSON.stringify(name)}\n`;
+  return `format: 3\nname: ${JSON.stringify(name)}\n`;
 }
 
 /**
@@ -64,7 +64,7 @@ export async function init(args: readonly string[], cwd: string, io: Io, fail: (
   if ('error' in options) return fail(options.error);
   if (options.name === undefined) return fail(NO_NAME);
   const name = options.name;
-  const held = MarkerSchema.safeParse({ format: 2, name });
+  const held = MarkerSchema.safeParse({ format: 3, name });
   if (!held.success) {
     const issue = held.error.issues[0];
     const says = issue?.code === 'custom' ? issue.params?.['says'] : undefined;

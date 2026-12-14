@@ -90,11 +90,11 @@ const CANCEL_ZERO = at(CANCEL, { taken: [] });
 /** At holding the fare on the card, on the journey where a driver takes the ride: one of three results taken, and the steps that release the hold ahead and skipped. */
 const HOLDING = at(ASK, journeyPlace(MATCHED, 4));
 /** At offering the ride, on that journey: the first driver asked takes it. */
-const OFFERING = at(ASK, journeyPlace(MATCHED, 9));
+const OFFERING = at(ASK, journeyPlace(MATCHED, 10));
 /** At finding a free driver, on the journey where none is near: marking the driver busy is ahead and skipped. */
-const FINDING = at(ASK, journeyPlace(NONE_NEAR, 8));
+const FINDING = at(ASK, journeyPlace(NONE_NEAR, 9));
 /** At saving how the hold ended, on that journey: the hold was just released, and the ride event is not set yet. */
-const RELEASED = at(ASK, journeyPlace(NONE_NEAR, 15));
+const RELEASED = at(ASK, journeyPlace(NONE_NEAR, 19));
 /** At the end where a driver has taken the ride, which requires four facts. */
 const MATCHED_END = at(ASK, journeyPlace(MATCHED));
 /** At marking the ride cancelled, on the journey of Cancel a ride where all goes well. */

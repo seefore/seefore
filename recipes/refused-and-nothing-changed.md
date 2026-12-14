@@ -59,7 +59,7 @@ data-payment:
 flow-reserve-seat:
   name: Reserve the seat
   at: app-booking
-  update: connection-booking-seats
+  update: {connection-booking-seats: [data-seat]}
   outcomes:
     ok:
       name: The seat is reserved
@@ -70,7 +70,7 @@ flow-reserve-seat:
 flow-charge-card:
   name: Charge the card
   at: app-booking
-  send: connection-booking-payment
+  send: {connection-booking-payment: [data-card]}
   outcomes:
     ok:
       name: Payment is approved
@@ -82,7 +82,7 @@ flow-charge-card:
 flow-release-seat:
   name: Release the seat
   at: app-booking
-  update: connection-booking-seats
+  update: {connection-booking-seats: [data-seat]}
   outcomes:
     ok:
       name: The seat is free again

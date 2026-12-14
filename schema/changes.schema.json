@@ -236,11 +236,11 @@
               "description",
               "at",
               "send",
+              "reply",
               "create",
               "read",
               "update",
               "delete",
-              "data",
               "outcomes"
             ]
           }

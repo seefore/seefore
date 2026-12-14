@@ -69,7 +69,7 @@ data-order:
 flow-save-order:
   name: Save the order
   at: app-orders
-  create: connection-orders-table
+  create: {connection-orders-table: [data-order]}
   outcomes:
     ok:
       name: The order is saved
@@ -78,7 +78,7 @@ flow-save-order:
 flow-tell-the-alerts:
   name: Tell the alerting service of the order
   at: app-orders
-  send: connection-orders-alerts
+  send: {connection-orders-alerts: [data-order]}
   outcomes:
     ok:
       name: The alerting service has the notice
@@ -90,7 +90,7 @@ flow-tell-the-alerts-for-sure:
   name: Tell the alerting service, as if that always worked
   description: The mistake of the third scenario. With one result, nothing stands for a notice that fails or is late.
   at: app-orders
-  send: connection-orders-alerts
+  send: {connection-orders-alerts: [data-order]}
   outcomes:
     ok:
       name: The alerting service has the notice
@@ -99,7 +99,7 @@ flow-tell-the-alerts-for-sure:
 flow-charge-card:
   name: Charge the card
   at: app-orders
-  send: connection-orders-payment
+  send: {connection-orders-payment: [data-order]}
   outcomes:
     ok:
       name: The card is charged

@@ -63,7 +63,7 @@ data-order:
 flow-save-order:
   name: Save the paid order
   at: app-orders
-  create: connection-orders-table
+  create: {connection-orders-table: [data-order]}
   outcomes:
     ok:
       name: The order is saved as paid
@@ -73,7 +73,7 @@ flow-send-to-warehouse:
   name: Send the order to the warehouse
   description: The order carries its number, so the warehouse takes it once however often it is sent.
   at: app-orders
-  send: connection-orders-warehouse
+  send: {connection-orders-warehouse: [data-order]}
   outcomes:
     ok:
       name: The warehouse takes the order
@@ -84,7 +84,7 @@ flow-send-to-warehouse:
 flow-give-up-order:
   name: Mark the order as given up
   at: app-orders
-  update: connection-orders-table
+  update: {connection-orders-table: [data-order]}
   outcomes:
     ok:
       name: The order is marked for a person to see to
@@ -93,7 +93,7 @@ flow-give-up-order:
 flow-mail-customer:
   name: Ask the mail service to send a shipping notice
   at: app-orders
-  send: connection-orders-mail
+  send: {connection-orders-mail: [data-order]}
   outcomes:
     ok:
       name: The mail service accepts the notice

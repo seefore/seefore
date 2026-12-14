@@ -48,7 +48,7 @@ Suppose the Payment service never answers a request to release the hold. If canc
 </p>
 
 ```text
-scenarios/scenario-cancel-a-ride.yaml:65:5: error: A journey of `scenario-cancel-a-ride` that ends at `hold-left` breaks the rule `rule-no-hold-left`, “No journey ends with the card still held, unless the ride is matched or started, or a later try is to charge or release it.”.
+scenarios/scenario-cancel-a-ride.yaml:66:5: error: A journey of `scenario-cancel-a-ride` that ends at `hold-left` breaks the rule `rule-no-hold-left`, “No journey ends with the card still held, unless the ride is matched or started, or a later try is to charge or release it.”.
   Mend: Mend the journey, or list `scenario-cancel-a-ride` in `debt` for now.
 ```
 
@@ -122,7 +122,7 @@ seefore --server --workdir=examples/city-rides
 
 Open `http://127.0.0.1:4400` to explore the example.
 
-For the latest [City Rides walkthrough](examples/README.md#walk-a-journey-in-four-stages), run `npm ci` and `npm run dev` in a checkout of `main`. In **Finish the ride and pay**, switch between 13 steps in **Full** and four stages in **Overview**. Both views keep your place.
+For the latest [City Rides walkthrough](examples/README.md#walk-a-journey-in-four-stages), run `npm ci` and `npm run dev` in a checkout of `main`. In **Finish the ride and pay**, switch between 14 steps in **Full** and four stages in **Overview**. Both views keep your place.
 
 To run seefore from the clone instead of the package: `npm install && npm run build && npm link`.
 
@@ -132,7 +132,7 @@ To run seefore from the clone instead of the package: `npm install && npm run bu
 seefore init --name="My system"
 ```
 
-Add records to `architecture/` (run `seefore guide` for formats and recipes) — or use `/seefore:model` if you installed the Claude Code plugin below — then check and view:
+Add records to `architecture/` (run `seefore guide` for record shapes and recipes) — or use `/seefore:model` if you installed the Claude Code plugin below — then check and view:
 
 ```sh
 seefore check
@@ -182,8 +182,8 @@ The comparison reports lost or changed ending checks, missing or replaced calls 
 ## Good to know
 
 - **Local-only and read-only server:** `seefore --server` binds strictly to `127.0.0.1`, validates the `Host` header, only serves `GET`/`HEAD`, and makes zero outbound network calls.
-- **Model formats** · `seefore init` and the folder guides use `format: 2`. Existing models keep their behavior.
-- **Trying format 3** · Run `seefore guide format-3` for a complete [download example](recipes/format-3.md). In a separate model, declare `format: 3` in `seefore.yaml`, list each operation's payload and make replies explicit. See [delivery rules](spec/06-delivery.md). Use the `*.3.schema.json` schema where available. Changing the marker alone does not convert an existing model.
+- **Model format** · `seefore init` creates `format: 3`. Each operation lists the Data it carries on each connection. A trigger brings only its listed inputs. A response travels back on an outcome or a later reply. See `seefore guide flows`, the [download example](recipes/follow-a-download.md) and [delivery rules](spec/06-delivery.md).
+- **Older models** · Rewrite operations, trigger inputs and responses before changing the marker. The reader rejects earlier formats. Each folder has one [JSON Schema](schema/).
 - **A review starts four readers:** `/seefore:review` launches four parallel review subagents on the Opus model so each reads the change with an independent lens.
 
 ## Learn more

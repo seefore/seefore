@@ -29,7 +29,7 @@ async function folderOf(files: Record<string, string>): Promise<string> {
 }
 
 /** The shop of the guide's examples: one record per folder with no problem, an open change among them. */
-const shop = () => folderOf({ 'seefore.yaml': 'format: 2\nname: Shop\n', ...Object.fromEntries(Object.values(EXAMPLES).map((example) => [example.path, `${example.text}\n`])) });
+const shop = () => folderOf({ 'seefore.yaml': 'format: 3\nname: Shop\n', ...Object.fromEntries(Object.values(EXAMPLES).map((example) => [example.path, `${example.text}\n`])) });
 
 test('list prints one line a record, those of a folder, those near one, the model with a change, and the changes', async () => {
   const folder = await shop();
@@ -37,7 +37,7 @@ test('list prints one line a record, those of a folder, those near one, the mode
   expect(all.code).toBe(0);
   expect(all.out).toContain('apps/app-order-api  Order API  in system-shop  service');
   expect(all.out).toContain('connections/connection-checkout-orders  Saves the order  component-checkout -> resource-order-table');
-  expect(all.out).toContain('flows/flow-save-order  Save the order  at component-checkout  create connection-checkout-orders');
+  expect(all.out).toContain('flows/flow-save-order  Save the order  at component-checkout  create connection-checkout-orders [data-order]');
   expect((await runIn(folder, 'list', 'stores', 'technologies')).out).toEqual(['stores/store-orders  Orders  in system-shop  database', 'technologies/tech-postgres  PostgreSQL']);
   expect((await runIn(folder, 'list', '--near=tech-postgres')).out).toEqual(['technologies/tech-postgres  PostgreSQL', 'named by:', '  stores/store-orders  Orders  in system-shop  database']);
   expect((await runIn(folder, 'list', 'apps', 'technologies', '--change=change-api-on-node')).out).toEqual(['~ apps/app-order-api  Order API  in system-shop  service', '+ technologies/tech-node  Node.js', '  technologies/tech-postgres  PostgreSQL']);
@@ -81,7 +81,7 @@ test('list says so when there is nothing to list, so that an empty model is told
   expect(await runIn(folder, 'list')).toEqual({ code: 0, out: ['No records yet.'], err: [] });
   expect(await runIn(folder, 'list', 'apps')).toEqual({ code: 0, out: ['No records yet.'], err: [] });
   expect(await runIn(folder, 'list', 'changes')).toEqual({ code: 0, out: ['No changes yet.'], err: [] });
-  await writeFile(join(folder, 'architecture/seefore.yaml'), 'format: 2\nname: Shop\n');
+  await writeFile(join(folder, 'architecture/seefore.yaml'), 'format: 3\nname: Shop\n');
   await mkdir(join(folder, 'architecture/stores'));
   await writeFile(join(folder, 'architecture/stores/store-broken.yaml'), 'name: Pg: the database\n');
   expect((await runIn(folder, 'list', 'stores')).out).toEqual(['No records yet.', 'Not listed, since it has an error: stores/store-broken.yaml. `seefore check` says what.']);
@@ -122,7 +122,7 @@ test('guide prints the words of the format for a folder and for a skill, and the
   const model = await runIn(process.cwd(), 'guide', 'model');
   expect(model.out.filter((line) => line.startsWith('# ')).map((line) => line.split(':')[0])).toEqual(['# people', '# systems', '# groups', '# apps', '# components', '# stores', '# resources', '# connections', '# technologies', '# repositories']);
   expect((await runIn(process.cwd(), 'guide')).out).toContain('  answer        changes and reviews');
-  for (const args of [['guide', 'nothing'], ['guide', 'apps', 'stores'], ['guide', '--all']]) {
+  for (const args of [['guide', 'nothing'], ['guide', 'format-3'], ['guide', 'apps', 'stores'], ['guide', '--all']]) {
     const wrong = await runIn(process.cwd(), ...args);
     expect([wrong.code, wrong.out, wrong.err.length], args.join(' ')).toEqual([1, [], 1]);
   }
@@ -166,18 +166,18 @@ test('rename takes a list from a file; a refusal prints its lines, gives 1 and w
   await rm(folder, { recursive: true, force: true });
 });
 
-test('rename, a dry run among them, and apply refuse a model whose marker does not say format 2, and write nothing', async () => {
+test.each([1, 2])('rename and apply refuse format %i and write nothing', async (format) => {
   const folder = await folderOf({
-    'seefore.yaml': 'format: 1\nname: Shop\n',
+    'seefore.yaml': `format: ${format}\nname: Shop\n`,
     'people/person-customer.yaml': 'name: Customer\n',
     'connections/connection-customer-orders.yaml': 'from: person-customer\nto: store-orders\n',
     'flows/flow-order.yaml': 'name: Order\ndoes: connection-customer-orders\n',
     'changes/change-a.yaml': 'name: A\nprompt: B\nupdate:\n  people/person-customer:\n    name: Buyer\n',
   });
   const before = await listFiles(folder);
-  const refused = '`seefore.yaml` does not read as format 2, so no record is read, and what names a record is not known: a model of the earlier format is moved to format 2 first.';
+  const refused = '`seefore.yaml` does not read as format 3, so no record is read, and what names a record is not known: rewrite the earlier model for format 3 first.';
   for (const dry of [['--dry-run'], []]) expect(await runIn(folder, 'rename', 'connection-customer-orders', 'connection-customer-checkout', ...dry)).toEqual({ code: 1, out: [], err: [`seefore: ${refused}`, 'seefore: nothing is renamed'] });
-  expect((await runIn(folder, 'apply', 'change-a', '--dry-run')).err[0]).toBe('seefore: `seefore.yaml` does not read as format 2, so no record is read, and the change cannot be held against them: a model of the earlier format is moved to format 2 first.');
+  expect((await runIn(folder, 'apply', 'change-a', '--dry-run')).err[0]).toBe('seefore: `seefore.yaml` does not read as format 3, so no record is read, and the change cannot be held against them: rewrite the earlier model for format 3 first.');
   expect(await listFiles(folder)).toEqual(before);
   expect(await readFile(join(folder, 'flows/flow-order.yaml'), 'utf8')).toBe('name: Order\ndoes: connection-customer-orders\n');
   await rm(folder, { recursive: true, force: true });

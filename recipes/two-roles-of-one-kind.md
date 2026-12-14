@@ -49,8 +49,7 @@ data-reward-coupon:
 flow-take-stamps:
   name: Take a full threshold of stamps off the card
   at: app-engine
-  update: connection-engine-instruments
-  data: data-stamp-card
+  update: {connection-engine-instruments: [data-stamp-card]}
   outcomes:
     ok:
       name: The stamps are taken
@@ -61,8 +60,7 @@ flow-take-stamps:
 flow-mint-coupon:
   name: Mint the reward coupon
   at: app-engine
-  create: connection-engine-instruments
-  data: data-reward-coupon
+  create: {connection-engine-instruments: [data-reward-coupon]}
   outcomes:
     ok:
       name: The coupon is minted
@@ -73,8 +71,7 @@ flow-mint-coupon:
 flow-give-stamps-back:
   name: Give the stamps back
   at: app-engine
-  update: connection-engine-instruments
-  data: data-stamp-card
+  update: {connection-engine-instruments: [data-stamp-card]}
   outcomes:
     ok:
       name: The card is full again

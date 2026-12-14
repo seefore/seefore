@@ -2,7 +2,7 @@
 // each record is named by; and what the page of a scenario draws and lights at each step.
 import { expect, test } from 'vitest';
 import type { ModelRecord } from '../src/model/answer.ts';
-import { addressOf, catalogueOf, decidesOn, triggerOf } from '../src/model/catalogue.ts';
+import { addressOf, catalogueOf, decidesOn } from '../src/model/catalogue.ts';
 import { arrowOf, scenarioView, stepLight } from '../src/model/view.ts';
 import type { View } from '../src/model/view.ts';
 import { goldenModel, read, recipe } from './golden.ts';
@@ -70,7 +70,7 @@ test('what a part, a connection, a flow, a feature and a Data are named by', () 
   expect(catalogue.scenariosOf('feature-pay').map((scenario) => scenario.id)).toEqual(['scenario-pay']);
   const setters = catalogue.setters('data-voucher').get('status');
   expect([...(setters ?? [])].map(([tag, flows]) => `${tag}: ${flows.map((flow) => flow.id).join(' ')}`)).toEqual(['locked: flow-lock', 'burned: flow-burn', 'released: flow-restore']);
-  expect(catalogue.namedBy('data-card').map((record) => record.id)).toEqual(['connection-engine-payment', 'connection-gateway-engine', 'connection-shopper-gateway', 'flow-verify', 'scenario-pay']);
+  expect(catalogue.namedBy('data-card').map((record) => record.id)).toEqual(['connection-engine-payment', 'connection-gateway-engine', 'connection-shopper-gateway', 'flow-pass', 'flow-pay', 'flow-verify', 'scenario-pay']);
 });
 
 test('the page of a scenario draws the parts its steps act at, the ends of its connections and of its trigger, in what holds them; and those connections alone', () => {
@@ -139,7 +139,7 @@ test('a connection from a component in two apps that a flow at one of those apps
     'person-clerk': { name: 'Clerk' },
     'connection-clerk-locks': { from: 'person-clerk', to: 'component-locks' },
     'connection-locks-cart': { from: 'component-locks', to: 'resource-cart-locks', access: 'read' },
-    'flow-peek-lock': { name: 'Peek at the lock', at: 'app-worker', read: 'connection-locks-cart' },
+    'flow-peek-lock': { name: 'Peek at the lock', at: 'app-worker', read: { 'connection-locks-cart': [] } },
     'scenario-peek': { name: 'A clerk peeks', feature: 'feature-checkout', trigger: { name: 'A clerk asks', by: 'person-clerk', over: 'connection-clerk-locks' }, steps: [{ flow: 'flow-take-cart-lock', in: 'app-server' }, 'flow-peek-lock'] },
   });
   const view = scenarioView(all, 'scenario-peek');
@@ -150,17 +150,6 @@ test('a connection from a component in two apps that a flow at one of those apps
   ]);
   expect(arrowOf(view, 'connection-clerk-locks', 'app-server')).toBe('person-clerk->component-locks@app-server');
   expect(stepLight(view, all, 'flow-peek-lock')).toBe('component-locks@app-worker->store-cache');
-});
-
-test('the trigger a journey starts with is the one that brings what it starts with; the first where several bring the same, or none does', () => {
-  const catalogue = golden();
-  const pay = catalogue.record('scenario-pay') as ModelRecord;
-  const card = { name: 'The bank sends a card', by: 'system-payment', data: 'data-card' };
-  const both = { ...pay, fields: { ...pay.fields, trigger: [card, pay.fields.trigger] } };
-  expect([triggerOf(catalogue, both, ['data-voucher', 'data-card']), triggerOf(catalogue, both, ['data-card']), triggerOf(catalogue, both, ['data-payment'])].map((trigger) => trigger?.name)).toEqual(['A shopper pays', 'The bank sends a card', 'The bank sends a card']);
-  // One trigger is the trigger of every journey; a trigger with no `data` brings what its `over` lists.
-  const over = { ...pay, fields: { ...pay.fields, trigger: [card, { name: 'Over the line', by: 'person-shopper', over: 'connection-shopper-gateway' }] } };
-  expect([triggerOf(catalogue, pay, []), triggerOf(catalogue, over, ['data-card', 'data-voucher'])].map((trigger) => trigger?.name)).toEqual(['A shopper pays', 'Over the line']);
 });
 
 test('Software lists the actual groups including empty ones, and the same component under its two owners', () => {

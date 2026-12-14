@@ -66,7 +66,7 @@ data-delivery:
 flow-save-delivery:
   name: Save the delivery in the outbox
   at: app-api
-  create: connection-api-outbox
+  create: {connection-api-outbox: [data-delivery]}
   outcomes:
     ok:
       name: The delivery waits in the outbox
@@ -86,7 +86,7 @@ flow-prepare-delivery:
 flow-read-outbox:
   name: Read the next delivery from the outbox
   at: app-worker
-  read: connection-worker-outbox
+  read: {connection-worker-outbox: [data-delivery]}
   outcomes:
     ok:
       name: A pending delivery is there
@@ -95,7 +95,7 @@ flow-read-outbox:
 flow-deliver-message:
   name: Deliver the message
   at: app-worker
-  send: connection-worker-receiver
+  send: {connection-worker-receiver: [data-delivery]}
   outcomes:
     ok:
       name: The receiver has the message
@@ -107,7 +107,7 @@ flow-deliver-message:
 flow-mark-delivered:
   name: Mark the delivery as delivered
   at: app-worker
-  update: connection-worker-outbox
+  update: {connection-worker-outbox: [data-delivery]}
   outcomes:
     ok:
       name: The outbox says delivered
@@ -198,7 +198,7 @@ expect:
   scenario-read-what-nobody-saved:
     ends: {delivered: 1, undelivered: 1, unmarked: 1}
     review: []
-    issues: [run-absent]
+    issues: [run-absent, run-ending]
   scenario-read-with-no-save-at-all:
     ends: {}
     review: []
@@ -206,7 +206,7 @@ expect:
 ```
 
 - **The first scenario is complete.** The worker never gets the delivery from the API: it finds it in the outbox, where the save put it. Where the tries of a step are used up, the journey ends with the delivery still `pending` in the outbox.
-- **The second fails `run-absent`.** The delivery is with the API and in no store, so the worker's read has nothing to find. The walk reports it and goes on, which is why the endings are still counted.
+- **The second fails `run-absent`.** The delivery is with the API and in no store, so the worker's read has nothing to find. The walk still counts the endings. The worker cannot change the missing delivery, so their checks fail with `run-ending`.
 - **The third fails `run-no-outcome`.** With no step before it, the delivery is nowhere, and the walk lets the read begin with it: a journey may start in the middle of a thing's life. But nothing set it `pending`, so the read has no result and the journey stops there.
 
 ## What it cannot show

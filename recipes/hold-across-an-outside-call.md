@@ -76,7 +76,7 @@ data-case:
 flow-lock-voucher:
   name: Lock the voucher
   at: app-engine
-  update: connection-engine-vouchers
+  update: {connection-engine-vouchers: [data-voucher]}
   outcomes:
     ok:
       name: Voucher is locked
@@ -87,7 +87,7 @@ flow-lock-voucher:
 flow-pay:
   name: Ask the payment service
   at: app-engine
-  send: connection-engine-payment
+  send: {connection-engine-payment: [data-card]}
   outcomes:
     ok:
       name: Payment is approved
@@ -102,7 +102,7 @@ flow-pay:
 flow-burn-voucher:
   name: Burn the voucher
   at: app-engine
-  update: connection-engine-vouchers
+  update: {connection-engine-vouchers: [data-voucher]}
   outcomes:
     ok:
       name: Voucher is burned
@@ -113,7 +113,7 @@ flow-burn-voucher:
 flow-restore-voucher:
   name: Put the voucher back
   at: app-engine
-  update: connection-engine-vouchers
+  update: {connection-engine-vouchers: [data-voucher]}
   outcomes:
     ok:
       name: Voucher is released
@@ -124,7 +124,7 @@ flow-restore-voucher:
 flow-hand-to-a-person:
   name: Hand the case to a person
   at: app-engine
-  create: connection-engine-cases
+  create: {connection-engine-cases: [data-case]}
   outcomes:
     ok:
       name: The case is on record for a person

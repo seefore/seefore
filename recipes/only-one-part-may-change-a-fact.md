@@ -67,7 +67,7 @@ data-order:
 flow-charge-card:
   name: Charge the card
   at: app-engine
-  send: connection-engine-payment
+  send: {connection-engine-payment: [data-card]}
   outcomes:
     ok:
       name: Payment is approved
@@ -79,7 +79,7 @@ flow-charge-card:
 flow-save-order:
   name: Save the order
   at: app-engine
-  create: connection-engine-orders
+  create: {connection-engine-orders: [data-order]}
   outcomes:
     ok:
       name: The order is saved
@@ -169,7 +169,7 @@ data-booking:
 flow-check-slot:
   name: Check the slot
   at: app-booking-api
-  read: connection-api-bookings
+  read: {connection-api-bookings: [data-booking]}
   outcomes:
     ok-free:
       name: The slot is free
@@ -181,8 +181,7 @@ flow-check-slot:
 flow-save-booking:
   name: Insert the booking
   at: app-booking-api
-  create: connection-api-bookings
-  data: data-booking
+  create: {connection-api-bookings: [data-booking]}
   outcomes:
     ok:
       name: The insert succeeded
@@ -238,7 +237,7 @@ flow-decide-booking:
 flow-save-approval:
   name: Record the approval
   at: app-booking-api
-  update: connection-api-bookings
+  update: {connection-api-bookings: [data-booking]}
   outcomes:
     ok:
       name: The update succeeded
@@ -299,11 +298,11 @@ Start with the booking block alone. Make a temporary copy outside the repository
 
 | Edit | What the copy catches on its own | What comparison adds |
 | --- | --- | --- |
-| Remove `create` and its explicit `data` from `flow-save-booking`. Keep `outcomes` and `set`. | The booking rule breaks at that flow. With the rule omitted from both models, the copy passes. | `change-operation` in either case |
+| Remove the entire `create` mapping from `flow-save-booking`. Keep `outcomes` and `set`. | The booking rule breaks at that flow. With the rule omitted from both models, the copy passes. | `change-operation` in either case |
 | Replace `create` with `delete` on the same connection. | The rule holds. The deletion still carries the booking to the table, then removes it there. | `change-operation` |
 | Remove only `status: saved` from `booked.require`. | The remaining slot check passes. A weaker ending can still be true. | `change-ending` |
 
-If you remove `create` but leave the flow's `data`, `flow-data` prevents the rule from running. Comparison can still warn about the lost operation. Correct the copy and repeat the test before claiming the rule caught the missing insert.
+A top-level `data` on the flow causes `flow-data` and prevents the rule from running. Remove it and repeat the test before judging protection.
 
 ## What it cannot show
 

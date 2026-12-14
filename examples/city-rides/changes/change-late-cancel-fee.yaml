@@ -21,8 +21,7 @@ add:
   flows/flow-check-late:
     name: Look whether the rider cancelled late
     at: app-api
-    read: connection-api-rides
-    data: data-ride
+    read: {connection-api-rides: [data-ride]}
     outcomes:
       ok:
         name: Cancelled within two minutes of the take, so no fee
@@ -37,16 +36,16 @@ add:
   flows/flow-tell-billing-cancel:
     name: Tell the Billing service of the cancel
     at: app-api
-    send: connection-api-billing
-    data:
-      - data-ride
-      - data-fee
+    send: {connection-api-billing: [data-ride, data-fee]}
+    outcomes:
+      ok:
+        name: The Billing service accepts the cancellation
+        reply: later
   flows/flow-charge-fee:
     name: Take the fee from the hold
     description: The charge carries the number of the ride, so the Payment service takes the fee once however often it is asked.
     at: app-billing
-    send: connection-billing-payment
-    data: data-card
+    send: {connection-billing-payment: [data-card]}
     outcomes:
       ok:
         name: The fee is taken, and the rest of the hold is freed
@@ -128,6 +127,7 @@ update:
           data-hold:
             status: held
       - flow-update-hold
+      - flow-return-hold
       - flow-queue-event
       - flow-take-event
       - flow: flow-push-message

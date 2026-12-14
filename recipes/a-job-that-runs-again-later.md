@@ -50,7 +50,7 @@ data-job:
 flow-claim-job:
   name: Claim the job for this run
   at: app-worker
-  update: connection-worker-jobs
+  update: {connection-worker-jobs: [data-job]}
   outcomes:
     ok:
       name: The worker claimed the job
@@ -60,7 +60,7 @@ flow-claim-job:
 flow-submit-job:
   name: Submit the job with its original key
   at: app-worker
-  send: connection-worker-provider
+  send: {connection-worker-provider: [data-job]}
   outcomes:
     ok:
       name: The provider accepts the job
@@ -72,7 +72,7 @@ flow-submit-job:
 flow-save-recovery:
   name: Record what should happen after a timeout
   at: app-worker
-  update: connection-worker-jobs
+  update: {connection-worker-jobs: [data-job]}
   outcomes:
     ok-scheduled:
       name: The worker saved the next try

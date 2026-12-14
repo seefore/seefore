@@ -1,7 +1,6 @@
 name: Save the ride
 at: app-api
-create: connection-api-rides
-data: data-ride
+create: {connection-api-rides: [data-ride]}
 outcomes:
   ok:
     name: The ride is saved

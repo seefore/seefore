@@ -1,5 +1,5 @@
 import { componentHosts } from './containment.ts';
-import { connectionsOf, VERBS } from './folders.ts';
+import { VERBS } from './folders.ts';
 
 /**
  * The judging of the rules of a team, as `spec/types/rule*.md` say it: a rule of shape and a rule
@@ -60,17 +60,12 @@ export function outcomesOf(flow: Readonly<Record<string, unknown>>): [string, Re
 /** One act of a flow: its verb, its connection and the Data that pass on it. */
 export type Act = { verb: string; connection: string; fields: Readonly<Record<string, unknown>>; data: string[]; outcome?: string; receiver?: string };
 
-/** Resolve the declaration once for readers and the checker. Format 2 alone inherits or intersects lists. */
+/** Each operation names the exact Data it carries on each connection. */
 export function operations<T extends Act['fields'] | undefined>(flow: Act['fields'], lookup: (connection: string) => T) {
   return VERBS.flatMap((verb) => {
     const operation = flow[verb];
-    return connectionsOf(operation).map((connection) => {
-      const fields = lookup(connection);
-      if (isMap(operation)) return { verb, connection, fields, data: strings(operation[connection]) };
-      const accepts = fields?.['data'] === undefined ? undefined : strings(fields['data']);
-      const data = flow['data'] !== undefined ? strings(flow['data']).filter((each) => accepts === undefined || accepts.includes(each)) : (accepts ?? []);
-      return { verb, connection, fields, data };
-    });
+    if (!isMap(operation)) return [];
+    return Object.entries(operation).map(([connection, data]) => ({ verb, connection, fields: lookup(connection), data: strings(data) }));
   });
 }
 

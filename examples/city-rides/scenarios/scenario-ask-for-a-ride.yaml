@@ -5,6 +5,7 @@ trigger:
   name: A rider asks for a ride
   by: person-rider
   over: connection-rider-phone
+  data: [data-card, data-ride]
 steps:
   - stage: Price the ride
   - flow-ask-ride
@@ -20,6 +21,8 @@ steps:
       no-answer: retry
       exhausted: unanswered
   - flow-save-hold
+  - flow: flow-return-hold
+    id: confirm-hold
   - flow-save-ride
   - stage: Find a driver
   - flow-ask-driver
@@ -38,11 +41,19 @@ steps:
     when:
       data-driver:
         answer: took
+  - flow: flow-return-driver
+    when:
+      data-driver:
+        status: busy
   - flow: flow-mark-matched
     when:
       data-driver:
         status: busy
   - stage: Cancel an unmatched ride
+  - flow: flow-return-no-driver
+    when:
+      data-ride:
+        status: requested
   - flow: flow-ask-release
     when:
       data-ride:
@@ -66,6 +77,11 @@ steps:
       data-hold:
         status: held
   - flow: flow-update-hold
+    when:
+      data-ride:
+        status: requested
+  - flow: flow-return-hold
+    id: confirm-release
     when:
       data-ride:
         status: requested

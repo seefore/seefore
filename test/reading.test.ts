@@ -83,6 +83,17 @@ test('step 0 says who starts it and over what, what it brings to where, and what
   expect(startWords(bare.catalogue, bare.c.starts[0] as NonNullable<(typeof c.starts)[0]>)).toEqual([]);
 });
 
+test('the same connection can start two journeys with different inputs, including none', () => {
+  const { c, catalogue } = golden((m) => {
+    m['scenario-pay'].trigger = [m['scenario-pay'].trigger, { name: 'A shopper opens the till', over: 'connection-shopper-gateway' }];
+  });
+  expect(caseWords(c, catalogue)).toEqual(['A shopper pays', 'A shopper opens the till']);
+  expect(c.starts.map((start) => textOf(startWords(catalogue, start)))).toEqual([
+    'Shopper starts it over Shopper → Gateway. It brings Card and Voucher to Gateway.',
+    'Shopper starts it over Shopper → Gateway.',
+  ]);
+});
+
 test('one starting case is "Start"; several each say what tells them apart: the trigger where the triggers differ, the facts assumed where those do; each leads to its first step', () => {
   const { catalogue, c } = golden();
   expect(startButtons(c, catalogue, undefined)).toEqual([{ id: '0', caption: 'Start', offered: true, lead: 'Verify the card', why: '', taken: false }]);
@@ -103,7 +114,7 @@ test('one starting case is "Start"; several each say what tells them apart: the 
 
 test('a step says where it acts and what it does in one sentence, verbs joined with "and"; a flow with no verb decides; the part is the step\'s `in`, else its flow\'s', () => {
   const { catalogue, c } = golden((m) => {
-    m['flow-pay']['update'] = 'connection-engine-vouchers';
+    m['flow-pay']['update'] = { 'connection-engine-vouchers': ['data-voucher'] };
   });
   expect(c.steps.map((_, index) => textOf(stepWords(c, catalogue, index)))).toEqual([
     'Gateway decides.',
@@ -121,8 +132,8 @@ test('a step of someone outside says who acts and what they send; the sidebar na
   const outside = open(
     changed((m) => {
       m['connection-payment-engine'] = { from: 'system-payment', to: 'app-engine', data: 'data-payment' };
-      m['flow-send'] = { name: 'Send the card and the voucher', at: 'person-shopper', send: 'connection-shopper-gateway', outcomes: { ok: { name: 'Sent' }, never: { name: 'Not sent' } } };
-      m['flow-charge'] = { name: 'Call the engine back', at: 'system-payment', send: 'connection-payment-engine', outcomes: { ok: { name: 'Called back' }, never: { name: 'No call back' } } };
+      m['flow-send'] = { name: 'Send the card and the voucher', at: 'person-shopper', send: { 'connection-shopper-gateway': ['data-card', 'data-voucher'] }, outcomes: { ok: { name: 'Sent' }, never: { name: 'Not sent' } } };
+      m['flow-charge'] = { name: 'Call the engine back', at: 'system-payment', send: { 'connection-payment-engine': ['data-payment'] }, outcomes: { ok: { name: 'Called back' }, never: { name: 'No call back' } } };
       m['scenario-pay']['trigger'] = { name: 'A shopper comes back to pay' };
       steps(m).unshift({ flow: 'flow-send', on: { never: 'stopped' } });
       steps(m).splice(5, 0, { flow: 'flow-charge', on: { never: 'stopped' } });
@@ -432,7 +443,7 @@ test.each([
 function delivery(verb: 'update' | 'delete' | 'local' | 'replace', separate = false) {
   const delivered = { 'data-delivery': { status: 'delivered' } };
   const set = { ok: { name: 'Delivered', set: delivered } };
-  const act = verb === 'local' ? {} : verb === 'replace' ? { delete: 'connection-outbox', create: 'connection-outbox' } : { [verb]: 'connection-outbox' };
+  const act = verb === 'local' ? {} : verb === 'replace' ? { delete: { 'connection-outbox': ['data-delivery'] }, create: { 'connection-outbox': ['data-delivery'] } } : { [verb]: { 'connection-outbox': ['data-delivery'] } };
   return open({
     'system-shop': { name: 'Shop' },
     'app-worker': { name: 'Worker', kind: 'service', in: 'system-shop' },
@@ -440,7 +451,7 @@ function delivery(verb: 'update' | 'delete' | 'local' | 'replace', separate = fa
     'feature-mail': { name: 'Mail' },
     'data-delivery': { name: 'Delivery', states: { status: ['queued', 'delivered'] } },
     'connection-outbox': { from: 'app-worker', to: 'store-db', access: 'read-write', data: 'data-delivery' },
-    'flow-queue': { name: 'Queue', at: 'app-worker', create: 'connection-outbox', outcomes: { ok: { name: 'Queued', set: { 'data-delivery': { status: 'queued' } } } } },
+    'flow-queue': { name: 'Queue', at: 'app-worker', create: { 'connection-outbox': ['data-delivery'] }, outcomes: { ok: { name: 'Queued', set: { 'data-delivery': { status: 'queued' } } } } },
     ...(separate ? { 'flow-decide': { name: 'Mark delivered', at: 'app-worker', outcomes: set } } : {}),
     'flow-save': { name: 'Save', at: 'app-worker', ...act, ...(separate ? {} : { outcomes: set }) },
     'scenario-deliver': { name: 'Deliver', feature: 'feature-mail', steps: ['flow-queue', ...(separate ? ['flow-decide'] : []), { flow: 'flow-save', on: { ok: 'done' } }], ends: { done: { name: 'Done.', require: delivered } } },
@@ -581,7 +592,7 @@ test('a prohibited send and a complete alternative show what this entry tested, 
 test('a prohibited send with no Data names the action and target without an empty payload', () => {
   const model = golden((m) => {
     m['connection-empty'] = { from: 'app-gateway', to: 'app-engine' };
-    m['flow-pass'].send = 'connection-empty';
+    m['flow-pass'].send = { 'connection-empty': [] };
     m['rule-no-empty'] = { name: 'Do not call', kind: 'place', at: 'connection-empty', never: true };
   });
   const panel = factsHere(scene(model, { start: 0, taken: ['ok'] }));

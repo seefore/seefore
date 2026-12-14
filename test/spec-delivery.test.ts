@@ -12,7 +12,6 @@ import { renameRecords } from '../src/model/rename.ts';
 import { read, sources } from './golden.ts';
 import type { Files } from './golden.ts';
 
-const marker = 'format: 3\nname: Files\n';
 const app = 'app-client';
 const api = 'app-api';
 const file = 'data-file';
@@ -64,10 +63,10 @@ function replay(model: ModelRead, ...outcomes: string[]) {
   return { c, path, stops, events: eventsOf(c, path), last: stops.at(-1)! };
 }
 
-test('the marker selects the language, including strict operation lists and response forms', () => {
-  const run = (flow: Record<string, unknown>, extra: Files = {}) => read(files([done('flow-get')], { 'flow-get': flow, ...extra }), marker);
+test('flows require explicit operation lists and response forms', () => {
+  const run = (flow: Record<string, unknown>, extra: Files = {}) => read(files([done('flow-get')], { 'flow-get': flow, ...extra }));
   expect(errors(run(get([])))).toEqual([]);
-  expect(errors(read(files([done('flow-get')], { 'flow-get': get([]) })))).toContain('flow-verb');
+  expect(errors(run({ ...get([]), send: link }))).toContain('flow-verb');
   for (const [key, examples] of Object.entries({
     'flow-verb': [{ send: link }, { send: {} }, { send: { [link]: [], [table]: [] } }, { ...get([]), reply: { [link]: [] } }, { reply: { [link]: [] } }, { reply: { [table]: [] } }],
     'flow-data': [{ ...get([]), data: file }, { send: { [link]: file } }, { send: { [link]: [file, file] } }, { send: { [link]: ['data-unknown'] } }, { send: { [link]: ['data-lookup'] } }],
@@ -78,12 +77,12 @@ test('the marker selects the language, including strict operation lists and resp
 
 test('omission permits any Data, [] explicitly permits none. A trigger never inherits either list or opens a call', () => {
   const record = files([done('flow-get')], { 'flow-get': { ...get([]), send: { [link]: [file] } }, [link]: { from: app, to: api }, 'connection-none': { from: app, to: api, data: [] } });
-  const unrestricted = read(record, marker);
+  const unrestricted = read(record);
   expect(unrestricted.problems.map((p) => p.rule)).not.toContain('connection-dup');
   expect(errors(unrestricted)).toEqual([]);
-  expect(errors(read({ ...record, [link]: { ...connection, data: [] } }, marker))).toContain('flow-data');
+  expect(errors(read({ ...record, [link]: { ...connection, data: [] } }))).toContain('flow-data');
   const start = { name: 'Trigger', over: link };
-  const trigger = (fields: object) => read(files([done('flow-return')], { 'flow-return': { ...sendBack, reply: { [link]: [] } } }, { trigger: { ...start, ...fields } }), marker);
+  const trigger = (fields: object) => read(files([done('flow-return')], { 'flow-return': { ...sendBack, reply: { [link]: [] } } }, { trigger: { ...start, ...fields } }));
   expect(errors(trigger({}))).toEqual(['run-no-call']);
   expect(replay(trigger({})).path.start?.where).toEqual({});
   expect(replay(trigger({ data: file })).path.start?.where).toEqual({ [file]: [api] });
@@ -100,7 +99,7 @@ test('inline delivery depends on the chosen result. Place rules see the response
     'rule-body': permission,
     'rule-client': { ...permission, at: app },
     'rule-request': { ...permission, by: 'send', never: true, must: undefined },
-  }), marker);
+  }));
   expect(errors(model)).toEqual([]);
   for (const id of ['rule-body', 'rule-client']) expect(model.rulings?.[id]).toMatchObject({ state: 'holds', looked: 1 });
   const ok = replay(model, 'ok');
@@ -116,7 +115,7 @@ test('inline delivery depends on the chosen result. Place rules see the response
 
 test('a failed delivery blocks consumption. Another state group on the same Data cannot serve as a lookup result', () => {
   const useBody = { 'flow-use': use, 'flow-lookup': lookup };
-  const after = (flow: Record<string, unknown>) => read(files([check, done('flow-use')], { ...useBody, 'flow-use': flow }, { init: stored }), marker);
+  const after = (flow: Record<string, unknown>) => read(files([check, done('flow-use')], { ...useBody, 'flow-use': flow }, { init: stored }));
   for (const flow of [use, { ...use, send: { [link]: [file] } }, { ...use, delete: { [table]: [file] } }, { name: 'Save', at: app, update: { [table]: [file] } }])
     expect(errors(after(flow))).toContain('run-absent');
   const observed = after(noFile);
@@ -129,7 +128,7 @@ test('a failed delivery blocks consumption. Another state group on the same Data
     [file]: { name: 'File', states: { status: ['stored', 'saved'], lookup: ['missing', 'found'] } },
     'flow-lookup': { ...lookup, outcomes: { ...lookup.outcomes, missing: { name: 'Missing', set: same } } },
     'flow-use': { ...noFile, outcomes: { ok: { name: '404', when: same } } },
-  }), marker);
+  }));
   expect(errors(failed)).toEqual(['run-absent']);
 });
 
@@ -137,7 +136,7 @@ test('retry may inspect a store fact before delivery. Only success clears the mi
   const retry = { flow: 'flow-lookup', on: { missing: 'retry', exhausted: 'done' } };
   const run = (first: object, guard?: object) => read(files([first, { ...done('flow-use'), when: guard }], {
     'flow-lookup': lookup, 'flow-use': use,
-  }, { init: stored }), marker);
+  }, { init: stored }));
   const model = run(retry);
   expect(errors(model)).toEqual([]);
   const retried = replay(model, 'missing', 'ok', 'ok');
@@ -148,11 +147,11 @@ test('retry may inspect a store fact before delivery. Only success clears the mi
   const exhausted = run({ ...retry, on: { missing: 'retry', exhausted: 'next' } });
   expect(errors(exhausted)).toContain('run-absent');
   expect(replay(exhausted, 'missing', 'exhausted', 'ok').last.absent).toEqual([file]);
-  const guarded = read(files([check, { ...done('flow-fetch'), when: stored }], { 'flow-lookup': lookup, 'flow-fetch': lookup }, { init: stored }), marker);
+  const guarded = read(files([check, { ...done('flow-fetch'), when: stored }], { 'flow-lookup': lookup, 'flow-fetch': lookup }, { init: stored }));
   expect(errors(guarded)).toContain('run-absent');
   const repair = read(files([check, { ...done('flow-make'), when: stored }], {
     'flow-lookup': lookup, 'flow-make': { ...grant, at: app, create: { [table]: [file] } },
-  }, { init: stored }), marker);
+  }, { init: stored }));
   expect(errors(repair)).toEqual(['run-absent']);
   expect(replay(repair, 'missing', 'ok').last.taken?.where[file]).toBeUndefined();
 });
@@ -161,7 +160,7 @@ test('create, deliberate initialization and incoming sends can supply a missing 
   const run = (producer: object, route: string = 'done') => read(files([check, { flow: 'flow-produce', on: { failed: route } }, done('flow-use')], {
     'flow-lookup': lookup, 'flow-use': use, 'flow-produce': { name: 'Produce', at: app, outcomes: { ok: { name: 'Ready' }, failed: { name: 'Rollback' } }, ...producer },
     'connection-incoming': { from: api, to: app, data: file },
-  }, { init: stored }), marker);
+  }, { init: stored }));
   for (const producer of [
     { create: { [table]: [file] } },
     { update: { [table]: [file] }, outcomes: { ok: { name: 'Ready', set: stored }, failed: { name: 'No' } } },
@@ -179,7 +178,7 @@ test('different pending calls and misses survive merging otherwise equal configu
   const send = { ...get('later'), outcomes: { ok: { name: 'Open', reply: 'later' }, 'ok-sent': { name: 'Notify' } } };
   const model = read(files(['flow-get', answer], {
     'flow-get': send, 'flow-return': { ...sendBack, reply: { [link]: [] } }, 'rule-body': permission,
-  }), marker);
+  }));
   expect(errors(model)).toContain('run-no-call');
   expect(model.rulings?.['rule-body'].state).toBe('not-judged');
   expect(replay(model, 'ok', 'ok').last.callFault).toBeUndefined();
@@ -190,7 +189,7 @@ test('different pending calls and misses survive merging otherwise equal configu
     'flow-first': { name: 'Start', at: app, outcomes: { ignored: { name: 'Skip', set: missing }, ok: { name: 'Check', set: found } } },
     'flow-lookup': lookup,
     'flow-use': { name: 'Use', at: app, send: { [link]: [file] } },
-  }), marker);
+  }));
   expect(errors(branches)).toContain('run-absent');
   expect(replay(branches, 'ignored', 'ok').last.absent).toEqual([]);
   expect(replay(branches, 'ok', 'missing', 'ok').last.absent).toEqual([file]);
@@ -202,16 +201,16 @@ test('a hidden call can open a reply in its caller. Truncation checks the attemp
     'flow-get': get('later'), 'flow-produce': grant, 'flow-return': sendBack, 'flow-use': use, 'rule-body': permission,
   };
   const request = { scenario: 'scenario-request', on: { accepted: 'next', failed: 'done' } };
-  const model = read(files([request, 'flow-produce', answer], records), marker);
+  const model = read(files([request, 'flow-produce', answer], records));
   expect(errors(model)).toEqual([]);
   const failed = replay(model, 'ok', 'ok', 'truncated');
   expect(failed.last.checks?.[0]).toMatchObject({ verdict: 'holds', moment: 'entry', acts: [{ verb: 'reply', target: app }] });
   expect(failed.last.taken?.where[file]).toEqual([api]);
   expect(failed.events.find((e) => e.kind === 'result' && e.outcome === 'truncated')).toMatchObject({ operations: [{ verb: 'reply', target: app, applied: false }] });
   expect(replay(model, 'ok', 'ok', 'ok').last.taken?.where[file]).toEqual([api, app]);
-  const streamAgain = read(files([request, 'flow-produce', { ...answer, id: 'first', on: { truncated: 'next' } }, { ...answer, id: 'second' }], records), marker);
+  const streamAgain = read(files([request, 'flow-produce', { ...answer, id: 'first', on: { truncated: 'next' } }, { ...answer, id: 'second' }], records));
   expect(errors(streamAgain)).toContain('run-no-call');
-  const unsafe = read(files([request, 'flow-produce', answer], { ...records, 'rule-body': { ...permission, must: { [file]: { status: 'saved' } } } }), marker);
+  const unsafe = read(files([request, 'flow-produce', answer], { ...records, 'rule-body': { ...permission, must: { [file]: { status: 'saved' } } } }));
   expect(errors(unsafe)).toContain('rules/rule-body');
   expect(replay(unsafe, 'ok', 'ok', 'truncated').last.broken).toEqual(['rule-body']);
 });
@@ -226,12 +225,12 @@ test('a deferred reply returns to the selected host, and overlapping calls never
     'rule-client': { ...permission, at: app, must: missing }, 'rule-worker': { ...permission, at: worker },
   };
   const first = { ...call, in: worker, id: 'first' };
-  const base = read(files([first, 'flow-produce', answer], records), marker);
+  const base = read(files([first, 'flow-produce', answer], records));
   expect(errors(base)).toEqual([]);
   expect(replay(base, 'ok', 'ok', 'ok').last.taken?.where[file]).toEqual([api, worker]);
   expect(base.rulings?.['rule-worker']).toMatchObject({ state: 'holds', looked: 1 });
   for (const host of [app, worker]) {
-    const double = read(files([first, { ...call, in: host, id: 'second' }, 'flow-produce', answer], records), marker);
+    const double = read(files([first, { ...call, in: host, id: 'second' }, 'flow-produce', answer], records));
     expect(errors(double)).toContain('run-open-call');
     expect(replay(double, 'ok', 'ok', 'ok', 'ok').stops[host === worker ? 1 : 3].callFault).toBe('run-open-call');
   }
@@ -244,13 +243,13 @@ test('an immediate timeout cannot supply bytes. A save cannot certify its own re
     'flow-get': receive, 'flow-save': flow,
     'rule-before': { ...permission, by: 'create', at: table },
   };
-  const valid = read(files([call, done('flow-save')], extra), marker);
+  const valid = read(files([call, done('flow-save')], extra));
   expect(valid.rulings?.['rule-before']).toMatchObject({ state: 'holds', looked: 1 });
   const reroute = { ...call, on: { timeout: 'next' } };
-  const invalid = read(files([reroute, done('flow-save')], extra), marker);
+  const invalid = read(files([reroute, done('flow-save')], extra));
   expect(errors(invalid)).toEqual(['rules/rule-before']);
   expect(replay(invalid, 'timeout', 'ok').last.broken).toEqual(['rule-before']);
-  const consumer = read(files([reroute, done('flow-use')], { 'flow-get': receive, 'flow-use': use }, { init: stored }), marker);
+  const consumer = read(files([reroute, done('flow-use')], { 'flow-get': receive, 'flow-use': use }, { init: stored }));
   expect(errors(consumer)).toEqual(['run-absent']);
   expect(replay(consumer, 'timeout', 'ok').last.absent).toEqual([file]);
 });
@@ -259,7 +258,7 @@ test('validate only the selected set, and only after the actual reply. A local s
   const select = { name: 'Keep', at: app, outcomes: { ok: { name: 'Keep', set: stored }, ignored: { name: 'Ignore' } } };
   const run = (response: unknown) => read(files(['flow-produce', call, { flow: 'flow-keep', on: { ok: 'done', ignored: 'done' } }], {
     'flow-produce': grant, 'flow-get': get(response), 'flow-keep': select,
-  }), marker);
+  }));
   const model = run([]);
   expect(errors(model)).toEqual(['run-absent']);
   expect(replay(model, 'ok', 'ok', 'ignored').last.absent).toEqual([]);
@@ -268,7 +267,7 @@ test('validate only the selected set, and only after the actual reply. A local s
   const third = read(files(['flow-produce', call, done('flow-use')], {
     'app-third': { in: 'system-files', name: 'Other', kind: 'service' },
     'flow-produce': { ...grant, at: 'app-third' }, 'flow-get': get([file]), 'flow-use': use,
-  }), marker);
+  }));
   expect(replay(third, 'ok', 'ok', 'ok').stops[1].taken?.request).toEqual({ sent: true, responder: api, missing: [file] });
 });
 
@@ -282,7 +281,7 @@ test('atomic writes are per connection. Widening a contract changes a capability
     [table]: { from: app, to: 'resource-main', access: 'write', data: [file] },
     'resource-main': { name: 'Main', in: store, kind: 'table' },
     'flow-save': { ...write, create: { [queue]: payload } }, 'rule-capability': never, 'rule-action': { ...never, by: 'create' },
-  }), marker);
+  }));
   const tight = run(['data-url']);
   expect(errors(tight)).toEqual([]);
   expect(errors(run(['data-url'], [file]))).toContain('flow-data');
@@ -304,7 +303,7 @@ test('one store connection can delete a pending object, update a request and lea
     'flow-stage': { name: 'Stage', at: app, create: { [table]: [file, 'data-url'] } },
     'flow-finish': { name: 'Finish', at: app, update: { [table]: ['data-lookup'] }, delete: { [table]: ['data-url'] } },
   });
-  const model = read(records, marker);
+  const model = read(records);
   expect(errors(model)).toEqual([]);
   expect(replay(model, 'ok', 'ok').last.taken?.where).toEqual({ [file]: [app, store], 'data-lookup': [app, store], 'data-url': [app] });
 });
@@ -324,7 +323,7 @@ test('guarded saves commit only eligible notifications. Failed saves never queue
     records[flow] = { name: id, at: app, create: { [table]: [file], ...(!quiet && { 'connection-queue': ['data-url'] }) }, outcomes: { ok: { name: 'Saved' }, failed: { name: 'Rolled back' } } };
     return { flow, when: tag(quiet ? ['expired', 'absent'] : id), on: { ok: 'done', failed: 'done' } };
   });
-  const model = read(files(steps, records, { init: tag(branches) }), marker);
+  const model = read(files(steps, records, { init: tag(branches) }));
   expect(errors(model)).toEqual([]);
   const c = courseIn(model, scenario);
   expect(c.starts).toHaveLength(6);
@@ -342,7 +341,7 @@ test('map keys and reply lists participate in the catalogue, renames, removal an
     'flow-get': get([file]),
     'change-update': { name: 'Return a URL', prompt: 'Switch responses.', update: { 'flows/flow-get': { send: { [link]: [file] }, outcomes: get(['data-url']).outcomes } } },
   });
-  const input = sources(records, marker);
+  const input = sources(records);
   expect(catalogueOf(readModel(input).records).flowsOn(link).map((r) => r.id)).toEqual(['flow-get']);
   for (const id of [link, file]) expect(removeRecords(input, [id])).toHaveProperty('refusals');
   const renamed = renameRecords(input, [{ old: link, new: 'connection-fetch' }, { old: file, new: 'data-body' }]);
@@ -366,11 +365,11 @@ test.each([
   const flow = 'flow-operation';
   const records = files([done('flow-idle')], { 'flow-idle': { name: 'Idle', at: app }, [flow]: before });
   const update = { [`flows/${flow}`]: after };
-  const input = sources({ ...records, 'change-edit': { name: 'Edit', prompt: 'Edit the flow.', update } }, marker);
+  const input = sources({ ...records, 'change-edit': { name: 'Edit', prompt: 'Edit the flow.', update } });
   const applied = applyChange(input, 'change-edit');
   if ('refusals' in applied) throw Error(applied.refusals.join(' ') + JSON.stringify(applied.faults));
   expect(applied.warnings.filter((p) => p.rule === 'change-operation')).toHaveLength(1);
-  const comparison = readModel(sources({ ...records, [flow]: Object.fromEntries(Object.entries(after).filter(([, value]) => value !== null)) }, marker), { folder: 'base', files: sources(records, marker) });
+  const comparison = readModel(sources({ ...records, [flow]: Object.fromEntries(Object.entries(after).filter(([, value]) => value !== null)) }), { folder: 'base', files: sources(records) });
   expect(comparison.problems.filter((p) => p.rule === 'change-operation')).toHaveLength(1);
 });
 
@@ -382,7 +381,7 @@ test('a later or skipped read cannot suppress local creation. A refetch sees the
     'flow-create',
     { ...check, id: 'reload', on: { ok: 'done', missing: 'done' } },
   ], { 'flow-create': flow, 'flow-lookup': lookup }, { init: missing });
-  const model = read(records, marker);
+  const model = read(records);
   expect(errors(model)).toEqual([]);
   const path = replay(model, 'ok', 'ok');
   expect(path.stops[0].taken?.where[file]).toEqual([app, store]);
@@ -394,12 +393,12 @@ test('refusing with no body closes the call, so the client can ask again on the 
   const request = { ...call, id: 'first' };
   const refuse = { name: 'Refuse', at: api, reply: { [link]: [] } };
   const records = { 'flow-get': get('later'), 'flow-refuse': refuse, 'flow-return': sendBack, 'flow-make': grant };
-  const retry = read(files([request, 'flow-refuse', { ...call, id: 'second' }, 'flow-make', answer], records), marker);
+  const retry = read(files([request, 'flow-refuse', { ...call, id: 'second' }, 'flow-make', answer], records));
   expect(errors(retry)).toEqual([]);
   const result = replay(retry, 'ok', 'ok', 'ok', 'ok', 'ok');
   expect(result.stops[1].taken?.where).toEqual({});
   expect(result.last.taken?.where[file]).toEqual([api, app]);
-  const duplicate = read(files([request, 'flow-refuse', 'flow-make', answer], records), marker);
+  const duplicate = read(files([request, 'flow-refuse', 'flow-make', answer], records));
   expect(errors(duplicate)).toEqual(['run-no-call']);
   expect(replay(duplicate, 'ok', 'ok', 'ok', 'ok').last.callFault).toBe('run-no-call');
 });
@@ -414,7 +413,7 @@ test('a failed second download preserves the old bytes. The phase check prevents
       ok: { name: 'Received', reply: [file], set: { ...stored, ...phase('received') } }, timeout: { name: 'No answer', set: phase('failed') },
     } },
     'flow-use': { ...use, outcomes: { ok: { name: 'Analysed', when: { ...stored, ...phase('received') }, set: phase('analysed') } } },
-  }), marker);
+  }));
   const model = run([{ ...call, id: 'second' }]);
   expect(errors(model)).toEqual([]);
   const ok = replay(model, 'ok', 'ok', 'ok', 'ok');
@@ -437,7 +436,7 @@ test('an external system can receive a response. A person can initiate a request
     const model = read(files([{ ...call, on: { ok: 'done', timeout: 'done' } }], {
       [actor]: { name: 'Reader', ...(external && { external: true }) },
       [link]: { ...connection, from: actor }, 'flow-get': send,
-    }), marker);
+    }));
     expect(errors(model)).toEqual([]);
     const success = replay(model, 'ok').last.taken!.where;
     expect(success['data-url']).toEqual(external ? [actor, api] : [api]);
@@ -450,7 +449,7 @@ test('static reply prohibitions distinguish an allowed return from a declared op
   const study = (flow: Record<string, unknown>) => read(files([done('flow-idle')], {
     'flow-idle': { at: app, name: 'Start' }, 'flow-example': flow,
     'rule-body': forbid, 'rule-capability': { ...forbid, at: link, by: undefined },
-  }), marker);
+  }));
   for (const flow of [get(undefined), get('later'), get(['data-url'])]) {
     const model = study(flow);
     expect(model.rulings?.['rule-body'].state).toBe('holds');
@@ -468,8 +467,8 @@ test('changing the caller redirects the return, while widening the contract chan
     });
     const connectionPath = `connections/${link}`;
     const modify = (edit: object) => {
-      const proposed = read({ ...before, 'change-edit': { name: 'Edit', prompt: 'Edit.', update: { [connectionPath]: edit } } }, marker);
-      const compared = readModel(sources({ ...before, [link]: { ...connection, ...edit } }, marker), { folder: 'base', files: sources(before, marker) });
+      const proposed = read({ ...before, 'change-edit': { name: 'Edit', prompt: 'Edit.', update: { [connectionPath]: edit } } });
+      const compared = readModel(sources({ ...before, [link]: { ...connection, ...edit } }), { folder: 'base', files: sources(before) });
       return [proposed, compared].map((m) => m.problems.filter((p) => p.rule === 'change-operation'));
     };
     expect(modify({ data: [...connection.data, 'data-lookup'] })).toEqual([[], []]);
@@ -488,7 +487,7 @@ test('a timeout or refusal cannot set a fact held only at the API, even when ano
       timeout: { name: 'Timed out', set }, 'ok-refused': { name: 'Refused', set },
     } },
     'rule-before': { name: 'Save only stored files', kind: 'state', change: { [file]: 'status' }, to: 'saved', must: stored },
-  }), marker);
+  }));
   const local = run(missing);
   expect(replay(run(stored), 'ok', 'timeout').events.at(-2)).toMatchObject({ sets: [] });
   const remote = run({ ...saved, ...missing });
@@ -516,7 +515,7 @@ test('a deferred reply can test an unrelated local observation but must already 
     'flow-return': { ...sendBack, reply: { [link]: payload }, outcomes: {
       ok: { name: 'Answered', when: { 'data-lookup': { result: 'unset' } } },
     } },
-  }), marker);
+  }));
   const empty = run([]);
   expect(errors(empty)).toEqual([]);
   expect(replay(empty, 'ok', 'ok').last.where).toEqual({ 'data-lookup': [api] });
@@ -530,7 +529,7 @@ test('a missing inline reply belongs to the responder and result, while its requ
     'app-third': { in: 'system-files', name: 'Third', kind: 'service' },
     'flow-produce': { ...grant, at: holder },
     'flow-get': { ...get([file]), send: { [link]: ['data-url'] } },
-  }), marker);
+  }));
   const answered = run(api);
   expect(errors(answered)).toEqual([]);
   expect(replay(answered, 'ok', 'ok').events.at(-2)).toMatchObject({ operations: [{ applied: true }, { applied: true }] });
@@ -562,7 +561,7 @@ test('an unavailable request body cannot bring back a file or open a deferred ca
   const request = { ...get([file]), send: { [link]: ['data-url'] } };
   const makeUrl = { name: 'Create a URL', at: api, outcomes: { ok: { name: 'Ready', set: { 'data-url': { status: 'ready' } } } } };
   const setup = { 'data-url': { name: 'Location', states: { status: ['ready'] } }, 'flow-url': makeUrl };
-  const immediate = read(files(['flow-url', call, done('flow-use')], { ...setup, 'flow-get': request, 'flow-use': use }), marker);
+  const immediate = read(files(['flow-url', call, done('flow-use')], { ...setup, 'flow-get': request, 'flow-use': use }));
   const { events, stops, last } = replay(immediate, 'ok', 'ok');
   expect(stops[1].absent).toEqual(['data-url']);
   expect(stops[1].taken?.where).toEqual({ 'data-url': [api] });
@@ -572,7 +571,7 @@ test('an unavailable request body cannot bring back a file or open a deferred ca
   expect(last.absent).toEqual([file]);
   const deferred = read(files(['flow-url', call, answer], {
     ...setup, 'flow-get': { ...get('later'), send: request.send }, 'flow-return': { ...sendBack, reply: { [link]: [] } },
-  }), marker);
+  }));
   expect(replay(deferred, 'ok', 'ok', 'ok').last.callFault).toBe('run-no-call');
 });
 
@@ -581,7 +580,7 @@ test('even an unused reply requires a caller that can actually send', () => {
     'flow-idle': { at: app, name: 'Idle' },
     'system-caller': { name: 'Caller', ...(external && { external: true }) },
     [link]: { ...connection, from: 'system-caller' }, 'flow-return': sendBack,
-  }), marker);
+  }));
   expect(errors(run(true))).toEqual([]);
   expect(run(false).problems.filter((p) => p.severity === 'error')).toMatchObject([
     { rule: 'flow-verb', record: 'flow-return', field: 'reply' },

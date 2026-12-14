@@ -40,7 +40,7 @@ data-config:
 flow-ask-for-config:
   name: Ask for the configuration
   at: app-client
-  send: connection-client-server
+  send: {connection-client-server: [data-config]}
   outcomes:
     ok:
       name: The server says it is not ready yet
@@ -69,7 +69,7 @@ flow-finish-build:
 flow-fetch-config:
   name: Ask again and take the configuration
   at: app-client
-  send: connection-client-server
+  send: {connection-client-server: [data-config]}
   outcomes:
     ok:
       name: The server hands over the finished configuration

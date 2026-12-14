@@ -412,7 +412,7 @@ test('way: the engine has a connection to the shopper; `never` from the engine t
 /** The payment service charges the card and calls the engine back with the payment, in a flow of its own that no scenario names. */
 const charge = (m: Model) => {
   m['connection-payment-engine'] = { from: 'system-payment', to: 'app-engine', data: 'data-payment' };
-  m['flow-charge'] = { name: 'Charge the card and call back', at: 'system-payment', send: 'connection-payment-engine', outcomes: { ok: { name: 'Charged', set: { 'data-payment': { status: 'approved' } } }, never: { name: 'Not charged' } } };
+  m['flow-charge'] = { name: 'Charge the card and call back', at: 'system-payment', send: { 'connection-payment-engine': ['data-payment'] }, outcomes: { ok: { name: 'Charged', set: { 'data-payment': { status: 'approved' } } }, never: { name: 'Not charged' } } };
 };
 
 // ---- rule-place.md
@@ -427,7 +427,7 @@ const log = (data?: string) => (m: Model) => {
 const DELETE = R('place', { data: 'data-voucher', at: 'resource-vouchers', by: 'delete', never: true });
 /** A step after `lock` that deletes the voucher from its table, and sets it `released`. */
 const drop = (m: Model) => {
-  m['flow-drop'] = { name: 'Take the voucher out', at: 'app-engine', delete: 'connection-engine-vouchers', outcomes: { ok: { name: 'Taken out', set: { 'data-voucher': { status: 'released' } } } } };
+  m['flow-drop'] = { name: 'Take the voucher out', at: 'app-engine', delete: { 'connection-engine-vouchers': ['data-voucher'] }, outcomes: { ok: { name: 'Taken out', set: { 'data-voucher': { status: 'released' } } } } };
   steps(m).splice(3, 0, 'flow-drop');
 };
 
@@ -452,7 +452,7 @@ test('place: the same, with a connection from the engine to another table that a
   expect(ruled(withRule(TABLE, log('data-voucher')))).toEqual(broken(1, ['connection-engine-log']));
   const flow = (m: Model) => {
     log('data-voucher')(m);
-    m['flow-log'] = { name: 'Log the voucher', at: 'app-engine', create: 'connection-engine-log' };
+    m['flow-log'] = { name: 'Log the voucher', at: 'app-engine', create: { 'connection-engine-log': ['data-voucher'] } };
   };
   expect(ruled(withRule(TABLE, flow))).toEqual(broken(1, ['connection-engine-log', 'flow-log']));
 });
@@ -473,7 +473,7 @@ test('place: the payment `never` at the gateway, where the connection from the g
 
 test('place: the voucher `never` deleted from its table: holds; then a flow that `delete`s it there: broken, that flow', () => {
   expect(ruled(withRule(DELETE))).toEqual(holds(1));
-  expect(ruled(withRule(DELETE, (m) => (m['flow-drop'] = { name: 'Drop the voucher', at: 'app-engine', delete: 'connection-engine-vouchers' })))).toEqual(broken(1, ['flow-drop']));
+  expect(ruled(withRule(DELETE, (m) => (m['flow-drop'] = { name: 'Drop the voucher', at: 'app-engine', delete: { 'connection-engine-vouchers': ['data-voucher'] } })))).toEqual(broken(1, ['flow-drop']));
 });
 
 test('place: the same with no `by`: broken, the three flows that write there, and `connection-engine-vouchers`; then where that connection has `access: read` and its flows only read: holds', () => {
@@ -483,7 +483,7 @@ test('place: the same with no `by`: broken, the three flows that write there, an
     m['connection-engine-vouchers']['access'] = 'read';
     for (const flow of ['flow-lock', 'flow-burn', 'flow-restore']) {
       delete m[flow]['update'];
-      m[flow]['read'] = 'connection-engine-vouchers';
+      m[flow]['read'] = { 'connection-engine-vouchers': ['data-voucher'] };
     }
   };
   expect(ruled(withRule(noBy, readOnly))).toEqual(holds(1));
@@ -505,7 +505,7 @@ test('place: one flow at the engine reads the card from a table and updates the 
   const both = (m: Model) => {
     m['resource-cards'] = { name: 'Cards', in: 'store-db', kind: 'table' };
     m['connection-engine-cards'] = { from: 'app-engine', to: 'resource-cards', access: 'read', data: 'data-card' };
-    m['flow-check'] = { name: 'Check the card and lock the voucher', at: 'app-engine', read: 'connection-engine-cards', update: 'connection-engine-vouchers' };
+    m['flow-check'] = { name: 'Check the card and lock the voucher', at: 'app-engine', read: { 'connection-engine-cards': ['data-card'] }, update: { 'connection-engine-vouchers': ['data-voucher'] } };
     steps(m).splice(3, 0, 'flow-check');
   };
   const rule = (at: string, by: string) => R('place', { data: 'data-card', at, by, never: true });
@@ -573,13 +573,13 @@ test('state: the payment changes only in the engine, with a flow of the payment 
 test('state: the card `never` changes at the shopper: holds; with a flow of the shopper that sets it, in no scenario: broken, that flow', () => {
   const rule = R('state', { change: { 'data-card': 'status' }, at: 'person-shopper', never: true });
   expect(ruled(withRule(rule))).toEqual(holds(1));
-  const show = (m: Model) => (m['flow-show'] = { name: 'Show the card', at: 'person-shopper', send: 'connection-shopper-gateway', data: 'data-card', outcomes: { ok: { name: 'Shown', set: { 'data-card': { status: 'active' } } }, never: { name: 'Not shown' } } });
+  const show = (m: Model) => (m['flow-show'] = { name: 'Show the card', at: 'person-shopper', send: { 'connection-shopper-gateway': ['data-card'] }, outcomes: { ok: { name: 'Shown', set: { 'data-card': { status: 'active' } } }, never: { name: 'Not shown' } } });
   expect(ruled(withRule(rule, show))).toEqual(broken(1, ['flow-show']));
 });
 
 test('state: in a first step where the shopper shows the card and it turns active, the card turns active `at` the shopper only from `unset`: holds (looked at 1); `outside` the shopper, `never`: broken, that flow; `at` the gateway, the far part: nothing', () => {
   const first = (m: Model) => {
-    m['flow-show'] = { name: 'Show the card', at: 'person-shopper', send: 'connection-shopper-gateway', outcomes: { ok: { name: 'Shown', set: { 'data-card': { status: 'active' } } }, never: { name: 'Not shown' } } };
+    m['flow-show'] = { name: 'Show the card', at: 'person-shopper', send: { 'connection-shopper-gateway': ['data-card', 'data-voucher'] }, outcomes: { ok: { name: 'Shown', set: { 'data-card': { status: 'active' } } }, never: { name: 'Not shown' } } };
     m['scenario-pay']['trigger'] = { name: 'A shopper comes back to pay' };
     steps(m).unshift({ flow: 'flow-show', on: { never: 'stopped' } });
   };
@@ -667,7 +667,7 @@ test('state: one flow `update`s the account table and `create`s a notice in the 
 test('state: the same flow, naming only the account as what passes; the notice `never` changes outside the outbox table: broken, that flow, it sets the notice and writes it nowhere', () => {
   const { records } = recipe('two-tables-changed-together.md');
   const m: Model = { ...records, 'rule-a': R('state', { change: { 'data-notice': 'status' }, outside: 'resource-outbox', never: true }) };
-  (m['flow-change-account'] as Record<string, unknown>)['data'] = 'data-account';
+  m['flow-change-account']['create'] = { 'connection-api-outbox': [] };
   expect(ruled(m)).toEqual(broken(2, ['flow-change-account']));
 });
 
@@ -859,7 +859,7 @@ test('shared KMS reads and changes state in its active app group and the system 
     m['component-kms'] = { name: 'Keys', in: ['group-person', 'group-corporate'] };
     m['data-key'] = { name: 'Key', states: { status: ['seen', 'missing'] } };
     m['connection-key'] = { from: 'component-kms', to: 'store-db', access: 'read', data: 'data-key' };
-    m['flow-look'] = { name: 'Look up key', at: 'component-kms', read: 'connection-key', outcomes: { ok: { name: 'Found', set: { 'data-key': { status: 'seen' } } } } };
+    m['flow-look'] = { name: 'Look up key', at: 'component-kms', read: { 'connection-key': ['data-key'] }, outcomes: { ok: { name: 'Found', set: { 'data-key': { status: 'seen' } } } } };
     steps(m).splice(1, 0, { flow: 'flow-look', in: host });
     const places = { 'group-person': host === 'app-gateway', 'group-corporate': host === 'app-engine', 'group-signing': true };
     const expected = new Map<string, boolean>();

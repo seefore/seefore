@@ -77,20 +77,20 @@
           "type": "string",
           "maxLength": 80,
           "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-          "description": "The ids of the Data it accepts, either way; left out, any."
+          "description": "A Data id."
         },
         {
-          "minItems": 1,
           "type": "array",
           "items": {
             "type": "string",
             "maxLength": 80,
             "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-            "description": "The ids of the Data it accepts, either way; left out, any."
-          }
+            "description": "A Data id."
+          },
+          "uniqueItems": true
         }
       ],
-      "description": "The ids of the Data it accepts, either way; left out, any."
+      "description": "Allowed Data in either direction. Omit for any, use [] for none. This list never supplies a payload."
     },
     "description": {
       "type": "string",

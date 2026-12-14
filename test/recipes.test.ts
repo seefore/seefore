@@ -58,7 +58,18 @@ test('a mend that names a recipe names one that is there, by the command that pr
   expect(assumed?.fix).toBe("None, where the journey starts in the middle of a thing's life. `seefore guide starting-in-the-middle` shows it.");
   // And the recipe of work handed over through a store, where a thing is not where a step uses it.
   const absent = read(recipe('work-handed-over-through-a-store.md').records).problems.find((problem) => problem.rule === 'run-absent');
-  expect(absent?.fix).toContain('`seefore guide work-handed-over-through-a-store` and `seefore guide telling-the-caller` show the last two.');
+  expect(absent?.fix).toContain('`seefore guide work-handed-over-through-a-store` and `seefore guide telling-the-caller`.');
+});
+
+test('a charge request and a status lookup can share a connection. Only the lookup returns the payment', () => {
+  const { records } = recipe('a-change-on-their-side.md');
+  records['flow-ask-for-charge'].send = { 'connection-shop-status': ['data-order'] };
+  delete records['connection-shop-charge'];
+  const missing = () => read(records).problems.filter((p) => p.rule === 'run-absent').map((p) => p.record);
+  expect(missing()).toEqual(['scenario-trust-a-lost-call-back']);
+  const outcomes = records['flow-ask-how-it-went'].outcomes as Record<string, Record<string, unknown>>;
+  delete outcomes.ok.reply;
+  expect(missing()).toEqual(['scenario-pay-by-card', 'scenario-trust-a-lost-call-back']);
 });
 
 test('the recipe of a job taken off a queue shows both ways: a delete that takes it at once, and a read with the delete after the work', () => {
@@ -470,9 +481,10 @@ test.each([true, false])('dropping the insert preserves the saved tag, with a ta
   const save = records['flow-save-booking'];
   delete save['create'];
   // A stray payload invalidates the flow before the state rule can judge it.
+  save['data'] = 'data-booking';
   const invalid = readModel(sources(records), { folder: 'original', files: before });
   expect(invalid.problems.filter((p) => p.severity === 'error').map((p) => p.rule)).toEqual(['flow-data']);
-  expect(invalid.problems.map((p) => p.rule)).toContain('change-operation');
+  expect(invalid.problems.map((p) => p.rule)).toContain('change-incomplete');
   if (guarded) expect(invalid.rulings?.[SAVED]?.state).toBe('not-judged');
   delete save['data'];
   const model = read(records);
@@ -722,7 +734,7 @@ test('the rule of state that the recipe start-three-then-wait names holds in a r
 
 function readRecipe(name: string) {
   const { records, expected } = recipe(name);
-  const model = read(records, expected.format === 3 ? 'format: 3\nname: Library\n' : undefined);
+  const model = read(records);
   return { model, expected };
 }
 
