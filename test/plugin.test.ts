@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -152,8 +152,10 @@ for (const plugin of [true, false]) {
     expect(body).toMatch(/`trace`.*`--change=`.*`seefore check --help`.*npm install -g seefore@latest.*Stop without editing/);
     expect(body).toMatch(/Resolve `<target>` once.*explicit `--workdir`.*cwd.*`architecture\/seefore.yaml`.*Keep source scope separate/);
     expect(body).toContain('`seefore check --workdir=<target> --json`. Inspect `problems` on exit 0 or 1');
-    expect(body).toMatch(/is not a model: it has no seefore.yaml.*seefore init <target> --name=<name>.*non-JSON.*relay stderr and stop/);
-    expect(body).toMatch(/`marker-format`.*`message` and `fix` verbatim and stop.*migration to Format 3.*CLI upgrade.*malformed marker/);
+    expect(body).toMatch(/is not a model: it has no seefore\.yaml.*`seefore init --name=<name>` for `architecture\/` by default/);
+    expect(body).toMatch(/`seefore init <target> --name=<name>` only for an explicit model path.*Stop without writing.*non-JSON.*relay stderr and stop/);
+    expect(body).toMatch(/any `error` on `seefore\.yaml`.*`marker-missing`.*`unknown-key`.*`marker-format`.*`message` and `fix` verbatim and stop without writing/);
+    expect(body).toMatch(/migration to Format 3.*CLI upgrade.*malformed marker/);
 
     const verbs = ['check', 'list', 'guide'];
     if (['change', 'review', 'flows', 'answer'].includes(skill)) verbs.push('trace');
@@ -523,12 +525,14 @@ test('model and context agree on where a group belongs and how to use it', async
 });
 
 /** Exercise the real CLI entry point, including its separate output streams and exit code. */
-async function cli(...args: string[]) {
+async function cliIn(cwd: string, ...args: string[]) {
   const out: string[] = [];
   const err: string[] = [];
-  const code = await run(args, process.cwd(), { out: line => out.push(line), err: line => err.push(line) });
+  const code = await run(args, cwd, { out: line => out.push(line), err: line => err.push(line) });
   return { code, out: out.join('\n'), err: err.join('\n') };
 }
+
+const cli = (...args: string[]) => cliIn(process.cwd(), ...args);
 
 test('the capability probes and every named guide work without a model', async () => {
   expect((await cli('--help')).out).toMatch(/\btrace\b/);
@@ -550,6 +554,46 @@ test('a missing marker, unreadable model and valid empty model have distinct pre
   const empty = await check(folder);
   expect(empty).toMatchObject({ code: 0, err: '' });
   expect(JSON.parse(empty.out)).toMatchObject({ records: 0, problems: [] });
+});
+
+test.each([
+  { explicit: false, target: 'architecture' },
+  { explicit: true, target: 'models/shop' },
+])('the suggested init command keeps project YAML outside $target', async ({ explicit, target }) => {
+  const cwd = await temporary();
+  await writeFile(join(cwd, 'compose.yaml'), 'services: {}\n');
+  const folder = join(cwd, target);
+  if (explicit) await mkdir(folder, { recursive: true });
+  const before = await cli('check', '--workdir=' + (explicit ? folder : cwd), '--json');
+  expect(before).toMatchObject({ code: 1, out: '', err: expect.stringContaining('is not a model: it has no seefore.yaml') });
+  expect(await cliIn(cwd, 'init', ...(explicit ? [target] : []), '--name=Shop')).toMatchObject({ code: 0, err: '' });
+  expect(await readFile(join(folder, 'seefore.yaml'), 'utf8')).toBe(MARKER);
+  const after = await cliIn(cwd, 'check', ...(explicit ? ['--workdir=' + folder] : []), '--json');
+  expect(after).toMatchObject({ code: 0, err: '' });
+  expect(JSON.parse(after.out)).toMatchObject({ records: 0, problems: [] });
+});
+
+test.each([
+  { marker: 'extra key', rule: 'unknown-key', records: 1 },
+  { marker: 'directory', rule: 'marker-missing', records: 0 },
+  { marker: 'symlink', rule: 'marker-missing', records: 0 },
+])('preflight reports a JSON $rule error for seefore.yaml ($marker) with a proposal on disk', async ({ marker, rule, records }) => {
+  const folder = await temporary();
+  const file = join(folder, 'seefore.yaml');
+  if (marker === 'directory') await mkdir(file);
+  else if (marker === 'symlink') {
+    const original = join(await temporary(), 'seefore.yaml');
+    await writeFile(original, MARKER);
+    await symlink(original, file);
+  } else await writeFile(file, MARKER + 'extra: bad\n');
+  await mkdir(join(folder, 'changes'));
+  await writeFile(join(folder, 'changes/change-add.yaml'), 'name: Add customer\nprompt: Add a customer.\nadd:\n  people/person-customer: {name: Customer}\n');
+  const result = await cli('check', '--workdir=' + folder, '--json');
+  expect(result).toMatchObject({ code: 1, err: '' });
+  expect(JSON.parse(result.out)).toMatchObject({
+    records,
+    problems: [{ file: 'seefore.yaml', severity: 'error', rule, message: expect.stringMatching(/./), fix: expect.stringMatching(/./) }],
+  });
 });
 
 test.each([
