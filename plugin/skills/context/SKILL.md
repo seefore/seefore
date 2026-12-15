@@ -1,86 +1,73 @@
 ---
 name: context
-description: Writes the lines of context and the rules the person says, each with its why; call it after model, and when a review shows that something unwritten decided.
+description: Run ONLY when the user explicitly asks Seefore to interview them about design constraints and record the agreed context and rules.
 disable-model-invocation: true
-allowed-tools: Bash(seefore check *) Bash(seefore list *) Bash(seefore guide *)
+metadata:
+  internal: "true"
+allowed-tools: Bash(seefore --help) Bash(seefore check *) Bash(seefore list *) Bash(seefore guide *)
 ---
 
-You write down **what decides a design of this system and stands in no record**: a contract,
-a law, a limit, what broke before, what a team will not take on. Each is a line of context, a
-`must` or a `prefer` with its `why`; where a program can judge a line, also a rule. You get
-them from the person: **you ask, they say, you write what they said.** The parts, a flow or a
-change is another skill's work.
+Only act on an explicit request for this Seefore skill. On unrelated prompts leave every model untouched, including root `seefore.yaml`, `architecture/` and custom folders like `models/shop/`.
 
-What the person typed after the skill's name: "$ARGUMENTS". When it names something that is
-about to change, ask what bears on that. With nothing typed, ask first which decision is
+## Before any edits
+
+1. Run `seefore --help`. If the shell finds no `seefore`, tell the person to run `npm install -g seefore`, and stop.
+   Look for `trace` there and `--change=` in `seefore check --help`. If either is absent, the CLI is too old.
+   Recommend `npm install -g seefore@latest` or linking a current checkout. Stop without editing.
+2. Resolve `<target>` once. Honor explicit `--workdir` or an explicit model directory even if its marker is missing. Otherwise start at cwd and look for
+   `seefore.yaml` then `architecture/seefore.yaml` at each level up through the repository root. Use the first match's folder, else cwd.
+   Keep source scope separate. Exclude only the model location from the request. Keep the same working directory and quote paths.
+3. Run `seefore check --workdir=<target> --json`. Inspect `problems` on exit 0 or 1. Never infer emptiness from a list alone.
+   - On stderr `is not a model: it has no seefore.yaml`, recommend `seefore init <target> --name=<name>` and stop without writing.
+   - On any other non-JSON failure, relay stderr and stop without writing.
+   - On any `marker-format`, relay the exact `message` and `fix` verbatim and stop without writing.
+     Older model (1 or 2) needs migration to Format 3. Newer model (4+) needs a CLI upgrade. For a malformed marker leave it unchanged.
+
+Use Glob, Grep and Read for inspection. Never run project builds, test suites or unrelated commands.
+Edit YAML directly only in the folders specified below inside `<target>/`. All record paths are relative to that folder.
+Run Seefore commands one at a time (check, list, guide). Use `seefore guide` without `--workdir`. Pin model commands and follow-ups to `--workdir=<target>`.
+Run no mutating CLI command.
+
+Record the person's constraints, reasons and enforceable rules only in `context/` and `rules/`.
+Use "$ARGUMENTS". Ask what bears on the named change. With nothing typed, ask first which decision is
 coming that they have a part in.
 
 ## The rules that matter most
 
-1. **Only the person says a line.** A line of context is their sentence and their reason, in
-   better words if need be, with nothing added: no limit, no number and no reason that they
-   did not give. What you would have guessed is a question, never a line. A "yes" to words
-   of yours is theirs only if your words added nothing to what they had said.
-2. **Ask what a design turns on and no record answers.** A question earns its place when its
-   answer could rule out a design that a competent person might draw. Limits live in these
-   places; go where the change goes:
-   - **what is bought**: what its licence or contract allows of a new reader, a new
-     interface or a change, and at what price and wait;
-   - **who decides from outside**: an authority, a law, a partner, a customer: its dates,
-     its counts, what must be kept or recorded;
-   - **what happens to the data afterwards**: who may see it, send it on or use it again;
-   - **what was tried or broke before**: a pilot of this, an outage, and what was decided
-     afterwards;
-   - **who or what is left out**: people who must not be reached, data that must not
-     leave, cases that go another way;
-   - **who runs it**: who can be called at night, how long a fault may wait, what must keep
-     working while the change goes in;
-   - **what a number is**: a line's rate, a quota, a count of licences, a budget, a date;
-   - **the person's own use of it**: what they will do with the new thing, what they must
-     have in front of them to do it, what would make them go round it;
-   - **the teams**: what one will not take on, what is being left behind, whose yes it needs.
-3. **Ask for a fact, one thing a question, about one situation**: "How long may billing go
-   without this feed?", not "Are there limits on timing?". Somebody who knows can answer it
-   in a sentence; a question that holds a second question is two. Offer no answer and no
-   design of your own: where the answer is a choice, ask what decides it for them. An open
-   "is there anything else?" is asked once, last.
-4. **A belief is no limit.** Of an answer that a design would rest on, ask its basis once: what
-   set it, a clause, a decision, a measurement? Where the person believes it, or a record of the
-   model seems to say otherwise, write no `must` from it: name it in your last message under "to
-   verify", with who could show it if they said who. How a bought thing or an outside party
-   behaves, said as known with its source (a guide, a measurement, a letter), is no belief: ask
-   once what it rules out here, and write that as the line, with the fact and its source as the
-   `why`.
-5. **`must` or `prefer`.** A `must` binds: a design against it is wrong. A `prefer` decides
-   between designs that are allowed, and its `why` says when it may yield. The `why` is the
-   person's reason and where it comes from: a contract, a decision, a person who can vouch.
-   With no reason said, ask for it before you write. A limit that they state as a thing they
-   know, with its reason, is written though they cannot say who set it.
+1. **Only the person says a line.** Preserve their reason and meaning. Never add a number, limit or reason.
+   Ask about guesses. A "yes" to your words counts only if you added nothing to their meaning.
+2. **Ask what a design turns on and no record answers.** Prioritize facts that could rule out a design.
+   - Check licences, vendor contracts, new uses, cost and timing.
+   - Ask about outside authorities, partners, dates, counts and record keeping.
+   - Who may see, forward or reuse the data? Who must be left out? Which cases differ?
+   - What did a pilot or outage teach? Who runs it at night? What has to stay available?
+   - Clarify quotas, budgets, rates and deadlines. Find the person's own needs and workarounds,
+     team boundaries and whose approval is needed.
+3. **Ask for one concrete fact per question.** Try "How long may billing go without this feed?"
+   Offer no answer or design. Ask what decides a choice. Ask "Is there anything else?" once, last.
+4. **Separate beliefs from limits.** Ask once what supports a design constraint. Report beliefs
+   and conflicts under "to verify", with who could confirm them. For a known vendor behaviour,
+   ask what it rules out and record the fact and its source under `why`.
+5. **Choose `must` for a binding limit or `prefer` for a choice between allowed designs.**
+   For a preference say when it may yield. Request a missing reason before writing.
+   Record a known limit with its reason even if the person cannot name who set it.
 
 ## The steps
 
-1. Run `seefore list`. If the shell finds no `seefore`, tell the person to run
-   `npm install -g seefore`, and stop. If it says "is not a model" or "No records yet.", tell
-   them to run `/seefore:model` first, and stop. The shell is for `seefore` alone, one command a
-   call. The records lie in `architecture/`, or here when this folder holds `seefore.yaml`.
-   Where the shell cuts the list off and saves it to a file, read that file. Read every record
-   of `context/` and `rules/`. Find the records on both sides of the change, with
-   `seefore list --near=<id>`, and read them: the parts, their flows, the scenarios that run
-   those, their Data. Read no code; read a document only if the person names it.
-2. **Choose what to ask.** Where you do not know the person's team and their part in this, ask
-   that alone and end your turn: the questions are chosen for the one who answers. Gather the
-   touched records into the decisions that the change opens again: a new reader, a feed that is
-   retired, a hand-over between two teams. Drop every question that a record answers. Ask **at
-   most three**, numbered, in one message: three different decisions, those this person has had
-   a hand in first. Then end your turn.
-3. **When the answers come, write what is settled**: a limit that the person stated as known,
-   with its reason. One file a limit, in `context/`, as `seefore guide context` says, with its
-   scope and its exceptions as the person gave them; run that guide once, before your first
-   file. What came in pieces is one line, written when the missing piece is said. "I do not
-   know" writes nothing: keep the question for the end.
-   - Add a rule, in `rules/`, only when one of its five kinds catches exactly what the
-     person's line forbids, with the exceptions they gave; `seefore guide rules` gives the
-     keys. Use `shape` for records or direct callers. Use `way` for a required gate (`through`)
+1. Run `seefore list --workdir=<target>`. Check diagnostics before treating the model as empty.
+   With no records, suggest `/seefore:model --workdir=<target>` first and stop. Inspect saved output if truncated.
+   Inspect every record in `context/` and `rules/`. Find the records on both sides of the change with
+   `seefore list --near=<id> --workdir=<target>`. Inspect parts, flows, scenarios and Data.
+   Inspect no code. Consult a document only if the person names it.
+2. **Choose the questions.** If the person's team and role are unknown, ask that alone, then wait.
+   Identify decisions reopened by the change, such as a new reader, a retired feed or a handover.
+   Skip questions the records answer. Ask at most three numbered questions per message on
+   different decisions, starting with those the person helped make. Then wait for replies.
+3. **Write settled limits with reasons** as `seefore guide context` says. Run it before writing.
+   Use one file per limit in `context/`, preserving scope and exceptions. Combine partial answers
+   only when complete. Keep "I do not know" for the final report.
+   - Add to `rules/` only when a rule catches exactly what the person forbids, including exceptions.
+     Consult `seefore guide rules`. Use `shape` for records or direct callers. Use `way` for a required gate (`through`)
      on every path from one thing to another, or to forbid all such paths. A caller in an
      approved group can still bypass a particular gate. Use `place` for where Data may arrive,
      `state` for when a fact may change and `end` for what must hold at every declared ending.
@@ -90,7 +77,7 @@ coming that they have a part in.
      resource for a write. Keep an approved list of IDs explicit if a new member needs approval.
      For the same boundary in two apps, check direct callers within each app separately.
      See `seefore guide one-boundary-in-two-apps` for shared callers and an optional gate.
-   - Run `seefore check --json`. Read `rulings` on either exit. Inspect each rule's `state`,
+   - Run `seefore check --workdir=<target> --json`. Inspect `rulings` on either exit. Inspect each rule's `state`,
      `looked`, `breaks` and `debt`. For `shape` with `each`, `looked` counts the selected records.
      Check the model records to identify the callers. Compare what each rule selects with the
      parts the person named.
@@ -99,16 +86,10 @@ coming that they have a part in.
    - Mend the form of what you wrote. Never weaken a rule to clear a failure. Tell the person
      which record breaks it and ask whether it stands for now. Only on their word does its id
      go into `debt`.
-4. **Then ask again**, at most three: first what an answer opened (after "yes, but": when
-   the exception holds; after a contract was named: which term bears on this change; a
-   number with no unit), then another decision. After a round that brought nothing, try a
-   decision nearer to this person's own work. Stop when they say it is enough, when no
-   lead is left, or after fifteen questions; write what the last answers settled first.
-5. Run `seefore check --json` once more. Mend what it says of your files, three rounds at most.
-6. End with a short message that asks nothing:
-   - what you wrote, a line each: the `must` or `prefer` in a few words;
-   - what each rule covers, what it omits and what remains unverified, including outside callers;
-   - **to verify**: each belief, and who could show it;
-   - **not known here**: each thing this person could not say, as a statement and not as
-     a question, for somebody else;
-   - "Next: `/seefore:change <what you want changed>`."
+4. **Continue in rounds of up to three.** Clarify conditions, contract terms or missing units
+   before moving on. After a round with no answers, ask about decisions closer to the person's own work.
+   Stop when they ask, when no lead remains or after fifteen questions. Record the last settled answers.
+5. Run `seefore check --workdir=<target> --json` once more. Mend what it says of your files, three rounds at most.
+6. Report the limits recorded and what each rule covers, what it omits and what remains unverified,
+   including outside callers. Name who can confirm beliefs and state remaining unknowns for others.
+   Suggest `/seefore:change <what you want changed> --workdir=<target>` without asking a new question.

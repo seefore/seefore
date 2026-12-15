@@ -1,6 +1,6 @@
 {
   "name": "seefore",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Software architecture kept as YAML files, shown as a page on this machine.",
   "keywords": [
@@ -39,6 +39,8 @@
     "build:live": "vite build --config vite.live.config.ts",
     "package": "node scripts/package.ts",
     "check": "node scripts/check.ts",
+    "skills": "node scripts/skills.ts",
+    "skills:check": "node scripts/skills.ts --check",
     "schema": "node scripts/schema.ts",
     "notices": "node scripts/notices.ts",
     "readme:pictures": "node scripts/readme.ts",
@@ -62,6 +64,7 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.0",
     "ajv": "8.20.0",
+    "skills": "1.11.0",
     "typescript": "7.0.2",
     "vite": "8.3.8",
     "vitest": "5.1.1"

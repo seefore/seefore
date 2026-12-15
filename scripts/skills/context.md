@@ -1,0 +1,65 @@
+Record the person's constraints, reasons and enforceable rules only in `context/` and `rules/`.
+Use {{input}}. Ask what bears on the named change. With nothing typed, ask first which decision is
+coming that they have a part in.
+
+## The rules that matter most
+
+1. **Only the person says a line.** Preserve their reason and meaning. Never add a number, limit or reason.
+   Ask about guesses. A "yes" to your words counts only if you added nothing to their meaning.
+2. **Ask what a design turns on and no record answers.** Prioritize facts that could rule out a design.
+   - Check licences, vendor contracts, new uses, cost and timing.
+   - Ask about outside authorities, partners, dates, counts and record keeping.
+   - Who may see, forward or reuse the data? Who must be left out? Which cases differ?
+   - What did a pilot or outage teach? Who runs it at night? What has to stay available?
+   - Clarify quotas, budgets, rates and deadlines. Find the person's own needs and workarounds,
+     team boundaries and whose approval is needed.
+3. **Ask for one concrete fact per question.** Try "How long may billing go without this feed?"
+   Offer no answer or design. Ask what decides a choice. Ask "Is there anything else?" once, last.
+4. **Separate beliefs from limits.** Ask once what supports a design constraint. Report beliefs
+   and conflicts under "to verify", with who could confirm them. For a known vendor behaviour,
+   ask what it rules out and record the fact and its source under `why`.
+5. **Choose `must` for a binding limit or `prefer` for a choice between allowed designs.**
+   For a preference say when it may yield. Request a missing reason before writing.
+   Record a known limit with its reason even if the person cannot name who set it.
+
+## The steps
+
+1. Run `seefore list --workdir=<target>`. Check diagnostics before treating the model as empty.
+   With no records, suggest `{{model}} --workdir=<target>` first and stop. Inspect saved output if truncated.
+   Inspect every record in `context/` and `rules/`. Find the records on both sides of the change with
+   `seefore list --near=<id> --workdir=<target>`. Inspect parts, flows, scenarios and Data.
+   Inspect no code. Consult a document only if the person names it.
+2. **Choose the questions.** If the person's team and role are unknown, ask that alone, then wait.
+   Identify decisions reopened by the change, such as a new reader, a retired feed or a handover.
+   Skip questions the records answer. Ask at most three numbered questions per message on
+   different decisions, starting with those the person helped make. Then wait for replies.
+3. **Write settled limits with reasons** as `seefore guide context` says. Run it before writing.
+   Use one file per limit in `context/`, preserving scope and exceptions. Combine partial answers
+   only when complete. Keep "I do not know" for the final report.
+   - Add to `rules/` only when a rule catches exactly what the person forbids, including exceptions.
+     Consult `seefore guide rules`. Use `shape` for records or direct callers. Use `way` for a required gate (`through`)
+     on every path from one thing to another, or to forbid all such paths. A caller in an
+     approved group can still bypass a particular gate. Use `place` for where Data may arrive,
+     `state` for when a fact may change and `end` for what must hold at every declared ending.
+   - Distinguish `by: send` from `by: reply`.
+   - For a named boundary, use its group in `about`, `within`, `through`, `at` or `outside`.
+     A shared component acts in the group of the app running that step. Name a store or
+     resource for a write. Keep an approved list of IDs explicit if a new member needs approval.
+     For the same boundary in two apps, check direct callers within each app separately.
+     See `seefore guide one-boundary-in-two-apps` for shared callers and an optional gate.
+   - Run `seefore check --workdir=<target> --json`. Inspect `rulings` on either exit. Inspect each rule's `state`,
+     `looked`, `breaks` and `debt`. For `shape` with `each`, `looked` counts the selected records.
+     Check the model records to identify the callers. Compare what each rule selects with the
+     parts the person named.
+     Report missing connections, unverified group memberships and outside services missing
+     `external: true` even when the rule holds. Leave source coverage to the code reader.
+   - Mend the form of what you wrote. Never weaken a rule to clear a failure. Tell the person
+     which record breaks it and ask whether it stands for now. Only on their word does its id
+     go into `debt`.
+4. **Continue in rounds of up to three.** Clarify conditions, contract terms or missing units
+   before moving on. After a round with no answers, ask about decisions closer to the person's own work.
+   Stop when they ask, when no lead remains or after fifteen questions. Record the last settled answers.
+5. Run `seefore check --workdir=<target> --json` once more. Mend what it says of your files, three rounds at most.
+6. Report the limits recorded and what each rule covers, what it omits and what remains unverified,
+   including outside callers. Name who can confirm beliefs and state remaining unknowns for others.
+   Suggest `{{change}} <what you want changed> --workdir=<target>` without asking a new question.

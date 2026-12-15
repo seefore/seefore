@@ -19,6 +19,17 @@ node bin/seefore.js check --workdir=examples/city-rides
 
 Run `npm run dev` to explore the example in the viewer while you edit the code.
 
+## Edit the agent skills
+
+Edit the shared prompts in [scripts/skills/](scripts/skills/) and the installer-specific
+settings in [scripts/skills.ts](scripts/skills.ts). The review prompt includes either
+`single-pass.md` or `readers.md`. The Claude plugin's four isolated reader prompts live in
+[plugin/agents/](plugin/agents/). Keep record syntax in `seefore guide`.
+
+Run `npm run skills` and include the generated files in `skills/` and `plugin/skills/`.
+`npm run skills:check` checks for drift without rewriting files. The plugin tests also
+install the checkout in a temporary project with the pinned installer.
+
 ## Prepare a pull request
 
 - Keep the change focused. Explain what changes for users and how you tested it.

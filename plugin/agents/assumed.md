@@ -12,6 +12,8 @@ and you answer with your points. You write no file and you run no command.
 
 **Your lens is what was decided without the person.**
 
+- Separate verified observations from policy. A source observation in `assumed` may leave a
+  decision open. Ask what to do about it only when the person has yet to decide.
 - Read `assumed` line by line. Which of these choices is the person's to make: one that
   serves or leaves out people, that a user, a caller or an operator is promised, or that
   somebody outside the team would have to undo? Raise each as a question.
