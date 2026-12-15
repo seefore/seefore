@@ -598,7 +598,10 @@ test('--help says the verbs, a line each, and the options of one', async () => {
   const list = await runIn('/here', ['list', '--help']);
   expect(list.out[0]).toBe('seefore list [<folder>...] [--near=<id>] [--change=<id>] [--json] [--workdir=<dir>]');
   expect(list.out.find((line) => line.trim().startsWith('--json'))).toMatch(/One line of JSON in place of the lines: the same records, each whole, with its kind, its id, its file and what it holds; and the files not listed for an error$/);
-  expect((await runIn('/here', ['init', '--help'])).out[0]).toBe('seefore init [<dir>] --name=<name>');
+  const init = await runIn('/here', ['init', '--help']);
+  const description = 'Starts a model by writing only seefore.yaml in the model folder';
+  expect(all.out.find((line) => line.trim().startsWith('init '))).toContain(description);
+  expect(init.out.slice(0, 2)).toEqual(['seefore init [<dir>] --name=<name>', `${description}.`]);
   expect(await runIn('/here', ['draw', '--help'])).toEqual({ code: 1, out: [], err: ['seefore: there is no verb "draw"; see seefore --help'] });
 });
 
@@ -1169,57 +1172,68 @@ test('the check opens no folder but the model’s: it says the same with another
   await rm(workspace, { recursive: true, force: true });
 });
 
-const CLAUDE_LINES = [
-  '## Architecture',
-  "This system's architecture is a seefore model in `architecture/`: one YAML file a record.",
-  'Before you add, remove or join parts, read its records, and the lines in its `context/`.',
-  'When the parts of the code change, offer `/seefore:model`. For a design, offer `/seefore:change`.',
-  'Run `seefore check` after model changes. Keep unknown paths at `review` and use `--allow-review` only while drafting.',
-];
-
-test('init writes the marker and the lines in CLAUDE.md, once', async () => {
+async function initFolder(): Promise<string> {
   const folder = await mkdtemp(join(tmpdir(), 'seefore-init-'));
+  onTestFinished(() => rm(folder, { recursive: true, force: true }));
+  return folder;
+}
+
+test('init writes only the marker in architecture by default', async () => {
+  const folder = await initFolder();
   expect(await runIn(folder, ['init', '--name=Shop'])).toEqual({
     code: 0,
-    out: ['Wrote architecture/seefore.yaml, the marker of the model "Shop".', 'Wrote CLAUDE.md, with five lines under "## Architecture".', 'Next, in Claude Code: /seefore:model'],
+    out: ['Wrote architecture/seefore.yaml, the marker of the model "Shop".'],
     err: [],
   });
+  expect((await readdir(folder, { recursive: true })).sort()).toEqual(['architecture', join('architecture', 'seefore.yaml')]);
   expect(await readFile(join(folder, 'architecture/seefore.yaml'), 'utf8')).toBe('format: 3\nname: Shop\n');
-  expect(await readFile(join(folder, 'CLAUDE.md'), 'utf8')).toBe(`${CLAUDE_LINES.join('\n')}\n`);
   expect((await readFolder(join(folder, 'architecture'))).problems).toEqual([]);
 
-  // A second model where one is already: refused, and nothing is written.
+  // Neither a second init nor one inside the model changes it.
   expect(await runIn(folder, ['init', '--name=Other'])).toEqual({ code: 1, out: [], err: ['seefore: "architecture" is a model already: it has seefore.yaml. Nothing is written.'] });
-  expect(await readFile(join(folder, 'architecture/seefore.yaml'), 'utf8')).toBe('format: 3\nname: Shop\n');
   expect(await runIn(join(folder, 'architecture'), ['init', 'inner', '--name=Other'])).toEqual({ code: 1, out: [], err: ['seefore: this folder is a model already: it has seefore.yaml. Nothing is written.'] });
-  expect((await readdir(folder, { recursive: true })).sort()).toEqual(['CLAUDE.md', 'architecture', 'architecture/seefore.yaml']);
+  expect(await readFile(join(folder, 'architecture/seefore.yaml'), 'utf8')).toBe('format: 3\nname: Shop\n');
+  expect((await readdir(folder, { recursive: true })).sort()).toEqual(['architecture', join('architecture', 'seefore.yaml')]);
 });
 
-test('init adds to a CLAUDE.md that is there, after a blank line, and not twice', async () => {
-  const folder = await mkdtemp(join(tmpdir(), 'seefore-init-'));
-  await writeFile(join(folder, 'CLAUDE.md'), '# Shop\nRun the tests with npm test.');
-  expect((await runIn(folder, ['init', 'models/shop', '--name=Corner shop'])).out).toEqual([
-    'Wrote models/shop/seefore.yaml, the marker of the model "Corner shop".',
-    'Added five lines under "## Architecture" at the end of CLAUDE.md.',
-    'Next, in Claude Code: /seefore:model',
-  ]);
-  const lines = [CLAUDE_LINES[0], CLAUDE_LINES[1]?.replace('architecture/', 'models/shop/'), ...CLAUDE_LINES.slice(2)];
-  const written = `# Shop\nRun the tests with npm test.\n\n${lines.join('\n')}\n`;
-  expect(await readFile(join(folder, 'CLAUDE.md'), 'utf8')).toBe(written);
+test('init creates a nested model without looking at or changing CLAUDE.md', async () => {
+  const folder = await initFolder();
+  const file = join(folder, 'CLAUDE.md');
+  const before = Buffer.from('# Shop\nRun the tests with npm test.');
+  await writeFile(file, before);
+  reads.paths.length = 0;
+  reads.on = true;
+  try {
+    expect(await runIn(folder, ['init', 'models/shop', '--name=Corner shop'])).toEqual({
+      code: 0,
+      out: ['Wrote models/shop/seefore.yaml, the marker of the model "Corner shop".'],
+      err: [],
+    });
+  } finally {
+    reads.on = false;
+  }
+  expect(reads.paths).toContain(join(folder, 'models/shop/seefore.yaml'));
+  expect(reads.paths).not.toContain(file);
+  expect(await readFile(file)).toEqual(before);
+  expect((await readdir(folder, { recursive: true })).sort()).toEqual(['CLAUDE.md', 'models', join('models', 'shop'), join('models', 'shop', 'seefore.yaml')]);
   expect(await readFile(join(folder, 'models/shop/seefore.yaml'), 'utf8')).toBe('format: 3\nname: Corner shop\n');
+});
 
-  // The marker is gone, the lines are not: init writes the marker again and leaves CLAUDE.md as it is.
-  await rm(join(folder, 'models'), { recursive: true });
-  expect(await runIn(folder, ['init', 'models/shop', '--name=Corner shop'])).toEqual({
+test('init in the current folder succeeds even when CLAUDE.md is a directory', async () => {
+  const folder = await initFolder();
+  await mkdir(join(folder, 'CLAUDE.md'));
+  expect(await runIn(folder, ['init', '.', '--name=Shop'])).toEqual({
     code: 0,
-    out: ['Wrote models/shop/seefore.yaml, the marker of the model "Corner shop".', 'CLAUDE.md has the lines under "## Architecture" already: nothing is added to it.', 'Next, in Claude Code: /seefore:model'],
+    out: ['Wrote seefore.yaml, the marker of the model "Shop".'],
     err: [],
   });
-  expect(await readFile(join(folder, 'CLAUDE.md'), 'utf8')).toBe(written);
+  expect((await readdir(folder)).sort()).toEqual(['CLAUDE.md', 'seefore.yaml']);
+  expect(await readdir(join(folder, 'CLAUDE.md'))).toEqual([]);
+  expect(await readFile(join(folder, 'seefore.yaml'), 'utf8')).toBe('format: 3\nname: Shop\n');
 });
 
 test('init with no name, or a name the marker refuses, says so in one line and writes nothing', async () => {
-  const folder = await mkdtemp(join(tmpdir(), 'seefore-init-'));
+  const folder = await initFolder();
   expect(await runIn(folder, ['init'])).toEqual({ code: 1, out: [], err: ['seefore: give the model a name, as in seefore init --name=Shop, or --name="Corner shop" for one with a space'] });
   expect(await runIn(folder, ['init', '--name='])).toHaveProperty('code', 1);
   expect((await runIn(folder, ['init', '--name= Shop'])).err).toEqual(['seefore: `name` starts or ends with a space. Take the space off. Nothing is written.']);

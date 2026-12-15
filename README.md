@@ -139,12 +139,16 @@ To run seefore from the clone instead of the package: `npm install && npm run bu
 seefore init --name="My system"
 ```
 
-Add records to `architecture/` (run `seefore guide` for record shapes and recipes) — or use `/seefore:model` if you installed the Claude Code plugin below — then check and view:
+This creates only `architecture/seefore.yaml`. To choose a different folder, pass it after `init`. For example, `seefore init models/shop --name="Corner shop"` creates `models/shop/seefore.yaml`.
+
+Run `seefore guide` for record shapes and recipes, or use `/seefore:model` with the optional Claude Code plugin below. After adding records, check and view the model.
 
 ```sh
 seefore check
 seefore --server
 ```
+
+If you chose `models/shop`, add `--workdir=models/shop` to both commands.
 
 ### 3. Optional: install the Claude Code plugin
 

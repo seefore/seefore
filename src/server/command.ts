@@ -81,7 +81,7 @@ const VERBS: readonly Verb[] = [
   {
     verb: 'init',
     call: 'seefore init [<dir>] --name=<name>',
-    what: 'Starts a model: writes its seefore.yaml and five lines in CLAUDE.md',
+    what: 'Starts a model by writing only seefore.yaml in the model folder',
     options: [
       ['<dir>', 'The model\'s folder, made when it is not there; architecture when left out'],
       ['--name=<name>', 'The name of the model, needed: one line of 1 to 100 characters'],
