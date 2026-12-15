@@ -13,6 +13,9 @@ and you answer with your points. You write no file and you run no command.
 **Your lens is by whose leave the data is where it goes.** Follow each kind of data that the
 change moves, to every part and every person that newly holds or sees it.
 
+- Trace declared trigger inputs and each operation's actual payload. Follow an inline
+  `reply` or `reply: later` and its reply flow separately from the request. Check the
+  return path even when the recipient already has permission to send.
 - **A new holder**: a part, a store, an outside system or a person that gets data it did not
   have. By whose leave is it there: name the agreement, the licence, the consent or the
   owner's word that covers this use, and ask where no record names one.

@@ -8,7 +8,7 @@
 
 <p align="center">
   <strong>C4 software architecture as plain YAML in Git</strong> —<br>
-  checked by walking every journey, explored in a local UI, and optionally maintained with Claude Code skills.
+  checked by walking every journey, explored in a local UI, and optionally maintained with agent skills.
 </p>
 
 <p align="center">
@@ -35,7 +35,7 @@ Architecture diagrams usually rot in wikis, and prose RFCs miss edge cases. **se
 - **Versioned with your code:** One YAML file per record in `architecture/`. Architectural changes are reviewed as normal Git diffs.
 - **Checks behavior, not just boxes:** `seefore check` symbolically walks every scenario outcome and enforces team rules — catching unhandled failures, orphaned locks, missing data handoffs, and forbidden boundaries.
 - **Interactive local UI:** Browse C4 zoom levels (`Systems`, `Containers`, `Components`), step through scenarios result by result, inspect rules, and preview proposed changes at `127.0.0.1:4400`.
-- **Grounded AI workflows *(optional)*:** Six Claude Code skills build models from real source files, trace journeys, record team constraints, and draft & review design changes with explicit assumptions.
+- **Optional agent skills** build models from source files, trace journeys, record team constraints, and draft and review design changes with explicit assumptions.
 
 ## See what the check catches
 
@@ -100,7 +100,7 @@ The check also warns that the step after it, `flow-release-later`, is now entere
 
 ## How it fits your workflow
 
-| Step | With the CLI alone | With Claude Code skills *(optional)* |
+| Step | With the CLI alone | With optional skills (Claude plugin names shown) |
 | :--- | :--- | :--- |
 | **1. Model parts** | Write YAML in `architecture/` (`seefore guide` shows each shape) | `/seefore:model` reads your code and builds the C4 model |
 | **2. Trace journeys** | Add flows, scenarios, and rules; verify with `seefore check` | `/seefore:flows` traces journeys directly from source files |
@@ -141,7 +141,7 @@ seefore init --name="My system"
 
 This creates only `architecture/seefore.yaml`. To choose a different folder, pass it after `init`. For example, `seefore init models/shop --name="Corner shop"` creates `models/shop/seefore.yaml`.
 
-Run `seefore guide` for record shapes and recipes, or use `/seefore:model` with the optional Claude Code plugin below. After adding records, check and view the model.
+Run `seefore guide` for record shapes and recipes, or use the optional model skill below. After adding records, check and view the model.
 
 ```sh
 seefore check
@@ -150,25 +150,43 @@ seefore --server
 
 If you chose `models/shop`, add `--workdir=models/shop` to both commands.
 
-### 3. Optional: install the Claude Code plugin
+### 3. Install agent skills (optional)
 
-The YAML format, `seefore check`, and the local UI work completely standalone without Claude Code. To add the six AI skills:
+The skills run the command `seefore`, so install it first (step 1). They check for `trace`, `check --change` and a valid Format 3 model before editing. If your CLI lacks those commands, upgrade with `npm install -g seefore@latest` or link a current checkout. You can also use `seefore guide <topic>` without installing any skills.
+
+**Codex, Cursor, Antigravity or Claude Code** · Run this in your project and select your agent.
+
+```sh
+npx skills add seefore/seefore
+```
+
+The six skills are `seefore-model`, `seefore-flows`, `seefore-context`, `seefore-change`, `seefore-review` and `seefore-answer`. For example, use `$seefore-model services/orders --workdir=models/shop` in Codex. This limits source inspection to `services/orders` and writes model records in `models/shop`. Include the same `--workdir` on later requests for a custom model.
+
+Invoke each skill explicitly. Codex, Cursor and Claude Code have explicit-invocation settings. On Antigravity the instruction to wait for an explicit request is best effort. The universal reviewer runs a single pass, checks available source files and probes affected scenario walks. A trace checks only the YAML model.
+
+To update just these skills, run
+
+```sh
+npx skills update seefore-model seefore-flows seefore-context seefore-change seefore-review seefore-answer
+```
+
+**Claude Code plugin** · For the four isolated review readers, enter these commands in Claude Code.
 
 ```text
 /plugin marketplace add seefore/seefore
 /plugin install seefore@seefore
 ```
 
-The skills run the command `seefore`, so install it first (step 1). A skill that does not find it says so, and stops.
+Use `/seefore:model`, `/seefore:flows` and the other names in the workflow table. By default `/seefore:review` starts four independent readers. Only one reader sees source code. The single-pass reviewer has yet to be benchmarked against this mode.
 
-A newer version of the skills does not arrive by itself. To get it, then restart Claude Code:
+To update the plugin, run these commands in your shell and restart Claude Code.
 
 ```sh
 claude plugin marketplace update seefore
 claude plugin update seefore@seefore
 ```
 
-Run `seefore --help` for all commands (`init`, `check`, `list`, `guide`, `apply`, `rename`, `remove`, `--server`).
+Run `seefore --help` for all commands (`init`, `check`, `trace`, `list`, `guide`, `apply`, `rename`, `remove`, `--server`).
 
 ## Checking a model in CI
 
@@ -252,7 +270,7 @@ Run `seefore guide review` for the YAML fields. Each comment records `by` (autho
 - **Local-only and read-only server:** `seefore --server` binds strictly to `127.0.0.1`, validates the `Host` header, only serves `GET`/`HEAD`, and makes zero outbound network calls.
 - **Model format** · `seefore init` creates `format: 3`. Each operation lists the Data it carries on each connection. A trigger brings only its listed inputs. A response travels back on an outcome or a later reply. See `seefore guide flows`, the [download example](recipes/follow-a-download.md) and [delivery rules](spec/06-delivery.md).
 - **Older models** · Rewrite operations, trigger inputs and responses before changing the marker. The reader rejects earlier formats. Each folder has one [JSON Schema](schema/).
-- **A review starts four readers:** `/seefore:review` launches four parallel review subagents on the Opus model so each reads the change with an independent lens.
+- **Review costs** · A first reading with the Claude plugin starts four Opus readers by default. To use one, specify its name, for example `/seefore:review change-late-cancel-fee plain`.
 
 ## Learn more
 

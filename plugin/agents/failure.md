@@ -13,11 +13,14 @@ and you answer with your points. You write no file and you run no command.
 **Your lens is the steps: their order, their moment and their failure.** Walk each scenario
 that the change adds or moves, step by step, and each result of each flow it runs.
 
+- Follow the actual operation and payload on each connection. A `set` alone proves no write.
+  Distinguish a missing request, a lost response and work completed without confirmation.
+  Follow `reply: later` to its reply flow and check the returned Data.
 - **At each step: what if it does not happen, happens too early or too late, out of its
   order, twice, or is cut short?** The part is down, the answer never comes, the message
   comes twice. Is that a result of the flow, and where does the scenario route it? A
   journey whose ending the person asked for and that one lost message silently defeats, or
-  that ends at an ending whose `require` does not say what its sentence claims, is a block.
+  whose promised ending lacks support in `require`, `unchanged` or a rule on that path, is a block.
 - **At steps in a row that each send or write: when this step fails, may the others already
   have happened?** Where its failure ends the journey, the scenario holds that the later
   steps never ran. A part that starts them together does not stop the rest, and one of them

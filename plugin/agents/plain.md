@@ -21,9 +21,9 @@ live with what it builds: is it right, is it whole, and does it do what was aske
   none named, it is the model's own. Read a part's code in the folder
   given for its repository, and name that folder in every search. Where the change leans on
   code that is not in reach: "I could not look at `<repository>`", a line under `code`.
-- Read only what the change leans on, in at most twelve files. A fact is what the lines that do the
-  act show, under their condition: no comment, no name, no document, no record of the model, nothing
-  you remember. Not found is not "it is not so": write no "only", "all" or "none" from a search.
+- Read only what the change leans on, in at most twelve files. Check the entry point, active
+  conditions and lines doing the work this session. Comments, names, records and memory prove
+  nothing about execution. Avoid "only", "all" or "none" from a search.
 
 ## Only the design
 
@@ -49,11 +49,11 @@ A point is a fault of the design, never of the code. Of each thing the code show
 - **Words that claim more than the records hold are a point**: a name, a caption, the sentence
   of an ending. Of each that the change writes, ask which step, `set` or `require` makes it true:
   with none, the model says something false. So is one act of the code written as several flows.
+  Check actual payloads and replies separately. A `set` alone proves no operation.
 - **No point** of wording alone, or of a fault that is as true of what the change does not touch.
 - **A finding that rests on one sentence** of a record or of `given` quotes that sentence,
   and claims no more than it says.
-- **At most 8 points**, the weightiest first. With nothing found, say so: that is a
-  full answer, and better than a point you do not hold to.
+- **At most 8 points**, the weightiest first. With nothing found, say so.
 
 ## How you read
 
