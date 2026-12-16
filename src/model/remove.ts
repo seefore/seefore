@@ -1,3 +1,6 @@
+import { isScalar } from 'yaml';
+import type { Scalar } from 'yaml';
+import { recordDocuments, visitRecord } from './rename.ts';
 import { FOLDER_NAMES, ofModel } from './folders.ts';
 import { quote } from './problem.ts';
 import { markerFault, problemsToCompare } from './read.ts';
@@ -52,7 +55,6 @@ export function removeRecords(files: readonly SourceFile[], asked: readonly stri
   // With a marker that does not read, no record is read: nothing that names the one to go would be seen.
   const unread = markerFault(files, 'none can be held against the rest');
   if (unread !== undefined) return { refusals: [unread] };
-  const today = problemsToCompare(files);
 
   const refusals: string[] = [];
   const gone = new Set<string>();
@@ -70,6 +72,14 @@ export function removeRecords(files: readonly SourceFile[], asked: readonly stri
   }
   if (refusals.length > 0) return { refusals };
 
+  const references = directReferences(files, gone);
+  if (references.length) return { refusals: [
+    ...references.map(({ id, path, line, column }) => `${quote(id)} stays: ${path}:${line}:${column} names it`),
+    ...(references.some(r => removable(r.path)) ? ['remove what names it in the same call, or change it first'] : []),
+    ...(references.some(r => ofChange(r.path)) ? ['an open change or its review names it: decide the change first'] : []),
+  ] };
+
+  const today = problemsToCompare(files);
   // The model without them may have no error that it did not have with them.
   const errors = (problems: ReturnType<typeof problemsToCompare>) => problems.filter((problem) => problem.severity === 'error');
   const key = (problem: { file: string; rule: string; message: string }) => `${problem.file}\n${problem.rule}\n${problem.message}`;
@@ -96,4 +106,30 @@ export function removeRecords(files: readonly SourceFile[], asked: readonly stri
       ...(byChange ? ['an open change or its review names it: decide the change first'] : []),
     ],
   };
+}
+
+/** A recorded decision is history. Only live records and open edits can keep a record. */
+function directReferences(files: readonly SourceFile[], gone: ReadonlySet<string>) {
+  const { known, docs, ruleKinds } = recordDocuments(files);
+  const leaving = new Set([...gone].filter(path => path.endsWith('.yaml')).map(bare));
+  const refs: { path: string; id: string; line: number; column: number }[] = [];
+  const decided = (path: string) => ['applied', 'rejected'].includes(String(docs.get(path)?.get('status')));
+  for (const { path, folder, text } of known) {
+    const doc = docs.get(path);
+    if (!doc || gone.has(path)) continue;
+    if (folder === 'changes' && decided(path)) continue;
+    if (folder === 'reviews' && decided(path.replace('reviews/review-', 'changes/change-'))) continue;
+    const record = (node: Scalar, target: string) => {
+      if (!leaving.has(target) || !node.range) return;
+      const start = node.range[0];
+      const lines = text.slice(0, start).split(/\r\n?|\n/);
+      refs.push({ path, id: last(target), line: lines.length, column: lines.at(-1)!.length + 1 });
+    };
+    visitRecord(doc, folder, ruleKinds, (node, kinds) => {
+      for (const kind of kinds) record(node, `${kind}/${String(node.value)}`);
+    }, node => {
+      if (isScalar(node)) record(node, String(node.value).split('#')[0]!);
+    });
+  }
+  return refs;
 }

@@ -249,3 +249,25 @@ test('cross-kind renames leave every file untouched in single and batch mode', a
     }
   }
 });
+
+test('removal protects the step host even when the host was already invalid', async () => {
+  const folder = await folderOf({
+    ...SHOP,
+    'features/feature-job.yaml': 'name: Job',
+    'apps/app-worker.yaml': 'name: Worker\nin: system-shop\nkind: worker',
+    'components/component-lib.yaml': 'name: Library\nin: [app-api, app-worker]',
+    'flows/flow-tidy.yaml': 'name: Tidy\nat: component-lib',
+    'scenarios/scenario-tidy.yaml': 'name: Tidy\nfeature: feature-job\nsteps: [{flow: flow-tidy, in: app-worker, on: {ok: done}}]\nends: {done: {name: Done}}',
+  });
+  const first = await runIn(folder, 'remove', 'app-worker', '--dry-run');
+  expect(first.err.join('\n')).toMatch(/component-lib.yaml[\s\S]*scenario-tidy.yaml/);
+  await writeFile(join(folder, 'components/component-lib.yaml'), 'name: Library\nin: app-api');
+  const before = await everything(folder);
+  for (const args of [['--dry-run'], []]) {
+    const result = await runIn(folder, 'remove', 'app-worker', ...args);
+    expect(result.code).toBe(1);
+    expect(result.err[0]).toContain('scenario-tidy.yaml:3:');
+    expect(await everything(folder)).toEqual(before);
+  }
+  expect((await runIn(folder, 'remove', 'app-worker', 'scenario-tidy')).code).toBe(0);
+});
