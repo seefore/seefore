@@ -1,4 +1,6 @@
-import { lstat, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { hostname } from 'node:os';
+import { link, lstat, mkdir, open, readFile, readdir, realpath, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import type { ModelAnswer } from '../model/answer.ts';
 import { readModel } from '../model/read.ts';
@@ -38,7 +40,7 @@ export async function readFolder(folder: string, against?: Reference): Promise<M
 
 /** Takes the files of removed records away. */
 export async function removeFiles(folder: string, paths: readonly string[]): Promise<void> {
-  for (const path of paths) await rm(join(folder, path));
+  await publish(folder, [], paths, []);
 }
 
 /**
@@ -87,33 +89,88 @@ export function newOfRename(changed: readonly { from: string; to: string }[]): s
 }
 
 /**
- * Writes what a rename changed: each file it names at its new path, then takes away each old path
- * that no file is written to. All are written first, so `a b` with `b c` loses nothing. A path
- * that the model had no file at is written only where nothing is.
+ * Cooperative writers take the same exclusive file before reading any model data.
+ * A preview must also work on a read-only model. It checks for a busy writer without
+ * creating a lock and makes no guarantee about a later invocation.
  */
-export async function writeRenamed(folder: string, files: readonly SourceFile[], changed: readonly { from: string; to: string }[]): Promise<void> {
-  const texts = new Map(files.map((file) => [file.path, file.text]));
-  const written = new Set(changed.map((file) => file.to));
-  const fresh = new Set(newOfRename(changed));
-  for (const file of changed) {
-    await mkdir(dirname(join(folder, file.to)), { recursive: true });
-    await writeFile(join(folder, file.to), texts.get(file.to) as string, { encoding: 'utf8', flag: fresh.has(file.to) ? 'wx' : 'w' });
+export async function withModelLock<T>(folder: string, preview: boolean, work: () => Promise<T>): Promise<T> {
+  const lock = join(await realpath(folder), '.seefore-write.lock');
+  const busy = async () => {
+    const owner = await lstat(lock).then(s => s.isFile() && s.size < 256 ? readFile(lock, 'utf8') : '', () => '').catch(() => '');
+    throw new Error(`Model busy (${owner.trim() || 'unknown owner'}). Check the writer before removing a stale lock: ${lock}`);
+  };
+  if (preview) {
+    const held = await lstat(lock).catch((err: NodeJS.ErrnoException) => {
+      if (err.code !== 'ENOENT') throw err;
+    });
+    if (held) await busy();
+    return work();
   }
-  for (const file of changed) if (file.from !== file.to && !written.has(file.from)) await rm(join(folder, file.from));
+  const owner = await open(lock, 'wx', 0o600).catch(async (err: NodeJS.ErrnoException) => {
+    if (err.code === 'EEXIST') await busy();
+    throw err;
+  });
+  try {
+    await owner.writeFile(`${hostname()} pid ${process.pid}\n`);
+    return await work();
+  } finally {
+    await owner.close();
+    await rm(lock);
+  }
 }
 
-/**
- * Writes what an apply did: the files of the records it adds and rewrites, each in its folder,
- * made when it is not there; then takes away the files it removes; and last the change's own
- * file, with `status: applied`. Stopped halfway, the change is still open, and the check tells
- * what is in. Nothing is undone here: the folder is in Git.
- */
-export async function writeApplied(folder: string, written: readonly SourceFile[], gone: readonly string[], change: SourceFile, fresh: readonly string[]): Promise<void> {
-  for (const file of written) {
-    await mkdir(dirname(join(folder, file.path)), { recursive: true });
-    // A record the change adds is written only where nothing is.
-    await writeFile(join(folder, file.path), file.text, { encoding: 'utf8', flag: fresh.includes(file.path) ? 'wx' : 'w' });
+/** Stage everything first. A link publishes a new file without replacing a late arrival.
+ * Replacements are atomic per file. The change decision always comes after the removals. */
+async function publish(folder: string, written: readonly SourceFile[], gone: readonly string[], fresh: readonly string[], decision?: SourceFile) {
+  const staged = new Map<string, string>();
+  const files = decision ? [...written, decision] : written;
+  const paths = [...written.map(f => f.path), ...gone, ...(decision ? [decision.path] : [])];
+  let completed = 0;
+  try {
+    for (const { path, text } of files) {
+      const dest = join(folder, path);
+      const dir = dirname(dest);
+      await mkdir(dir, { recursive: true });
+      const tmp = join(dir, `.seefore-${randomUUID()}.tmp`);
+      const mode = fresh.includes(path) ? 0o666 : (await lstat(dest)).mode & 0o777;
+      const file = await open(tmp, 'wx', mode);
+      staged.set(path, tmp);
+      try {
+        await file.writeFile(text);
+      } finally {
+        await file.close();
+      }
+    }
+    for (const path of paths) {
+      const dest = join(folder, path);
+      const tmp = staged.get(path);
+      if (!tmp) await rm(dest);
+      else if (fresh.includes(path)) await link(tmp, dest);
+      else {
+        await rename(tmp, dest);
+        staged.delete(path);
+      }
+      completed++;
+    }
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    const message = `Write stopped. Completed: ${paths.slice(0, completed).join(', ') || 'none'}. Pending: ${paths.slice(completed).join(', ')}. ${reason}`;
+    throw Object.assign(new Error(message, { cause: error }), { code: (error as NodeJS.ErrnoException).code });
+  } finally {
+    await Promise.all([...staged.values()].map(tmp => rm(tmp, { force: true })));
   }
-  await removeFiles(folder, gone);
-  await writeFile(join(folder, change.path), change.text, 'utf8');
+}
+
+export async function writeRenamed(folder: string, files: readonly SourceFile[], changed: readonly { from: string; to: string }[]): Promise<void> {
+  const written = new Set(changed.map(file => file.to));
+  const gone = changed.filter(file => !written.has(file.from)).map(file => file.from);
+  const fresh = newOfRename(changed);
+  const edits = files.filter(file => written.has(file.path));
+  // Publish rewritten references before a new destination, so an interrupted rename can be resumed.
+  edits.sort((a, b) => Number(fresh.includes(a.path)) - Number(fresh.includes(b.path)));
+  await publish(folder, edits, gone, fresh);
+}
+
+export async function writeApplied(folder: string, written: readonly SourceFile[], gone: readonly string[], change: SourceFile, fresh: readonly string[]): Promise<void> {
+  await publish(folder, written, gone, fresh, change);
 }

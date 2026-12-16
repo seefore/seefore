@@ -15,7 +15,7 @@ import type { Selectors } from '../model/trace.ts';
 import { removeRecords } from '../model/remove.ts';
 import { readRenames, renameRecords } from '../model/rename.ts';
 import type { Rename, RenameAccount } from '../model/rename.ts';
-import { blockedWrites, newOfRename, readFolder, readTexts, removeFiles, writeApplied, writeRenamed } from './files.ts';
+import { withModelLock, blockedWrites, newOfRename, readFolder, readTexts, removeFiles, writeApplied, writeRenamed } from './files.ts';
 import { HOST, startServer } from './server.ts';
 import { atReview, previewOf, scenarioEdits, walkLines, walkReport } from './report.ts';
 import { traceLines } from './trace.ts';
@@ -575,6 +575,17 @@ async function list(args: readonly string[], cwd: string, io: Io, fail: (message
   return 0;
 }
 
+async function editModel(folder: string, preview: boolean, fail: (message: string) => number,
+  edit: (files: Awaited<ReturnType<typeof readTexts>>) => Promise<number>): Promise<number> {
+  if (!existsSync(folder)) return fail(`cannot read the folder "${folder}"`);
+  if (!existsSync(join(folder, 'seefore.yaml'))) return fail(`"${folder}" is not a model: it has no seefore.yaml`);
+  try {
+    return await withModelLock(folder, preview, async () => edit(await readTexts(folder)));
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : `cannot edit the model in "${folder}"`);
+  }
+}
+
 /**
  * Removes records: takes their files away and prints each. It refuses, and removes nothing,
  * while a record that stays names one of them. With `--dry-run` it prints the same and removes nothing.
@@ -594,31 +605,22 @@ async function remove(args: readonly string[], cwd: string, io: Io, fail: (messa
   if (workdir === '') return fail('give a folder, as in --workdir=<dir>');
   if (ids.length === 0) return fail('run it as "seefore remove <id>... [--workdir=<dir>] [--dry-run]"');
   const folder = findModel(cwd, workdir);
-  let files: Awaited<ReturnType<typeof readTexts>>;
-  try {
-    files = await readTexts(folder);
-  } catch {
-    return fail(`cannot read the folder "${folder}"`);
-  }
-  if (!existsSync(join(folder, 'seefore.yaml'))) return fail(`"${folder}" is not a model: it has no seefore.yaml`);
-  const done = removeRecords(files, ids);
-  if ('refusals' in done) {
-    for (const refusal of done.refusals) io.err(`seefore: ${refusal}`);
-    io.err('seefore: nothing is removed');
-    return 1;
-  }
-  for (const file of done.files) io.out(file);
-  io.out(`${done.files.length} ${done.files.length === 1 ? 'record' : 'records'} removed.`);
-  if (dryRun) {
-    io.out('A dry run: nothing is removed.');
+  return editModel(folder, dryRun, fail, async (files) => {
+    const done = removeRecords(files, ids);
+    if ('refusals' in done) {
+      for (const refusal of done.refusals) io.err(`seefore: ${refusal}`);
+      io.err('seefore: nothing is removed');
+      return 1;
+    }
+    if (!dryRun) await removeFiles(folder, done.files);
+    for (const file of done.files) io.out(file);
+    io.out(`${done.files.length} ${done.files.length === 1 ? 'record' : 'records'} removed.`);
+    if (dryRun) {
+      io.out('A dry run: nothing is removed.');
+      return 0;
+    }
     return 0;
-  }
-  try {
-    await removeFiles(folder, done.files);
-  } catch {
-    return fail(`cannot remove the files in "${folder}"`);
-  }
-  return 0;
+  });
 }
 
 /**
@@ -642,51 +644,41 @@ async function apply(args: readonly string[], cwd: string, io: Io, fail: (messag
   if (workdir === '') return fail('give a folder, as in --workdir=<dir>');
   if (ids.length !== 1) return fail(APPLY_USAGE);
   const folder = findModel(cwd, workdir);
-  let files: Awaited<ReturnType<typeof readTexts>>;
-  try {
-    files = await readTexts(folder);
-  } catch {
-    return fail(`cannot read the folder "${folder}"`);
-  }
-  if (!existsSync(join(folder, 'seefore.yaml'))) return fail(`"${folder}" is not a model: it has no seefore.yaml`);
-  const done = applyChange(files, ids[0] as string);
-  if ('refusals' in done) {
-    for (const refusal of done.refusals) io.err(`seefore: ${refusal}`);
-    for (const problem of done.faults) for (const line of problemLines(problem)) io.err(line);
-    io.err('seefore: nothing is applied');
-    return 1;
-  }
-  // A record the change adds is a new file: looked at before anything is written, and on a dry run too.
-  let blocked: string[];
-  try {
-    blocked = await blockedWrites(folder, done.fresh);
-  } catch {
-    return fail(`cannot read the folder "${folder}"`);
-  }
-  if (blocked.length > 0) {
-    for (const line of blocked) io.err(`seefore: ${line}`);
-    io.err('seefore: nothing is applied');
-    return 1;
-  }
-  for (const line of done.lines) io.out(line);
-  for (const problem of done.warnings) for (const line of problemLines(problem)) io.out(line);
-  for (const line of done.said) io.out(line);
-  const counts = `${done.added} added, ${done.updated} updated, ${done.removed} removed.`;
-  if (dryRun) {
-    io.out(`Would apply: ${counts}`);
-    io.out(summaryLine(done.after));
-    io.out('A dry run: nothing is written.');
-    return 0;
-  }
-  try {
+  return editModel(folder, dryRun, fail, async (files) => {
+    const done = applyChange(files, ids[0] as string);
+    if ('refusals' in done) {
+      for (const refusal of done.refusals) io.err(`seefore: ${refusal}`);
+      for (const problem of done.faults) for (const line of problemLines(problem)) io.err(line);
+      io.err('seefore: nothing is applied');
+      return 1;
+    }
+    // A record the change adds is a new file: looked at before anything is written, and on a dry run too.
+    let blocked: string[];
+    try {
+      blocked = await blockedWrites(folder, done.fresh);
+    } catch {
+      return fail(`cannot read the folder "${folder}"`);
+    }
+    if (blocked.length > 0) {
+      for (const line of blocked) io.err(`seefore: ${line}`);
+      io.err('seefore: nothing is applied');
+      return 1;
+    }
+    for (const line of done.lines) io.out(line);
+    for (const problem of done.warnings) for (const line of problemLines(problem)) io.out(line);
+    for (const line of done.said) io.out(line);
+    const counts = `${done.added} added, ${done.updated} updated, ${done.removed} removed.`;
+    if (dryRun) {
+      io.out(`Would apply: ${counts}`);
+      io.out(summaryLine(done.after));
+      io.out('A dry run: nothing is written.');
+      return 0;
+    }
     await writeApplied(folder, done.written, done.gone, done.change, done.fresh);
-  } catch {
-    // The change's own file is written last, so whatever was stopped, it is still open.
-    return fail(`cannot write the files in "${folder}"; the change is still open, and \`seefore check\` tells what is in`);
-  }
-  io.out(`Applied: ${counts} \`status: applied\` is written.`);
-  io.out(summaryLine(done.after));
-  return 0;
+    io.out(`Applied: ${counts} \`status: applied\` is written.`);
+    io.out(summaryLine(done.after));
+    return 0;
+  });
 }
 
 /**
@@ -709,33 +701,24 @@ async function rename(args: readonly string[], cwd: string, io: Io, fail: (messa
     if ('refusals' in read) return refuse(read.refusals, io);
     renames = read;
   }
-  let files: Awaited<ReturnType<typeof readTexts>>;
-  try {
-    files = await readTexts(options.workdir);
-  } catch {
-    return fail(`cannot read the folder "${options.workdir}"`);
-  }
-  if (!existsSync(join(options.workdir, 'seefore.yaml'))) return fail(`"${options.workdir}" is not a model: it has no seefore.yaml`);
-  const done = renameRecords(files, renames);
-  if ('refusals' in done) return refuse(done.refusals, io);
-  let blocked: string[];
-  try {
-    blocked = await blockedWrites(options.workdir, newOfRename(done.account.files));
-  } catch {
-    return fail(`cannot read the folder "${options.workdir}"`);
-  }
-  if (blocked.length > 0) return refuse(blocked, io);
-  for (const line of renameLines(done.account)) io.out(line);
-  if (options.dryRun) {
-    io.out('A dry run: nothing is written.');
+  return editModel(options.workdir, options.dryRun, fail, async (files) => {
+    const done = renameRecords(files, renames);
+    if ('refusals' in done) return refuse(done.refusals, io);
+    let blocked: string[];
+    try {
+      blocked = await blockedWrites(options.workdir, newOfRename(done.account.files));
+    } catch {
+      return fail(`cannot read the folder "${options.workdir}"`);
+    }
+    if (blocked.length > 0) return refuse(blocked, io);
+    if (!options.dryRun) await writeRenamed(options.workdir, done.files, done.account.files);
+    for (const line of renameLines(done.account)) io.out(line);
+    if (options.dryRun) {
+      io.out('A dry run: nothing is written.');
+      return 0;
+    }
     return 0;
-  }
-  try {
-    await writeRenamed(options.workdir, done.files, done.account.files);
-  } catch {
-    return fail(`cannot write the files in "${options.workdir}"`);
-  }
-  return 0;
+  });
 }
 
 /** Prints why a rename is refused, and gives 1. */

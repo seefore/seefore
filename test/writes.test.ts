@@ -12,7 +12,7 @@ import type { SourceFile } from '../src/model/read.ts';
 import { removeRecords } from '../src/model/remove.ts';
 import { renameRecords } from '../src/model/rename.ts';
 import { run } from '../src/server/command.ts';
-import { blockedWrites, writeApplied, writeRenamed } from '../src/server/files.ts';
+import { withModelLock, blockedWrites, writeApplied, writeRenamed } from '../src/server/files.ts';
 import { enteringModel, sources as recordFiles } from './golden.ts';
 
 /** A small shop: the API writes the orders, and a clerk whom nothing names. */
@@ -270,4 +270,45 @@ test('removal protects the step host even when the host was already invalid', as
     expect(await everything(folder)).toEqual(before);
   }
   expect((await runIn(folder, 'remove', 'app-worker', 'scenario-tidy')).code).toBe(0);
+});
+
+test('all writers contend on the resolved model before reading and release even on failure', async () => {
+  const folder = await folderOf(CHANGED);
+  const other = await folderOf(SHOP);
+  const link = join(other, 'same');
+  await symlink(folder, link);
+  const before = await everything(folder);
+  await expect(withModelLock(folder, false, async () => {
+    for (const args of [['remove', 'person-clerk'], ['rename', 'app-api', 'app-new'], ['apply', 'change-by-clerk']]) {
+      const result = await runIn(link, ...args);
+      expect(result.code).toBe(1);
+      expect(result.out).toEqual([]);
+      expect(result.err.join()).toContain(`pid ${process.pid}`);
+    }
+    expect((await runIn(other, 'remove', 'person-clerk')).code).toBe(0);
+    throw new Error('interrupted');
+  })).rejects.toThrow('interrupted');
+  expect(await everything(folder)).toEqual(before);
+  expect((await runIn(folder, 'rename', 'app-api', 'app-next')).code).toBe(0);
+  expect((await runIn(folder, 'apply', 'change-by-clerk')).code).toBe(0);
+  expect(Object.entries(await everything(folder)).some(([path, text]) => path.startsWith('connections/') && text.includes('person-clerk') && text.includes('app-next'))).toBe(true);
+  const lock = join(folder, '.seefore-write.lock');
+  await writeFile(lock, 'dead-host pid 999999');
+  expect((await runIn(folder, 'remove', 'person-clerk')).err.join()).toContain('dead-host pid 999999');
+  expect(await readFile(lock, 'utf8')).toBe('dead-host pid 999999');
+});
+
+test('staging fails before replacement and interrupted publication reports progress with the decision still open', async () => {
+  const folder = await folderOf(CHANGED);
+  const change = { path: 'changes/change-by-clerk.yaml', text: 'status: applied\n' };
+  const edit = { path: 'apps/app-api.yaml', text: 'name: Another API\n' };
+  const gone = ['stores/store-orders.yaml'];
+  const before = await everything(folder);
+  await expect(writeApplied(folder, [edit, { ...edit, path: 'apps/missing.yaml' }], gone, change, []))
+    .rejects.toThrow('Completed: none. Pending: apps/app-api.yaml, apps/missing.yaml');
+  expect(await everything(folder)).toEqual(before);
+  const late = { ...edit, path: 'people/person-clerk.yaml' };
+  await expect(writeApplied(folder, [edit, late], gone, change, [late.path]))
+    .rejects.toThrow(`Completed: ${edit.path}. Pending: ${late.path}, ${gone[0]}, ${change.path}`);
+  expect(await everything(folder)).toEqual({ ...before, [edit.path]: edit.text });
 });

@@ -188,6 +188,12 @@ claude plugin update seefore@seefore
 
 Run `seefore --help` for all commands (`init`, `check`, `trace`, `list`, `guide`, `apply`, `rename`, `remove`, `--server`).
 
+### Recovering an interrupted write
+
+`apply`, `rename` and `remove` lock one model from reading through publication. A second writer reports the host, PID and model lock. Editors do not take this lock. After a crash, verify on that host that the writer has stopped before removing `.seefore-write.lock` and any leftover `.seefore-*.tmp` files. Never decide from the age of the lock alone.
+
+Each file is published whole. A failed operation can leave some edits in place. Inspect the diff and run `seefore check`. If a rename only updated references, repeat it. If both filenames exist, reconcile them first. An apply marks its proposal applied last. Check for partial edits before retrying.
+
 ## Checking a model in CI
 
 `seefore check` exits with 1 on errors or when any journey in the base model ends at `review`. A payment refusal with a declared ending can pass. A timeout with no route fails because the next step is unknown. A new unfinished path fails the selected preview and blocks apply.
