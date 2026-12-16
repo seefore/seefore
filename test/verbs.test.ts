@@ -223,7 +223,7 @@ test("apply lays the guide's change onto the files and marks it applied, after a
   await writeFile(join(folder, 'changes/change-more.yaml'), 'name: More\nprompt: Copy more.\nupdate:\n  stores/store-copies:\n    kind: database\n');
   const faulted = await runIn(folder, 'apply', 'change-more');
   expect(faulted.code).toBe(1);
-  expect(faulted.err[0]).toBe('seefore: The check faults `changes/change-more`:');
+  expect(faulted.err[0]).toBe('seefore: Cannot apply `changes/change-more`:');
   expect(faulted.err[1]).toMatch(/^changes\/change-more\.yaml:4:3: error: `update` names `stores\/store-copies`/);
   expect(faulted.err.at(-1)).toBe('seefore: nothing is applied');
   expect((await runIn(folder, 'apply')).err).toEqual(['seefore: run it as "seefore apply <change> [--workdir=<dir>] [--dry-run]"']);

@@ -1348,3 +1348,34 @@ test('the executable needs the current folder only for relative paths', async ()
   expect(bad.status).toBe(1);
   expect(bad.stderr.trim().split('\n')).toEqual([expect.stringContaining('absolute paths')]);
 });
+
+test('list uses the proposal side for omitted records, lookup errors and repairs', async () => {
+  const part = { name: 'Worker', in: 'system-shop' };
+  const lookup = ['list', 'apps', '--change=change-edit'];
+  for (const repair of [false, true]) {
+    const model = { 'system-shop': { name: 'Shop' }, 'app-worker': { ...part, ...(!repair && { kind: 'service' }) } };
+    const draft = marked(model, { name: 'Edit', prompt: 'Edit',
+      ...(!repair && { add: { 'apps/app-other': { ...part, name: 'Other' } } }),
+      update: { 'apps/app-worker': { kind: repair ? 'service' : null } } });
+    const folder = await modelFolder({ ...model, 'change-edit': draft });
+    const json = JSON.parse((await runIn(folder, [...lookup, '--json'])).out[0]!);
+    expect(json.notListed).toEqual(repair ? [] : ['apps/app-other.yaml', 'apps/app-worker.yaml']);
+    expect(json.records).toHaveLength(repair ? 1 : 0);
+    const lines = (await runIn(folder, lookup)).out.join();
+    if (repair) expect(lines).not.toContain('Not listed');
+    else {
+      expect(lines).toContain('apps/app-worker.yaml');
+      expect((await runIn(folder, [...lookup, '--near=app-other'])).err.join()).toContain('apps/app-other.yaml');
+    }
+  }
+});
+
+test('list makes skipped folders and extensionless records visible in their own scope', async () => {
+  const folder = await modelFolder({ 'systems/system-shop': 'name: Shop' });
+  await symlink('missing', join(folder, 'data'));
+  for (const [scope, path] of [['data', 'data'], ['systems', 'systems/system-shop']]) {
+    const args = ['list', scope];
+    expect((await runIn(folder, args)).out.join()).toContain('Skipped');
+    expect(JSON.parse((await runIn(folder, [...args, '--json'])).out[0]!).notListed).toEqual([path]);
+  }
+});

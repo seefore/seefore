@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import type { ModelAnswer, ModelRead, ModelRecord, Problem } from '../model/answer.ts';
 import { fileURLToPath } from 'node:url';
+import { asItWouldBe } from '../model/diff.ts';
 import { applyChange } from '../model/apply.ts';
 import { ofModel } from '../model/folders.ts';
 import { quote, some } from '../model/problem.ts';
@@ -601,9 +602,17 @@ async function list(args: readonly string[], cwd: string, io: Io, fail: (message
   }
   const { folders, ...rest } = asked;
   const wanted = { ...rest, ...(folders.length > 0 ? { folders } : {}) };
-  // A file with an error is no record, so nothing lists it: say which, or a reader takes the list for whole. With no folder named, a change and a review are not listed, so their files are not said either.
-  const among = (file: string) => (folders.length === 0 ? ofModel(file.split('/')[0] as string) : folders.some((each) => file.startsWith(`${each}/`)));
-  const left = [...new Set(model.problems.filter((problem) => problem.severity === 'error' && problem.file.includes('/') && among(problem.file) && !model.records.some((record) => record.file === problem.file)).map((problem) => problem.file))];
+  // Match omissions to the selected side. Discovery notices belong to the folder
+  // and persist across previews, including links skipped at the folder boundary.
+  const side = asked.change ? asItWouldBe(model, asked.change) ?? model : model;
+  const among = (file: string) => {
+    const kind = file.split('/')[0]!;
+    return folders.length ? folders.includes(kind) : ofModel(kind);
+  };
+  const visible = new Set(side.records.map(record => record.file));
+  const missing = [...new Set(side.problems.filter(p => p.severity === 'error' && p.file.includes('/') && among(p.file) && !visible.has(p.file)).map(p => p.file))];
+  const skipped = model.problems.filter(p => p.rule === 'record-skipped' && among(p.file) && !visible.has(p.file));
+  const left = [...new Set([...missing, ...skipped.map(p => p.file)])].sort();
   if (json) {
     const whole = listed(model, wanted);
     if ('error' in whole) return fail(whole.error);
@@ -615,7 +624,11 @@ async function list(args: readonly string[], cwd: string, io: Io, fail: (message
   // A model with nothing to list says so: a skill must tell an empty model from one that is not there.
   if (!left.length && said.lines.length === 0) io.out(folders.length === 1 && folders[0] === 'changes' ? 'No changes yet.' : 'No records yet.');
   for (const line of said.lines) io.out(line);
-  if (left.length > 0) io.out(`Not listed, since ${left.length === 1 ? 'it has' : 'they have'} an error: ${left.join(', ')}. \`seefore check\` says what.`);
+  if (missing.length) {
+    const check = asked.change ? `seefore check --change=${asked.change}` : 'seefore check';
+    io.out(`Not listed, since ${missing.length === 1 ? 'it has' : 'they have'} an error: ${missing.join(', ')}. \`${check}\` says what.`);
+  }
+  for (const problem of skipped) io.out(`${problem.message} ${problem.fix}`);
   return 0;
 }
 

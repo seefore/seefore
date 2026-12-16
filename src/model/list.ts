@@ -177,11 +177,13 @@ function find(model: ModelRead, asked: ListAsked): Found | { error: string } {
   // The records to list: those of today, or those the change would leave, with each it removes still there.
   const today = model.records.filter((record) => ofModel(record.kind));
   let shown = today;
+  let problems = model.problems;
   const marks = new Map<string, Mark>();
   if (asked.change !== undefined) {
     const selected = selectChange(model, asked.change);
     if ('error' in selected) return selected;
     const { change, laid } = selected;
+    problems = laid.problems;
     for (const each of writtenBy(change.fields)) marks.set(each.path, each.verb);
     const touched = (record: ModelRecord) => marks.get(`${record.kind}/${record.id}`);
     shown = [...today.filter((record) => touched(record) !== 'update'), ...laid.records.filter((record) => touched(record) !== undefined)];
@@ -196,7 +198,7 @@ function find(model: ModelRead, asked: ListAsked): Found | { error: string } {
   const record = shown.find((each) => each.id === near || `${each.kind}/${each.id}` === near);
   if (record === undefined) {
     const id = near.includes('/') ? near.slice(near.indexOf('/') + 1) : near;
-    const broken = model.problems.find(p => p.severity === 'error' && (near.includes('/') ? p.file === `${near}.yaml` : p.file.endsWith(`/${id}.yaml`)));
+    const broken = problems.find(p => p.severity === 'error' && (near.includes('/') ? p.file === `${near}.yaml` : p.file.endsWith(`/${id}.yaml`)));
     if (broken) return { error: `Cannot list ${quote(broken.file)}. ${broken.message} ${broken.fix}` };
     const kind = near.includes('/') ? near.split('/')[0] : folderOfId(id);
     const close = nearest(id, shown.filter(each => !kind || each.kind === kind).map(each => each.id));
