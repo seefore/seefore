@@ -2,7 +2,7 @@ import type { DebtSite, Held, Problem, Ruling, Walk, WalkSizes } from './answer.
 import { addressForm, baseMark, baseTargets, baseValue, pathOf } from './change.ts';
 import { componentHosts } from './containment.ts';
 import { EXHAUSTED } from './course.ts';
-import { NOUN, idFits, ofModel } from './folders.ts';
+import { CONTEXT_TARGETS, NOUN, idFits, ofModel } from './folders.ts';
 import { canonical, changeMark } from './mark.ts';
 import { START, capital, error, info, list, nearest, quote, some, warning } from './problem.ts';
 import type { Position } from './problem.ts';
@@ -874,13 +874,11 @@ function rule(model: Model, entry: Entry): void {
   }
 }
 
-const ABOUT = ['groups', 'people', 'systems', 'apps', 'components', 'stores', 'resources', 'connections', 'technologies', 'data'];
-
 function context(model: Model, entry: Entry): void {
   const { must, prefer } = entry.fields;
   if ((must === undefined) === (prefer === undefined))
     model.fault('context-line', entry, must !== undefined ? 'prefer' : undefined, must !== undefined ? 'The line has both `must` and `prefer`.' : 'The line has neither `must` nor `prefer`.', 'Keep the one that fits: it binds, or it decides.');
-  refer(model, entry, 'about', ABOUT, 'context-about', 'Name parts, groups, connections, technologies or Data.');
+  refer(model, entry, 'about', CONTEXT_TARGETS, 'context-about', 'Name parts, groups, connections, technologies or Data.');
 }
 
 /** `context-twice` and `context-many`: one sentence once, and a dozen lines at most. */

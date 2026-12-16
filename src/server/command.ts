@@ -481,6 +481,8 @@ function guide(args: readonly string[], io: Io, fail: (message: string) => numbe
     const shows = new Map([...index.matchAll(/^\| \[([a-z0-9-]+)\.md\]\([^)]*\) \| (.+?) \|$/gm)].map((row) => [row[1] as string, row[2] as string]));
     io.out('seefore guide <recipe>: a common situation written in the format, with what the check says of it.');
     io.out('');
+    const assertions = index.match(/^In recipe tests, .+$/m);
+    if (assertions) io.out(assertions[0]);
     const width = Math.max(...recipes.map((name) => name.length)) + 2;
     for (const name of [...recipes].sort((a, b) => [...shows.keys()].indexOf(a) - [...shows.keys()].indexOf(b) || (a < b ? -1 : 1))) io.out(`  ${name.padEnd(width)}${shows.get(name) ?? ''}`);
     // Keep the index short. The first table gives the recipes, the next gives ways to model
@@ -496,8 +498,9 @@ function guide(args: readonly string[], io: Io, fail: (message: string) => numbe
     }
     return 0;
   }
-  if (rest[0] !== undefined && recipes.includes(rest[0])) {
-    for (const line of readFileSync(join(RECIPES, `${rest[0]}.md`), 'utf8').replace(/\n$/, '').split('\n')) io.out(line);
+  const recipe = rest[0]?.replace(/\.md$/, '');
+  if (recipe !== undefined && recipes.includes(recipe)) {
+    for (const line of readFileSync(join(RECIPES, `${recipe}.md`), 'utf8').replace(/\n$/, '').split('\n')) io.out(line);
     return 0;
   }
   const said = guideText(rest[0], ['recipes', ...recipes]);

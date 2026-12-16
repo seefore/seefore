@@ -241,6 +241,9 @@ test('guide recipes lists the recipes, a line each with what it shows, and guide
   const one = await runIn(process.cwd(), 'guide', 'a-lost-reply');
   expect([one.code, one.out[0]]).toEqual([0, '# A lost reply']);
   expect(one.out).toContain('expect:');
+  expect(await runIn(process.cwd(), 'guide', 'a-lost-reply.md')).toEqual(one);
+  expect((await runIn(process.cwd(), 'guide', '../a-lost-reply.md')).code).toBe(1);
+  expect(recipes.out.join(' ')).toContain('ending-asks-nothing');
   expect((await runIn(process.cwd(), 'guide')).out.at(-1)).toBe('Recipes, common situations written in the format: `seefore guide recipes`.');
 });
 

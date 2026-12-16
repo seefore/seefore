@@ -57,3 +57,6 @@ export const VERBS = ['send', 'reply', ...STORE_VERBS] as const;
 export function connectionsOf(operation: unknown): string[] {
   return operation && typeof operation === 'object' && !Array.isArray(operation) ? Object.keys(operation) : [];
 }
+
+/** Folders whose records may be named by a context line. */
+export const CONTEXT_TARGETS = ['groups', 'people', 'systems', 'apps', 'components', 'stores', 'resources', 'connections', 'technologies', 'data'];

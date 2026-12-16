@@ -8,6 +8,8 @@ Each recipe is one file with four parts:
 3. **What it must give**: an `expect` block. For each scenario: `ends`, how many different journeys reach each ending (different in their last result or in the facts at the end); `review`, the results that end at `review`; and `issues`, the checks raised, where a rule that the scenario breaks stands as `rules/<its id>`. For each rule: its state, and what breaks it. `static` holds the problems of the records themselves.
 4. **What it cannot show.**
 
+In recipe tests, `static` lists distinct record errors and warnings. It excludes information, walk findings and judged rules. Scenario `issues` includes the walk IDs selected by the test and broken `rules/<id>`. The informational `part-alone` in `only-one-part-may-change-a-fact` and `ending-asks-nothing` in `hold-across-an-outside-call` belong to neither list.
+
 A recipe is run: its records are read as a model, walked as `02-run.md` says, and compared with its `expect` block. The test `test/recipes.test.ts` does it for every recipe: `npm test` runs it. A recipe whose `expect` no longer matches is wrong, or the spec has changed.
 
 Match each claim in an ending to a `require`, an `unchanged` comparison or a rule that judges that path. A fact can be set even when an operation failed. For a claim about a send, write or read, check the actor, verb, connection, payload and chosen result too.

@@ -94,7 +94,7 @@ export const EXAMPLES: Readonly<Record<string, { path: string; text: string }>> 
       'steps:',
       '  - stage: Place the order',
       '  - flow: flow-save-order',
-      '    on: {ok: placed, full: refused}',
+      '    "on": {ok: placed, full: refused}',
       'ends:',
       '  placed:',
       '    name: The order was saved.',
@@ -344,7 +344,12 @@ function folderGuide(folder: string, shared?: Map<string, string>): string {
     '  update: {connection-files-store: [data-file]}',
     '  reply: {connection-files: [data-file]}',
     ...wrap('The response body must exist before the reply. Branch around the whole exchange if the request can be skipped. Use separate response steps for distinct payloads.', 0));
-  if (folder === 'scenarios') lines.push('', 'A heading before a flow written by id:', '  - stage: Collect the fare', '  - flow-ask-charge');
+  if (folder === 'scenarios') lines.push('', 'A heading before a flow written by id:', '  - stage: Collect the fare', '  - flow-ask-charge',
+    '', 'Two possible arrivals for the example below, in place of its trigger:',
+    '  trigger:', '    - name: A new order arrives', '    - name: A saved order arrives',
+    '      by: person-customer', '      data: [data-order]',
+    ...wrap('Without init, --case=2 selects the saved order and its payload. Each trigger gets every init case. Quote "on" for YAML 1.1 tools that treat it as true. Seefore reads YAML 1.2 and accepts both spellings of the key on.', 0));
+  if (folder === 'context') lines.push('', 'For example, about: [component-checkout] is valid. A flow ID such as flow-save-order fails.');
   if (example !== undefined) lines.push('', `Example, ${example.path}:`, ...example.text.split('\n').map((line) => `  ${line}`));
   const recipes = RECIPES_OF[folder];
   if (recipes !== undefined) lines.push('', ...wrap(`Recipes that show it in use, each printed whole by \`seefore guide <its name>\`: ${joined(recipes)}.`, 0));
@@ -367,6 +372,7 @@ function index(): string {
   return [
     'seefore guide <topic>: the words of the format, for a folder or for a skill.',
     '',
+    'Add a slash for only that folder, as in seefore guide flows/ or seefore guide context/.',
     'Folders, one record a file:',
     ...FOLDERS.map(({ folder }) => row(folder, firstSentence(described(SHAPES[folder]) ?? ''))),
     '',
@@ -386,7 +392,9 @@ function index(): string {
  */
 export function guideText(topic?: string, others: readonly string[] = []): { text: string } | { error: string } {
   if (topic === undefined || topic === '') return { text: index() };
-  const skill = SKILLS[topic];
+  const folder = topic.slice(0, -1);
+  if (topic.endsWith('/') && FOLDER_NAMES.includes(folder)) return { text: folderGuide(folder) };
+  const skill = Object.hasOwn(SKILLS, topic) ? SKILLS[topic] : undefined;
   if (skill !== undefined) {
     const where = "The folders lie in the model's folder, the one that holds `seefore.yaml`.";
     const head = wrap(skill.length === 1 ? `The skill ${topic} writes the folder ${skill[0]}. ${where} Its guide follows.` : `The skill ${topic} writes the folders ${joined(skill)}. ${where} The guide of each follows.`, 0);

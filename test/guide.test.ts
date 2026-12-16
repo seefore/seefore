@@ -8,6 +8,7 @@ import { FOLDER_NAMES } from '../src/model/folders.ts';
 import { courseIn } from '../src/model/follow.ts';
 import { EXAMPLES, TOPICS, guideText } from '../src/model/guide.ts';
 import { changeMark } from '../src/model/mark.ts';
+import { trace } from '../src/model/trace.ts';
 import { readModel } from '../src/model/read.ts';
 import { endingWords } from '../src/model/reading.ts';
 import { SHAPES } from '../src/model/records.ts';
@@ -202,4 +203,35 @@ test('the model guide puts Checkout in a named boundary without changing the rev
 test('migration starts with a delivery example and preserves the earlier baseline', () => {
   const guide = text('flows').replace(/\s+/g, ' ');
   for (const phrase of ['ok-empty', 'pinned older CLI', 'separate copy', 'multi-verb', 'trigger inputs', 'by lists missing reply', 'only between format 3 folders']) expect(guide).toContain(phrase);
+});
+
+test('folder guides stand alone and publish the same limits and subjects the checker accepts', () => {
+  for (const folder of ['context', 'flows']) {
+    expect(text(folder + '/').match(/^# .+/gm)).toHaveLength(1);
+    expect(text(folder + '/')).toContain(EXAMPLES[folder].path);
+    expect(text(folder + '/')).toContain('# ' + folder + ':');
+  }
+  expect(text('context/').replace(/\s+/g, ' ')).toContain('groups, people, systems, apps, components, stores, resources, connections, technologies, data');
+  for (const [folder, key, limit] of [['context', 'must', 300], ['context', 'why', 300], ['changes', 'name', 100], ['reviews', 'summary', 300]] as const) {
+    const record = parse(EXAMPLES[folder].text);
+    expect(text(folder).replace(/\s+/g, ' ')).toContain(`1 to ${limit} characters`);
+    expect(SHAPES[folder].safeParse({ ...record, [key]: 'a'.repeat(limit) }).success).toBe(true);
+    expect(SHAPES[folder].safeParse({ ...record, [key]: 'a'.repeat(limit + 1) }).success).toBe(false);
+  }
+});
+
+test('both arrivals in the guide replay with the stated payload and a quoted or bare route key', () => {
+  const block = text('scenarios').split('in place of its trigger:\n')[1].split('\n').slice(0, 5).join('\n');
+  const files = Object.values(EXAMPLES).map(e => ({ ...e }));
+  files.push({ path: 'seefore.yaml', text: 'format: 3\nname: Shop\n' });
+  const scenario = files.find(f => f.path === EXAMPLES.scenarios.path)!;
+  scenario.text = scenario.text.replace(/trigger:[\s\S]*?steps:/, block.replace(/^  /gm, '') + '\nsteps:');
+  const second = () => trace(readModel(files), 'scenario-place-an-order', { case: 2, took: [] });
+  const quoted = second();
+  expect(quoted).toMatchObject({ start: { trigger: { name: 'A saved order arrives', data: ['data-order'] } } });
+  expect(trace(readModel(files), 'scenario-place-an-order', { case: 3, took: [] })).toHaveProperty('error');
+  scenario.text = scenario.text.replace('"on":', 'on:');
+  expect(second()).toEqual(quoted);
+  scenario.text = scenario.text.replace('    on:', '    true:');
+  expect(readModel(files).problems.some(p => p.severity === 'error')).toBe(true);
 });
