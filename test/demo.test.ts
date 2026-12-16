@@ -6,6 +6,7 @@ import { expect, test } from 'vitest';
 import { skipsChrome, withChrome } from '../scripts/chrome.ts';
 import type { Page } from '../scripts/chrome.ts';
 import { serve } from '../scripts/serve.ts';
+import { previewOf } from '../src/server/report.ts';
 import { applyChange } from '../src/model/apply.ts';
 import { courseIn } from '../src/model/follow.ts';
 import { endingWords } from '../src/model/reading.ts';
@@ -26,7 +27,7 @@ const filesIn = (folder: string): string[] => readdirSync(folder, { recursive: t
 
 /** The files of the example model, by their path in it, as they are on disk. */
 const EXAMPLE = fileURLToPath(new URL('../examples/city-rides', import.meta.url));
-const onDisk = new Map(filesIn(EXAMPLE).map((file) => [relative(EXAMPLE, file).split(sep).join('/'), readFileSync(file, 'utf8')]));
+const onDisk = new Map(filesIn(EXAMPLE).filter(file => file.endsWith('.yaml')).map((file) => [relative(EXAMPLE, file).split(sep).join('/'), readFileSync(file, 'utf8')]));
 
 test('the sample model of the demo is the example as it is on disk, with four files added and two replaced', () => {
   expect(SAMPLE_FILES.filter((file) => onDisk.get(file.path) !== file.text).map((file) => `${onDisk.has(file.path) ? 'replaced' : 'added'} ${file.path}`)).toEqual([
@@ -74,11 +75,12 @@ test('the demo has a broken rule and unused parts, and the late fee mends the ru
   );
   expect(warnings.map((problem) => problem.message)).toEqual(expect.arrayContaining([expect.stringMatching(/#cancelled.*release-due/), expect.stringContaining('#hold-left')]));
   // The model as the fuller one would make it has no error: the rule that today's model breaks holds there, and the scenario it rewrites ends no more with the card held.
-  const fee = applyChange(SAMPLE_FILES, 'change-late-cancel-fee');
-  expect('warnings' in fee && fee.warnings).toEqual(warnings);
-  expect('after' in fee && fee.after.problems.filter((problem) => problem.severity === 'error')).toEqual([]);
-  expect('after' in fee && fee.after.rulings?.['rule-no-hold-left']?.state).toBe('holds');
-  expect('after' in fee && fee.after.walks?.['scenario-cancel-a-ride']?.endings).toEqual({ cancelled: 6, 'cancelled-with-fee': 1, 'fee-later': 1, 'too-late': 1, untold: 8 });
+  expect(applyChange(SAMPLE_FILES, 'change-late-cancel-fee')).toHaveProperty('refusals');
+  const fee = previewOf(SAMPLE, SAMPLE.records.find(record => record.id === 'change-late-cancel-fee')!);
+  expect(fee.problems.filter(p => p.file.startsWith('changes/'))).toEqual(warnings);
+  expect(fee.problems.filter((problem) => problem.severity === 'error')).toEqual([]);
+  expect(fee.rulings?.['rule-no-hold-left']?.state).toBe('holds');
+  expect(fee.walks?.['scenario-cancel-a-ride']?.endings).toEqual({ cancelled: 6, 'cancelled-with-fee': 1, 'fee-later': 1, 'too-late': 1, untold: 8 });
 });
 
 test('the build of the page holds nothing of the demo, and the build of the demo is apart from it', () => {

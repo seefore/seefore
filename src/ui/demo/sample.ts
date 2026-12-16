@@ -45,13 +45,16 @@ add:
     from: app-api
     to: store-sessions
     access: read-write
+base:
+  stores/store-sessions:
+    description: "cb2d0e88"
 update:
   stores/store-sessions:
     description: The sessions of signed-in riders and drivers, kept for 30 days and lost on a restart.
 `,
   // Its review: one block open, and one note fixed.
   'reviews/review-cache-sessions.yaml': `
-read: "b292e02d"
+read: "d0b747c8"
 points:
   no-limit:
     name: Nothing says what happens when the session cache is full.
