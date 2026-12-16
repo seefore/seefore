@@ -15,7 +15,7 @@
   <a href="https://seefore.dev/demo/"><strong>Try the live demo</strong></a> ·
   <a href="https://seefore.dev">Website</a> ·
   <a href="#quickstart">Quickstart</a> ·
-  <a href="examples/README.md">Example model</a>
+  <a href="examples/README.md">Example models</a>
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@
 </p>
 
 <p align="center">
-  <sub>The <code>city-rides</code> example model. <a href="https://seefore.dev/demo/">Explore it live in your browser</a> — nothing to install.</sub>
+  <sub>The diagram shows City Rides. <a href="https://seefore.dev/demo/">Explore Studio Pro in the live demo</a> — nothing to install.</sub>
 </p>
 
 ## Why seefore
@@ -117,7 +117,7 @@ Requires **Node.js 24+**.
 npm install -g seefore
 ```
 
-Use the example model from the same release as the installed CLI.
+Use the City Rides example from the same release as the installed CLI.
 
 ```sh
 version=$(seefore --version)
@@ -129,7 +129,9 @@ seefore --server --workdir=examples/city-rides
 
 Open `http://127.0.0.1:4400` to explore the example.
 
-For the latest [City Rides walkthrough](examples/README.md#walk-a-journey-in-four-stages), run `npm ci` and `npm run dev` in a checkout of `main`. In **Finish the ride and pay**, switch between 14 steps in **Full** and four stages in **Overview**. Both views keep your place.
+In a checkout of `main`, run `npm ci` and `npm run dev` to open [Studio Pro](examples/README.md#studio-pro), the default demo. Try **The same Pay request arrives twice** to see how Billing avoids a second charge.
+
+For the [City Rides walkthrough](examples/README.md#walk-a-journey-in-four-stages), run `npm run dev -- --workdir=examples/city-rides`. In **Finish the ride and pay**, switch between 14 steps in **Full** and four stages in **Overview**. Both views keep your place.
 
 To run seefore from the clone instead of the package: `npm install && npm run build && npm link`.
 
@@ -317,7 +319,7 @@ The output name must end in `.html` or `.htm`. Left out, it is the model folder'
 ## Learn more
 
 - **[seefore.dev](https://seefore.dev)** — overview, workflow walkthrough, and [live interactive demo](https://seefore.dev/demo/)
-- **[`examples/`](examples/README.md)** — the `city-rides` example model and what to look at inside it
+- **[`examples/`](examples/README.md)** — Studio Pro and City Rides
 - **[`recipes/`](recipes/README.md)** — common architecture patterns (locks across outside calls, lost replies, queues, transactions), and what seefore leaves out on purpose
 - **[`spec/`](spec/00-overview.md)** — complete format specification and deterministic checker rules
 

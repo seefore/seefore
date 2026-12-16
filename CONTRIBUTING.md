@@ -10,14 +10,15 @@ the problem and agree on the scope.
 ## Run seefore from a checkout
 
 Use Node.js 24 or later and npm. From the repository root, install the dependencies
-and check the [City Rides example](examples/README.md).
+and check the [Studio Pro demo](examples/README.md#studio-pro).
 
 ```sh
 npm ci
-node bin/seefore.js check --workdir=examples/city-rides
+node bin/seefore.js check --workdir=examples/studio-pro
 ```
 
-Run `npm run dev` to explore the example in the viewer while you edit the code.
+Run `npm run dev` to explore Studio Pro in the viewer while you edit the code.
+Use `npm run dev -- --workdir=examples/city-rides` to open City Rides.
 
 ## Edit the agent skills
 
