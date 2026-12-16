@@ -20,6 +20,8 @@ A rule about where a thing may be, and in what state: "X is at P only in state S
 
 - **A group is a part.** It may share a list with apps and systems. With `never` and no `by`, check both connection ends even for a read from a grouped store. To check a write as stored, name the store or resource.
 
+On a complete walk, `unseenTargets` lists explicit `at` targets with no matching operation for `must`. This is coverage information and leaves the verdict unchanged.
+
 ## Shape
 ```yaml
 kind: place

@@ -8,6 +8,7 @@ export type Difference = {
   id: string;
   field: string;
   message: string;
+  lost?: Act;
 } & (
   | { rule: 'change-ending' | 'change-journey' | 'change-operation' | 'change-rule'; connection?: string }
   | { rule: 'change-incomplete'; connection: string; missing: 'before' | 'after' }
@@ -88,7 +89,7 @@ function operations(id: string, before: Records, after: Records, out: Difference
   const same = (a: Act, b: Act) => a.verb === b.verb && a.connection === b.connection;
   const removed = old.filter((a) => !now.some((b) => same(a, b)));
   const added = now.filter((b) => !old.some((a) => same(a, b)));
-  const report = (field: string, message: string, connection?: string) => out.push({ rule: 'change-operation', id, field, message: `Flow ${quote(id)} ${message}.`, connection });
+  const report = (field: string, message: string, connection?: string, lost?: Act) => out.push({ rule: 'change-operation', id, field, message: `Flow ${quote(id)} ${message}.`, connection, ...(lost && { lost }) });
   for (const a of old) {
     const b = now.find((act) => same(a, act));
     if (!b) continue;
@@ -139,7 +140,7 @@ function operations(id: string, before: Records, after: Records, out: Difference
     let b: Act | undefined;
     if (removed.length === 1 && added.length === 1) b = added[0];
     else if (matches.length === 1 && removed.filter(onConnection).length === 1) b = matches[0];
-    report(b?.verb ?? a.verb, b ? `changed from ${describe(a)} to ${describe(b)}` : `lost ${describe(a)}`);
+    report(b?.verb ?? a.verb, b ? `changed from ${describe(a)} to ${describe(b)}` : `lost ${describe(a)}`, undefined, a);
   }
 }
 

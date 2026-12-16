@@ -1483,6 +1483,9 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
     const said = saidOf(entry);
     const waits = ruling.waits === undefined ? undefined : { ...ruling.waits, ...(ruling.waits.scenarios.length > 0 ? count : {}) };
     rulings[id] = { state: ruling.state, ...(ruling.looked !== undefined ? { looked: ruling.looked } : {}), breaks: ruling.breaks, debt: ruling.owed, ...(waits !== undefined ? { waits } : {}) };
+    const unseen = !short.length && ruling.state !== 'not-judged' && entry.fields.kind === 'place' && entry.fields.must
+      ? strings(entry.fields.at).filter(target => !noted.some(root => root[id]?.targets?.has(target))) : [];
+    if (unseen.length) rulings[id]!.unseenTargets = unseen;
     if (ruling.state === 'not-judged' && waits !== undefined) {
       const whys: string[] = [];
       const unwalked = waits.scenarios.filter((each) => notWalked[each] !== undefined);
@@ -1531,7 +1534,7 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
         'Change a connection of the way, or the rule. To let the way stand for now, add one of its connections to `debt` of the rule.',
       );
     }
-    if (ruling.state === 'nothing') model.fault('rule-looks-at-nothing', entry, undefined, `${capital(said)} looks at nothing: as written it cannot break.`, 'Mend what it chooses, or drop the rule.');
+    if (ruling.state === 'nothing') model.fault('rule-looks-at-nothing', entry, undefined, `${capital(said)} looks at nothing: as written it cannot break.`, unseen.length ? `No matching operation reached ${list(unseen)}. Check the target, operation and payload.` : 'Mend what it chooses, or drop the rule.');
     for (const paid of ruling.paid) model.fault('rule-debt-paid', entry, 'debt', `${quote(paid)} is in \`debt\` of ${said}, and breaks it no more.`, 'Take it out of `debt`.');
   }
   // What the force would have run that was held back: the scenarios that wait for a record, the rules that wait for one, and the rules a walk that is not whole keeps back.

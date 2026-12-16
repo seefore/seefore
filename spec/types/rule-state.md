@@ -3,11 +3,11 @@
 
 A rule about how a thing's state may change: "F changes only while S holds", or "F never changes", to these tags, at that place, after that.
 
-- **A change** is an outcome, of any flow, that gives the fact a tag it does not have. The first set, from `unset`, is a change. Setting the same tag again is none.
+- **A change** is an outcome, of any flow, that gives the fact a tag it does not have. The first set, from `unset`, is a change. Reassigning the current tag makes no change.
 - **`must` is judged just before the change**, so one step cannot grant a state and use it.
 - **`at` and `outside` say where the change happens:** at the flow's part, a person or an outside system among them where they act in a flow of their own, on the connection of its verb, or by a `create`, `update` or `delete` on a store. With `outside` and `never` the rule says the only place where the fact may change. A write changes a fact in a store only where it carries that fact's Data, and only with a result that is `ok`: a flow that sets a fact and writes only other Data changes it in no store, and neither does a result that is not `ok`, which stored nothing (`flow.md`); what that sets changes at the part and on the connection. A thing is at a place when it is the place or is in it (`01-base.md`, Inside); a list may mix kinds of place.
 - **`after` is memory.** It is met once its state map has held at some time in the journey, the start included.
-- **A rule with `never` and no `after` needs no journey.** Each flow alone breaks it.
+- **A rule with `never` and no `after` needs no journey.** Inspect each assignment in each flow. Ignore it only if every alternative of its own outcome’s `when` requires exactly the assigned tag on that fact. Step guards and starting cases cannot exempt a flow.
 
 - **A group names the acting side.** For a shared component follow only the placement of the app running this step, including its system group. To ask where a write changes stored Data, name the store or resource.
 
@@ -58,4 +58,5 @@ Given the model of the Golden Cases of `02-run.md`.
 | `change: {data-card: status}`, `at: person-shopper`, `never: true`; then with a flow of the shopper that sets the card | `holds`; `broken`: that flow |
 | A first step where the shopper shows the card and it turns `active`: `to: active`, `at: person-shopper`, `must` the card `unset`; `outside: person-shopper`, `never: true`; `at: app-gateway`, the far part, where `verify` sets no card | `holds` (looked at 1); `broken`: `flow-verify`; `nothing`, `WARN: rule-looks-at-nothing` |
 | `change: data-voucher`; `change: {data-voucher: use}`; `to: shredded`; `at` beside `outside`; `at: flow-pay`; `outside: data-card` | `not-judged`, `ERROR: rule-shape` |
+| `never` to paid, set paid with paid required on the same outcome, then permit unpaid in one alternative | `holds`, then `broken` even with a step guard |
 | `change: {data-basket: status}` | `not-judged`, `ERROR: rule-ref` |

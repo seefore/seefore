@@ -12,7 +12,7 @@ import { checkModel, walkAndJudge } from './check.ts';
 import type { Entry } from './check.ts';
 import { connectionsOf, FOLDER_NAMES, NOUN, PREFIX, VERBS, folderOfId, idFits, ofModel } from './folders.ts';
 import { idProblem } from './id.ts';
-import { strings } from './judge.ts';
+import { arrival, strings } from './judge.ts';
 import { START, capital, compareProblems, error, info, list, nearest, quote, some, warning } from './problem.ts';
 import type { Position } from './problem.ts';
 import { MarkerSchema, shapeFor } from './records.ts';
@@ -123,7 +123,7 @@ function readAll(files: readonly SourceFile[], against?: Reference): { model: Mo
   const compared = (): Problem[] => (forced ??= walked.withheld ? [...before, ...walkAndJudge(entries, alone, true).problems] : before);
   const changes = layChanges(files, entries, declared, alone, compared, cache);
   problems.push(...changes.problems);
-  if (against) problems.push(...againstFolder(against, declared, cache));
+  if (against) problems.push(...againstFolder(against, declared, cache, walked.problems));
   const records: ModelRecord[] = entries.filter((entry) => entry.sound).map(({ folder, id, file, fields }) => ({ kind: folder, id, file, fields }));
   const model = { ...named, records, problems, ...walkResults(walked), laid: changes.laid, ...(checked.held !== undefined ? { held: checked.held } : {}) };
   checkEvidence(model, entries);
@@ -325,7 +325,7 @@ function removedRule(id: string, before: Declarations, after: Declarations): boo
   return before.byId.get(id)?.folder === 'rules' && idFits('rules', id) && !after.byId.has(id) && !after.faults.has(id);
 }
 
-function differences(before: Declarations, after: Declarations): Difference[] {
+function differences(before: Declarations, after: Declarations, findings: readonly Problem[]): Difference[] {
   const available = (side: Declarations) => {
     const records = new Map<string, Entry['fields']>();
     for (const [id, entry] of side.byId) {
@@ -337,7 +337,16 @@ function differences(before: Declarations, after: Declarations): Difference[] {
     }
     return records;
   };
-  return compareModels(available(before), available(after));
+  const older = available(before);
+  const changes = compareModels(older, available(after));
+  for (const p of findings) {
+    if (p.rule !== 'rule-looks-at-nothing' || !p.record) continue;
+    const rule = after.byId.get(p.record)?.fields;
+    if (rule?.kind !== 'place' || !rule.must) continue;
+    const removed = changes.filter(d => d.lost && arrival(older, older.get(d.id)!, rule, undefined, [d.lost]).size);
+    if (removed.length) p.fix += ` Compare the removed operations: ${removed.map(d => quote(d.id + '.' + d.lost!.verb + '.' + d.lost!.connection)).join(', ')}.`;
+  }
+  return changes;
 }
 
 const CONFIRM = 'Confirm this change was intended, or restore the previous declaration.';
@@ -354,13 +363,13 @@ function position(entry: Entry, field: string): Position {
 }
 
 /** A reference contributes declarations only. Its proposals, reviews and walk results do not enter today's check. */
-function againstFolder(reference: Reference, after: Declarations, cache: Cache): Problem[] {
+function againstFolder(reference: Reference, after: Declarations, cache: Cache, findings: Problem[]): Problem[] {
   const source = `Against ${quote(reference.folder)}`;
   const broken = markerFault(reference.files, 'comparison is incomplete');
   if (broken) return [error(MARKER_FILE, START, 'change-incomplete', `Cannot compare with ${quote(reference.folder)}. ${capital(broken)}.`, 'Choose a readable model folder with a format 3 marker.')];
   const base = readEntries(reference.files.filter((file) => ofModel(file.path.split('/')[0])), [], cache);
   const before = declarations(base.entries, base.problems);
-  const diffs = differences(before, after);
+  const diffs = differences(before, after, findings);
   const affected = (id: string) => {
     const flows = diffs.filter((d) => d.rule === 'change-incomplete' && d.connection === id).map((d) => d.id);
     return flows.length ? `${quote(id)} used by ${some(flows)}` : quote(id);
@@ -401,9 +410,9 @@ function skippedCallers(connection: string, before: Declarations, after: Declara
 }
 
 /** Point at the edit that caused the loss, even when it was a connection used by an untouched flow. */
-function proposalProblems(change: Entry, writes: Written[], before: Declarations, after?: Declarations): Problem[] {
+function proposalProblems(change: Entry, writes: Written[], before: Declarations, after?: Declarations, findings: Problem[] = []): Problem[] {
   const out: Problem[] = [];
-  const diffs = after ? differences(before, after) : [];
+  const diffs = after ? differences(before, after, findings) : [];
   const edits = new Map(writes.map((write) => [write.id, write]));
   const keyOf = ({ verb, path }: Written) => verb === 'remove' && Array.isArray(change.fields.remove) ? `remove[${change.fields.remove.indexOf(path)}]` : `${verb}.${path}`;
   const editedKey = (edit: Written, fields: readonly string[]) => {
@@ -486,7 +495,7 @@ function layChanges(files: readonly SourceFile[], entries: readonly Entry[], bef
       ...model.filter((file) => !gone.has(file.path)),
       ...kept.map((each) => ({ path: `${each.path}.yaml`, text: stringify(after.get(each.id), { lineWidth: 0, aliasDuplicateObjects: false }) })),
     ], markerProblems, cache);
-    told.push(...proposalProblems(change, writesOfChange, before, read.declarations));
+    told.push(...proposalProblems(change, writesOfChange, before, read.declarations, [...new Set([...read.problems, ...read.compared])]));
     for (const problem of new Set([...read.problems, ...read.compared])) {
       if (problem.examples) problem.examples = problem.examples.map(e => ({ ...e, model: 'after', change: change.id }));
     }

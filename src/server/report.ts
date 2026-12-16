@@ -52,6 +52,8 @@ export function walkReport(model: WalkSource) {
 /** The ordinary check calls out only walks close to the limit. A preview lists every scenario. */
 export function walkLines(report: ReturnType<typeof walkReport>, preview = false): string[] {
   const lines: string[] = [];
+  for (const [id, ruling] of Object.entries(report.rulings ?? {}))
+    if (ruling.unseenTargets) lines.push(`${id}  no matching operation observed at ${ruling.unseenTargets.join(', ')}`);
   for (const [id, walk] of Object.entries(report.walks)) {
     if (!preview && walk.configs < 0.8 * walk.limit) continue;
     lines.push(`${id}  ${counted(walk.journeys)} ${walk.journeys === 1 ? 'journey' : 'journeys'}, ${counted(walk.configs)} / ${counted(walk.limit)} configurations`);

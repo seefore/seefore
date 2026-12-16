@@ -789,3 +789,12 @@ test('a change can add a heading without changing a walk, and a malformed headin
   expect(model.problems.filter((p) => p.file === 'changes/change-refund.yaml')).toEqual([]);
   expect(atChange(change({ stage: 'Place an order', flow: 'flow-save-order' }))).toEqual(['ERROR: stage-form', 'INFO: change-incomplete']);
 });
+
+test('removing the only matched operation explains an idle place rule on both comparisons', () => {
+  const base = { ...ORDERS, 'rule-written': { name: 'Write saved orders', kind: 'place', at: 'resource-orders', data: 'data-order', must: { 'data-order': { status: 'saved' } } } };
+  const draft = { ...base, ...CHANGE({ update: { 'flows/flow-save-order': { create: null } } }) };
+  const { create, ...flow } = base['flow-save-order'];
+  const current = readModel(sources({ ...base, 'flow-save-order': flow }), { folder: 'before', files: sources(base) });
+  expect(read(base).rulings?.['rule-written']?.state).toBe('holds');
+  for (const result of [read(draft), current]) expect(result.problems.filter(p => p.rule === 'rule-looks-at-nothing').map(p => p.fix)).toContainEqual(expect.stringContaining('flow-save-order.create.connection-api-orders'));
+});

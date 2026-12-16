@@ -148,9 +148,10 @@ export function walkCourse(c: Course, query?: Query): Walked | Route | undefined
   const noted: Record<string, Noted> = {};
   const broken = new Set<string>();
   /** Notes that a rule looked at something; where it breaks, that it breaks, or that the record it names stands in debt. */
-  const note: Note = (id, rule, who, breaks, key = who) => {
+  const note: Note = (id, rule, who, breaks, key = who, _moment, _state, acts) => {
     const seen = (noted[id] ??= { looked: 0, breaks: new Set(), owed: new Set(), met: false });
     seen.looked++;
+    for (const act of acts ?? []) for (const target of act.targets ?? []) (seen.targets ??= new Set()).add(target);
     if (!breaks) return false;
     const samples = seen.examples ??= new Map<string, Replay[]>();
     const examples = samples.get(who) ?? [];

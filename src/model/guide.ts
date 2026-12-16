@@ -320,6 +320,9 @@ function folderGuide(folder: string, shared?: Map<string, string>): string {
   if (folder === 'data' || (folder === 'scenarios' && first)) {
     lines.push('', ...wrap(`Tags follow the same spelling as ids and have at most ${TAG_MAX} characters. Reserved tags include ${joined([...RESERVED])}. A condition can test for \`unset\`, but no result may set it.`, 0));
   }
+  if (folder === 'rules') lines.push('',
+    ...wrap('Place checks at a connection use entry, even for a failed send. An inline reply uses the successful result after set. A store receives a committed write after its own set. A rolled-back write never arrives. To check a prerequisite, ask about a separate fact or use a state rule before a change.', 0),
+    ...wrap('A static state prohibition checks every flow. Only an outcome whose own when fixes that fact to the assigned tag in every alternative proves that assignment cannot change it.', 0));
   if (folder === 'flows') lines.push('', 'A call and its immediate reply:', '  send: {connection-files: [data-query]}', '  outcomes:', '    ok: {name: File received, reply: [data-file]}', '    timeout: {name: No answer}',
     ...wrap('A person cannot receive a reply. Describe what they see in an ending, or make the client app the caller.', 0),
     ...wrap('Omit reply for a one-way request. Use reply: [] to confirm an empty answer. For later work use reply: later.', 0),

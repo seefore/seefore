@@ -348,7 +348,7 @@ export type DataFacts = { data: string; groups: string[] };
  * what it waits for. A rule that waits for a scenario has `looked` where it looked at something
  * in the scenarios that were walked.
  */
-export type Ruling = { state: 'holds' | 'broken' | 'nothing' | 'not-judged'; looked?: number; breaks: string[]; debt: string[]; waits?: Waits };
+export type Ruling = { unseenTargets?: string[]; state: 'holds' | 'broken' | 'nothing' | 'not-judged'; looked?: number; breaks: string[]; debt: string[]; waits?: Waits };
 
 /**
  * What keeps a rule from being judged, as `spec/05-reach.md` says it. `records`: the records
