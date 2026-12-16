@@ -325,8 +325,10 @@ test('skills and readers use the current language and point to the recipes', asy
   for (const name of READERS) expect((await readFile(root(`plugin/agents/${name}.md`), 'utf8')).match(FORMAT_1)?.[0], name).toBeUndefined();
   const flows = (await readFile(root('plugin/skills/flows/SKILL.md'), 'utf8')).replace(/\s+/g, ' ');
   expect(flows).toContain('`seefore guide recipes`');
-  expect(flows).toContain('Map each verb to connections and exact lists. Use `[]` for none.');
-  expect(flows).toContain('Keep a miss on separate Data');
+  expect(flows).toMatch(/seefore guide flows.*payloads.*follow-a-download/);
+  const guide = await readFile(root('src/model/guide.ts'), 'utf8');
+  expect(guide).toContain('Map each verb to connections and exact lists. Use [] for none.');
+  expect(guide).toContain('Keep a miss on separate Data');
   expect(flows).toContain('Check every clause of an ending against `require`, `unchanged` or a specific rule that judged that path.');
   expect((await readFile(root('plugin/skills/change/SKILL.md'), 'utf8')).replace(/\s+/g, ' ')).toContain('The id is `change-` and a few words of what it does');
 });
@@ -342,7 +344,8 @@ test('model keeps internal business decisions during discovery, cleanup and para
 
 test('model looks for other exits and context reports the limits of the drawn boundary', async () => {
   const model = (await readFile(root('plugin/skills/model/SKILL.md'), 'utf8')).replace(/^ +> /gm, '').replace(/\s+/g, ' ');
-  expect(model.match(/startup code, plugins and background jobs/g)).toHaveLength(2);
+  expect(model).toMatch(/startup code, plugins and background jobs.*Follow step 3/);
+  expect(model).toMatch(/Only when the person typed .--parallel-agents=.*Otherwise work alone.*disjoint batches.*Add only evidenced connections.*shared app report only.*Never edit existing files or run checks.*Parent reconciles/);
   const context = (await readFile(root('plugin/skills/context/SKILL.md'), 'utf8')).replace(/\s+/g, ' ');
   expect(context).toContain('Inspect no code');
   expect(context).toMatch(/`shape`.*direct callers.*`way`.*`through`/);
@@ -360,10 +363,10 @@ test('flows checks the observation and the action behind an ending, including th
   expect(flows).toContain('Give each result a distinct caption. Name remote effects even when the caller gets no answer.');
   expect(flows).toContain('Never claim the caller confirmed an unobserved effect.');
   expect(flows).not.toContain('Limit each caption to what the observer knows');
-  expect(flows).toContain('explicit refusal (`ok-refused`)');
+  expect(flows).toContain('work-done-and-the-answer-lost');
   expect(flows).toContain('Preserve earlier confirmation');
   expect(flows).toContain('`init` facts as assumptions');
-  expect(flows).toContain('Omit `outcomes` only for one unconditional `ok` with no `when` or `set`');
+  expect(flows).toContain('seefore guide flows');
   expect(flows).toContain('Give known failures declared endings. Use `review` for an unknown continuation');
   expect(flows).toContain('Use `--allow-review` only while drafting. Finish with `seefore check --workdir=<target> --json`.');
   expect(flows).toContain('Inspect the report on either exit');
@@ -381,7 +384,7 @@ test('flows can protect a critical write without turning a local decision or a t
   expect(flows).toContain('Leave changes to `/seefore:change` and policies, exceptions and team obligations to `/seefore:context`.');
   expect(flows).not.toContain('Leave changes and rules to their skills.');
   expect(flows).toMatch(/every setter \(even unused flows\) and caller.*technical `state` rule only if the code and question require a successful write carrying the Data/);
-  expect(flows).toContain('`seefore guide rules` and `seefore guide only-one-part-may-change-a-fact`. Reuse an equivalent rule if present.');
+  expect(flows).toMatch(/Reuse an equivalent rule if present.*seefore guide rules.*seefore guide only-one-part-may-change-a-fact/);
   expect(flows).toContain('It cannot prove the verb or that a row remains.');
   expect(flows).toContain('Keep a local decision at the deciding part. Check the later save separately');
   expect(flows).toContain('Find the producer and check its write. Enter it only for a linked journey.');
@@ -396,20 +399,20 @@ test('flows tests two edits separately and distinguishes a model failure from a 
   expect(flows).toContain('Otherwise use `seefore check --workdir=<copy> --json`.');
   expect(flows).toContain('Remove the chosen write or send. Drop any orphaned replies. Keep outcomes, sets and routes.');
   expect(flows).toContain('Restore the copy. Remove one material `require` fact or `unchanged` target');
-  expect(flows).toContain('Inspect the JSON even on exit 0. Count only new findings for the edit.');
+  expect(flows).toContain('Inspect JSON on both exits. Count only new findings.');
   expect(flows).toContain('Fix `flow-data` or `flow-verb` in the copy and retry.');
-  expect(flows).toContain('If the edit cannot be valid (an outside actor needs its `send`) or `scenario-not-walked` persists, mark the test unverified.');
+  expect(flows).toContain('Invalid edits or a persistent `scenario-not-walked` leave the test unverified.');
   expect(flows).toContain('A matching rule error, `run-absent` or ending error means the model protects the promise.');
-  expect(flows).toContain('A `change-operation` or `change-ending` warning alone means the standalone model accepted the edit. Only the comparison caught it.');
+  expect(flows).toContain('A `change-operation` or `change-ending` warning alone means only the comparison caught it.');
   expect(flows).toContain('Report the unprotected operation in test 1. Expect this result for the weaker ending in test 2.');
-  expect(flows).toContain('If comparison is unavailable or reports `change-incomplete`, report the standalone result and mark comparison unverified.');
+  expect(flows).toContain('Missing comparison or `change-incomplete` leaves comparison unverified. Report the standalone result.');
   expect(flows).toContain('Report a miss only after a valid, complete comparison if both checks let the edit through.');
   expect(flows).toContain('both test results');
 });
 
 test('the flows skill writes steps that two journeys share once, as a hidden scenario that each enters, after a recipe that is there; the change skill reads the scenarios that enter one it touches', async () => {
   const flows = (await readFile(root('plugin/skills/flows/SKILL.md'), 'utf8')).replace(/\s+/g, ' ');
-  expect(flows).toContain('Steps two journeys share stand once, in a scenario with `hidden: true` that each enters in a step `scenario: <id>`, as the recipe `a-rollback-that-two-journeys-run` does.');
+  expect(flows).toContain('Share steps in a hidden scenario as in `a-rollback-that-two-journeys-run`.');
   await readFile(root('recipes/a-rollback-that-two-journeys-run.md'), 'utf8');
   expect((await readFile(root('plugin/skills/change/SKILL.md'), 'utf8')).replace(/\s+/g, ' ')).toContain('the scenarios that run those flows, those that enter such a scenario,');
 });
@@ -438,7 +441,7 @@ test('the flows skill asks of a loop over items or a fan-out which of the four w
 
 test('the flows skill says both ways to take a job off a queue, as the recipe shows them', async () => {
   const flows = (await readFile(root('plugin/skills/flows/SKILL.md'), 'utf8')).replace(/\s+/g, ' ');
-  expect(flows).toContain('taking a job off a queue is a `delete`, or a `read` where the queue keeps it until a `delete` after the work.');
+  expect(flows).toContain('queues with `a-crash-after-taking-a-job`');
   expect(await readFile(root('recipes/a-crash-after-taking-a-job.md'), 'utf8')).toContain('takes the job with a `read`, does the work, and only then takes it off with a `delete`');
 });
 

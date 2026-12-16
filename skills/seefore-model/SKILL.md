@@ -59,10 +59,7 @@ limits all source inspection and edits to records for that scope. It never repla
    with the records there that name it. If another skill's work names it, leave both alone and report it.
 2. **Find what runs.** List the tree first. For a manifest naming several repositories search each
    in-scope folder explicitly. Keep the starter file and code folders for each app. Open at most 120 files in this order.
-   - package and build files for program names, scripts and entry points,
-   - deployment files, images, charts, manifests and process definitions for what starts,
-   - program entry points to see what they start and listen on,
-   - settings, defaults and connection strings naming stores and services.
+   Inspect manifests and build files, then deployments, entry points and listeners, then settings and addresses.
 3. **Trace decisions and connections.** Find where the app allows or refuses work. Search for
    clients, addresses, queues, topics, stores and outside hosts, including in startup code,
    plugins and background jobs. Add missing connections in scope. An outside service is a system.
@@ -91,25 +88,13 @@ limits all source inspection and edits to records for that scope. It never repla
 ## With several agents
 
 Only when the person typed `--parallel-agents=<n>` and separate agents are available. Otherwise work alone.
-1. **The frame.** Do steps 1, 2 and 4, and write every record but connections. Then run
-   `seefore check --workdir=<target>` and fix parsing errors before agents rely on the list.
-2. **The parts.** Cut the apps whose code is in this tree into at most <n> batches,
-   neighbours together. Cut a very large app by its folders. Start one agent per batch, together.
-   Use the same resolved model, source scope and permissions. Fill in the task for each agent.
-   > After the parent preflight, add connections in `<target>/connections/` for apps `<ids>` in `<source folders>` only.
-   > Use file search and read tools or read-only shell commands for inspection. Run one command at a time, only `seefore list --workdir=<target> --json` (include `notListed`)
-   > and `seefore guide connections`. Search code, deploy files and config for clients, addresses,
-   > queues, topics, stores and outside hosts, including in startup code, plugins and background jobs.
-   > Report modules that own business decisions even without connections. In `<target>/connections/`
-   > add one file per new connection `from` your app or component `to` a listed part. Name it `connection-`,
-   > actor, action and target. Give `access` for stores and resources. A file or search hit must show the far end.
-   > If either end is missing, report it and the intended connection. Write no other record,
-   > change none and run no check.
-   > Report each new connection as `<id>: <file>, <symbol>, <behaviour>`, each missing part or decision module as
-   > `MISSING <component, store, resource or system>: <part>; <app id> <use>; <file>`,
-   > each incoming connection as `INTO <app or store> from <who>: <what>; <file>`
-   > and each unread folder as `UNREAD: <folder>`.
-   For a shared app have agents report connections without writing any files.
-3. **The join.** Reuse existing ids. Add each missing component, store, resource and system
-   once, then the connections to them, the incoming connections and those of people or apps
-   with no code here. Resolve duplicates as in step 1. Then do steps 5 to 7.
+1. Parent does steps 1, 2 and 4 except connections. Run `seefore check --workdir=<target>` and fix parsing first.
+2. Assign up to <n> disjoint batches by app or folder, one agent each, with the same scope and permissions.
+   Give each its source folders, app IDs and resolved model. Use file search and read tools or read-only shell commands for inspection. Run one command at a time.
+   Agents use only `seefore list --workdir=<target> --json` (check `notListed`) and `seefore guide connections`.
+   Follow step 3. Report modules that own business decisions even without connections.
+   Add only evidenced connections from assigned actors to listed parts in `<target>/connections/`.
+   For a shared app report only. Never edit existing files or run checks. Return IDs, files, symbols, effects,
+   missing parts, incoming connections and unread folders.
+3. Parent reconciles duplicates, adds each missing component, store, resource and system once,
+   then completes incoming and missing connections. Then do steps 5 to 7.
