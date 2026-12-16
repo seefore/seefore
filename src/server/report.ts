@@ -35,14 +35,28 @@ export function atReview(model: WalkSource): number {
   return Object.values(model.walks ?? {}).reduce((sum, walk) => sum + (walk.endings.review ?? 0), 0);
 }
 
+/** Select evidence from the existing walk. Static prohibitions remain global. */
+export function focusOf(model: ModelRead, scenario: string) {
+  const root = model.records.find(r => r.kind === 'scenarios' && r.id === scenario);
+  const blockers = model.notWalked?.[scenario];
+  if (root?.fields.hidden) return { error: `${scenario} is hidden. Select a visible caller with --scenario.` };
+  if (!root && !blockers) return { error: `Unknown scenario ${scenario}. Select a visible root from seefore list scenarios.` };
+  const walk = model.walks?.[scenario];
+  const rules = Object.fromEntries(model.records.filter(r => r.kind === 'rules' &&
+    (r.fields.kind === 'end' || (['state', 'place'].includes(String(r.fields.kind)) &&
+      (r.fields.never !== true || r.fields.after !== undefined)))).map(r =>
+    [r.id, walk?.observations?.[r.id] ?? { looked: 0, breaks: [], debt: [] }]));
+  return { scenario, complete: !!walk && !walk.cut, ...(blockers && { blockers }), rules };
+}
+
 /** The same public fields for today's model and each preview. Extra saved replays can witness
  * rule breaks, so the count comes from the endings. Only the viewer gets the paths themselves. */
 export function walkReport(model: WalkSource) {
   const { walkSizes = {}, notWalked, rulings } = model;
   const limit = MOST_CONFIGURATIONS;
-  const walks = Object.fromEntries(Object.entries(model.walks ?? {}).map(([id, { endings, review, broken }]) => {
+  const walks = Object.fromEntries(Object.entries(model.walks ?? {}).map(([id, { endings, review, broken, cut }]) => {
     const journeys = Object.values(endings).reduce((sum, n) => sum + n, 0);
-    return [id, { endings, review, broken, journeys, ...walkSizes[id], limit }];
+    return [id, { endings, review, broken, ...(cut && { cut }), journeys, ...walkSizes[id], limit }];
   }));
   const refused = Object.entries(walkSizes).filter(([, size]) => size.truncated);
   const tooLarge = refused.length ? Object.fromEntries(refused.map(([id, size]) => [id, { ...size, limit, journeys: null }])) : undefined;

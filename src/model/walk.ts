@@ -101,7 +101,7 @@ export function walkCourse(c: Course, query?: Query): Walked | Route | undefined
         message: laid
           ? `With the steps of the scenarios it enters laid in, the scenario has more than ${counted(MOST_CONFIGURATIONS)} steps: more than a walk takes. It is not walked.`
           : `The scenario has more than ${counted(MOST_CONFIGURATIONS)} configurations${path === 'init' ? ' in its starting cases alone: each combination of the tags `init` lists is one' : ': each starting case at each step, with each combination of facts it can have there'}. It is not walked.`,
-        fix: laid ? 'Enter fewer scenarios, or split the scenario in two.' : `Let \`init\` list fewer tags for a fact, or split the scenario in two. ${recipe('starting-in-the-middle')} lists whole cases.`,
+        fix: laid ? 'Enter fewer scenarios, or split the scenario in two.' : path === 'steps' ? `Simplify independent branches in ${quote(scenarioId)} or split this scenario.${starts.length > 1 ? ' Also check the ' + starts.length + ' starting cases.' : ''}` : `Let \`init\` list fewer tags for a fact, or split the scenario in two. ${recipe('starting-in-the-middle')} lists whole cases.`,
       },
     ],
     configurations,

@@ -226,6 +226,8 @@ The comparison reports lost starts, guards, failure exits, ending checks, operat
 
 Check diagnostics from a walk include a replay command. In JSON, `problems[].examples` retains selectors by root and starting case. With `trace --ending` the chosen path is a sample. Its JSON `samples` lists the saved paths for this selection. Equivalent configurations are explored once and equal ending reasons and final facts count once. Extra examples can preserve a distinct rule break even if the ending count stays the same.
 
+Use `seefore check --scenario=scenario-pay --json` for observations from one visible root. Its `focus.rules` gives local counts, breaks and matched debt. `focus.complete` means this root was fully explored. A blocked or cut walk can still leave global rules waiting. Static rules and exit status always cover the whole model. A stray YAML file outside the known folders can withhold shape and way checks because it could be a misplaced connection.
+
 ### Migrating an earlier model to format 3
 
 Run `seefore guide flows` and start with [a lookup that finds nothing](recipes/a-lookup-that-finds-nothing.md). Renaming `ok-empty` to `empty` stops delivery even if the step still routes it to `next`.

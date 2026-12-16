@@ -419,7 +419,7 @@ test('one proposed walk can hit the limit during search without changing the bas
   expect(JSON.parse(traced.out[0])).toEqual({ status: 'unavailable', scenario: 'scenario-refund', model: 'after', change: 'change-many', selectors: {}, reason: 'run-too-large' });
   expect(preview.result).not.toHaveProperty('notWalked');
   expect(preview.lines).toContain('scenario-refund  stopped at the limit, 10 000 / 10 000 configurations');
-  expect(preview.lines).toContain('1 of 2 scenarios walked.');
+  expect(preview.lines).toContain('1 of 2 scenarios walked. 1 cut short, 0 blocked.');
 });
 
 test('the plain size notice starts at 80% of the limit and counts endings even with additional saved examples', () => {
@@ -523,7 +523,7 @@ test('every verb finds the model: the folder given, else this folder, else archi
   expect(Object.keys(report.walks)).toEqual(['scenario-order']);
   expect(report.review).toBe(1);
   expect(report).not.toHaveProperty('notWalked');
-  expect(large.out.slice(-6)).toEqual(['1 of 2 scenarios walked. 1 journey ends at `review`.', ...review, '2 rules: 1 holds, 1 looks at nothing.', 'Flows that do something: 0 of 1.']);
+  expect(large.out.slice(-6)).toEqual(['1 of 2 scenarios walked. 1 cut short, 0 blocked. 1 journey ends at `review`.', ...review, '2 rules: 1 holds, 1 looks at nothing.', 'Flows that do something: 0 of 1.']);
   await rm(join(architecture, 'scenarios/scenario-many.yaml'));
   await rm(join(architecture, 'data'), { recursive: true });
   // A hidden scenario is walked inside the scenario that enters it, not by itself: it is not counted among those walked.
@@ -561,7 +561,7 @@ test('the last lines name the first three records a scenario waits for, and say 
   });
   const said = await lay(cut);
   expect(said.filter((line) => line.includes(': error: ')).length).toBe(1);
-  expect(said.slice(-3, -1)).toEqual(['2 scenarios walked.', '1 rule: 1 not judged. Of those not judged, 1 found no break in the scenarios that were walked whole.']);
+  expect(said.slice(-3, -1)).toEqual(['1 of 2 scenarios walked. 1 cut short, 0 blocked.', '1 rule: 1 not judged. Of those not judged, 1 found no break in the scenarios that were walked whole.']);
 });
 
 test('--help says the verbs, a line each, and the options of one', async () => {
@@ -575,9 +575,9 @@ test('--help says the verbs, a line each, and the options of one', async () => {
 
   const check = await runIn('/here', ['check', '--help']);
   expect(check.code).toBe(0);
-  expect(check.out[0]).toBe('seefore check [--workdir=<dir>] [--change=<id> | --against=<dir>] [--json] [--fail-on=<severity>] [--allow-review]');
+  expect(check.out[0]).toBe('seefore check [--workdir=<dir>] [--change=<id> | --against=<dir>] [--scenario=<id>] [--json] [--fail-on=<severity>] [--allow-review]');
   expect(check.out[1]).toContain('Exits with 1 on errors or when a journey in the base model or selected preview ends at review');
-  expect(check.out.filter((line) => line.startsWith('  ')).map((line) => line.trim().split(' ')[0])).toEqual(['--workdir=<dir>', '--change=<id>', '--against=<dir>', '--json', '--fail-on=<severity>', '--allow-review']);
+  expect(check.out.filter((line) => line.startsWith('  ')).map((line) => line.trim().split(' ')[0])).toEqual(['--workdir=<dir>', '--change=<id>', '--scenario=<id>', '--against=<dir>', '--json', '--fail-on=<severity>', '--allow-review']);
   expect(check.out.find((line) => line.trim().startsWith('--change'))).toContain('Preview one open change without applying it');
   expect(check.out.find((line) => line.trim().startsWith('--json'))).toMatch(/journeys at review, endings, walk sizes and rule verdicts.*coverage and open change previews/);
   expect(check.out.find((line) => line.trim().startsWith('--fail-on'))).toContain('Use warning to fail on warnings too. Defaults to error');
@@ -792,7 +792,7 @@ test('check --json keeps paths to steps outside the saved journeys private to th
   const id = 'scenario-check-a-code-never-kept';
   expect((await readFolder(folder)).walks?.[id]?.stepPaths).toHaveLength(1);
   const result = await runIn(folder, ['check', '--json']);
-  expect(JSON.parse(result.out[0]).walks[id]).toEqual({ endings: { 'not-back': 1 }, review: [], broken: [], journeys: 1, configs: 3, limit: 10000, truncated: false });
+  expect(JSON.parse(result.out[0]).walks[id]).toEqual({ endings: { 'not-back': 1 }, review: [], broken: [], cut: true, journeys: 1, configs: 3, limit: 10000, truncated: false });
 });
 
 test('dry run and apply both report outstanding decisions and invalid reviews without refusing the change', async () => {
@@ -1261,4 +1261,19 @@ test('only newly unfinished roots block a change', async () => {
   const result = await runIn(folder, ['apply', 'change-add']);
   expect(result.code).toBe(1);
   expect(result.err.join('\n')).toMatch(/scenario-again.*timeout/);
+});
+
+test('scenario focus preserves errors and global waits while reporting one root and no static verdict', async () => {
+  const folder = await modelFolder({ ...enteringModel(), 'scenario-bad': '[',
+    'rule-hold': { name: 'Check the hold', kind: 'state', change: { 'data-hold': 'status' }, to: 'freed', must: { 'data-hold': { status: 'held' } } },
+    'rule-shape': { name: 'Static', kind: 'shape', never: { kind: 'queue' } },
+  });
+  const result = await runIn(folder, ['check', '--scenario', 'scenario-refund', '--json']);
+  expect(result.code).toBe(1);
+  const { focus, ...global } = JSON.parse(result.out[0]);
+  expect(global).toEqual(JSON.parse((await runIn(folder, ['check', '--json'])).out[0]));
+  expect(global.rulings['rule-hold'].state).toBe('not-judged');
+  expect(focus).toEqual({ scenario: 'scenario-refund', complete: true, rules: { 'rule-hold': { looked: 1, debt: [], breaks: [] } } });
+  for (const id of ['scenario-missing', 'scenario-roll-back'])
+    expect((await runIn(folder, ['check', '--scenario=' + id])).err.join()).toContain('visible');
 });

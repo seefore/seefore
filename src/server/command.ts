@@ -17,12 +17,12 @@ import { readRenames, renameRecords } from '../model/rename.ts';
 import type { Rename, RenameAccount } from '../model/rename.ts';
 import { withModelLock, blockedWrites, newOfRename, readFolder, readTexts, removeFiles, writeApplied, writeRenamed } from './files.ts';
 import { HOST, startServer } from './server.ts';
-import { atReview, previewOf, scenarioEdits, walkLines, walkReport } from './report.ts';
+import { focusOf, atReview, previewOf, scenarioEdits, walkLines, walkReport } from './report.ts';
 import { traceLines } from './trace.ts';
 import { ARCHITECTURE, init } from './init.ts';
 
 /** What the command was asked to do. */
-export type Options = { server: boolean; check: boolean; json: boolean; open: boolean; workdir: string; change?: string; against?: string; port: number; failOn: 'error' | 'warning'; allowReview: boolean };
+export type Options = { server: boolean; check: boolean; json: boolean; open: boolean; workdir: string; scenario?: string; change?: string; against?: string; port: number; failOn: 'error' | 'warning'; allowReview: boolean };
 
 /** Where the command writes its lines. */
 export type Io = { out: (line: string) => void; err: (line: string) => void };
@@ -89,11 +89,12 @@ const VERBS: readonly Verb[] = [
   },
   {
     verb: 'check',
-    call: 'seefore check [--workdir=<dir>] [--change=<id> | --against=<dir>] [--json] [--fail-on=<severity>] [--allow-review]',
+    call: 'seefore check [--workdir=<dir>] [--change=<id> | --against=<dir>] [--scenario=<id>] [--json] [--fail-on=<severity>] [--allow-review]',
     what: 'Checks the model and lists each problem with its mend. Exits with 1 on errors or when a journey in the base model or selected preview ends at review',
     options: [
       WORKDIR,
       ['--change=<id>', 'Preview one open change without applying it. Show scenario endings, walk sizes and each rule’s verdict. Use a bare ID such as change-late-cancel-fee'],
+      ['--scenario=<id>', 'Show rule observations from one visible root. Global checks, blockers and exit status still apply'],
       ['--against=<dir>', 'Compare the base model with an earlier folder containing seefore.yaml. Warn about lost starts, guards, exits, checks, operations and outcomes, added request Data and changed rules'],
       ['--json', 'Report problems and counts, journeys at review, endings, walk sizes and rule verdicts on one line. The base report includes coverage and open change previews'],
       ['--fail-on=<severity>', 'Use warning to fail on warnings too. Defaults to error'],
@@ -288,6 +289,9 @@ export function readOptions(args: readonly string[], cwd: string): Options | { e
       const change = changeOption(arg, options.change);
       if ('error' in change) return change;
       options.change = change.id;
+    } else if (arg.startsWith('--scenario=')) {
+      options.scenario = arg.slice('--scenario='.length);
+      if (!options.scenario) return { error: 'give a visible scenario, as in --scenario=scenario-pay' };
     } else if (arg.startsWith('--against=')) {
       const folder = arg.slice('--against='.length);
       if (!folder) return { error: 'give a reference folder, as in --against=<dir>' };
@@ -351,6 +355,7 @@ export async function run(given: readonly string[], cwd: string, io: Io): Promis
   if (options.allowReview && !options.check) return fail('--allow-review goes with "check"');
   if (options.change && !options.check) return fail('--change goes with "check", "trace" and "list"');
   if (options.change && options.against) return fail('--change and --against cannot be used together. --against compares base models.');
+  if (options.scenario && !options.check) return fail('--scenario goes with "check"');
   if (options.against && !options.check) return fail('--against goes with "check"');
   if (options.open && !options.server) return fail('--open goes with "--server"');
 
@@ -794,7 +799,7 @@ function rulesLine(model: ModelRead): string | undefined {
   const said = words.filter(([n]) => n > 0).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
   // A rule that waits for a scenario was judged in the others: say how many found no break there, so that "not judged" is not read as "nothing is known".
   const partly = Object.values(model.rulings ?? {}).filter((ruling) => ruling.state === 'not-judged' && ruling.looked !== undefined && (ruling.waits?.walked ?? 0) > 0);
-  // A walk that an error of its own cut short was walked, and is counted so: where there is one, the scenarios the rules found no break in are those walked whole.
+  // Only fully explored roots count toward a global pass.
   const cut = partly.some((ruling) => ruling.waits?.scenarios.some((id) => model.notWalked?.[id] === undefined));
   const sofar = partly.length === 0 ? '' : ` Of those not judged, ${partly.length} found no break in the scenarios that were walked${cut ? ' whole' : ''}.`;
   return `${states.length} ${states.length === 1 ? 'rule' : 'rules'}: ${said.join(', ')}.${sofar}`;
@@ -844,17 +849,22 @@ function counts(model: ModelRead): { errors: number; warnings: number; infos: nu
 }
 
 /** Only the reported model's walks count towards completion. */
-function check(model: ModelAnswer, { json, failOn, allowReview }: Options, io: Io, change?: ModelRecord): number {
+function check(model: ModelAnswer, { json, failOn, allowReview, scenario }: Options, io: Io, change?: ModelRecord): number {
   const { errors, warnings, infos } = counts(model);
   const report = walkReport(model);
   const { review } = report;
   const edits = change && scenarioEdits(change);
+  const focus = scenario && model.walks ? focusOf(model, scenario) : undefined;
+  if (focus && 'error' in focus) {
+    io.err(`seefore: ${focus.error}`);
+    return 1;
+  }
   const failed = errors > 0 || (failOn === 'warning' && warnings > 0) || (review > 0 && !allowReview) ? 1 : 0;
   if (json) {
     const { folder, name, records, problems, walks, held } = model;
     const changes = new Map(records.filter((r) => r.kind === 'changes').map((r) => [r.id, r]));
     const laid = model.laid?.map((side) => ({ ...scenarioEdits(changes.get(side.change)!), ...walkReport(side) }));
-    io.out(JSON.stringify({ folder, name, records: records.length, errors, warnings, infos, problems, ...edits, ...(walks && report), held, laid }));
+    io.out(JSON.stringify({ folder, name, records: records.length, errors, warnings, infos, problems, ...edits, ...(focus && { focus }), ...(walks && report), held, laid }));
     return failed;
   }
   if (change) io.out(`Preview of ${change.id}`);
@@ -872,7 +882,13 @@ function check(model: ModelAnswer, { json, failOn, allowReview }: Options, io: I
   // A scenario that is not walked says nothing of itself: say which and why, so that silence is not taken for a clean walk. A hidden one is walked only inside the scenarios that enter it; one whose file does not read is no record, and is counted all the same.
   const scenarios = new Set([...model.records.filter((record) => record.kind === 'scenarios' && record.fields.hidden !== true).map((record) => record.id), ...Object.keys(model.notWalked ?? {})]).size;
   // One that is too large to walk has no walk, and its error says why.
-  const walked = Object.keys(model.walks ?? {}).length;
+  const cut = Object.values(model.walks ?? {}).filter(walk => walk.cut).length + Object.keys(report.tooLarge ?? {}).length;
+  const walked = Object.values(model.walks ?? {}).filter(walk => !walk.cut).length;
+  if (focus) {
+    io.out(`Observations in ${focus.scenario} (${focus.complete ? 'complete walk' : 'incomplete walk'}). Global verdicts still apply.`);
+    for (const [id, seen] of Object.entries(focus.rules))
+      io.out(`  ${id}  looked ${seen.looked}, breaks ${seen.breaks.join(', ') || 'none'}, debt ${seen.debt.join(', ') || 'none'}`);
+  }
   if (edits) {
     const hidden = new Set(model.records.filter((r) => r.kind === 'scenarios' && r.fields.hidden === true).map((r) => r.id));
     for (const id of edits.addedScenarios) io.out(`${id}  added${hidden.has(id) ? ' (hidden)' : ''}`);
@@ -880,7 +896,7 @@ function check(model: ModelAnswer, { json, failOn, allowReview }: Options, io: I
   }
   for (const line of walkLines(report, change !== undefined)) io.out(line);
   const undecided = review === 0 ? '' : ` ${review} ${review === 1 ? 'journey ends' : 'journeys end'} at \`review\`.`;
-  if (model.walks !== undefined && scenarios > 0) io.out(`${walked === scenarios ? `${scenarios} ${scenarios === 1 ? 'scenario' : 'scenarios'} walked.` : `${walked} of ${scenarios} scenarios walked.`}${undecided}`);
+  if (model.walks !== undefined && scenarios > 0) io.out(`${walked === scenarios ? `${scenarios} ${scenarios === 1 ? 'scenario' : 'scenarios'} walked.` : `${walked} of ${scenarios} scenarios walked.${cut ? ' ' + cut + ' cut short, ' + Object.keys(model.notWalked ?? {}).length + ' blocked.' : ''}`}${undecided}`);
   if (review > 0) {
     // One reason can leave several journeys unfinished, even in different callers of a hidden scenario.
     for (const [id, walk] of Object.entries(model.walks ?? {})) {
