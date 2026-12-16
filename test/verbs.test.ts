@@ -37,7 +37,7 @@ test('list prints one line a record, those of a folder, those near one, the mode
   expect(all.code).toBe(0);
   expect(all.out).toContain('apps/app-order-api  Order API  in system-shop  service');
   expect(all.out).toContain('connections/connection-checkout-orders  Saves the order  component-checkout -> resource-order-table');
-  expect(all.out).toContain('flows/flow-save-order  Save the order  at component-checkout  create connection-checkout-orders [data-order]');
+  expect(all.out).toContain('flows/flow-save-order  Save the order  at component-checkout  create connection-checkout-orders [data-order]  ok sets data-order.status=placed  full sets data-order.status=refused');
   expect((await runIn(folder, 'list', 'stores', 'technologies')).out).toEqual(['stores/store-orders  Orders  in system-shop  database', 'technologies/tech-postgres  PostgreSQL']);
   expect((await runIn(folder, 'list', '--near=tech-postgres')).out).toEqual(['technologies/tech-postgres  PostgreSQL', 'named by:', '  stores/store-orders  Orders  in system-shop  database']);
   expect((await runIn(folder, 'list', 'apps', 'technologies', '--change=change-api-on-node')).out).toEqual(['~ apps/app-order-api  Order API  in system-shop  service', '+ technologies/tech-node  Node.js', '  technologies/tech-postgres  PostgreSQL']);
@@ -209,7 +209,7 @@ test("apply lays the guide's change onto the files and marks it applied, after a
   const after = `${Object.keys(EXAMPLES).length + 1} records read. No problem.`;
   const before = await listFiles(folder);
   // While the change is open the check says that it laid it: a clean check else does not show that a change was held.
-  expect((await runIn(folder, 'check')).out.slice(0, 2)).toEqual([`${Object.keys(EXAMPLES).length} records read. No problem.`, 'Open changes: 1, each laid over the model alone and held with it.']);
+  expect((await runIn(folder, 'check')).out.slice(0, 3)).toEqual([`${Object.keys(EXAMPLES).length} records read. No problem.`, '16 model records, 1 change, 1 review.', 'Open changes: 1, each laid over the model alone and held with it.']);
   const dry = await runIn(folder, 'apply', 'change-api-on-node', '--dry-run');
   expect(dry).toEqual({ code: 0, out: [...lines, 'Would apply: 1 added, 1 updated, 0 removed.', after, 'A dry run: nothing is written.'], err: [] });
   expect(await listFiles(folder)).toEqual(before);

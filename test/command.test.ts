@@ -244,16 +244,19 @@ test('trace distinguishes a failed assertion, no path and unavailable evidence i
   }
 });
 
-/** Both output modes give the same exit. Allowing review can change only that exit. */
+/** Both output modes give the same exit. Drafts change only review policy, its message and the exit. */
 async function checkExits(folder: string, strict: number, draft: number, ...options: string[]) {
   const args = ['check', `--workdir=${folder}`, ...options];
   const text = await runIn('/here', args);
   expect(text).toMatchObject({ code: strict, err: [] });
-  expect(await runIn('/here', [...args, '--allow-review'])).toEqual({ ...text, code: draft });
+  expect(await runIn('/here', [...args, '--allow-review'])).toEqual({ ...text, code: draft,
+    out: text.out.map(line => line.startsWith('Check failed on unfinished') ? 'Unfinished journeys permitted for this draft.' : line),
+  });
   const json = await runIn('/here', [...args, '--json']);
   expect(json).toMatchObject({ code: strict, err: [] });
   expect(json.out).toHaveLength(1);
-  expect(await runIn('/here', ['--allow-review', '--json', ...args])).toEqual({ ...json, code: draft });
+  const allowed = await runIn('/here', ['--allow-review', '--json', ...args]);
+  expect(allowed).toEqual({ ...json, code: draft, out: [json.out[0].replace('"reviewPolicy":"fail"', '"reviewPolicy":"allow"')] });
   return { lines: text.out, result: JSON.parse(json.out[0]) };
 }
 
@@ -422,7 +425,7 @@ test('one proposed walk can hit the limit during search without changing the bas
   expect(preview.lines).toContain('1 of 2 scenarios walked. 1 cut short, 0 blocked.');
 });
 
-test('the plain size notice starts at 80% of the limit and counts endings even with additional saved examples', () => {
+test('the plain size notice includes small walks and counts endings even with additional saved examples', () => {
   const files = changed((m) => {
     m['scenario-pay'].init = { 'data-card': { status: ['active', 'expired'] } };
     m['rule-active'] = { kind: 'state', name: 'A card turns active only from nothing', change: { 'data-card': 'status' }, to: 'active', must: { 'data-card': { status: 'unset' } } };
@@ -433,7 +436,7 @@ test('the plain size notice starts at 80% of the limit and counts endings even w
   const walk = report.walks['scenario-pay'];
   expect(walk.journeys).toBe(5);
   walk.configs = 7999;
-  expect(walkLines(report)).toEqual([]);
+  expect(walkLines(report)).toEqual(['scenario-pay  5 journeys, 7 999 / 10 000 configurations']);
   walk.configs = 8000;
   expect(walkLines(report)).toEqual(['scenario-pay  5 journeys, 8 000 / 10 000 configurations']);
 });
@@ -467,7 +470,7 @@ test('every verb finds the model: the folder given, else this folder, else archi
   await rm(join(architecture, 'systems'), { recursive: true });
   expect(readOptions(['check'], folder)).toHaveProperty('workdir', architecture);
   expect(await runIn(folder, ['check'])).toEqual({ code: 0, out: ['0 records read. No problem.'], err: [] });
-  expect(await runIn(folder, ['check', '--json'])).toEqual({ code: 0, out: [JSON.stringify({ folder: 'architecture', name: 'Shop', records: 0, errors: 0, warnings: 0, infos: 0, problems: [], review: 0, walks: {}, rulings: {}, held: { endings: { held: 0, of: 0 }, flows: { held: 0, of: 0 }, connections: { held: 0, of: 0 }, facts: { held: 0, of: 0, not: [] } }, laid: [] })], err: [] });
+  expect(await runIn(folder, ['check', '--json'])).toEqual({ code: 0, out: [JSON.stringify({ folder: 'architecture', name: 'Shop', records: 0, recordCounts: { model: 0, changes: 0, reviews: 0 }, reviewPolicy: 'fail', errors: 0, warnings: 0, infos: 0, problems: [], review: 0, walks: {}, rulings: {}, held: { endings: { held: 0, of: 0 }, flows: { held: 0, of: 0 }, connections: { held: 0, of: 0 }, facts: { held: 0, of: 0, not: [] } }, laid: [] })], err: [] });
   // A record and its fault, with how many there are of each kind.
   await mkdir(join(architecture, 'systems'));
   await writeFile(join(architecture, 'systems/system-shop.yaml'), 'name: Shop\n');
@@ -492,12 +495,13 @@ test('every verb finds the model: the folder given, else this folder, else archi
   await writeFile(join(architecture, 'scenarios/scenario-order.yaml'), 'name: Order\nfeature: feature-ordering\nsteps: [flow-take]\n');
   // Its journey runs past its one step to `review`. The step does nothing, and the last line says so.
   const unfinished = await checkExits(architecture, 1, 0);
-  const review = ['  `scenario-order` (1 journey)', '    flow-take.ok, past the last step', 'Unfinished journeys fail the check by default. Use `--allow-review` while drafting.'];
-  expect(unfinished.lines.slice(-6)).toEqual(['6 records read. 0 errors, 0 warnings. 4 for information.', '1 scenario walked. 1 journey ends at `review`.', ...review, 'Flows that do something: 0 of 1.']);
+  const size = 'scenario-order  1 journey, 1 / 10 000 configurations';
+  const review = ['  `scenario-order` (1 journey)', '    flow-take.ok, past the last step', 'Check failed on unfinished journeys. Use `--allow-review` while drafting.'];
+  expect(unfinished.lines.slice(-7)).toEqual(['6 records read. 0 errors, 0 warnings. 4 for information.', size, '1 scenario walked. 1 journey ends at `review`.', ...review, 'Flows that do something: 0 of 1.']);
   expect(unfinished.result).toMatchObject({ review: 1, walks: { 'scenario-order': { endings: { review: 1 } } }, held: { endings: { held: 0, of: 0 }, flows: { held: 0, of: 1 }, connections: { held: 0, of: 0 }, facts: { held: 0, of: 0, not: [] } } });
   await writeFile(join(architecture, 'scenarios/scenario-order.yaml'), 'name: Order\nfeature: feature-ordering\nsteps: [{flow: flow-take, on: {ok: taken}}]\nends: {taken: {name: Taken.}}\n');
   // Routed to an ending, the step ends the journey, and does something; the ending asks nothing.
-  expect((await runIn(folder, ['check'])).out.slice(-3)).toEqual(['6 records read. No problem. 3 for information.', '1 scenario walked.', 'Endings that ask something: 0 of 1.']);
+  expect((await runIn(folder, ['check'])).out.slice(-4)).toEqual(['6 records read. No problem. 3 for information.', size, '1 scenario walked.', 'Endings that ask something: 0 of 1.']);
   await writeFile(join(architecture, 'scenarios/scenario-order.yaml'), 'name: Order\nfeature: feature-ordering\nsteps: [flow-take]\n');
   // Each rule of the team is judged, and the check says what the rules came to.
   await mkdir(join(architecture, 'rules'));
@@ -505,7 +509,7 @@ test('every verb finds the model: the folder given, else this folder, else archi
   await writeFile(join(architecture, 'rules/rule-no-queue.yaml'), 'kind: shape\nname: Every queue is in the shop\neach: {kind: queue}\nmust: {within: system-shop}\n');
   const judged = await checkExits(architecture, 1, 0);
   expect(await checkExits(architecture, 1, 1, '--fail-on=warning')).toEqual(judged);
-  expect(judged.lines.slice(-7)).toEqual(['8 records read. 0 errors, 1 warning. 4 for information.', '1 scenario walked. 1 journey ends at `review`.', ...review, '2 rules: 1 holds, 1 looks at nothing.', 'Flows that do something: 0 of 1.']);
+  expect(judged.lines.slice(-8)).toEqual(['8 records read. 0 errors, 1 warning. 4 for information.', size, '1 scenario walked. 1 journey ends at `review`.', ...review, '2 rules: 1 holds, 1 looks at nothing.', 'Flows that do something: 0 of 1.']);
   expect(judged.lines).toContain('rules/rule-no-queue.yaml:1:1: warning: The rule `rule-no-queue`, “Every queue is in the shop” looks at nothing: as written it cannot break.');
   // A scenario too large to walk is told so, and the check says how many it walked.
   const flags = Array.from({ length: 14 }, (_, index) => `flag-${index}: [raised, lowered]`);
@@ -688,6 +692,8 @@ test('the server with port 0 takes a free port and says which; with --open it gi
   expect(await readFile(root('dist/ui/index.html'), 'utf8').catch(() => ''), 'the page is built: run "npm run build" first').not.toBe('');
   const folder = await mkdtemp(join(tmpdir(), 'seefore-open-'));
   await writeFile(join(folder, 'seefore.yaml'), 'format: 3\nname: Shop\n');
+  await mkdir(join(folder, 'technologies'));
+  await writeFile(join(folder, 'technologies/tech-go.yaml'), 'name: Go\n');
   // In place of a browser: a program that writes down each word it is given, a line each; and one that starts and ends with a fault, as `xdg-open` does on a machine with no screen.
   const opened = join(folder, 'opened');
   const browser = join(folder, 'browser');
@@ -711,6 +717,7 @@ test('the server with port 0 takes a free port and says which; with --open it gi
         });
         child.once('exit', () => fail(new Error(`the command ended before it said its address: ${out}${err}`)));
       });
+      expect(out).toContain('seefore: 0 errors, 0 warnings, 1 info.');
       await then(address, () => err);
     } finally {
       child.kill();
@@ -987,7 +994,7 @@ test('a new timeout is shown per caller and blocks both apply modes', async () =
   expect(preview.result).toMatchObject(open.result.laid[0]);
   expect(preview.result).toMatchObject({ change: 'change-timeout', review: 3, errors: 0, warnings: 0 });
   expect(preview.lines).toContain('2 scenarios walked. 3 journeys end at `review`.');
-  expect(preview.lines).toContain('Unfinished journeys fail the check by default. Use `--allow-review` while drafting.');
+  expect(preview.lines).toContain('Check failed on unfinished journeys. Use `--allow-review` while drafting.');
   for (const options of [['--dry-run'], []]) {
     const result = await runIn(folder, ['apply', 'change-timeout', ...options]);
     expect(result.code).toBe(1);

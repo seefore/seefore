@@ -236,6 +236,11 @@ function help(args: readonly string[], io: Io, fail: (message: string) => number
   io.out(verb.call);
   io.out(`${verb.what}.`);
   for (const line of columns(verb.options)) io.out(line);
+  if (asked === 'check') {
+    io.out('JSON records counts all records read. recordCounts splits model, changes and reviews. list returns model records by default. A selected preview counts projected records.');
+    io.out('held measures coverage. For example, held.facts = {"held":1,"of":2,"not":["data-order.status"]} means one of two assigned facts is tested and nothing tests data-order.status.');
+    io.out('laid lists open changes checked separately. walks[id].configs counts distinct configurations visited for one root. review counts unfinished journeys. See spec/04-held.md and spec/05-reach.md.');
+  }
   return 0;
 }
 
@@ -394,8 +399,10 @@ export async function run(given: readonly string[], cwd: string, io: Io): Promis
     return fail(`cannot listen on port ${options.port}`);
   }
   io.out(`seefore: ${model.records.length} ${model.records.length === 1 ? 'record' : 'records'} read from ${options.workdir}`);
-  const count = model.problems.length;
-  if (count > 0) io.out(`seefore: ${count} ${count === 1 ? 'problem' : 'problems'}; run "seefore check" to list them`);
+  if (model.problems.length) {
+    const { errors, warnings, infos } = counts(model);
+    io.out(`seefore: ${many(errors, 'error')}, ${many(warnings, 'warning')}, ${many(infos, 'info')}. Run "seefore check" for details.`);
+  }
   io.out(`seefore: ${address}`);
   if (options.open) open(address, io);
   return 0;
@@ -773,13 +780,20 @@ function problemLines(problem: Problem): string[] {
   return lines;
 }
 
+const many = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+function recordCounts(model: ModelRead) {
+  const changes = model.records.filter(r => r.kind === 'changes').length;
+  const reviews = model.records.filter(r => r.kind === 'reviews').length;
+  return { model: model.records.length - changes - reviews, changes, reviews };
+}
+
 /**
  * The line the check ends its problems with: how many records were read, and how many errors and
  * warnings.
  */
 function summaryLine(model: ModelRead, review = atReview(model)): string {
   const { errors, warnings, infos } = counts(model);
-  const many = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
   const said = errors + warnings === 0 && review === 0 ? 'No problem.' : `${many(errors, 'error')}, ${many(warnings, 'warning')}.`;
   return `${many(model.records.length, 'record')} read. ${said}${infos > 0 ? ` ${infos} for information.` : ''}`;
 }
@@ -854,6 +868,7 @@ function check(model: ModelAnswer, { json, failOn, allowReview, scenario }: Opti
   const { errors, warnings, infos } = counts(model);
   const report = walkReport(model);
   const { review } = report;
+  const recordsRead = recordCounts(model);
   const edits = change && scenarioEdits(change);
   const focus = scenario && model.walks ? focusOf(model, scenario) : undefined;
   if (focus && 'error' in focus) {
@@ -865,7 +880,7 @@ function check(model: ModelAnswer, { json, failOn, allowReview, scenario }: Opti
     const { folder, name, records, problems, walks, held } = model;
     const changes = new Map(records.filter((r) => r.kind === 'changes').map((r) => [r.id, r]));
     const laid = model.laid?.map((side) => ({ ...scenarioEdits(changes.get(side.change)!), ...walkReport(side) }));
-    io.out(JSON.stringify({ folder, name, records: records.length, errors, warnings, infos, problems, ...edits, ...(focus && { focus }), ...(walks && report), held, laid }));
+    io.out(JSON.stringify({ folder, name, records: records.length, recordCounts: change ? { projected: recordsRead.model } : recordsRead, reviewPolicy: allowReview ? 'allow' : 'fail', errors, warnings, infos, problems, ...edits, ...(focus && { focus }), ...(walks && report), held, laid }));
     return failed;
   }
   if (change) io.out(`Preview of ${change.id}`);
@@ -876,6 +891,9 @@ function check(model: ModelAnswer, { json, failOn, allowReview, scenario }: Opti
   }
   if (model.problems.length > 0) io.out('');
   io.out(summaryLine(model, review));
+  if (change) io.out(`${many(recordsRead.model, 'projected record')}.`);
+  else if (recordsRead.changes || recordsRead.reviews)
+    io.out(`${many(recordsRead.model, 'model record')}, ${many(recordsRead.changes, 'change')}, ${many(recordsRead.reviews, 'review')}.`);
   // Each open change is laid over the model and read with it. A clean check that says nothing of it leaves its writer unsure that the change was held.
   const open = model.records.filter((record) => record.kind === 'changes' && record.fields.status === undefined).length;
   const laid = model.laid?.length ?? 0;
@@ -906,7 +924,7 @@ function check(model: ModelAnswer, { json, failOn, allowReview, scenario }: Opti
       io.out(`  ${quote(id)} (${count} ${count === 1 ? 'journey' : 'journeys'})`);
       for (const reason of walk.review) io.out(`    ${reason}`);
     }
-    io.out('Unfinished journeys fail the check by default. Use `--allow-review` while drafting.');
+    io.out(allowReview ? 'Unfinished journeys permitted for this draft.' : 'Check failed on unfinished journeys. Use `--allow-review` while drafting.');
   }
   const kept = change ? undefined : notWalkedLine(model);
   if (kept !== undefined) io.out(kept);

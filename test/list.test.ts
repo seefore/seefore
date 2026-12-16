@@ -115,11 +115,11 @@ test('a flow that only decides says the Data its results test and set, where a f
     return 'error' in said ? [said.error] : said.lines;
   };
   expect(flowsOf(goldenModel())).toEqual([
-    'flows/flow-burn  Burn the voucher  at app-engine  update connection-engine-vouchers [data-voucher]',
-    'flows/flow-lock  Lock the voucher  at app-engine  update connection-engine-vouchers [data-voucher]',
+    'flows/flow-burn  Burn the voucher  at app-engine  update connection-engine-vouchers [data-voucher]  ok sets data-voucher.status=burned',
+    'flows/flow-lock  Lock the voucher  at app-engine  update connection-engine-vouchers [data-voucher]  ok sets data-voucher.status=locked',
     'flows/flow-pass  Pass both to the engine  at app-gateway  send connection-gateway-engine [data-card, data-voucher]',
-    'flows/flow-pay  Pay  at app-engine  send connection-engine-payment [data-card]',
-    'flows/flow-restore  Put the voucher back  at app-engine  update connection-engine-vouchers [data-voucher]',
+    'flows/flow-pay  Pay  at app-engine  send connection-engine-payment [data-card]  ok sets data-payment.status=approved  declined sets data-payment.status=declined',
+    'flows/flow-restore  Put the voucher back  at app-engine  update connection-engine-vouchers [data-voucher]  ok sets data-voucher.status=released',
     'flows/flow-verify  Verify the card  at app-gateway  sets data-card',
   ]);
   // One whose result stands under a `when` that is a list tests the Data of its maps, once.
@@ -147,7 +147,7 @@ const RECORDS = [
   'flows/flow-save  Save the order  at app-api  create connection-api-orders [data-order]',
   'scenarios/scenario-order  Order  feature-ordering  1 step',
   'rules/rule-api-in-go  The API is written in Go  shape',
-  'context/context-one-host  All of it runs on one host.',
+  'context/context-one-host  must All of it runs on one host.',
 ];
 
 test("a line a record, in the order of the folders and then of the ids: its path, its name, what it is in, its two ends and its hops, a flow's part and acts, a scenario's feature and steps, and its kind", () => {

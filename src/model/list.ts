@@ -2,7 +2,7 @@ import type { Laid, ModelRead, ModelRecord } from './answer.ts';
 import { decidesOn } from './catalogue.ts';
 import { applyBlockers, baseMark, baseTargets, baseValue, pathOf, writtenBy } from './change.ts';
 import { FOLDER_NAMES, VERBS, folderOfId, ofModel } from './folders.ts';
-import { isMap, outcomesOf, strings } from './judge.ts';
+import { isMap, outcomesOf, pairs, strings } from './judge.ts';
 import { reviewProgress } from './review.ts';
 import type { ChangeBase } from './records.ts';
 import { list, nearest, quote } from './problem.ts';
@@ -57,6 +57,7 @@ function byPlace(a: ModelRecord, b: ModelRecord): number {
 function recordLine(record: ModelRecord): string {
   const fields = record.fields;
   const parts = [`${record.kind}/${record.id}`, text(fields.name) ?? text(fields.must) ?? text(fields.prefer) ?? (record.kind === 'connections' ? 'No name' : record.id)];
+  if (record.kind === 'context') parts[1] = `${fields.must !== undefined ? 'must' : 'prefer'} ${parts[1]}`;
   const within = ids(fields.in);
   if (within.length > 0) parts.push(`in ${within.join(', ')}`);
   if (record.kind === 'connections') {
@@ -76,6 +77,10 @@ function recordLine(record: ModelRecord): string {
       parts.push(`${outcome} reply ${result.reply === 'later' ? 'later' : `[${strings(result.reply).join(', ')}]`}`);
     // A local decision names the Data it tests or sets in its results.
     const decides = decidesOn(fields);
+    if (!decides) for (const [outcome, result] of outcomesOf(fields)) {
+      const sets = pairs(result.set).map(([fact, tags]) => `${fact}=${tags.join('|')}`);
+      if (sets.length) parts.push(`${outcome} sets ${sets.join(', ')}`);
+    }
     if (decides !== undefined && decides.tests.length > 0) parts.push(`tests ${decides.tests.join(', ')}`);
     if (decides !== undefined && decides.sets.length > 0) parts.push(`sets ${decides.sets.join(', ')}`);
   }

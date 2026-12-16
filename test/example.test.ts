@@ -212,7 +212,7 @@ test('check previews the same walks and rulings as the City Rides page without w
   for (const [rule, ruling] of Object.entries(after.rulings!)) expect(lines).toContain(`${rule}  ${ruling.state}`);
   const summary = { change: id, addedScenarios: [], removedScenarios: [], review: 0, walks: selected.walks, rulings: after.rulings };
   expect(today.laid).toEqual([summary]);
-  expect(selected).toEqual({ folder: base.folder, name: base.name, records: 101, problems: after.problems, errors: 0, warnings: 0, infos: 5, ...summary });
+  expect(selected).toEqual({ folder: base.folder, name: base.name, records: 101, recordCounts: { projected: 101 }, reviewPolicy: 'fail', problems: after.problems, errors: 0, warnings: 0, infos: 5, ...summary });
   expect(await readTexts(EXAMPLE)).toEqual(before);
 });
 
@@ -261,9 +261,13 @@ test('one quote left open in the file of the Maps service, which one scenario of
     });
     const out: string[] = [];
     expect(await run(['check'], folder, { out: (line) => out.push(line), err: () => {} })).toBe(1);
-    expect(out.slice(-5)).toEqual([
+    expect(out.slice(-9)).toEqual([
       '97 records read. 1 error, 0 warnings. 8 for information.',
+      '95 model records, 1 change, 1 review.',
       'Open changes: 1, each laid over the model alone and held with it.',
+      'scenario-cancel-a-ride  7 journeys, 31 / 10 000 configurations',
+      'scenario-finish-and-pay  8 journeys, 45 / 10 000 configurations',
+      'scenario-start-the-ride  3 journeys, 8 / 10 000 configurations',
       '3 of 4 scenarios walked.',
       'Not walked: `scenario-ask-for-a-ride`, which needs `system-maps`.',
       '4 rules: 4 not judged. Of those not judged, 2 found no break in the scenarios that were walked.',

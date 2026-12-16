@@ -214,7 +214,7 @@ While drafting, use `seefore check --allow-review` to allow unfinished journeys.
 | `tooLarge[id]` | The walk exceeded the size limit. `truncated` is true and `journeys` is null. Zero configurations means the starting cases or expanded steps already exceeded the limit. |
 | `notWalked[id]` | The records whose errors blocked the walk. |
 
-Plain text flags walks at 80% of the 10,000-configuration limit and reports any that exceed it. The size notice alone leaves the exit status unchanged. Exceeding the limit is an error.
+Plain text gives the size of every walk against the 10,000-configuration limit. `recordCounts` splits the records read into model records, changes and reviews. A selected preview counts projected records. `reviewPolicy` says whether unfinished journeys fail this check. The size notice alone leaves the exit status unchanged. Exceeding the limit is an error.
 
 Each open change is compared with the current model. To catch edits made directly to the model files, give the check an earlier model folder containing `seefore.yaml`. The path is relative to the directory you run the command from.
 
