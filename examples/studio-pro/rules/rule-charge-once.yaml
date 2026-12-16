@@ -1,0 +1,11 @@
+name: One click on Pay allows one request to charge $49.
+description: Checkout saves the purchase first. After any attempt, even one with no reply, Billing asks the provider about that purchase by its reference and does not send the payment token again.
+kind: place
+data: data-payment-token
+at: system-payment-provider
+must:
+  data-purchase:
+    status: checking
+  data-payment:
+    charge: unset
+    answer: unset

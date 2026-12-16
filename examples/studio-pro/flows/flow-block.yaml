@@ -1,0 +1,8 @@
+name: Keep the export locked
+at: app-studio
+outcomes:
+  ok:
+    name: Studio explains that PDF export needs Pro
+    set:
+      data-pdf:
+        status: blocked

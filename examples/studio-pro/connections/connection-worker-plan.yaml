@@ -1,0 +1,6 @@
+from: app-email-worker
+to: app-plan
+name: Asks for the current plan from
+data:
+  - data-account
+  - data-plan

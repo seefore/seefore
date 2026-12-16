@@ -1,0 +1,217 @@
+name: Remind people who left before paying
+prompt: A customer left checkout, then paid while a reminder was waiting. Will we still ask them to buy Pro?
+given:
+  - Only send marketing emails to people who opted in.
+  - Stop reminders as soon as someone clicks Pay, even if the outcome is still unknown.
+  - Check again when the reminder is due. Hold it if the check fails.
+assumed:
+  - A reminder is considered for each checkout opened the day before. A customer who left and came back to pay looks the same to the worker as one who paid at once, because the purchase is no longer a draft.
+  - The email worker reads the purchase and the marketing choice, then asks the Plan service for the plan. What changes after that is not followed.
+  - A saved draft belongs to this account and has never been submitted. One checkout is followed at a time.
+add:
+  features/feature-reminder:
+    name: Checkout reminder
+    description: An email that invites a customer who left checkout before paying to finish the upgrade. A draft is a reason to schedule it, and the worker checks again before sending.
+  data/data-preference:
+    name: Marketing choice
+    description: Whether the customer has opted in to marketing emails.
+    states:
+      status:
+        - subscribed
+        - unsubscribed
+  data/data-reminder:
+    name: Checkout reminder
+    description: An invitation to finish buying Pro. Checked means the worker has just read all three details. Accepted means the email provider took the message.
+    states:
+      status:
+        - checked
+        - accepted
+        - skipped
+        - failed
+  connections/connection-drafts:
+    name: Checks the checkout state in
+    from: app-email-worker
+    to: resource-purchases
+    access: read
+    data:
+      - data-account
+      - data-purchase
+  connections/connection-preference:
+    name: Checks the email preference in
+    from: app-email-worker
+    to: resource-accounts
+    access: read
+    data:
+      - data-preference
+  connections/connection-reminder:
+    name: Sends a checkout reminder through
+    from: app-email-worker
+    to: system-email
+    data:
+      - data-reminder
+  flows/flow-audience:
+    name: Read the purchase and the email choice again
+    description: The worker reads the purchase and the marketing choice as they are today, a day after checkout was opened. It then asks the Plan service for the plan. A failed read leaves the reminder on hold.
+    at: app-email-worker
+    read:
+      connection-drafts:
+        - data-account
+        - data-purchase
+      connection-preference:
+        - data-preference
+    outcomes:
+      ok:
+        name: The worker has today’s details
+        set:
+          data-reminder:
+            status: checked
+      read-failed:
+        name: The worker cannot read the current details
+  flows/flow-remind:
+    name: Send “Finish your upgrade”
+    at: app-email-worker
+    send:
+      connection-reminder:
+        - data-reminder
+    outcomes:
+      ok:
+        name: The email provider accepts the reminder
+        set:
+          data-reminder:
+            status: accepted
+      rejected:
+        name: The email provider rejects the message
+        set:
+          data-reminder:
+            status: failed
+  flows/flow-skip-reminder:
+    name: Skip the checkout reminder
+    at: app-email-worker
+    outcomes:
+      ok:
+        name: No reminder goes out
+        set:
+          data-reminder:
+            status: skipped
+  rules/rule-reminder:
+    name: Only remind people on Free who opted in and left before clicking Pay.
+    description: Judged as the reminder reaches the email provider. The customer may have opted out, or paid while the app still shows Free.
+    kind: place
+    data: data-reminder
+    at: system-email
+    must:
+      data-reminder:
+        status: checked
+      data-plan:
+        status: free
+      data-preference:
+        status: subscribed
+      data-purchase:
+        status: draft
+  scenarios/scenario-reminder:
+    name: Send a checkout reminder
+    feature: feature-reminder
+    description: Yesterday a customer opened checkout. They left, or they clicked Pay and the purchase went wherever it went. Today the worker decides whether to send “Finish your upgrade”. The purchase it reads is the one that journey left behind. The second starting case is a customer who opted out.
+    trigger:
+      name: The customer opens checkout for Pro
+      by: person-customer
+      over: connection-customer-portal
+      data: data-account
+    init:
+      - data-plan:
+          status: free
+        data-preference:
+          status: subscribed
+      - data-plan:
+          status: free
+        data-preference:
+          status: unsubscribed
+    steps:
+      - stage: Yesterday, the checkout
+      - scenario: scenario-open-checkout
+        on:
+          submitted: next
+          abandoned: next
+      - scenario: scenario-upgrade
+        when:
+          data-checkout:
+            status: submitted
+        on:
+          pro: next
+          waiting: next
+          checking: next
+          unpaid: next
+      - stage: Today, read the details again
+      - flow: flow-audience
+        on:
+          read-failed: held
+      - flow-ask-plan
+      - flow: flow-read-plan
+        on:
+          ok-free: next
+      - flow: flow-tell-worker
+        on:
+          ok-free: next
+      - stage: Send or skip
+      - flow: flow-remind
+        when:
+          data-plan:
+            status: free
+          data-preference:
+            status: subscribed
+          data-purchase:
+            status: draft
+        on:
+          ok: accepted
+          rejected: failed
+      - flow: flow-skip-reminder
+        on:
+          ok: skipped
+    ends:
+      accepted:
+        name: The provider accepted “Finish your upgrade” for a checkout that was left before Pay.
+        require:
+          data-reminder:
+            status: accepted
+          data-checkout:
+            status: abandoned
+          data-purchase:
+            status: draft
+          data-plan:
+            status: free
+          data-preference:
+            status: subscribed
+      failed:
+        name: The provider rejected the reminder. The purchase is unchanged.
+        require:
+          data-reminder:
+            status: failed
+          data-checkout:
+            status: abandoned
+          data-purchase:
+            status: draft
+          data-plan:
+            status: free
+          data-preference:
+            status: subscribed
+      skipped:
+        name: The reminder was skipped. No sales email goes out from this check.
+        require:
+          - data-reminder:
+              status: skipped
+            data-checkout:
+              status: submitted
+            data-purchase:
+              status:
+                - checking
+                - unpaid
+                - paid
+          - data-reminder:
+              status: skipped
+            data-preference:
+              status: unsubscribed
+      held:
+        name: The read failed. The reminder stays on hold. No email goes out.
+        require:
+          data-reminder:
+            status: unset

@@ -1,16 +1,10 @@
-// The example model of the repository, examples/city-rides: a ride app that a newcomer checks and
-// opens first. This holds what the check says of it, so that a change to the format cannot break
-// it unseen: nothing is wrong with it, its rules hold, its open change has a review that has read
-// it, and the model as it would be with that change holds too. It also holds that nothing in it
-// stands alone: every part is reached by a connection, every connection is used, and every flow
-// is run.
-import { existsSync } from 'node:fs';
+// Check the Studio Pro demo and the City Rides example used by the README and gallery.
 import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { parse, stringify } from 'yaml';
-import { EXAMPLE } from '../scripts/example.ts';
+import { DEFAULT_EXAMPLE, EXAMPLE } from '../scripts/example.ts';
 import type { ModelAnswer } from '../src/model/answer.ts';
 import { applyChange } from '../src/model/apply.ts';
 import { asItWouldBe } from '../src/model/diff.ts';
@@ -20,6 +14,7 @@ import { readModel } from '../src/model/read.ts';
 import { reviewPoints, reviewProgress } from '../src/model/review.ts';
 import { listed } from '../src/model/list.ts';
 import { reviewDiagram, reviewTrace } from '../src/model/review-evidence.ts';
+import { trace } from '../src/model/trace.ts';
 import { walk } from '../src/model/walk.ts';
 import { endingWords, journeyPlace } from '../src/model/reading.ts';
 import { run } from '../src/server/command.ts';
@@ -27,8 +22,31 @@ import { readFolder, readTexts } from '../src/server/files.ts';
 
 const faults = (answer: Pick<ModelAnswer, 'problems'>) => answer.problems.filter((problem) => problem.severity !== 'info').map((problem) => `${problem.file}: ${problem.rule}`);
 
-test('the folder that `npm run dev` shows when none is given is there, and is a model', () => {
-  expect(existsSync(join(EXAMPLE, 'seefore.yaml'))).toBe(true);
+test('the default Studio Pro example and its checkout reminder proposal pass their rules', async () => {
+  const studio = await readFolder(DEFAULT_EXAMPLE);
+  expect(studio.name).toBe('Studio Pro');
+  expect(faults(studio)).toEqual([]);
+  expect(studio.rulings?.['rule-charge-once']?.state).toBe('holds');
+  expect(studio.rulings?.['rule-answer-kept']?.state).toBe('holds');
+  expect(asItWouldBe(studio, 'change-reminder')?.rulings?.['rule-reminder']?.state).toBe('holds');
+});
+
+test('Studio Pro can finish a paid upgrade on a repeated request without asking for another charge', async () => {
+  const studio = await readFolder(DEFAULT_EXAMPLE);
+  const result = trace(studio, 'scenario-pay-twice', {
+    case: 1,
+    took: [
+      'ok', 'ok', 'reply-lost', 'ok', 'ok', 'ok', 'ok', 'write-failed',
+      'ok', 'ok-repeat', 'ok', 'ok', 'ok',
+    ],
+  });
+  if (!('steps' in result)) throw new Error(JSON.stringify(result));
+  expect(result.show.ending).toBe('pro');
+  expect(result.broken).toEqual([]);
+  const operations = result.steps.flatMap((step) => step.kind === 'flow' && step.taken ? step.taken.operations : []);
+  expect(operations.filter((op) => op.target === 'system-payment-provider').map((op) => op.connection)).toEqual([
+    'connection-charge', 'connection-lookup',
+  ]);
 });
 
 const rides = (): Promise<ModelAnswer> => readFolder(EXAMPLE);

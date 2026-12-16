@@ -1,0 +1,10 @@
+name: Only save a purchase as Paid after confirmation.
+kind: state
+change:
+  data-purchase: status
+to: paid
+at: resource-purchases
+must:
+  data-payment:
+    charge: made
+    answer: paid

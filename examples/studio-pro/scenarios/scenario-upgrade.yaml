@@ -1,0 +1,130 @@
+name: Pay for Pro
+description: A customer clicks Pay once in the portal. Can they be charged twice? The provider can take $49 and lose the reply, or never receive the request. Billing sees the same silence either way. The steps also hold when the same request is delivered again.
+feature: feature-upgrade
+trigger:
+  name: The customer clicks Pay $49 in the account portal
+  by: person-customer
+  over: connection-customer-portal
+  data:
+    - data-account
+    - data-payment-token
+init:
+  data-plan:
+    status: free
+  data-purchase:
+    status: draft
+steps:
+  - stage: Click Pay once
+  - flow-start
+  - flow: flow-claim
+    on:
+      ok-repeat: next
+  - stage: Did the provider take $49?
+  - flow: flow-charge
+    when:
+      data-request:
+        delivery: first
+    on:
+      reply-lost: next
+      request-lost: next
+      ok-declined: next
+  - flow: flow-verify
+    when:
+      data-request:
+        delivery: first
+      data-payment:
+        answer: unknown
+    on:
+      ok-clear: next
+      no-answer: retry
+      exhausted: next
+  - stage: Show the customer the result
+  - flow: flow-paid
+    when:
+      data-request:
+        delivery: first
+      data-payment:
+        answer: paid
+    on:
+      write-failed: next
+  - flow: flow-unpaid
+    when:
+      data-request:
+        delivery: first
+      data-payment:
+        answer:
+          - clear
+          - declined
+  - flow: flow-result
+    on:
+      ok-wait: checking
+      ok-unpaid: unpaid
+  - stage: Unlock Pro in the app
+  - flow: flow-pick-up
+    on:
+      ok-done: pro
+  - flow: flow-activate
+    on:
+      ok: pro
+      write-failed: waiting
+ends:
+  pro:
+    name: Paid. The customer has Pro and can export a PDF. The welcome email is queued.
+    require:
+      data-payment:
+        charge: made
+        answer: paid
+      data-purchase:
+        status: paid
+      data-plan-update:
+        status: done
+      data-plan:
+        status: pro
+      data-renewal:
+        status: enabled
+      data-welcome:
+        status: queued
+  waiting:
+    name: Paid, but the app still says Free. The saved plan update is waiting for another try.
+    require:
+      data-payment:
+        charge: made
+        answer: paid
+      data-purchase:
+        status: paid
+      data-plan-update:
+        status: pending
+      data-plan:
+        status: free
+      data-welcome:
+        status: unset
+  checking:
+    name: The purchase is saved for another check. The customer stays on Free and should not pay again.
+    require:
+      data-purchase:
+        status: checking
+      data-plan:
+        status: free
+      data-plan-update:
+        status: unset
+  unpaid:
+    name: No money was taken. The customer stays on Free.
+    require:
+      - data-payment:
+          charge: refused
+          answer: declined
+        data-purchase:
+          status: unpaid
+        data-plan:
+          status: free
+        data-plan-update:
+          status: unset
+      - data-payment:
+          charge: unset
+          answer: clear
+        data-purchase:
+          status: unpaid
+        data-plan:
+          status: free
+        data-plan-update:
+          status: unset

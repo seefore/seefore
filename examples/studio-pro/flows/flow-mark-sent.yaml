@@ -1,0 +1,11 @@
+name: Mark the welcome email as accepted
+at: app-email-worker
+update:
+  connection-outbox:
+    - data-welcome
+outcomes:
+  ok:
+    name: The provider’s acceptance is saved
+    set:
+      data-welcome:
+        status: accepted

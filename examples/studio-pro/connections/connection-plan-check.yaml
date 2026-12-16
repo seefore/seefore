@@ -1,0 +1,6 @@
+from: app-studio
+to: app-plan
+name: Checks the current plan with
+data:
+  - data-session
+  - data-plan

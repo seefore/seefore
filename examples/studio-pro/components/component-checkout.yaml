@@ -1,0 +1,3 @@
+name: Checkout
+description: Records the purchase before requesting a charge. Only Checkout asks for money.
+in: app-billing

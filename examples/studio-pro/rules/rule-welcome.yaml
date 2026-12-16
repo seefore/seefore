@@ -1,0 +1,9 @@
+name: Send a welcome email only while Pro is active.
+kind: place
+data: data-welcome
+at: system-email
+must:
+  data-plan:
+    status: pro
+  data-welcome:
+    status: queued

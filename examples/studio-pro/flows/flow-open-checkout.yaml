@@ -1,0 +1,5 @@
+name: Open checkout for Pro
+at: app-portal
+send:
+  connection-portal-billing:
+    - data-account

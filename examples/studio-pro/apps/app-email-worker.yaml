@@ -1,0 +1,6 @@
+name: Email worker
+description: Asks the Plan service about the account before it sends a message.
+in: system-studio
+kind: worker
+technology: tech-go
+repository: repo-services

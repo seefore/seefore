@@ -1,0 +1,12 @@
+name: Only a paid purchase can turn on Pro.
+description: Reading the plan in the app is different from changing the account in storage.
+kind: state
+change:
+  data-plan: status
+to: pro
+at: resource-accounts
+must:
+  data-purchase:
+    status: paid
+  data-plan-update:
+    status: pending

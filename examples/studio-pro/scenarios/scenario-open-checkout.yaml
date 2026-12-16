@@ -1,0 +1,35 @@
+name: Open checkout
+description: A customer on Free opens checkout for Pro. Billing saves a draft purchase with its own reference before anyone pays. The customer then clicks Pay or leaves.
+feature: feature-upgrade
+trigger:
+  name: The customer opens checkout for Pro
+  by: person-customer
+  over: connection-customer-portal
+  data: data-account
+init:
+  data-plan:
+    status: free
+steps:
+  - stage: Save a draft
+  - flow-open-checkout
+  - flow-draft
+  - stage: Pay or leave
+  - flow: flow-click-pay
+    on:
+      ok: submitted
+      never: abandoned
+ends:
+  submitted:
+    name: The customer clicked Pay. The draft purchase is waiting for the pay request.
+    require:
+      data-checkout:
+        status: submitted
+      data-purchase:
+        status: draft
+  abandoned:
+    name: The customer left without paying. The draft stays saved.
+    require:
+      data-checkout:
+        status: abandoned
+      data-purchase:
+        status: draft

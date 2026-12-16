@@ -1,0 +1,4 @@
+name: Outbox
+description: A welcome email waits here until the email provider accepts it.
+in: store-studio
+kind: table

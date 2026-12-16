@@ -1,0 +1,2 @@
+name: Purchase reference
+description: The identifier of one purchase. Billing uses it to ask the provider about the original payment.

@@ -1,0 +1,6 @@
+name: Plan service
+description: Turns paid upgrades into Pro access. It alone reads and writes the plan of an account, and answers the Studio app and the Email worker when they ask.
+in: system-studio
+kind: service
+technology: tech-go
+repository: repo-services

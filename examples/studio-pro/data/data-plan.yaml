@@ -1,0 +1,6 @@
+name: Plan
+description: The plan the account has right now.
+states:
+  status:
+    - free
+    - pro

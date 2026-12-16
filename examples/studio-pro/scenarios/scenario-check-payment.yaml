@@ -1,0 +1,74 @@
+name: Check a payment later
+description: The portal showed “Checking payment”. Billing looks the saved purchase up by its reference. In the first case the provider took $49. In the second it never saw the request.
+feature: feature-upgrade
+trigger:
+  name: Billing finds a purchase that needs another check
+  by: app-billing
+init:
+  - data-plan:
+      status: free
+    data-purchase:
+      status: checking
+    data-payment:
+      charge: made
+      answer: unknown
+  - data-plan:
+      status: free
+    data-purchase:
+      status: checking
+    data-payment:
+      answer: unknown
+steps:
+  - stage: Find the original payment
+  - flow-lookup-later
+  - flow: flow-verify
+    on:
+      ok-clear: next
+      no-answer: checking
+  - stage: Record the answer
+  - flow: flow-unpaid
+    when:
+      data-payment:
+        answer: clear
+    on:
+      ok: unpaid
+  - flow: flow-paid
+    on:
+      ok: paid
+      write-failed: checking
+ends:
+  paid:
+    name: Payment confirmed. The saved plan update is ready to turn on Pro.
+    require:
+      data-payment:
+        charge: made
+        answer: paid
+      data-purchase:
+        status: paid
+      data-plan-update:
+        status: pending
+      data-plan:
+        status: free
+      data-welcome:
+        status: unset
+  unpaid:
+    name: No money was taken. The customer stays on Free.
+    require:
+      data-purchase:
+        status: unpaid
+      data-plan:
+        status: free
+      data-plan-update:
+        status: unset
+      data-payment:
+        charge: unset
+        answer: clear
+  checking:
+    name: The purchase is saved for another check. The customer stays on Free and should not pay again.
+    require:
+      data-purchase:
+        status: checking
+      data-plan:
+        status: free
+      data-plan-update:
+        status: unset

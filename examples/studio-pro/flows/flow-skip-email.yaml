@@ -1,0 +1,11 @@
+name: Skip the old welcome email
+at: app-email-worker
+update:
+  connection-outbox:
+    - data-welcome
+outcomes:
+  ok:
+    name: The old message is put aside
+    set:
+      data-welcome:
+        status: skipped

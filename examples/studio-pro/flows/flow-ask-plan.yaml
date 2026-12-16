@@ -1,0 +1,10 @@
+name: Ask which plan the account has now
+description: The worker asks the Plan service on every run, just before it sends. It keeps no answer from an earlier run.
+at: app-email-worker
+send:
+  connection-worker-plan:
+    - data-account
+outcomes:
+  ok:
+    name: The Plan service receives the question
+    reply: later

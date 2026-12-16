@@ -1,0 +1,3 @@
+name: Email provider
+description: Accepts messages to send to customers. Acceptance does not confirm delivery to the inbox.
+external: true

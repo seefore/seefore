@@ -1,0 +1,5 @@
+must: A purchase belongs to one account and keeps one reference for its whole life.
+why: A lookup by reference has to find the original payment. A second reference for the same click is a second purchase to the provider.
+about:
+  - data-purchase
+  - data-reference

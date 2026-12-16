@@ -1,0 +1,9 @@
+name: Try to export a PDF
+at: app-studio
+send:
+  connection-plan-check:
+    - data-session
+outcomes:
+  ok:
+    name: The app asks for the account’s current plan
+    reply: later

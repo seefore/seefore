@@ -1,0 +1,9 @@
+name: Turn off auto-renewal
+at: app-portal
+send:
+  connection-portal-billing:
+    - data-account
+outcomes:
+  ok:
+    name: The customer asks to stop the next renewal
+    reply: later

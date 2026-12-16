@@ -1,0 +1,8 @@
+from: app-plan
+to: resource-purchases
+name: Picks up paid upgrades from
+access: read-write
+data:
+  - data-account
+  - data-purchase
+  - data-plan-update

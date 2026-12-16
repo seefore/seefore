@@ -1,0 +1,47 @@
+name: Try to export a PDF
+description: The app asks the Plan service what the account can use right now, whatever receipt the portal shows. The first case is an account on Pro, the second one on Free.
+feature: feature-export
+trigger:
+  name: The customer clicks Export PDF in the Studio app
+  by: person-customer
+  over: connection-customer-studio
+  data: data-session
+init:
+  - data-plan:
+      status: pro
+  - data-plan:
+      status: free
+steps:
+  - stage: Check the current plan
+  - flow-request-export
+  - flow: flow-read-plan
+    on:
+      ok-free: next
+  - flow: flow-return-plan
+    on:
+      ok-free: next
+  - stage: Create the file or explain the limit
+  - flow: flow-block
+    when:
+      data-plan:
+        status: free
+    on:
+      ok: locked
+  - flow: flow-export
+    on:
+      ok: ready
+ends:
+  ready:
+    name: The PDF is created.
+    require:
+      data-plan:
+        status: pro
+      data-pdf:
+        status: created
+  locked:
+    name: The account is on Free. The app keeps PDF export locked.
+    require:
+      data-plan:
+        status: free
+      data-pdf:
+        status: blocked

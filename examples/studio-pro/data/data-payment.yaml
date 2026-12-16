@@ -1,0 +1,11 @@
+name: Payment
+description: Charge is what happened at the provider. Answer is the last thing the provider told Billing. A request with no answer leaves the answer as it was.
+states:
+  charge:
+    - made
+    - refused
+  answer:
+    - paid
+    - unknown
+    - declined
+    - clear

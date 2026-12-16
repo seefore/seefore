@@ -1,0 +1,8 @@
+name: Only a Pro account can create a PDF.
+kind: state
+change:
+  data-pdf: status
+to: created
+must:
+  data-plan:
+    status: pro

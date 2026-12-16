@@ -1,0 +1,8 @@
+name: Create the PDF
+at: app-studio
+outcomes:
+  ok:
+    name: The PDF is ready
+    set:
+      data-pdf:
+        status: created

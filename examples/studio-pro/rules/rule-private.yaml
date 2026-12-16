@@ -1,0 +1,7 @@
+name: The email worker and provider never receive a payment token.
+kind: place
+data: data-payment-token
+at:
+  - app-email-worker
+  - system-email
+never: true

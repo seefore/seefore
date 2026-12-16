@@ -1,0 +1,6 @@
+name: Auto-renewal
+description: Turning renewal off leaves the current paid period intact.
+states:
+  status:
+    - enabled
+    - disabled

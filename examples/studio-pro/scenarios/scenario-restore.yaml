@@ -1,0 +1,78 @@
+name: Finish a paid upgrade
+description: The portal says Paid and the app still says Free. The Plan service picks the saved plan update up again. In the second case the update has already run. In the third the customer has since turned off renewal, and an old update must leave that choice alone.
+feature: feature-upgrade
+trigger:
+  name: The Plan service picks up the paid purchase again
+  by: app-plan
+init:
+  - data-purchase:
+      status: paid
+    data-plan-update:
+      status: pending
+    data-plan:
+      status: free
+    data-welcome:
+      status: unset
+  - data-purchase:
+      status: paid
+    data-plan-update:
+      status: done
+    data-plan:
+      status: pro
+    data-renewal:
+      status: enabled
+    data-welcome:
+      status: queued
+  - data-purchase:
+      status: paid
+    data-plan-update:
+      status: done
+    data-plan:
+      status: pro
+    data-renewal:
+      status: disabled
+    data-welcome:
+      status: accepted
+steps:
+  - stage: Find the paid purchase
+  - flow: flow-pick-up
+    on:
+      ok-done: already
+  - stage: Restore access
+  - flow: flow-activate
+    on:
+      ok: pro
+      write-failed: waiting
+ends:
+  pro:
+    name: Paid. The customer has Pro and can export a PDF. The welcome email is queued.
+    require:
+      data-purchase:
+        status: paid
+      data-plan-update:
+        status: done
+      data-plan:
+        status: pro
+      data-renewal:
+        status: enabled
+      data-welcome:
+        status: queued
+  waiting:
+    name: Paid, but the app still says Free. The saved plan update is waiting for another try.
+    require:
+      data-purchase:
+        status: paid
+      data-plan-update:
+        status: pending
+      data-plan:
+        status: free
+      data-welcome:
+        status: unset
+  already:
+    name: The upgrade already ran. The account keeps the same plan and renewal choice. No new welcome email is queued.
+    unchanged:
+      - data-purchase
+      - data-plan
+      - data-welcome
+      - data-plan-update
+      - data-renewal

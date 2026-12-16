@@ -1,0 +1,32 @@
+name: Claim the purchase before calling the provider
+description: One conditional update finds the account’s draft and moves it to Checking, and gives back its reference. A second delivery of the same click finds no draft to claim, so only the first delivery may ask for money.
+at: component-checkout
+read:
+  connection-purchases:
+    - data-reference
+update:
+  connection-purchases:
+    - data-account
+    - data-purchase
+outcomes:
+  ok:
+    name: The draft becomes Checking
+    when:
+      data-purchase:
+        status: draft
+    set:
+      data-purchase:
+        status: checking
+      data-request:
+        delivery: first
+  ok-repeat:
+    name: The purchase was already claimed. Nothing changes.
+    when:
+      data-purchase:
+        status:
+          - checking
+          - paid
+          - unpaid
+    set:
+      data-request:
+        delivery: repeat

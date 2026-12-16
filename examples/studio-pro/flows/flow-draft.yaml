@@ -1,0 +1,14 @@
+name: Save a draft purchase
+description: The purchase and its reference exist before anyone clicks Pay. Every later step works on this one row.
+at: component-checkout
+create:
+  connection-purchases:
+    - data-account
+    - data-reference
+    - data-purchase
+outcomes:
+  ok:
+    name: A draft purchase is saved with its own reference
+    set:
+      data-purchase:
+        status: draft

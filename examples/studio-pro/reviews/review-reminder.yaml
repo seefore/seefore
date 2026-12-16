@@ -1,0 +1,63 @@
+read: "3726615c"
+summary: The worker reads the purchase the checkout left behind. A payment or an opt-out stops the email. If the read fails, the reminder stays on hold.
+points:
+  last-check:
+    name: A customer could pay between the check and the email.
+    severity: question
+    about:
+      - flows/flow-audience
+      - flows/flow-remind
+      - need
+    finding: The worker reads the details a day after checkout was opened. The customer could still click Pay or opt out after that read and before the provider accepts the email. The model ends with the provider’s answer and takes the details as current until then.
+    recommendation: If the customer pays or opts out during that gap, should the sender cancel the message before handing it to the provider?
+  paid-but-free:
+    name: A paid customer on Free is left alone.
+    severity: note
+    about:
+      - scenarios/scenario-reminder#flow-remind
+      - scenarios/scenario-reminder#skipped
+      - rules/rule-reminder
+    finding: The customer paid and the plan update failed, so the Plan service still answers Free. The worker reads the purchase as Paid and skips the reminder.
+    recommendation: Keep the journeys that end Paid and Checking in this scenario.
+    show:
+      kind: trace
+      scenario: scenario-reminder
+      case: 1
+      took:
+        - ok
+        - ok
+        - ok
+        - ok
+        - ok
+        - ok
+        - ok
+        - ok
+        - ok
+        - write-failed
+        - ok
+        - ok
+        - ok-free
+        - ok-free
+        - ok
+      at: 15
+      ending: skipped
+  missing-details:
+    name: Yesterday’s details cannot authorise today’s email.
+    severity: note
+    about:
+      - flows/flow-audience#read-failed
+      - scenarios/scenario-reminder#held
+      - rules/rule-reminder
+    finding: The customer left checkout without paying. When the latest details cannot be read, the worker sends nothing and never contacts the email provider.
+    recommendation: Run the full check again before any later attempt.
+    show:
+      kind: trace
+      scenario: scenario-reminder
+      case: 1
+      took:
+        - ok
+        - ok
+        - never
+        - read-failed
+      at: 4
+      ending: held

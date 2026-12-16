@@ -1,0 +1,3 @@
+name: studio-services
+description: The code of the Billing service, the Plan service and the Email worker.
+url: https://example.com/studio/studio-services.git

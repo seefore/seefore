@@ -1,0 +1,6 @@
+name: Studio app
+description: The desktop app where a customer creates a design and exports it as a PDF.
+in: system-studio
+kind: desktop
+technology: tech-electron
+repository: repo-desktop

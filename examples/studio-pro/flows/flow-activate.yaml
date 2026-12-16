@@ -1,0 +1,28 @@
+name: Switch the account to Pro
+description: One commit grants access, starts renewal, marks the plan update done and queues the welcome email. A failed commit leaves the same update pending.
+at: app-plan
+update:
+  connection-updates:
+    - data-plan-update
+  connection-plans:
+    - data-account
+    - data-plan
+    - data-renewal
+create:
+  connection-queue:
+    - data-account
+    - data-welcome
+outcomes:
+  ok:
+    name: Pro is active and the welcome email is queued
+    set:
+      data-plan:
+        status: pro
+      data-renewal:
+        status: enabled
+      data-plan-update:
+        status: done
+      data-welcome:
+        status: queued
+  write-failed:
+    name: The update fails. The account stays on Free.

@@ -1,0 +1,22 @@
+name: Pick up the saved plan update
+at: app-plan
+read:
+  connection-updates:
+    - data-account
+    - data-purchase
+    - data-plan-update
+outcomes:
+  ok:
+    name: The paid upgrade is waiting
+    when:
+      data-purchase:
+        status: paid
+      data-plan-update:
+        status: pending
+  ok-done:
+    name: This update has already run
+    when:
+      data-purchase:
+        status: paid
+      data-plan-update:
+        status: done

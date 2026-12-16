@@ -1,0 +1,6 @@
+name: Billing service
+description: Records purchases, talks to the payment provider and queues paid upgrades.
+in: system-studio
+kind: service
+technology: tech-go
+repository: repo-services

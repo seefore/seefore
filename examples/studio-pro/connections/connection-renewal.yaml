@@ -1,0 +1,7 @@
+from: app-billing
+to: resource-accounts
+name: Updates renewal in
+access: read-write
+data:
+  - data-account
+  - data-renewal

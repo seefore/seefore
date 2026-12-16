@@ -1,0 +1,17 @@
+name: Look up the account’s current plan
+description: The Plan service reads the plan the account has now, even if it has yet to pick up a paid upgrade.
+at: app-plan
+read:
+  connection-plans:
+    - data-plan
+outcomes:
+  ok:
+    name: The account has Pro
+    when:
+      data-plan:
+        status: pro
+  ok-free:
+    name: The account is on Free
+    when:
+      data-plan:
+        status: free

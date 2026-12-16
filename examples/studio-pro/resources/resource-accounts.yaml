@@ -1,0 +1,4 @@
+name: Accounts
+description: The current plan and renewal choice of each account.
+in: store-studio
+kind: table

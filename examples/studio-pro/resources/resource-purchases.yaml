@@ -1,0 +1,4 @@
+name: Purchases
+description: One row per upgrade. The reference identifies the original payment. Billing follows up each row still marked Checking.
+in: store-studio
+kind: table

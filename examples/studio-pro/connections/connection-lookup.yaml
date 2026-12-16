@@ -1,0 +1,5 @@
+from: component-payment-lookup
+to: system-payment-provider
+name: Checks an existing payment with
+data:
+  - data-reference

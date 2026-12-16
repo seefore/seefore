@@ -1,0 +1,9 @@
+from: app-billing
+to: resource-purchases
+name: Records and checks purchases in
+access: read-write
+data:
+  - data-account
+  - data-reference
+  - data-purchase
+  - data-plan-update

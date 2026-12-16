@@ -1,0 +1,7 @@
+from: app-email-worker
+to: resource-outbox
+name: Handles queued messages in
+access: read-write
+data:
+  - data-account
+  - data-welcome
