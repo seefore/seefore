@@ -1,4 +1,5 @@
-import { actsOf, isMap, list, outcomesOf, pairs, strings, targetOf } from './judge.ts';
+import { fileSteps } from './steps.ts';
+import { goesOn, actsOf, isMap, list, outcomesOf, pairs, strings, targetOf } from './judge.ts';
 import type { Act, Records } from './judge.ts';
 import { list as names, quote } from './problem.ts';
 
@@ -8,7 +9,7 @@ export type Difference = {
   field: string;
   message: string;
 } & (
-  | { rule: 'change-ending' | 'change-operation' | 'change-rule'; connection?: string }
+  | { rule: 'change-ending' | 'change-journey' | 'change-operation' | 'change-rule'; connection?: string }
   | { rule: 'change-incomplete'; connection: string; missing: 'before' | 'after' }
 );
 
@@ -56,6 +57,8 @@ function endings(id: string, before: unknown, scenario: Readonly<Record<string, 
     const lost = strings(old.unchanged).filter((data) => !kept.includes(data));
     const edits: string[] = [];
     if (!preserves(was, next)) edits.push(`${quote('require')} changed from ${demand(was)} to ${demand(next)}`);
+    const replacing = kept.filter(data => !strings(old.unchanged).includes(data) && was.some(m => [...m.keys()].some(f => f.startsWith(data + '.'))));
+    if (edits.length && replacing.length) edits.push(`${quote('unchanged')} now checks ${names(replacing)} instead`);
     if (lost.length) edits.push(`${quote('unchanged')} no longer checks ${names(lost)}`);
     if (edits.length) report(`${field}.${lost.length ? 'unchanged' : 'require'}`, `At ${which}, ${edits.join(' and ')}.`);
   }
@@ -68,7 +71,7 @@ function describe(act: Act): string {
 
 /** Pair identical verb/connection uses first. For replacements, never guess between several candidates. */
 function operations(id: string, before: Records, after: Records, out: Difference[]): void {
-  const acts = (side: Records) => actsOf(side, side.get(id) ?? {}).filter((act) => act.verb !== 'read');
+  const acts = (side: Records) => actsOf(side, side.get(id) ?? {});
   const was = acts(before);
   const next = acts(after);
   // An unresolved connection tells us nothing about the other writes in the transaction.
@@ -92,8 +95,28 @@ function operations(id: string, before: Records, after: Records, out: Difference
     const end = a.verb === 'reply' ? 'from' : 'to';
     const target = a.fields[end] !== b.fields[end];
     const lost = a.data.filter((data) => !b.data.includes(data));
-    if (!target && !lost.length) continue;
-    report(target ? end : `${a.verb}.${a.connection}`, `changed from ${describe(a)} to ${describe(b)}`, target ? a.connection : undefined);
+    const added = b.verb === 'send' && b.data.some(item => !a.data.includes(item));
+    if (!target && !lost.length && !added) continue;
+    const returned = a.verb === 'send' ? lost.filter(item => outcomesOf(after.get(id) ?? {}).some(([,result]) => strings(result.reply).includes(item))) : [];
+    const direction = returned.length ? `. Moved ${names(returned)} from request to reply` : '';
+    report(target ? end : `${a.verb}.${a.connection}`, `changed from ${describe(a)} to ${describe(b)}${direction}`, target ? a.connection : undefined);
+  }
+  if (after.has(id)) {
+    const results = new Map(outcomesOf(after.get(id)!));
+    const original = new Map(outcomesOf(before.get(id)!));
+    const addedResults = [...results.keys()].filter(name => !original.has(name));
+    for (const [name, result] of original) {
+      const current = results.get(name);
+      const field = `outcomes.${name}`;
+      if (!current) {
+        const opposite = addedResults.filter(other => goesOn(other) !== goesOn(name));
+        report(field, `lost outcome ${quote(name)}${opposite.length ? ` and gained ${names(opposite)} with a different success class` : ''}`);
+        continue;
+      }
+      const now = new Map(pairs(current.set));
+      for (const [fact, tags] of pairs(result.set)) if (!now.has(fact))
+        report(`${field}.set`, `lost the assignment ${quote(fact)} = ${names(tags)} on ${quote(name)}`);
+    }
   }
   const previous = old.find((a) => a.verb === 'send');
   if (previous) {
@@ -120,19 +143,62 @@ function operations(id: string, before: Records, after: Records, out: Difference
   }
 }
 
+type Fields = Readonly<Record<string, unknown>>;
+
+function journey(id: string, before: Fields, after: Fields, out: Difference[]) {
+  const report = (field: string, message: string) => out.push({ rule: 'change-journey', id, field, message: `Scenario ${quote(id)} ${message}.` });
+  for (const start of alternatives(before.init)) {
+    if (start.size && !alternatives(after.init).some(now => now.size === start.size && preserves([now], [start])))
+      report('init', `lost starting case ${demand([start])}`);
+  }
+  for (const trigger of list(before.trigger).filter(isMap)) {
+    const matches = list(after.trigger).filter(isMap).filter(t => t.by === trigger.by && t.over === trigger.over);
+    if (!matches.some(t => strings(trigger.data).every(item => strings(t.data).includes(item))))
+      report('trigger', `lost trigger ${quote(String(trigger.name))}${trigger.data ? ` with ${names(strings(trigger.data))}` : ''}`);
+  }
+  const key = (step: Fields) => String(step.id ?? step.flow ?? step.scenario);
+  const old = new Map(fileSteps(before.steps).map(({step}) => [key(step), step]));
+  for (const { step, at } of fileSteps(after.steps)) {
+    const was = old.get(key(step));
+    if (!was) continue;
+    const path = `steps[${at}]`;
+    if (!preserves(alternatives(was.when), alternatives(step.when)))
+      report(`${path}.when`, `weakened the guard at ${quote(key(step))} from ${demand(alternatives(was.when))} to ${demand(alternatives(step.when))}`);
+    if (isMap(was.on) && isMap(step.on)) for (const [name, target] of Object.entries(was.on)) {
+      if (!goesOn(name) && target !== 'next' && step.on[name] === 'next')
+        report(`${path}.on.${name}`, `routes ${quote(key(step))} outcome ${quote(name)} from ${quote(String(target))} to ${quote('next')}`);
+    }
+  }
+}
+
+/** Order of selector lists, mapping keys and single-item list spelling are immaterial. */
+function normalized(value: unknown): string {
+  if (Array.isArray(value)) return value.length === 1 ? normalized(value[0]) : `[${value.map(normalized).sort().join(', ')}]`;
+  if (isMap(value)) return `{${Object.keys(value).sort().map(key => `${key}: ${normalized(value[key])}`).join(', ')}}`;
+  return JSON.stringify(value) ?? 'absent';
+}
+
 /** The two models' declarations. A flow can still name an unavailable connection. */
 export function compareModels(before: Records, after: Records): Difference[] {
   const out: Difference[] = [];
   for (const [id, old] of before) {
-    if (id.startsWith('scenario-')) endings(id, old.ends, after.get(id), out);
+    if (id.startsWith('scenario-')) {
+      endings(id, old.ends, after.get(id), out);
+      if (after.has(id)) journey(id, old, after.get(id)!, out);
+    }
     if (id.startsWith('flow-')) operations(id, before, after, out);
     if (id.startsWith('rule-') && !after.has(id)) out.push({ rule: 'change-rule', id, field: 'remove', message: `Removed rule ${quote(id)}.` });
   }
   for (const [id, rule] of after) {
-    if (!id.startsWith('rule-') || rule.debt === undefined) continue;
-    const previous = new Set(strings(before.get(id)?.debt));
+    if (!id.startsWith('rule-')) continue;
+    const was = before.get(id);
+    const previous = new Set(strings(was?.debt));
     const added = [...new Set(strings(rule.debt))].filter((item) => !previous.has(item)).sort();
-    if (added.length) out.push({ rule: 'change-rule', id, field: 'debt', message: `Rule ${quote(id)} adds ${names(added)} to debt.` });
+    const keys = was ? [...new Set([...Object.keys(was), ...Object.keys(rule)])].filter(k =>
+      !['name', 'description', 'debt'].includes(k) && normalized(was[k]) !== normalized(rule[k])) : [];
+    const edits = keys.map(k => `changes ${quote(k)} from ${normalized(was?.[k])} to ${normalized(rule[k])}`);
+    if (added.length) edits.push(`adds ${names(added)} to debt`);
+    if (edits.length) out.push({ rule: 'change-rule', id, field: keys[0] ?? 'debt', message: `Rule ${quote(id)} ${edits.join(' and ')}.` });
   }
   return out;
 }

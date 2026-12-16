@@ -64,6 +64,7 @@ const labels: Record<string, string> = {
   'repo-url': 'Invalid repository URL',
   'change-behind': 'Proposal based on an older version',
   'change-ending': 'Scenario ending changed',
+  'change-journey': 'Scenario path changed',
   'step-never-entered': 'Step never entered',
   'scenario-assumes': 'Assumed starting values',
   'ending-asks-nothing': 'Ending without conditions',

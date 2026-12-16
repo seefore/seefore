@@ -94,7 +94,7 @@ const VERBS: readonly Verb[] = [
     options: [
       WORKDIR,
       ['--change=<id>', 'Preview one open change without applying it. Show scenario endings, walk sizes and each rule’s verdict. Use a bare ID such as change-late-cancel-fee'],
-      ['--against=<dir>', 'Compare the base model with an earlier folder containing seefore.yaml. Warn about lost ending checks, calls, writes, removed rules and added exceptions'],
+      ['--against=<dir>', 'Compare the base model with an earlier folder containing seefore.yaml. Warn about lost starts, guards, exits, checks, operations and outcomes, added request Data and changed rules'],
       ['--json', 'Report problems and counts, journeys at review, endings, walk sizes and rule verdicts on one line. The base report includes coverage and open change previews'],
       ['--fail-on=<severity>', 'Use warning to fail on warnings too. Defaults to error'],
       ['--allow-review', 'Allow unfinished journeys in drafts. Errors still fail the check, as do warnings with --fail-on=warning'],

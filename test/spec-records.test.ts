@@ -787,5 +787,5 @@ test('a change can add a heading without changing a walk, and a malformed headin
   const model = read(change({ stage: 'Place an order' }));
   expect(model.laid?.[0]?.walks['scenario-order']).toEqual(model.walks?.['scenario-order']);
   expect(model.problems.filter((p) => p.file === 'changes/change-refund.yaml')).toEqual([]);
-  expect(atChange(change({ stage: 'Place an order', flow: 'flow-save-order' }))).toEqual(['ERROR: stage-form']);
+  expect(atChange(change({ stage: 'Place an order', flow: 'flow-save-order' }))).toEqual(['ERROR: stage-form', 'INFO: change-incomplete']);
 });

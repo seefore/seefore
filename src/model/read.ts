@@ -298,8 +298,8 @@ function idFault(folder: string, id: string, twice: boolean): Problem {
 /** What makes two problems one: the check that found it, its file, and what it names, which its message says. */
 const sameAs = (problem: Problem): string => `${problem.rule}\n${problem.file}\n${problem.message}`;
 
-const OPERATIONS = VERBS.filter((verb) => verb !== 'read');
-const COMPARED: Record<string, readonly string[]> = { scenarios: ['ends'], rules: ['debt'], connections: ['data', 'to', 'from'], flows: [...OPERATIONS, 'outcomes'] };
+const OPERATIONS = VERBS;
+const COMPARED: Record<string, readonly string[]> = { scenarios: ['ends', 'trigger', 'init', 'steps'], rules: ['debt'], connections: ['data', 'to', 'from'], flows: [...OPERATIONS, 'outcomes'] };
 
 /** Take only file and form faults, before checking references. A bad actor or technology
  * does not prevent us from resolving an operation. Unreadable records still hold their IDs. */
@@ -416,7 +416,7 @@ function proposalProblems(change: Entry, writes: Written[], before: Declarations
     const { id, folder, verb } = edit;
     const key = keyOf(edit);
     // Keep the existing warning for any rule edit, unless the comparison already explains it.
-    if (folder === 'rules' && verb !== 'add' && !diffs.some((diff) => diff.id === id)) {
+    if (folder === 'rules' && verb !== 'add' && (!after || after.faults.has(id)) && !diffs.some((diff) => diff.id === id)) {
       const message = `The change ${verb === 'update' ? 'updates' : 'removes'} the rule ${quote(id)}.`;
       out.push({ ...warning(change.file, position(change, key), 'change-rule', message, CONFIRM), record: change.id, field: verb });
     }

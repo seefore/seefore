@@ -69,7 +69,7 @@ test('operations compare the Data that pass on each connection, including action
   expect(compareModels(sent, model(send, ['data-order'], 'app-archive'))).toMatchObject([
     { rule: 'change-operation', field: 'to', connection: 'connection-orders', message: expect.stringMatching(/app-orders.*app-archive/) },
   ]);
-  expect(compareModels(model({ read: { 'connection-orders': [] } }), new Map())).toEqual([]);
+  expect(compareModels(model({ read: { 'connection-orders': [] } }), new Map())).toMatchObject([{ rule: 'change-operation' }]);
 });
 
 test('debt is compared as declared IDs even if the number of exceptions stays the same', () => {
@@ -299,11 +299,13 @@ test('the scenarios a change touches: those it writes, in the order of its body,
   expect(touched(SAMPLE_FILES, 'change-cache-sessions')).toEqual([]);
   // A change that updates a flow alone changes each scenario that runs it, by name; one that removes a scenario removes it.
   const small = 'changes/change-cache-sessions.yaml';
-  expect(touched(sample(small, (text) => `${text}  flows/flow-free-driver:\n    name: Free the driver\n`), 'change-cache-sessions')).toEqual([
+  // These preview edits intentionally change the set of fields the original base covers.
+  const unmarked = (text: string) => text.replace(/base:[\s\S]*?update:/, 'update:');
+  expect(touched(sample(small, (text) => `${unmarked(text)}  flows/flow-free-driver:\n    name: Free the driver\n`), 'change-cache-sessions')).toEqual([
     { id: 'scenario-cancel-a-ride', verb: 'update' },
     { id: 'scenario-finish-and-pay', verb: 'update' },
   ]);
-  expect(touched(sample(small, (text) => `${text}remove:\n  - scenarios/scenario-ask-for-a-ride\n`), 'change-cache-sessions')).toEqual([{ id: 'scenario-ask-for-a-ride', verb: 'remove' }]);
+  expect(touched(sample(small, (text) => `${unmarked(text)}remove:\n  - scenarios/scenario-ask-for-a-ride\n`), 'change-cache-sessions')).toEqual([{ id: 'scenario-ask-for-a-ride', verb: 'remove' }]);
 });
 
 test('the outcomes of a flow as a change would make it: each with what the change does to it, against the flow as it is, and those it takes out last; a flow with none has its one `ok`', () => {
@@ -363,4 +365,27 @@ test('removing a stage keeps a single unchanged step and its heading visible on 
     { same: '- stage: S1' }, { same: '- flow-1' }, { gone: '- stage: S2' },
     { same: '- flow-2' }, { same: '- stage: S3' }, { same: '- flow-3' },
   ]);
+});
+
+test('declaration comparison reports losses by effective step and ignores headings, stronger checks and map order', () => {
+  const fact = { 'data-order': { status: 'paid' } };
+  const flow = 'flow-save';
+  const trigger = { name: 'Buy', data: ['data-order'] };
+  const old = new Map([['scenario-pay', { trigger, init: fact, steps: [{ flow, when: fact, on: { failed: 'stop' } }] }]]);
+  const now = new Map([['scenario-pay', { trigger: { name: 'Buy' }, steps: [{ stage: 'Pay' }, { flow, on: { failed: 'next' } }] }]]);
+  const diffs = compareModels(old, now);
+  expect(diffs.map(d => d.rule)).toEqual(Array(4).fill('change-journey'));
+  expect(diffs.map(d => d.message)).toMatchObject([expect.stringContaining('data-order.status: paid'), expect.stringContaining('data-order'), expect.stringMatching(/flow-save.*paid/), expect.stringMatching(/failed.*stop.*next/)]);
+  expect(compareModels(now, old)).toEqual([]);
+  const rule = (outside: string[]) => new Map([['rule-a', { outside }]]);
+  expect(compareModels(rule(['app-a', 'app-b']), rule(['app-b', 'app-a']))).toEqual([]);
+  expect(compareModels(rule(['app-a']), rule(['app-b']))).toMatchObject([{ rule: 'change-rule', message: expect.stringMatching(/outside.*app-a.*app-b/) }]);
+});
+
+test('lost assignments, reads, result classes and added outbound Data have distinct evidence', () => {
+  const model = (flow: Record<string, unknown>) => new Map([['flow-f', flow], ['connection-a', { to: 'app-a' }]]);
+  const before = model({ send: { 'connection-a': [] }, outcomes: { ok: { set: { 'data-card': { status: 'paid' } } }, lost: {} } });
+  const after = model({ send: { 'connection-a': ['data-card'] }, outcomes: { ok: {}, 'ok-lost': {} } });
+  expect(compareModels(before, after).map(d => d.message)).toMatchObject([expect.stringContaining('data-card'), expect.stringContaining('data-card.status'), expect.stringMatching(/lost.*ok-lost.*success class/)]);
+  expect(compareModels(model({ read: { 'connection-a': ['data-id'] } }), model({ read: { 'connection-a': [] } }))).toMatchObject([{ message: expect.stringMatching(/read.*data-id/) }]);
 });

@@ -94,7 +94,7 @@ Add this ending under `ends`.
     name: The ride is cancelled. Billing still shows the fare as held.
 ```
 
-The check also warns that the step after it, `flow-release-later`, is now entered by no journey. The open late-fee proposal would overwrite your edits to `steps` and `ends` (`change-behind`) and remove the new `hold-left` ending (`change-ending`).
+The check also warns that the step after it, `flow-release-later`, is now entered by no journey. The open late-fee proposal would overwrite your edits to `steps` and `ends` (`change-behind`) and remove the new `hold-left` ending (`change-ending`). It would continue after the last failed attempt to release the hold (`change-journey`).
 
 </details>
 
@@ -222,7 +222,7 @@ Each open change is compared with the current model. To catch edits made directl
 seefore check --workdir=architecture --against=../previous/architecture --fail-on=warning
 ```
 
-The comparison reports lost or changed ending checks, missing or replaced calls and writes, lost payload items, removed rules and new exceptions in `debt`. It compares records by ID, so a rename can appear as a removal. The two folders contribute their base records only. Current open changes still get their own checks. Comparison warnings invite review. Missing or stale base marks block apply.
+The comparison reports lost starts, guards, failure exits, ending checks, operations, assignments and outcomes. It also flags new request Data, changed rule selectors or demands and added debt. It matches records by ID. A rename removes one ID and adds another, so the removal can fail strict checks. Keep the migration baseline and use a separate reviewed checkpoint for later comparisons. The two folders contribute their base records only. Current open changes still get their own checks. Comparison warnings invite review. Missing or stale base marks block apply.
 
 ## Inspecting a journey
 

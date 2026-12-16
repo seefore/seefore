@@ -46,7 +46,9 @@ test('the demo has a broken rule and unused parts, and the late fee mends the ru
   expect(SAMPLE.name).toBe('City rides');
   expect(SAMPLE.records).toHaveLength(102);
   expect(SAMPLE.problems.map((problem) => `${problem.severity} ${problem.rule} ${problem.file}`)).toEqual([
-    ...Array(3).fill('warning change-behind changes/change-late-cancel-fee.yaml'),
+    ...Array(2).fill('warning change-behind changes/change-late-cancel-fee.yaml'),
+    'warning change-journey changes/change-late-cancel-fee.yaml',
+    'warning change-behind changes/change-late-cancel-fee.yaml',
     'warning change-ending changes/change-late-cancel-fee.yaml',
     'warning change-ending changes/change-late-cancel-fee.yaml',
     'warning flow-unused flows/flow-refund-no-show.yaml',
