@@ -58,9 +58,9 @@ afterAll(() => {
   if (work !== '') rmSync(work, { recursive: true, force: true });
 });
 
-test('the package holds the command as JavaScript, the page, the recipes and the licences, and none of the sources', () => {
+test('the package holds the command as JavaScript, the page, the page an export writes into, the recipes and the licences, and none of the sources', () => {
   const files = filesOf(installed).filter((file) => !file.startsWith('node_modules'));
-  for (const needed of ['bin/seefore.js', 'lib/server/main.js', 'lib/model/check.js', 'dist/ui/index.html', 'recipes/README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'README.md', 'package.json']) expect(files, needed).toContain(needed);
+  for (const needed of ['bin/seefore.js', 'lib/server/main.js', 'lib/model/check.js', 'dist/ui/index.html', 'dist/export/template.html', 'recipes/README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'README.md', 'package.json']) expect(files, needed).toContain(needed);
   expect(files.filter((file) => file.endsWith('.ts') || file.endsWith('.tsx'))).toEqual([]);
   expect(files.filter((file) => /^(src|test|scripts|spec|examples|plugin)\//.test(file))).toEqual([]);
   expect(readFileSync(join(installed, 'bin/seefore.js'), 'utf8')).toContain("await import('../lib/server/main.js');");
@@ -92,6 +92,22 @@ test('installed, `seefore --version` says the version, `check` reads a model, an
   for (const name of ['work-done-and-the-answer-lost', 'one-boundary-in-two-apps']) {
     expect(seefore('guide', name)).toBe(readFileSync(root(`recipes/${name}.md`), 'utf8'));
   }
+});
+
+test('installed, `seefore export` writes the model as one file, with nothing to build', () => {
+  const said = seefore('export', '--workdir=rides', '-o', 'rides.html');
+  expect(said).toContain('records read. No problem.');
+  expect(said).toMatch(/seefore: wrote rides\.html, [\d,]+ bytes/);
+  const page = readFileSync(join(folder, 'rides.html'), 'utf8');
+  // The page the package ships, with the example in its slot and nothing else changed.
+  const slot = /<script type="application\/json" id="seefore-model">([\s\S]*?)<\/script>/;
+  const held = JSON.parse(slot.exec(page)?.[1] ?? 'null') as { folder: string; files: { path: string }[]; snapshot: { version: string } };
+  expect(held.folder).toBe('rides');
+  expect(held.files.map((file) => file.path)).toContain('seefore.yaml');
+  expect(held.snapshot.version).toBe(OWN.version);
+  expect(page.replace(slot, '<script type="application/json" id="seefore-model"></script>')).toBe(readFileSync(join(installed, 'dist/export/template.html'), 'utf8'));
+  // A second run keeps the file that is there.
+  expect(() => execFileSync(process.execPath, [join(installed, 'bin/seefore.js'), 'export', '--workdir=rides', '-o', 'rides.html'], { cwd: folder, encoding: 'utf8', stdio: 'pipe' })).toThrow('"rides.html" is there already; give --force to replace it');
 });
 
 test('installed, the server serves the built page and the model', async () => {

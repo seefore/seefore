@@ -111,7 +111,7 @@ test('a folder that is not there, or no --server, ends with 1 and one line', asy
 
   lines.length = 0;
   expect(await run(['--workdir=nowhere'], '/here', io)).toBe(1);
-  expect(lines).toEqual(['seefore: run it as "seefore <verb> [<options>]", the verb one of init, check, trace, list, guide, apply, rename, remove and --server; see seefore --help']);
+  expect(lines).toEqual(['seefore: run it as "seefore <verb> [<options>]", the verb one of init, check, trace, list, guide, apply, rename, remove, export and --server; see seefore --help']);
 });
 
 test('a folder with no seefore.yaml is not a model', async () => {
@@ -578,7 +578,7 @@ test('--help says the verbs, a line each, and the options of one', async () => {
   expect(all.code).toBe(0);
   expect(all.err).toEqual([]);
   const verbs = all.out.filter((line) => line.startsWith('  ')).map((line) => line.trim().split(' ')[0]);
-  expect(verbs).toEqual(['init', 'check', 'trace', 'list', 'guide', 'apply', 'rename', 'remove', '--server']);
+  expect(verbs).toEqual(['init', 'check', 'trace', 'list', 'guide', 'apply', 'rename', 'remove', 'export', '--server']);
   expect(all.out.at(-1)).toBe('"seefore --version" says which version of seefore this is.');
   expect(await runIn('/here', ['-h'])).toEqual(all);
 
