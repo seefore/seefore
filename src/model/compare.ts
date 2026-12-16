@@ -1,3 +1,4 @@
+import { initialStates, MOST_CONFIGURATIONS } from './course.ts';
 import { fileSteps } from './steps.ts';
 import { goesOn, actsOf, isMap, list, outcomesOf, pairs, strings, targetOf } from './judge.ts';
 import type { Act, Records } from './judge.ts';
@@ -146,11 +147,26 @@ function operations(id: string, before: Records, after: Records, out: Difference
 
 type Fields = Readonly<Record<string, unknown>>;
 
+function startingCases(init: unknown) {
+  const cases = new Map<string, string>();
+  let remaining = MOST_CONFIGURATIONS;
+  for (const given of alternatives(init)) {
+    if (!given.size) continue;
+    const states = initialStates(given, [...given.keys()].sort(), remaining);
+    if (!states) return;
+    remaining -= states.length;
+    for (const state of states) cases.set(JSON.stringify(state), Object.entries(state).map(([fact, tag]) => quote(`${fact}: ${tag}`)).join(' and '));
+  }
+  return cases;
+}
+
 function journey(id: string, before: Fields, after: Fields, out: Difference[]) {
   const report = (field: string, message: string) => out.push({ rule: 'change-journey', id, field, message: `Scenario ${quote(id)} ${message}.` });
-  for (const start of alternatives(before.init)) {
-    if (start.size && !alternatives(after.init).some(now => now.size === start.size && preserves([now], [start])))
-      report('init', `lost starting case ${demand([start])}`);
+  if (before.init !== undefined && normalized(before.init) !== normalized(after.init)) {
+    const old = startingCases(before.init);
+    const now = startingCases(after.init);
+    if (!old || !now) report('init', `changed starting cases beyond the comparison limit of ${MOST_CONFIGURATIONS}`);
+    else for (const [key, description] of old) if (!now.has(key)) report('init', `lost starting case ${description}`);
   }
   // Match unchanged arrivals first, then allow caption edits and extra
   // inputs. A single arrival cannot stand in for two different starts.
@@ -161,27 +177,55 @@ function journey(id: string, before: Fields, after: Fields, out: Difference[]) {
     available.splice(found, 1);
     return false;
   });
-  const size = (t: Fields) => strings(t.data).length;
-  available.sort((a, b) => size(a) - size(b));
-  for (const trigger of unmatched.sort((a, b) => size(b) - size(a))) {
+  const sameSource = (a: Fields, b: Fields) => a.by === b.by && a.over === b.over;
+  // An enlarged arrival may fit two old ones. Reassign an earlier match
+  // if that is the only way to keep both, regardless of declaration order.
+  const paired = new Map<Fields, Fields>();
+  function match(was: Fields, seen: Set<Fields>): boolean {
+    const data = strings(was.data);
+    for (const now of available) {
+      if (seen.has(now) || !sameSource(was, now) || !data.every(item => strings(now.data).includes(item))) continue;
+      seen.add(now);
+      const other = paired.get(now);
+      if (other && !match(other, seen)) continue;
+      paired.set(now, was);
+      return true;
+    }
+    return false;
+  }
+  const lost = unmatched.filter(t => !match(t, new Set()));
+  for (const trigger of lost) {
     const data = strings(trigger.data);
-    const found = available.findIndex(t => t.by === trigger.by && t.over === trigger.over &&
-      data.every(item => strings(t.data).includes(item)));
-    if (found >= 0) available.splice(found, 1);
-    else report('trigger', `lost trigger ${quote(String(trigger.name))}${data.length ? ` with ${names(data)}` : ''}`);
+    const candidates = available.filter(t => !paired.has(t) && sameSource(t, trigger));
+    const named = candidates.filter(t => t.name === trigger.name);
+    const kept = named.length === 1 ? named[0] : candidates.length === 1 && lost.filter(t => sameSource(t, trigger)).length === 1 ? candidates[0] : undefined;
+    if (kept) {
+      available.splice(available.indexOf(kept), 1);
+      report('trigger', `trigger ${quote(String(trigger.name))} lost input ${names(data.filter(item => !strings(kept.data).includes(item)))}`);
+    } else report('trigger', `lost trigger ${quote(String(trigger.name))}${data.length ? ` with ${names(data)}` : ''}`);
   }
   const key = (step: Fields) => String(step.id ?? step.flow ?? step.scenario);
   const old = new Map(fileSteps(before.steps).map(({step}) => [key(step), step]));
   for (const { step, at } of fileSteps(after.steps)) {
     const was = old.get(key(step));
     if (!was) continue;
+    old.delete(key(step));
     const path = `steps[${at}]`;
-    if (!preserves(alternatives(was.when), alternatives(step.when)))
-      report(`${path}.when`, `weakened the guard at ${quote(key(step))} from ${demand(alternatives(was.when))} to ${demand(alternatives(step.when))}`);
+    const prior = alternatives(was.when);
+    const next = alternatives(step.when);
+    if (!preserves(prior, next))
+      report(`${path}.when`, `${preserves(next, prior) ? 'weakened' : 'changed'} the guard at ${quote(key(step))} from ${demand(prior)} to ${demand(next)}`);
     if (isMap(was.on) && isMap(step.on)) for (const [name, target] of Object.entries(was.on)) {
       if (!goesOn(name) && target !== 'next' && step.on[name] === 'next')
         report(`${path}.on.${name}`, `routes ${quote(key(step))} outcome ${quote(name)} from ${quote(String(target))} to ${quote('next')}`);
     }
+  }
+  for (const [name, step] of old) {
+    const safeguards = step.when === undefined ? [] : [`guard ${demand(alternatives(step.when))}`];
+    if (isMap(step.on)) for (const [outcome, target] of Object.entries(step.on)) {
+      if (!goesOn(outcome) && target !== 'next') safeguards.push(`${quote(outcome)} to ${quote(String(target))}`);
+    }
+    if (safeguards.length) report('steps', `removed step ${quote(name)} with ${safeguards.join(' and ')}`);
   }
 }
 

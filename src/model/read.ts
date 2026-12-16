@@ -346,6 +346,14 @@ function differences(before: Declarations, after: Declarations, findings: readon
   };
   const older = available(before);
   const changes = compareModels(older, available(after));
+  // Explain ID-based matches once per removed record, without inferring a rename.
+  const explained = new Set<string>();
+  for (const diff of changes) {
+    if (after.byId.has(diff.id) || explained.has(diff.id)) continue;
+    explained.add(diff.id);
+    const added = [...after.byId.values()].filter(e => e.folder === before.byId.get(diff.id)?.folder && !before.byId.has(e.id));
+    if (added.length) diff.message += ` Added ${some(added.map(e => e.id))}. Records match by ID, so a rename also reports a removal.`;
+  }
   for (const p of findings) {
     if (p.rule !== 'rule-looks-at-nothing' || !p.record) continue;
     const rule = after.byId.get(p.record)?.fields;

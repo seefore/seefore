@@ -207,6 +207,18 @@ export const owes = (rule: Readonly<Record<string, unknown>>, key: string): bool
  */
 export const MOST_CONFIGURATIONS = 10_000;
 
+/** Expand one init map within the same budget for walks and comparisons. */
+export function initialStates(given: ReadonlyMap<string, string[]>, names: readonly string[], remaining: number): State[] | undefined {
+  if (remaining < 1) return;
+  let states: State[] = [{}];
+  for (const name of names) {
+    const tags = given.get(name) ?? ['unset'];
+    if (states.length * tags.length > remaining) return;
+    states = states.flatMap((state) => tags.map((tag) => ({ ...state, [name]: tag })));
+  }
+  return states;
+}
+
 /** Makes a scenario of a model ready to walk, with each rule of place, of state and of end among `rules`, each sound in its form. */
 export function courseOf(records: Records, scenarioId: string, rules: readonly string[] = []): Course {
   const scenario = records.get(scenarioId) ?? {};
@@ -350,15 +362,10 @@ export function courseOf(records: Records, scenarioId: string, rules: readonly s
     cases.forEach((each: unknown, init) => {
       if (tooMany || tooLong) return;
       const given = new Map(pairs(each));
-      let states: State[] = [{}];
-      for (const name of names) {
-        const tags = given.get(name) ?? ['unset'];
-        // Counted before they are made: the cases grow with each fact, and are not made to be thrown away.
-        if (starts.length + states.length * tags.length > MOST_CONFIGURATIONS) {
-          tooMany = true;
-          return;
-        }
-        states = states.flatMap((state) => tags.map((tag) => ({ ...state, [name]: tag })));
+      const states = initialStates(given, names, MOST_CONFIGURATIONS - starts.length);
+      if (!states) {
+        tooMany = true;
+        return;
       }
       for (const state of states) starts.push({ ...said, init, assumed: Object.fromEntries([...given.keys()].map((name) => [name, state[name] as string])), facts: state, where: Object.fromEntries(Object.entries(where).map(([key, at]) => [key, [...at]])) });
     });

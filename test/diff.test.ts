@@ -401,3 +401,44 @@ test('two arrivals with identical inputs still count as two starts, independent 
   expect(compareModels(scenario(a, b), scenario(b, arrive('New caption')))).toEqual([]);
   expect(compareModels(scenario(a, more), scenario(more, a, b))).toEqual([]);
 });
+
+test('split, combined and reordered starting cases compare by concrete fact combinations', () => {
+  const given = (status: string | string[]) => ({ 'data-card': { status, region: ['local', 'abroad'] } });
+  const scenario = (init: unknown) => new Map([['scenario-pay', { init }]]);
+  const combined = scenario(given(['active', 'expired']));
+  const split = scenario([given('expired'), given('active')]);
+  expect(compareModels(combined, split)).toEqual([]);
+  expect(compareModels(split, combined)).toEqual([]);
+  const lost = compareModels(combined, scenario(given('active')));
+  expect(lost.length).toBeGreaterThan(0);
+  for (const diff of lost) {
+    expect(diff.message).toContain('expired');
+    expect(diff.message).not.toContain('active');
+  }
+});
+
+test('enlarged arrivals can trade matches, and losing a payload differs from losing an arrival', () => {
+  const arrived = (name: string, ...data: string[]) => ({ name, data: ['data-card', ...data] });
+  const scenario = (...trigger: ReturnType<typeof arrived>[]) => new Map([['scenario-pay', { trigger }]]);
+  const a = arrived('A', 'data-voucher');
+  const b = arrived('B', 'data-payment');
+  const both = arrived('Both', 'data-payment', 'data-voucher');
+  const extra = arrived('Extra', 'data-other', 'data-voucher');
+  for (const old of [scenario(a, b), scenario(b, a)]) {
+    for (const now of [scenario(both, extra), scenario(extra, both)]) expect(compareModels(old, now)).toEqual([]);
+  }
+  expect(compareModels(scenario(a), scenario(arrived('A')))).toMatchObject([{ message: expect.stringMatching(/trigger .*A.*lost .*data-voucher/) }]);
+});
+
+test('compare removed safeguards by effective id, leave ordinary steps quiet and distinguish unrelated guards', () => {
+  const steps = (...steps: unknown[]) => new Map([['scenario-pay', { steps }]]);
+  const guarded = (status: string) => ({ flow: 'flow-check', id: 'check', when: { 'data-card': { status } } });
+  const reject = { flow: 'flow-authorize', on: { ok: 'next', denied: 'stopped' } };
+  const old = steps(guarded('paid'), reject, 'flow-log', 'flow-save');
+  expect(compareModels(old, steps('flow-save'))).toMatchObject([
+    { rule: 'change-journey', message: expect.stringMatching(/check.*guard.*paid/) },
+    { rule: 'change-journey', message: expect.stringMatching(/flow-authorize.*denied.*stopped/) },
+  ]);
+  expect(compareModels(old, steps(reject, guarded('unpaid'), 'flow-save'))).toMatchObject([{ message: expect.stringContaining('changed the guard') }]);
+  expect(compareModels(old, steps(reject, guarded('paid')))).toEqual([]);
+});

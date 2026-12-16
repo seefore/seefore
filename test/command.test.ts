@@ -14,7 +14,7 @@ import { findModel, opener, readOptions, run } from '../src/server/command.ts';
 import { readFolder, readTexts } from '../src/server/files.ts';
 import { walkLines, walkReport } from '../src/server/report.ts';
 import { markerText } from '../src/server/init.ts';
-import { CANCEL, marked, changed, enteringModel, recipe, sources } from './golden.ts';
+import { CANCEL, marked, changed, enteringModel, goldenModel, recipe, sources, steps } from './golden.ts';
 import type { Files } from './golden.ts';
 
 /**
@@ -1378,4 +1378,31 @@ test('list makes skipped folders and extensionless records visible in their own 
     expect((await runIn(folder, args)).out.join()).toContain('Skipped');
     expect(JSON.parse((await runIn(folder, [...args, '--json'])).out[0]!).notListed).toEqual([path]);
   }
+});
+
+test('removing a failure exit while its flow remains used fails strict comparison and strict preview', async () => {
+  const base = goldenModel();
+  base['scenario-second'] = { ...base['scenario-pay'], name: 'Pay another way' };
+  const update = { steps: steps(base).slice(1) };
+  const now = { ...base, 'scenario-pay': { ...base['scenario-pay'], ...update } };
+  const change = marked(base, { name: 'Skip verification', prompt: 'Check the exit', update: { 'scenarios/scenario-pay': update } });
+  const strict = '--fail-on=warning';
+  const after = await modelFolder(now);
+  await checkExits(after, 0, 0, strict);
+  const old = await modelFolder(base);
+  const preview = await modelFolder({ ...base, 'change-skip': change });
+  for (const [folder, flag] of [[after, `--against=${old}`], [preview, '--change=change-skip']]) {
+    const { result } = await checkExits(folder, 1, 1, strict, flag);
+    expect(result.problems.filter((p: Problem) => p.severity === 'warning')).toMatchObject([
+      { rule: 'change-journey', message: expect.stringMatching(/flow-verify.*expired.*stopped/) },
+    ]);
+  }
+});
+
+test('a removed ID names additions of the same kind without guessing a rename', async () => {
+  const base = goldenModel();
+  const now: Files = { ...base, 'scenario-charge': base['scenario-pay'] };
+  delete now['scenario-pay'];
+  const { result } = await checkExits(await modelFolder(now), 1, 1, `--against=${await modelFolder(base)}`, '--fail-on=warning');
+  expect(result.problems).toContainEqual(expect.objectContaining({ rule: 'change-ending', message: expect.stringMatching(/scenario-pay.*scenario-charge.*by ID/) }));
 });
