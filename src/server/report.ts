@@ -86,6 +86,7 @@ export function walkLines(report: ReturnType<typeof walkReport>, preview = false
   }
   for (const [id, walk] of Object.entries(report.walks)) {
     lines.push(`${id}  ${counted(walk.journeys)} ${walk.journeys === 1 ? 'journey' : 'journeys'}, ${counted(walk.configs)} / ${counted(walk.limit)} configurations`);
+    if (walk.cut) lines.push('  Walk cut short. Later steps and rule checks may be missing. Fix the blocker and rerun seefore check.');
     if (preview) {
       const endings = Object.entries(walk.endings).map(([ending, count]) => `${ending} ${count}`);
       lines.push(`  ${endings.join(', ') || 'No ending reached.'}`);

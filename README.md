@@ -48,7 +48,7 @@ Suppose the Payment service never answers a request to release the hold. If canc
 </p>
 
 ```text
-scenarios/scenario-cancel-a-ride.yaml:66:5: error: A journey of `scenario-cancel-a-ride` that ends at `hold-left` breaks the rule `rule-no-hold-left`, “No journey ends with the card still held, unless the ride is matched or started, or a later try is to charge or release it.”.
+scenarios/scenario-cancel-a-ride.yaml:66:5: error: A journey of `scenario-cancel-a-ride` that ends at `hold-left` breaks the rule `rule-no-hold-left`, “No journey ends with the card still held, unless the ride is matched or started, or a later try is to charge or release it.”
   Mend: Mend the journey, or list `scenario-cancel-a-ride` in `debt` for now. This covers all its endings.
 ```
 

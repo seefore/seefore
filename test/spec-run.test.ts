@@ -71,10 +71,11 @@ test('no route for `duplicate`: scenario-incomplete, `lock.duplicate` ends at re
   expect(walked(m)?.review).toEqual(['flow-lock.duplicate']);
 });
 
-test("no route for burn's `ok`: scenario-incomplete past the last step; ending-unreached and ending-unused of `paid`", () => {
+test("no route for burn's `ok`: scenario-incomplete past the last step; ending-unused of `paid`", () => {
   const m = changed((m) => unroute(st(m, 'flow-burn'), 'ok'));
-  expect(walkVerdict(m)).toEqual(['INFO: scenario-incomplete', 'WARN: ending-unreached', 'WARN: ending-unused']);
+  expect(walkVerdict(m)).toEqual(['INFO: scenario-incomplete', 'WARN: ending-unused']);
   expect(walked(m)?.review).toEqual(['after skipping flow-restore, past the last step']);
+  expect(read(m).problems.find(p => p.rule === 'scenario-incomplete')?.fix).toContain('fallback step');
 });
 
 test('no route for `declined`: scenario-incomplete; step-never-entered of `restore`', () => {
@@ -674,12 +675,12 @@ test('the same with `exhausted → stopped`: step-never-entered and ending-unrea
   expect(walkVerdict(onlyRetried())).toEqual(['WARN: ending-unreached', 'WARN: step-never-entered']);
 });
 
-test("burn's `ok` routed to `stopped`, where `stopped` requires the voucher unset, locked or released: run-ending; ending-unreached and ending-unused of `paid`", () => {
+test("burn's `ok` routed to `stopped`, where `stopped` requires the voucher unset, locked or released: run-ending; ending-unused of `paid`", () => {
   const m = changed((m) => {
     st(m, 'flow-burn').on = { ok: 'stopped' };
     (ends(m)['stopped'] as Record<string, unknown>)['require'] = { 'data-voucher': { status: ['unset', 'locked', 'released'] } };
   });
-  expect(walkVerdict(m)).toEqual(['ERROR: run-ending', 'WARN: ending-unreached', 'WARN: ending-unused']);
+  expect(walkVerdict(m)).toEqual(['ERROR: run-ending', 'WARN: ending-unused']);
 });
 
 test('`stopped` with `require` a list, the voucher unset or released: PASS, each way there holds one of the two; with one map of the two: run-ending, after `restore`', () => {
@@ -884,10 +885,10 @@ test('the order `shipped` at the step, where no result of `release` is possible:
 
 test('run-no-exit at the step that enters `roll-back`, where `release` is always stuck: no way through `roll-back` reaches one of its endings, and the fix names `release`; where each way out of it comes to a step that is stuck, that is said; before a step of a flow, as before', () => {
   const said = (m: Model) => read(m).problems.filter((problem) => problem.rule === 'run-no-exit' && problem.file === 'scenarios/scenario-refund.yaml').map((problem) => `${problem.message} ${problem.fix}`);
-  const before = "From the step `flow-hold` a journey can reach no ending: what is possible there comes back to it. Route the step's `exhausted` to an ending or `next`, or give it a result that is possible there and goes on or ends.";
+  const before = (path: string, flow: string, home: string) => `From the step \`flow-hold\` a journey can reach no ending. It gets stuck at \`${path}\`. Mend the step \`${flow}\` of \`${home}\`, where the journey is stuck: give it a result that is possible there and goes on or ends.`;
   const shipped = entering((m) => ((m['flow-hold']['outcomes'] as Record<string, Record<string, unknown>>)['ok'] = { name: 'The order is shipped', set: { 'data-order': { status: 'shipped' } } }));
   expect(said(shipped)).toEqual([
-    before,
+    before('scenario-roll-back/flow-release', 'flow-release', 'scenario-roll-back'),
     'From the step `scenario-roll-back` a journey can reach no ending: no way through `scenario-roll-back` reaches one of its endings. Mend the step `flow-release` of `scenario-roll-back`, where the journey is stuck: give it a result that is possible there and goes on or ends.',
   ]);
   // Both endings of `roll-back` lead on to `pay-back`, which no result of its flow can leave.
@@ -897,7 +898,7 @@ test('run-no-exit at the step that enters `roll-back`, where `release` is always
     delete (m['scenario-refund']['ends'] as Record<string, unknown>)['refund-stuck'];
   });
   expect(said(past)).toEqual([
-    before,
+    before('flow-pay-back', 'flow-pay-back', 'scenario-refund'),
     'From the step `scenario-roll-back` a journey can reach no ending: past `scenario-roll-back`, each way comes to a step where it is stuck. Mend the step `flow-pay-back` of `scenario-refund`, where the journey is stuck: give it a result that is possible there and goes on or ends.',
   ]);
 });
@@ -1229,4 +1230,12 @@ test('a forced walk of an empty or heading-only root explains why it cannot star
     const errors = read(m).problems.filter((p) => p.severity === 'error');
     expect(errors).toMatchObject([{ rule: written.length ? 'stage-form' : 'scenario-steps', field: 'steps' }]);
   }
+});
+
+test('unreadable scenario files cannot establish that a flow is unused', () => {
+  const m = goldenModel();
+  const broken = read({ ...m, 'scenario-pay': 'name: [' });
+  expect(broken.problems.some(p => p.rule === 'flow-unused')).toBe(false);
+  delete m['scenario-pay'];
+  expect(read(m).problems.some(p => p.rule === 'flow-unused' && p.record === 'flow-pay')).toBe(true);
 });

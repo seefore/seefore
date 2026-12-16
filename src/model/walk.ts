@@ -447,10 +447,10 @@ export function walkCourse(c: Course, query?: Query): Walked | Route | undefined
    * one is stuck, as no result is possible there or none leads to another step; and whether a way
    * gets past the scenario it enters, out at one of its endings or by passing the step by.
    */
-  const stuckAfter = (index: number): { stuck: number; past: boolean } => {
+  const stuckAfter = (index: number, from: string): { stuck: number; past: boolean } => {
     const block = (steps[index] as Step).block;
     const after = block === undefined ? steps.length : (blocks[block] as Block).after;
-    const queue = [...seen].filter(([key, node]) => node.step === index && !canEnd.has(key)).map(([key]) => key);
+    const queue = [from];
     const done = new Set(queue);
     let stuck: number | undefined;
     let past = false;
@@ -466,7 +466,6 @@ export function walkCourse(c: Course, query?: Query): Walked | Route | undefined
     }
     return { stuck: stuck ?? index, past };
   };
-  const stuckAt = new Map<number, ReturnType<typeof stuckAfter>>();
   for (const [key, node] of seen) {
     if (canEnd.has(key) || node.dead) continue;
     here = key;
@@ -474,14 +473,14 @@ export function walkCourse(c: Course, query?: Query): Walked | Route | undefined
     reachedEnd = undefined;
     const step = steps[node.step] as Step;
     // A step that enters a scenario has no result, no `retry` and no `exhausted` of its own: the step where the journey is stuck is named.
-    if (step.enters !== undefined) {
-      const { stuck, past } = stuckAt.get(node.step) ?? stuckAfter(node.step);
-      stuckAt.set(node.step, { stuck, past });
+    const retries = node.edges.some(edge => seen.get(edge)?.step === node.step);
+    if (step.enters !== undefined || !retries) {
+      const { stuck, past } = stuckAfter(node.step, key);
       const at = steps[stuck] as Step;
       findAt(
         'run-no-exit',
         node.step,
-        past ? `From the step ${quote(step.own)} a journey can reach no ending: past ${quote(step.enters)}, each way comes to a step where it is stuck.` : `From the step ${quote(step.own)} a journey can reach no ending: no way through ${quote(step.enters)} reaches one of its endings.`,
+        !step.enters ? `From the step ${quote(step.own)} a journey can reach no ending. It gets stuck at ${quote(at.id)}.` : past ? `From the step ${quote(step.own)} a journey can reach no ending: past ${quote(step.enters)}, each way comes to a step where it is stuck.` : `From the step ${quote(step.own)} a journey can reach no ending: no way through ${quote(step.enters)} reaches one of its endings.`,
         `Mend the step ${quote(at.own)} of ${quote(at.home)}, where the journey is stuck: give it a result that is possible there and goes on or ends.`,
       );
       continue;
@@ -493,6 +492,8 @@ export function walkCourse(c: Course, query?: Query): Walked | Route | undefined
     // The tries at a step are used up, and its `on` names no `exhausted`.
     if (said === `${step.own}.${EXHAUSTED}` && !Object.hasOwn(step.on, EXHAUSTED))
       findAt('scenario-incomplete', at, `A journey ends at \`review\`: the tries at the step ${quote(step.own)} are used up, and nothing says what follows.`, `Give the step an \`exhausted\`: an ending, or \`next\`. ${recipe('a-retry-that-runs-out')} shows it.`);
+    else if (said.startsWith('after skipping ')) findAt('scenario-incomplete', at,
+      `A journey ends at \`review\`: ${said}.`, 'Add a reachable fallback step or route the preceding decision to an ending. A skipped step has no outcome to route.');
     else findAt('scenario-incomplete', at, `A journey ends at \`review\`: ${said}.`, 'Decide what happens there: an ending, or `next`.');
   }
   here = undefined;

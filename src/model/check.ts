@@ -767,6 +767,7 @@ function scenario(model: Model, entry: Entry): void {
 
 /** `flow-unused`: a flow that no scenario names is never walked. */
 function unusedFlows(model: Model): void {
+  if (model.entries.some(entry => entry.folder === 'scenarios' && !entry.read)) return;
   const named = new Set(model.entries.filter((entry) => entry.folder === 'scenarios').flatMap((entry) => fileSteps(entry.fields['steps']).map(({ step }) => step['flow'])));
   for (const entry of model.sound('flows'))
     if (!named.has(entry.id)) model.fault('flow-unused', entry, undefined, `No scenario names ${quote(entry.id)}, so it is never walked.`, 'Name it in a scenario, or remove it: no rule with `must` judges it.');
@@ -1289,7 +1290,8 @@ function callsKnown(entry: Entry, scenarios: ReadonlyMap<string, unknown>, flows
 }
 
 /** A flow has a single declaration even when many steps, hosts or starting cases reach it. */
-function unoffered(model: Model, offers: ReadonlyMap<string, Set<string>>): void {
+function unoffered(model: Model, offers: ReadonlyMap<string, Set<string>>) {
+  const guards = new Map<string, string>();
   for (const [flow, ids] of offers) {
     const entry = model.one(flow);
     const outcomes = entry?.fields['outcomes'];
@@ -1297,14 +1299,16 @@ function unoffered(model: Model, offers: ReadonlyMap<string, Set<string>>): void
     for (const [id, outcome] of Object.entries(outcomes)) {
       if (ids.has(id) || !isMap(outcome) || outcome['when'] === undefined) continue;
       const condition = list_(outcome['when']).map((map) => quote(pairs(map).map(([fact, tags]) => `${fact}: ${tags.join(' | ')}`).join(', '))).join(' or ');
+      guards.set(`${flow}.${id}`, `${quote(flow + '.' + id)} was never offered. Check ${condition} against the starts and preceding assignments.`);
       model.fault(
         'outcome-never-offered', entry, `outcomes.${id}`,
         `No journey that enters ${quote(flow)} offers ${quote(id)}. Its \`when\` requires ${condition}.`,
-        'Check this `when` against the starting cases and what earlier steps set.',
+        `Check ${condition} against the starting cases and what earlier steps set.`,
         undefined, true,
       );
     }
   }
+  return guards;
 }
 
 /**
@@ -1437,18 +1441,10 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
   }
   // A scenario whose file does not read enters nobody knows what: nothing is told then of what no walk reaches.
   const blind = scenarios.some((entry) => !entry.read);
-  // A step or an ending is unreached where no walk reaches it; nothing is told where a walk that would have was not whole.
-  for (const [home, { steps: taken, ends }] of reached) {
-    const at = model.one(home);
-    if (at === undefined || unsure.has(home) || blind) continue;
-    taken.forEach((step) => {
-      if (!step.entered) model.fault('step-never-entered', at, `steps[${step.at}]`, `The step ${quote(step.own)} is skipped in every journey that reaches it, or none reaches it.`, 'Mend its `when`, or the steps before it.');
-    });
-    for (const [ending, is] of Object.entries(ends)) if (!is) model.fault('ending-unreached', at, `ends.${ending}`, `No journey reaches the ending ${quote(ending)}.`, 'Mend the conditions before it, or remove it.');
-  }
   // Resolve calls by folder. A duplicate id in another folder can hide the
   // scenario in written, even when the caller has no error of its own.
   const flows = new Set(entries.filter((entry) => entry.folder === 'flows').map((entry) => entry.id));
+  let guards = new Map<string, string>();
   if (!blind && offers.size > 0 && scenarios.every((entry) => callsKnown(entry, steps, flows))) {
     for (const { id } of starting) {
       if (Object.hasOwn(walks, id) && !cut.has(id)) continue;
@@ -1457,7 +1453,40 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
         for (const { step } of fileSteps(steps.get(home)?.['steps'])) if (typeof step.flow === 'string') offers.delete(step.flow);
       }
     }
-    unoffered(model, offers);
+    guards = unoffered(model, offers);
+  }
+  for (const [home, { steps: taken, ends }] of reached) {
+    const at = model.one(home);
+    if (!at || unsure.has(home) || blind) continue;
+    const source = fileSteps(at.fields.steps);
+    const routes = new Map<string, string[]>();
+    const hints = new Map<number, string>();
+    for (const { step, index } of source) {
+      const on = isMap(step.on) ? step.on : {};
+      const id = taken[index]?.own;
+      for (const [result, target] of Object.entries(on)) {
+        const name = String(target);
+        routes.set(name, [...(routes.get(name) ?? []), `${id}.${result}`]);
+      }
+      if (!taken[index]?.entered) {
+        const guard = list_(step.when).map(map => pairs(map).map(([fact, tags]) => `${fact}: ${tags.join(' | ')}`).join(', ')).join(' or ');
+        const fix = hints.get(index) ?? (guard ? `Check the step's guard ${quote(guard)} against earlier assignments.` : 'Check the preceding steps and their routes.');
+        if (taken[index]) model.fault('step-never-entered', at, `steps[${taken[index].at}]`,
+          `The step ${quote(id)} is skipped in every journey that reaches it, or none reaches it.`, fix);
+        continue;
+      }
+      if (typeof step.flow !== 'string') continue;
+      for (const result of Object.keys(model.fields(step.flow).outcomes ?? {})) {
+        const why = guards.get(`${step.flow}.${result}`);
+        if (why && (on[result] === 'next' || (on[result] === undefined && goesOn(result)))) hints.set(index + 1, why);
+      }
+    }
+    for (const [ending, is] of Object.entries(ends)) {
+      const from = routes.get(ending);
+      if (is || !from) continue; // An unrouted ending already has ending-unused.
+      model.fault('ending-unreached', at, `ends.${ending}`, `No journey reaches the ending ${quote(ending)}.`,
+        `Check the conditions leading to ${list(from)}. If retiring this ending, change its routes too.`);
+    }
   }
   // What keeps the judging back: the parts and connections with an error, and the files that lie where no record does and may be one of them; the flows and scenarios with an error; and the scenarios not walked whole.
   const faultIn = (folders: ReadonlySet<string>): string[] => [...new Set(entries.filter((entry) => atFault.has(entry.id) && folders.has(entry.folder)).map((entry) => entry.id))];
