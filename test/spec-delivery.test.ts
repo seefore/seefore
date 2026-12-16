@@ -750,3 +750,18 @@ test('an absent input distinguishes an empty read, a failed read and a reply bod
   if (!('show' in result)) throw new Error(JSON.stringify(result));
   expect(traceLines(result).join(' ')).toContain('skipped assignment data-file.status');
 });
+
+test('a sibling uses the host copy and identifies the declared owner without adding a graph edge', () => {
+  const receive = 'component-receive';
+  const save = 'component-save';
+  const body = files([call, done('flow-save')], {
+    [receive]: { name: 'Receive', in: api }, [save]: { name: 'Save', in: api },
+    [link]: { ...connection, to: receive }, [table]: { from: receive, to: store, access: 'write', data: file },
+    'flow-get': { ...get(undefined), send: { [link]: [file] } },
+    'flow-save': { name: 'Save', at: save, create: { [table]: [file] } },
+  });
+  const result = trace(read(body), scenario, { case: 1, took: ['ok','ok'] });
+  if (!('show' in result)) throw new Error(JSON.stringify(result));
+  expect(result.steps[1]).toMatchObject({ actor: save, host: api, handoffs: [{ data: file, from: receive }], taken: { operations: [{ owner: receive }] } });
+  expect(traceLines(result).join(' ')).toContain('connection-table declared at component-receive');
+});

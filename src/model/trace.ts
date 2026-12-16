@@ -50,6 +50,9 @@ function matches(journey: Journey, via: Set<number> | undefined, { ending, rule 
 function rowsOf(course: Course, path: Path, events: Event[]) {
   const entries = events.filter((event) => event.kind !== 'result' && event.kind !== 'end');
   const results = events.filter((event) => event.kind === 'result');
+  // A sibling can use a copy delivered to its host. Keep this explanation on the
+  // selected path, separate from the graph of declared connections.
+  const received = new Map<string, string>();
   return path.stops.map((stop, index) => {
     const step = course.steps[stop.step];
     const entry = entries[index];
@@ -65,15 +68,29 @@ function rowsOf(course: Course, path: Path, events: Event[]) {
     const result = results[entry.at - 1];
     // An empty response and a deferred response are different even when
     // neither delivers a body at this position.
+    const handoffs = step.acts.flatMap(a => a.data.flatMap(data => {
+      const from = received.get(`${entry.host}:${data}`);
+      return from && from !== entry.actor && stop.where[data]?.includes(entry.host) ? [{ data, from }] : [];
+    }));
+    const operations = taken && result.operations.map(op => {
+      const connection = course.records.get(op.connection);
+      const owner = op.verb === 'reply' ? connection?.to : connection?.from;
+      if (op.applied && op.verb === 'send' && op.target.startsWith('component-'))
+        for (const data of op.data) for (const host of taken.where[data] ?? []) {
+          if (host === taken.request?.responder) received.set(`${host}:${data}`, op.target);
+        }
+      return typeof owner === 'string' && owner.startsWith('component-') && owner !== entry.actor && !(op.verb === 'reply' && taken.request)
+        ? { ...op, owner } : { ...op, owner: undefined };
+    });
     const choice = taken && step.outcomes.find(([id]) => id === taken.outcome)?.[1];
     const reply = choice?.reply as 'later' | string[] | undefined;
     const applied = assignments(choice?.set, stop.absent, taken?.request);
     const skipped = assignments(choice?.set).filter(([fact]) => !applied.some(([kept]) => kept === fact)).map(([fact]) => fact);
     return {
       kind: 'flow' as const, ...row, actor: entry.actor, host: entry.host, attempt: entry.attempt,
-      choices: stop.choices, checks: stop.checks ?? [], callFault: stop.callFault, receiver: stop.receiver,
+      ...(handoffs.length && { handoffs }), choices: stop.choices, checks: stop.checks ?? [], callFault: stop.callFault, receiver: stop.receiver,
       taken: taken && {
-        outcome: taken.outcome, facts: taken.facts, where: taken.where, sets: result.sets, operations: result.operations,
+        outcome: taken.outcome, facts: taken.facts, where: taken.where, sets: result.sets, operations: operations!,
         ...(!goesOn(taken.outcome) && { retained: Object.fromEntries(Object.entries(stop.facts).filter(([fact, tag]) => tag !== 'unset' && taken.facts[fact] === tag)) }),
         ...(skipped.length && { skippedAssignments: skipped }), delivery: taken.delivery, reply, request: taken.request, checks: taken.checks ?? [], left: taken.left,
       },

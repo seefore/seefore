@@ -981,3 +981,18 @@ test('place coverage retains the overall verdict while naming unmatched targets'
   expect(ruled(withRule(rule))).toMatchObject({ state: 'holds', unseenTargets: ['connection-engine-payment'] });
   expect(ruled(withRule({ ...rule, data: 'data-card' }))).not.toHaveProperty('unseenTargets');
 });
+
+test('a static through gate reports the shared component memberships it uses', () => {
+  const way = (parents: string[]) => ruled({
+    'system-shop': { name: 'Shop' },
+    'system-bank': { name: 'Bank', external: true },
+    'app-api': { name: 'API', kind: 'service', in: 'system-shop' },
+    'app-worker': { name: 'Worker', kind: 'worker', in: 'system-shop' },
+    'component-billing': { name: 'Billing', in: parents },
+    'connection-bank': { from: 'component-billing', to: 'system-bank' },
+    'rule-a': R('way', { from: 'app-api', to: 'system-bank', through: 'app-worker' }),
+  });
+  const both = ['app-api', 'app-worker'];
+  expect(way(both)).toMatchObject({ state: 'holds', memberships: { 'component-billing': both } });
+  expect(way(['app-api'])).toMatchObject({ state: 'broken' });
+});

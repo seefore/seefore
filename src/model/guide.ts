@@ -321,6 +321,10 @@ function folderGuide(folder: string, shared?: Map<string, string>): string {
     lines.push('', ...wrap(`Tags follow the same spelling as ids and have at most ${TAG_MAX} characters. Reserved tags include ${joined([...RESERVED])}. A condition can test for \`unset\`, but no result may set it.`, 0));
   }
   if (folder === 'rules') lines.push('',
+    ...wrap('A way follows declared connections. Siblings share Data inside an app, but sharing adds no graph edge and gives a second app no copy. A shared component can satisfy through by either membership. This cannot prove which app ran the step.', 0),
+    ...wrap('For polling, producer → queue and worker → queue are separate paths. Model the read in a journey. Add queue → worker only for a real push. A via hop alone receives no copy.', 0),
+    'Shape ban on transit: never: {via: {id: app-api}, data: data-photo}',
+    'Access matches exactly. Use access: [read, read-write] to include both kinds.',
     ...wrap('Place checks at a connection use entry, even for a failed send. An inline reply uses the successful result after set. A store receives a committed write after its own set. A rolled-back write never arrives. To check a prerequisite, ask about a separate fact or use a state rule before a change.', 0),
     ...wrap('A static state prohibition checks every flow. Only an outcome whose own when fixes that fact to the assigned tag in every alternative proves that assignment cannot change it.', 0));
   if (folder === 'flows') lines.push('',

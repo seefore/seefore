@@ -157,6 +157,8 @@ Try each change separately.
 | Charges | `[app-api, group-worker-billing]` | Only the API membership rule. The worker's step still runs in Billing. |
 | Refunds | `[group-api-billing, app-worker]` | Only the worker membership rule. Its connection is visible even without a flow. |
 
+A static `through: app-worker` can count a component shared with `app-api` by its worker membership. Remove that membership and check again. A graph match alone cannot show where the component ran. Use the step’s `in` and its trace to check the running app. A sibling using the same Data in that app adds no connection to the graph.
+
 ## What it cannot show
 
 - **Which app made a shared call.** A connection names the component. Adding Refunds to a third app can leave all four rules holding. Check membership in each app that hosts it. A scenario step names the running app for the state rule.

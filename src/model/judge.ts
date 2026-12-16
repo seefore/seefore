@@ -30,6 +30,7 @@ export type Judged = {
   waits?: { records: string[]; scenarios: string[] };
   /** Of a rule of ways, each break with the connections of its shortest way, in order. */
   ways?: Record<string, string[]>;
+  memberships?: Record<string, string[]>;
   /** Of a rule of shape with `must`, each record that breaks it with the keys of `must` it does not match. */
   misses?: Record<string, string[]>;
 };
@@ -332,6 +333,7 @@ export function judge(m: Records, rules: readonly string[], noted: readonly Reco
     const breaks = new Set<string>();
     /** Of a rule of ways, the connections of the shortest way of each break; of a rule of shape with `must`, the lines of `must` each record that breaks it misses. */
     const ways: Record<string, string[]> = {};
+    const memberships: Record<string, string[]> = {};
     const misses: Record<string, string[]> = {};
     const owed = new Set<string>();
     const broke = (who: string) => (debt.has(who) ? owed : breaks).add(who);
@@ -432,7 +434,18 @@ export function judge(m: Records, rules: readonly string[], noted: readonly Reco
       const live = (each: string) => !gate?.has(each);
       const vacuous = !froms.some(live) || ![...tos].some(live);
       // What it looks at: the pairs a way joins, by any connection, those in debt among them.
-      for (const a of froms) if (live(a)) for (const b of reach(a, undefined, allFrom).seen.keys()) if (tos.has(b) && live(b)) looked++;
+      for (const a of froms) if (live(a)) for (const [b, path] of reach(a, undefined, allFrom).seen) {
+        if (!tos.has(b) || !live(b)) continue;
+        looked++;
+        if (gate) for (const edge of path) {
+          const connection = m.get(edge)!;
+          for (const node of [connection.from, connection.to]) {
+            if (typeof node !== 'string' || !node.startsWith('component-') || !gate.has(node)) continue;
+            const hosts = actsIn(m, node);
+            if (hosts.length > 1) memberships[node] = hosts;
+          }
+        }
+      }
       for (const a of froms) {
         if (!live(a)) continue;
         for (const [b, by] of reach(a, gate, edgesFrom).seen) {
@@ -510,7 +523,7 @@ export function judge(m: Records, rules: readonly string[], noted: readonly Reco
     }
     // What stands in debt may break it only in what is kept back: it is told as paid only where all was looked at.
     const paid = whole ? [...debt].filter((each) => !owed.has(each) && !breaks.has(each)) : [];
-    out[id] = { state: breaks.size > 0 ? 'broken' : looked === 0 ? 'nothing' : 'holds', looked, breaks: [...breaks].sort(), owed: [...owed].sort(), paid, ...(kind === 'way' ? { ways } : {}), ...(kind === 'shape' && r['must'] !== undefined ? { misses } : {}) };
+    out[id] = { state: breaks.size > 0 ? 'broken' : looked === 0 ? 'nothing' : 'holds', looked, breaks: [...breaks].sort(), owed: [...owed].sort(), paid, ...(kind === 'way' ? { ways } : {}), ...(Object.keys(memberships).length && { memberships }), ...(kind === 'shape' && r['must'] !== undefined ? { misses } : {}) };
   }
   return out;
 }

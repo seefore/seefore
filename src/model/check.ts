@@ -1483,6 +1483,7 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
     const said = saidOf(entry);
     const waits = ruling.waits === undefined ? undefined : { ...ruling.waits, ...(ruling.waits.scenarios.length > 0 ? count : {}) };
     rulings[id] = { state: ruling.state, ...(ruling.looked !== undefined ? { looked: ruling.looked } : {}), breaks: ruling.breaks, debt: ruling.owed, ...(waits !== undefined ? { waits } : {}) };
+    if (ruling.memberships) rulings[id]!.memberships = ruling.memberships;
     const unseen = !short.length && ruling.state !== 'not-judged' && entry.fields.kind === 'place' && entry.fields.must
       ? strings(entry.fields.at).filter(target => !noted.some(root => root[id]?.targets?.has(target))) : [];
     if (unseen.length) rulings[id]!.unseenTargets = unseen;

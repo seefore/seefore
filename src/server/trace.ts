@@ -74,6 +74,7 @@ export function traceLines(result: TraceResult): string[] {
     const action = taken?.outcome ?? (choices.length ? 'waiting · choose ' + choices.join(' or ') : 'stuck · no outcome offered');
     const host = row.actor === row.host ? row.host : `${row.actor} in ${row.host}`;
     lines.push(`${label}  ${action}  at ${host}${row.attempt > 1 ? ' · attempt ' + row.attempt : ''}`);
+    for (const handoff of row.handoffs ?? []) lines.push(`    ${handoff.data} reached ${handoff.from} and is shared in ${row.host}`);
     locations(row.where);
     if (!taken) for (const choice of row.choices)
       if (!choice.offered) lines.push(`    ${choice.id} unavailable · ${asks(choice.asks)}`);
@@ -83,6 +84,7 @@ export function traceLines(result: TraceResult): string[] {
     checks(row.checks);
     if (!taken) continue;
     for (const op of taken.operations) {
+      if (op.owner) lines.push(`    ${op.connection} declared at ${op.owner} · shared in ${row.host}`);
       const delivery = op.verb === 'send' || op.verb === 'reply';
       const partial = partialDelivery(op, row, taken);
       const suffix = partial ? ` · partially delivered · received ${list(partial.received)} · missing ${list(partial.missing)}`
