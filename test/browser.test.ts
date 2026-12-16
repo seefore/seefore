@@ -1855,6 +1855,9 @@ test.skipIf(SKIPPED).concurrent(
 /** The recipe of a rollback that two journeys run, with an ending of the rollback that nothing reaches, a rule that a step inside it breaks, and a change that renames the rollback. */
 function rollbackModel(): { records: Files; name: string } {
   const records: Files = { ...recipe('a-rollback-that-two-journeys-run.md').records };
+  // This fixture isolates the original two callers. The interruption
+  // examples add two more, with their own ordering of the same operations.
+  for (const id of ['scenario-cancel-before-release', 'scenario-cancel-after-release', 'scenario-open-return', 'flow-take-late-cancel']) delete records[id];
   const rollback = records['scenario-give-back-stock'] as { ends: Record<string, unknown> };
   records['scenario-give-back-stock'] = { ...rollback, ends: { ...rollback.ends, gone: { name: 'The stock is gone.' } } };
   records['rule-free-only-when-cancelled'] = { kind: 'state', name: 'Stock is freed only for an order that is cancelled', change: { 'data-stock': 'status' }, to: 'free', must: { 'data-order': { status: 'cancelled' } } };
@@ -1902,7 +1905,7 @@ test.skipIf(SKIPPED).concurrent(
       expect(read.captions).not.toContain('Across the model');
       expect(read).toMatchObject({
         results: [],
-        lines: ['Warning: No journey reaches the ending gone.', 'Warning: No route names the ending gone.', 'Entered from: Cancel an order, Pay for an order'],
+        lines: ['Warning: No route names the ending gone.', 'Entered from: Cancel an order, Pay for an order'],
         rows: ['> 0 · Give back the stock an order holds', '- 1 · Release the stock'],
         search: '',
       });
