@@ -18,7 +18,7 @@ Only act on an explicit request for this Seefore skill. Otherwise leave root `se
    - For a folder confirmed absent from its parent or `is not a model: it has no seefore.yaml`,
      suggest `seefore init --name=<name>` for `architecture/` by default.
      Suggest `seefore init <target> --name=<name>` only for an explicit model path. Stop without writing. Never initialize automatically.
-   - For other non-JSON failures including permission errors, relay stderr and stop without writing.
+   - For other read failures including permission errors, relay stderr or the JSON `error.message` and stop without writing.
    - For any `error` on `seefore.yaml` (`marker-missing`, `unknown-key`, `marker-format`), relay `message` and `fix` verbatim and stop without writing.
      Older models need migration to Format 3 (`seefore guide flows`), newer ones a CLI upgrade. Leave a malformed marker unchanged.
 
@@ -55,7 +55,7 @@ limits all source inspection and edits to records for that scope. It never repla
 1. Run `seefore list --workdir=<target> --json`. Inspect `notListed` before treating a record as missing.
    Use `seefore list --near=<id> --workdir=<target> --json` before changing it. Keep each true record and its id.
    Limit direct edits and removals to step 4 folders. Use `seefore remove <id> --workdir=<target>` only after a dry run with `--dry-run`.
-   If another skill's work names a removal, leave both alone and report it.
+   Never delete records by hand or with another command. If another skill's work names a removal, leave both alone and report it.
    For a stale ID, including a rule, flow, scenario, Data or feature, use `seefore rename <old> <new> --workdir=<target> --dry-run`.
    Rename only with authorization covering every affected file. If any file is outside scope, report and stop.
    Run `seefore rename <old> <new> --workdir=<target>` once, then verify every rewrite and check the model.
@@ -82,6 +82,7 @@ limits all source inspection and edits to records for that scope. It never repla
    Check verbs and payloads, including newly accepted Data. Look for exits beyond the named gate or group.
    Report unverified callers, wrong edges and missing parts by id, source and the correction needed.
 6. Verify each starter or the client evidence in rule 1. Reclassify unsupported apps only with evidence, else follow step 1.
+   After corrections recheck with `seefore check --workdir=<target>`.
 7. Report counts by folder, each app and its starter, and up to five lines on choices.
    List unsupported claims, omitted findings, reasons and unopened folders. Suggest `--parallel-agents=4` for large trees.
    Offer `seefore --server --workdir=<target>` and `/seefore:flows <a journey> --workdir=<target>`.

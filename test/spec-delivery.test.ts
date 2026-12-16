@@ -856,3 +856,16 @@ test('a failed attempt and an absent person action have the same delivery labels
     expect(traceLines(result).join(' ')).toContain(delivery);
   }
 });
+
+test('outside an app checks both ends for a static permission and needs a store selector to observe the write', () => {
+  const selector = { kind: 'place', outside: app, name: 'Files remain in the client', data: file };
+  const make = (rule: object) => read(files([done('flow-save')], {
+    'flow-save': { ...grant, at: app, create: { [table]: [file] } },
+    'rule-stay': { ...selector, ...rule },
+  }));
+  expect(make({ never: true }).rulings?.['rule-stay']?.breaks).toContain(table);
+  const walked = make({ must: stored });
+  expect(walked.rulings?.['rule-stay']?.state).toBe('nothing');
+  expect(walked.problems.find(p => p.rule === 'rule-looks-at-nothing')?.fix).toMatch(/outside.*app-client.*store or resource/);
+  expect(make({ outside: undefined, at: store, must: stored }).rulings?.['rule-stay']?.state).toBe('holds');
+});

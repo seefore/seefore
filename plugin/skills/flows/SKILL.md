@@ -18,7 +18,7 @@ Only act on an explicit request for this Seefore skill. Otherwise leave root `se
    - For a folder confirmed absent from its parent or `is not a model: it has no seefore.yaml`,
      suggest `seefore init --name=<name>` for `architecture/` by default.
      Suggest `seefore init <target> --name=<name>` only for an explicit model path. Stop without writing. Never initialize automatically.
-   - For other non-JSON failures including permission errors, relay stderr and stop without writing.
+   - For other read failures including permission errors, relay stderr or the JSON `error.message` and stop without writing.
    - For any `error` on `seefore.yaml` (`marker-missing`, `unknown-key`, `marker-format`), relay `message` and `fix` verbatim and stop without writing.
      Older models need migration to Format 3 (`seefore guide flows`), newer ones a CLI upgrade. Leave a malformed marker unchanged.
 
@@ -54,7 +54,8 @@ Name features as users do. Separate saved state, knowledge and recovery for each
 - Trace past gaps. Add only parts the person has already approved. For a missing part write **no flow on it** and none after it.
   Route the result that leads to it to `review`, and name the part in the scenario's `description`.
   If the first step is missing, report the gap and wait to write the scenario.
-- Verify deliveries with `follow-a-download`, callbacks with `a-code-sent-back` and queues with `a-crash-after-taking-a-job`.
+- Check deliveries with `follow-a-download` and queues with `a-crash-after-taking-a-job`.
+  For callbacks cite the receiving handler. See `a-code-sent-back`.
 - Give each result a distinct caption. Name remote effects even when the caller gets no answer.
   Never claim the caller confirmed an unobserved effect. Preserve earlier confirmation. See `work-done-and-the-answer-lost`.
 - Give known failures declared endings. Use `review` for an unknown continuation and say why.
@@ -76,7 +77,7 @@ Verify one critical write or handoff by actor, verb, target, actual payload and 
 Mend from evidence and recheck up to three times. Never drop cases, weaken checks, invent evidence or add `debt` to improve counts.
 
 Only for this comparison, copy the marker and record folders from `<target>` into a fresh isolated temporary folder outside the repository.
-File operations here are limited to that copy. Avoid links and unrelated files. Mutate only `<copy>` and remove it afterward, even on failure.
+Avoid links and unrelated files. Mutate only `<copy>` and remove it afterward, even on failure.
 Never alter the original for this test. If no safe copy is available, mark it untested.
 Check the unchanged copy, then each independent edit. If `seefore check --help` lists `--against`, run
 `seefore check --workdir=<copy> --against=<target> --json`. Otherwise use `seefore check --workdir=<copy> --json`.
@@ -86,7 +87,8 @@ Inspect JSON on both exits. Count only new findings. Fix `flow-data` or `flow-ve
 - Invalid edits or a persistent `scenario-not-walked` leave the test unverified.
 - A matching rule error, `run-absent` or ending error means the model protects the promise.
 - A walked rule with `looked: 0` or `rule-looks-at-nothing` is inconclusive for that promise, even with comparison warnings.
-- Only `change-operation` or `change-ending` warns? The comparison alone caught it. Report the missing standalone protection.
+- Only `change-operation` or `change-ending` warns? The comparison alone caught it. For a weaker ending, inspect remaining checks.
+  Report missing standalone protection only for the specific unprotected promise.
 - Missing comparison or `change-incomplete` leaves comparison unverified. Report the standalone result.
 - Report a miss only after a valid, complete comparison if both checks let the edit through.
 For a risky first model seek independent review from code before showing scenarios. Recheck discrepancies.

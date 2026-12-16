@@ -167,13 +167,38 @@ scenario-forget:
 
 Run `seefore trace scenario-forget --ending=forgotten`. Removing the `set` on the delete leaves `age: fresh`. A read can still use that retained tag. Deletion changes placement and the explicit assignment records the lifecycle.
 
-An update carrying `data-mark` can commit and still pass `unchanged: data-mark` when the final tag equals its initial value. Set a different final tag and the comparison fails. See [operation controls](only-one-part-may-change-a-fact.md) to check where a change happened.
+### A committed refresh
+
+```yaml
+flow-refresh-mark:
+  name: Refresh a mark in place
+  at: app-orders
+  update: {connection-marks: [data-mark]}
+  outcomes:
+    ok: {name: Refreshed, set: {data-mark: {age: fresh}}}
+
+scenario-refresh-mark:
+  name: Refresh an existing mark
+  feature: feature-refunds
+  init: {data-mark: {age: fresh}}
+  steps:
+    - flow: flow-refresh-mark
+      on: {ok: refreshed}
+  ends:
+    refreshed: {name: The age tag stayed the same., unchanged: data-mark}
+```
+
+Run `seefore trace scenario-refresh-mark --ending=refreshed`. The update commits and `unchanged` passes because the tag stayed `fresh`. Set `age: removed` on that outcome and the same ending fails `run-changed`. See [operation controls](only-one-part-may-change-a-fact.md) to check where a change happened.
 
 ## What it must give
 
 ```yaml
 expect:
   static: []
+  scenario-refresh-mark:
+    ends: {refreshed: 1}
+    review: []
+    issues: [scenario-assumes]
   scenario-forget:
     ends: {forgotten: 1}
     review: []

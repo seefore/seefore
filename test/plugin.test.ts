@@ -7,7 +7,7 @@ import { expect, onTestFinished, test } from 'vitest';
 import { parse } from 'yaml';
 import { run } from '../src/server/command.ts';
 import { readTexts } from '../src/server/files.ts';
-import { MARKER, recipe, sources } from './golden.ts';
+import { goldenModel, MARKER, marked, recipe, sources } from './golden.ts';
 
 const root = (path: string): string => fileURLToPath(new URL(`../${path}`, import.meta.url));
 
@@ -58,6 +58,15 @@ async function temporary(): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'seefore-skills-'));
   onTestFinished(() => rm(dir, { recursive: true, force: true }));
   return dir;
+}
+
+async function temporaryModel(records: Parameters<typeof sources>[0]) {
+  const target = await temporary();
+  for (const file of sources(records)) {
+    await mkdir(dirname(join(target, file.path)), { recursive: true });
+    await writeFile(join(target, file.path), file.text);
+  }
+  return target;
 }
 
 function isolated(home: string) {
@@ -153,7 +162,7 @@ for (const plugin of [true, false]) {
     expect(body).toMatch(/Resolve `<target>` once.*explicit `--workdir`.*cwd.*`architecture\/seefore.yaml`.*Keep source scope separate/);
     expect(body).toContain('`seefore check --workdir=<target> --json`. Inspect `problems` on exit 0 or 1');
     expect(body).toMatch(/is not a model: it has no seefore\.yaml.*`seefore init --name=<name>` for `architecture\/` by default/);
-    expect(body).toMatch(/`seefore init <target> --name=<name>` only for an explicit model path.*Stop without writing.*non-JSON.*relay stderr and stop/);
+    expect(body).toMatch(/`seefore init <target> --name=<name>` only for an explicit model path.*Stop without writing.*read failures.*relay stderr or the JSON `error\.message` and stop without writing/);
     expect(body).toMatch(/any `error` on `seefore\.yaml`.*`marker-missing`.*`unknown-key`.*`marker-format`.*`message` and `fix` verbatim and stop without writing/);
     expect(body).toMatch(/migration to Format 3.*CLI upgrade.*malformed marker/);
 
@@ -551,7 +560,9 @@ test('a missing marker, unreadable model and valid empty model have distinct pre
   const folder = await temporary();
   const check = (path: string) => cli('check', '--workdir=' + path, '--json');
   expect(await check(folder)).toEqual({ code: 1, out: '', err: expect.stringContaining('is not a model: it has no seefore.yaml') });
-  expect(await check(join(folder, 'absent'))).toEqual({ code: 1, out: '', err: expect.stringContaining('cannot read the folder') });
+  const absent = await check(join(folder, 'absent'));
+  expect(absent).toMatchObject({ code: 1, err: '' });
+  expect(JSON.parse(absent.out)).toEqual({ error: { file: join(folder, 'absent'), message: expect.stringContaining('cannot read the folder') } });
   await writeFile(join(folder, 'seefore.yaml'), MARKER);
   const empty = await check(folder);
   expect(empty).toMatchObject({ code: 0, err: '' });
@@ -620,12 +631,8 @@ test.each([
 });
 
 test('the flows comparison detects two independent edits on exit zero and leaves the target untouched', async () => {
-  const target = await temporary();
   const { records } = recipe('one-boundary-in-two-apps.md');
-  for (const file of sources(records)) {
-    await mkdir(dirname(join(target, file.path)), { recursive: true });
-    await writeFile(join(target, file.path), file.text);
-  }
+  const target = await temporaryModel(records);
   const before = await readTexts(target);
   const copy = await temporary();
   const compare = async () => {
@@ -659,7 +666,48 @@ test.each(['skills/seefore-', 'plugin/skills/'])('both distributions distinguish
   const flows = await prompt('flows');
   expect(flows).toMatch(/place, end, shape or way checks in the report only.*code, a counterexample and limits.*no policy/);
   expect(flows).toMatch(/looked: 0.*rule-looks-at-nothing.*inconclusive.*comparison warnings/);
+  expect(await prompt('model')).toMatch(/Never delete.*by hand.*6\. Verify.*recheck/);
+  expect(await prompt('change')).toContain('Exclude unrelated projects');
+  expect(flows).toMatch(/callback.*cite the receiving handler/i);
+  expect(flows).toMatch(/comparison alone.*weaker ending.*remaining checks/);
   const [whole, proposal] = (await prompt('review')).split('## Proposal review');
   expect(whole).toMatch(/Only when explicitly asked.*read-only.*single pass.*changes: \[\].*12 source files.*witness or gap.*2–3 high-impact paths.*no walks continue structural review.*in the session.*No writes/);
   expect(proposal).toMatch(/sole unreviewed open change.*With several.*stop.*With none, stop/);
+});
+
+test('a coordinated rule rename exposes a proposal edit before either file changes', async () => {
+  const records = goldenModel();
+  const old = 'rule-card';
+  const next = 'rule-card-verified';
+  records[old] = { name: 'Cards are checked', kind: 'end', must: { 'data-card': { status: ['active', 'expired'] } } };
+  records['change-name'] = marked(records, { name: 'Clarify the rule', prompt: 'Check the wording', update: { 'rules/rule-card': { name: 'Verify cards' } } });
+  const target = await temporaryModel(records);
+  const before = await readTexts(target);
+  const rename = ['rename', old, next, '--workdir=' + target];
+  const preview = await cli(...rename, '--dry-run');
+  expect(preview.code).toBe(0);
+  expect(preview.out).toContain('changes/change-name.yaml: 2 places');
+  expect(preview.out).toContain('rules/rule-card.yaml -> rules/rule-card-verified.yaml');
+  expect(await readTexts(target)).toEqual(before);
+  expect((await cli(...rename)).code).toBe(0);
+  const proposal = parse(await readFile(join(target, 'changes/change-name.yaml'), 'utf8'));
+  for (const key of ['update', 'base']) expect(Object.keys(proposal[key])).toEqual(['rules/' + next]);
+  expect((await cli('check', '--workdir=' + target, '--change=change-name', '--fail-on=warning')).code).toBe(0);
+});
+
+test('a whole-model review can inspect both outcomes with no proposals and leave every file intact', async () => {
+  const target = await temporaryModel(goldenModel());
+  const before = await readTexts(target);
+  const inspect = async (...args: string[]) => {
+    const result = await cli(...args, '--workdir=' + target, '--json');
+    expect(result).toMatchObject({ code: 0, err: '' });
+    return JSON.parse(result.out);
+  };
+  expect((await inspect('list', 'changes')).changes).toEqual([]);
+  expect((await inspect('check')).walks['scenario-pay'].endings).toHaveProperty('stopped');
+  for (const ending of ['paid', 'stopped']) {
+    const result = await inspect('trace', 'scenario-pay', '--ending=' + ending);
+    expect(result.show.ending).toBe(ending);
+  }
+  expect(await readTexts(target)).toEqual(before);
 });

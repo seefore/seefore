@@ -325,6 +325,8 @@ function folderGuide(folder: string, shared?: Map<string, string>): string {
     ...wrap('For polling, producer → queue and worker → queue are separate paths. Model the read in a journey. Add queue → worker only for a real push. A via hop alone receives no copy.', 0),
     'Shape ban on transit: never: {via: {id: app-api}, data: data-photo}',
     'Access matches exactly. Use access: [read, read-write] to include both kinds.',
+    ...wrap('A place rule with never and without by checks connection permissions even when no flow uses the connection. For parts it checks both non-person ends, including a store. A permitted route can therefore break never without any arrival for must to judge.', 0),
+    ...wrap('With outside: app-client, a must rule checks arrivals at other parts. To judge a write, select a store or resource. At a store, omitting by selects create and update. Use by: delete to check the value before a successful delete.', 0),
     ...wrap('Place checks at a connection use entry, even for a failed send. An inline reply uses the successful result after set. A store receives a committed write after its own set. A rolled-back write never arrives. To check a prerequisite, ask about a separate fact or use a state rule before a change.', 0),
     ...wrap('A static state prohibition checks every flow. Only an outcome whose own when fixes that fact to the assigned tag in every alternative proves that assignment cannot change it.', 0));
   if (folder === 'flows') lines.push('',

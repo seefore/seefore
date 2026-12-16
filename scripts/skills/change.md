@@ -70,6 +70,7 @@ Write only `changes/<id>.yaml`. The person decides after review.
   folders indicate available code. Documents alone are no code. Use `seefore list repositories --workdir=<target>`.
   Use a nested or other repository only at a path the person explicitly supplied for this design.
   Without that path report the evidence gap by repository id. Never look for it or search neighboring repositories.
+  Exclude unrelated projects even within an explicitly supplied folder.
 - **Verify facts that would change the draft.** Does a part do this already? Identify each sender, reader
   and writer. Check payloads, active settings, deployment defaults, actual store operations and their results.
   Compare the records you rely on with the implementation. Check again if an answer changes the design.

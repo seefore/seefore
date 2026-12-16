@@ -289,6 +289,10 @@ test('guide recipes prints every pattern with its runnable recipes in order and 
   expect(patterns).toContainEqual(expect.stringContaining('A store inside the app'));
   expect(out).toContain('- seefore never walks interleavings.');
   expect(out).toContain('- A journey holds one of each Data.');
+  for (const section of ['Test concurrent work in the owning system', 'Test quantities, time and identity in the application']) {
+    const body = index.split('### ' + section)[1].split('### ')[0].trim();
+    expect(out.join('\n')).toContain(body);
+  }
   expect(out).toContain('- A journey has no clock, no number and one value of each fact.');
 });
 
@@ -336,4 +340,11 @@ test('list distinguishes a bad marker, unreadable records and empty folders', as
   expect((await runIn(folder, 'list', 'changes')).out).toEqual([expect.stringContaining('changes/change-bad.yaml')]);
   expect((await runIn(folder, 'list', '--near=flow-tidy')).err.join()).toContain('flows/flow-tidy.yaml');
   await rm(folder, { recursive: true, force: true });
+});
+
+test('guide rules explains permission checks and the store verbs that count as arrivals', async () => {
+  const text = (await runIn(process.cwd(), 'guide', 'rules')).out.join(' ').replace(/\s+/g, ' ');
+  expect(text).toMatch(/never.*without by.*permission.*both non-person ends/);
+  expect(text).toMatch(/outside: app-client.*must.*store or resource/);
+  expect(text).toMatch(/store.*omitting by.*create and update.*by: delete/);
 });

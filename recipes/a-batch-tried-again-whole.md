@@ -45,6 +45,10 @@ data-message:
   states:
     followed: [pending, delivered]
     others: [pending, delivered]
+
+data-attempt:
+  name: Current post
+  states: {post: [accepted, failed], recorded: [success, failure]}
 ```
 
 ```yaml
@@ -55,9 +59,10 @@ flow-post-to-followed:
   outcomes:
     ok:
       name: The endpoint takes the message
-      set: {data-message: {followed: delivered}}
+      set: {data-message: {followed: delivered}, data-attempt: {post: accepted}}
     failed:
       name: The endpoint does not take it
+      set: {data-attempt: {post: failed}}
 
 flow-post-to-others:
   name: Post the message to the other endpoints
@@ -155,6 +160,46 @@ rule-an-endpoint-takes-a-message-once:
   must: {data-message: {followed: pending}}
 ```
 
+## When the task is handed out again
+
+An earlier delivery stays true when the current post fails. Record this attempt from `data-attempt.post`. The separate place rule still warns when the worker posts to an endpoint that already received the message.
+
+```yaml
+flow-record-success:
+  name: Record acceptance
+  at: app-worker
+  outcomes:
+    ok: {name: Success recorded, set: {data-attempt: {recorded: success}}}
+
+flow-record-failure:
+  name: Record rejection
+  at: app-worker
+  outcomes:
+    ok: {name: Failure recorded, set: {data-attempt: {recorded: failure}}}
+
+scenario-task-handed-out-again:
+  name: Record the result of this attempt
+  feature: feature-webhook-delivery
+  init: {data-message: {followed: [delivered, pending]}}
+  steps:
+    - flow: flow-post-to-followed
+      on: {failed: next}
+    - flow: flow-record-success
+      when: {data-attempt: {post: accepted}}
+      on: {ok: delivered}
+    - flow: flow-record-failure
+      on: {ok: failed}
+  ends:
+    delivered:
+      name: This attempt succeeded.
+      require: {data-message: {followed: delivered}, data-attempt: {post: accepted, recorded: success}}
+    failed:
+      name: This attempt failed.
+      require: {data-attempt: {post: failed, recorded: failure}}
+```
+
+Run `seefore trace scenario-task-handed-out-again --case=1 --took=failed.ok`. The earlier `delivered` is assumed and retained. The trace ends at `failed`. Change the success guard to `when: {data-message: {followed: delivered}}` and replay. It now reaches `delivered` and fails its check for `post: accepted`.
+
 ## What it must give
 
 ```yaml
@@ -165,14 +210,18 @@ expect:
     review: []
     issues: [scenario-assumes]
   scenario-try-the-whole-task-again:
-    ends: {delivered: 2, gave-up: 3}
+    ends: {delivered: 3, gave-up: 4}
+    review: []
+    issues: [scenario-assumes, rules/rule-an-endpoint-takes-a-message-once]
+  scenario-task-handed-out-again:
+    ends: {delivered: 1, failed: 2}
     review: []
     issues: [scenario-assumes, rules/rule-an-endpoint-takes-a-message-once]
   rule-an-endpoint-takes-a-message-once: "broken: flow-post-to-followed"
 ```
 
 - **The first scenario is complete,** and the rule holds in it: the followed endpoint is posted to again only while it still waits.
-- **The second breaks the rule.** Where the followed endpoint took the message and another failed, the whole task runs again, and the message reaches the followed endpoint a second time.
+- **The second breaks the rule.** Where the followed endpoint took the message and another failed, the whole task runs again, and the message reaches the followed endpoint a second time. The final facts distinguish a failed repeat post from an accepted one even when the endpoint already has the message.
 - **`scenario-assumes` is reported,** since both deliveries start `pending` by `init`: the message was queued by an earlier journey.
 
 ## What it cannot show

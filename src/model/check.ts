@@ -1607,7 +1607,10 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
     }
     if (ruling.state === 'nothing') {
       const targets = entry.fields.kind === 'state' ? strings(entry.fields.at) : [];
-      const fix = unseen.length ? `No matching operation reached ${list(unseen)}. Check the target, operation and payload.`
+      const outside = entry.fields.kind === 'place' && entry.fields.must ? strings(entry.fields.outside) : [];
+      const fix = outside.some(id => id.startsWith('app-'))
+        ? `With ${quote('outside')} ${list(outside)}, ${quote('must')} checks arrivals at other parts. Select a store or resource to check a write.`
+        : unseen.length ? `No matching operation reached ${list(unseen)}. Check the target, operation and payload.`
         : targets.length ? `No matching state change at ${list(targets)}. Check the operation, assignment and selected tag.`
         : 'Mend what it chooses, or drop the rule.';
       model.fault('rule-looks-at-nothing', entry, undefined, `${capital(said)} looks at nothing: as written it cannot break.`, fix);

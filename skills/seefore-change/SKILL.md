@@ -15,7 +15,7 @@ Only act on an explicit request for this Seefore skill. Otherwise leave root `se
    - For a folder confirmed absent from its parent or `is not a model: it has no seefore.yaml`,
      suggest `seefore init --name=<name>` for `architecture/` by default.
      Suggest `seefore init <target> --name=<name>` only for an explicit model path. Stop without writing. Never initialize automatically.
-   - For other non-JSON failures including permission errors, relay stderr and stop without writing.
+   - For other read failures including permission errors, relay stderr or the JSON `error.message` and stop without writing.
    - For any `error` on `seefore.yaml` (`marker-missing`, `unknown-key`, `marker-format`), relay `message` and `fix` verbatim and stop without writing.
      Older models need migration to Format 3 (`seefore guide flows`), newer ones a CLI upgrade. Leave a malformed marker unchanged.
 
@@ -96,6 +96,7 @@ Write only `changes/<id>.yaml`. The person decides after review.
   folders indicate available code. Documents alone are no code. Use `seefore list repositories --workdir=<target>`.
   Use a nested or other repository only at a path the person explicitly supplied for this design.
   Without that path report the evidence gap by repository id. Never look for it or search neighboring repositories.
+  Exclude unrelated projects even within an explicitly supplied folder.
 - **Verify facts that would change the draft.** Does a part do this already? Identify each sender, reader
   and writer. Check payloads, active settings, deployment defaults, actual store operations and their results.
   Compare the records you rely on with the implementation. Check again if an answer changes the design.

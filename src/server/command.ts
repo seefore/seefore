@@ -490,8 +490,7 @@ function guide(args: readonly string[], io: Io, fail: (message: string) => numbe
     if (assertions) io.out(assertions[0]);
     const width = Math.max(...recipes.map((name) => name.length)) + 2;
     for (const name of [...recipes].sort((a, b) => [...shows.keys()].indexOf(a) - [...shows.keys()].indexOf(b) || (a < b ? -1 : 1))) io.out(`  ${name.padEnd(width)}${shows.get(name) ?? ''}`);
-    // Keep the index short. The first table gives the recipes, the next gives ways to model
-    // common problems, and the bold opening of each section on limits gives its main point.
+    // Summarize the modeling limits and include the application tests in full.
     const [patterns, limits] = index.split(/^## Said to be impossible, and how it is said$/m)[1]?.split(/^## What seefore leaves out$/m) ?? [];
     if (patterns && limits) {
       io.out('');
@@ -500,6 +499,10 @@ function guide(args: readonly string[], io: Io, fail: (message: string) => numbe
       io.out('');
       io.out('What seefore leaves out');
       for (const [, limit] of limits.matchAll(/^\*\*(.+?)\*\*.*$/gm)) io.out(`- ${limit}`);
+      for (const section of limits.split(/^### (?=Test )/m).slice(1)) {
+        io.out('');
+        for (const line of section.trim().split('\n')) io.out(line);
+      }
     }
     return 0;
   }

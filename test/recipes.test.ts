@@ -732,7 +732,7 @@ test('the rule of state that the recipe start-three-then-wait names holds in a r
   const { records } = recipe('start-three-then-wait.md');
   const rule = { kind: 'state', name: 'A card is charged only once the stock is reserved', change: { 'data-order': 'payment' }, to: 'charged', must: { 'data-order': { stock: 'reserved' } } };
   const model = read({ ...records, 'rule-charge-only-reserved': rule });
-  expect(model.walks?.['scenario-in-a-row-with-a-stop']?.broken).toEqual([]);
+  expect(model.walks?.['scenario-in-a-row-with-a-stop']?.broken).toEqual(['rule-all-three-tried-when-one-fails']);
   expect(model.walks?.['scenario-place-order']?.broken).toEqual(['rule-charge-only-reserved']);
 });
 
@@ -942,4 +942,60 @@ test('both booking and release can observe expiry without a clock', () => {
   const model = read(recipe('a-thing-that-expires.md').records);
   for (const [took, ending] of [['expired', 'too-late'], ['no-answer.exhausted.expired', 'not-booked']])
     expect(trace(model, 'scenario-book-a-held-seat', { case: 1, took: took.split('.') })).toMatchObject({ show: { ending } });
+});
+
+test('a refusal with an untried sibling breaks the end rule in both early-stop scenarios', () => {
+  const { model } = readRecipe('start-three-then-wait.md');
+  const id = 'rule-all-three-tried-when-one-fails';
+  expect(model.rulings?.[id]).toMatchObject({ state: 'broken', looked: 16, breaks: [
+    'scenario-in-a-row-with-a-stop at undone', 'scenario-stop-at-the-first-failure at undone',
+  ] });
+  expect(model.walks?.['scenario-place-order']?.broken).toEqual([]);
+});
+
+test('the batch records the current failed post even when the previous delivery was successful', () => {
+  const { records } = recipe('a-batch-tried-again-whole.md');
+  const id = 'scenario-task-handed-out-again';
+  const attempt = () => follow(courseIn(read(records), id), 0, ['failed', 'ok']);
+  expect(attempt().end?.ending).toBe('failed');
+  expect(attempt().stops[0]).toMatchObject({ taken: { facts: { 'data-message.followed': 'delivered', 'data-attempt.post': 'failed' } } });
+  const steps = records[id].steps as { when: unknown }[];
+  steps[1].when = { 'data-message': { followed: 'delivered' } };
+  expect(attempt().end?.ending).toBe('delivered');
+  expect(attempt().end?.require.some(test => !test.holds)).toBe(true);
+});
+
+test('a stale cache hit and an expired read both refuse a quote, removing the gate exposes the stale write', () => {
+  const { records } = recipe('a-store-and-its-cache.md');
+  const id = 'scenario-quote-price';
+  const reader = courseIn(read(records), id);
+  expect(follow(reader, 0, ['ok', 'ok']).end?.ending).toBe('refused');
+  expect(follow(reader, 0, ['expired']).end?.ending).toBe('refused');
+  expect(follow(reader, 1, ['ok', 'ok']).end?.ending).toBe('quoted');
+  delete (records[id].steps as { when?: unknown }[])[1].when;
+  expect(read(records).rulings?.['rule-quote-current-price']?.state).toBe('broken');
+});
+
+test('the charge status can change on an empty send, and a failed put changes no stored fact', () => {
+  const { records } = recipe(LOST_REPLY);
+  records['flow-charge-card'].send = { 'connection-orders-charge': [] };
+  const draft = read(records);
+  const charge = follow(courseIn(draft, 'scenario-charge-for-an-order'), 0, ['unanswered', 'silent', 'exhausted']);
+  expect(charge.stops[0]).toMatchObject({ taken: { request: { sent: false }, facts: { 'data-payment.charge': 'made' } } });
+  expect(draft.rulings?.['rule-charge-observed']?.state).toBe('holds');
+  const rule = 'rule-empty-after-failure';
+  expect(draft.rulings?.[rule]?.state).toBe('holds');
+  records[rule].at = 'connection-api-bucket';
+  expect(read(records).rulings?.[rule]).toMatchObject({ state: 'broken', breaks: ['flow-put-object'] });
+});
+
+test('an update can commit without changing the ending tag', () => {
+  const { records } = recipe('starting-in-the-middle.md');
+  const id = 'scenario-refresh-mark';
+  const path = trace(read(records), id, { case: 1, took: ['ok'] });
+  if (!('show' in path)) throw new Error(JSON.stringify(path));
+  expect(path.steps[0]).toMatchObject({ taken: { operations: [{ verb: 'update', applied: true }] } });
+  const outcomes = records['flow-refresh-mark'].outcomes as Record<string, { set: unknown }>;
+  outcomes.ok.set = { 'data-mark': { age: 'removed' } };
+  expect(read(records).problems).toContainEqual(expect.objectContaining({ rule: 'run-changed', record: id }));
 });

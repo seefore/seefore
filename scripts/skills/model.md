@@ -26,7 +26,7 @@ limits all source inspection and edits to records for that scope. It never repla
 1. Run `seefore list --workdir=<target> --json`. Inspect `notListed` before treating a record as missing.
    Use `seefore list --near=<id> --workdir=<target> --json` before changing it. Keep each true record and its id.
    Limit direct edits and removals to step 4 folders. Use `seefore remove <id> --workdir=<target>` only after a dry run with `--dry-run`.
-   If another skill's work names a removal, leave both alone and report it.
+   Never delete records by hand or with another command. If another skill's work names a removal, leave both alone and report it.
    For a stale ID, including a rule, flow, scenario, Data or feature, use `seefore rename <old> <new> --workdir=<target> --dry-run`.
    Rename only with authorization covering every affected file. If any file is outside scope, report and stop.
    Run `seefore rename <old> <new> --workdir=<target>` once, then verify every rewrite and check the model.
@@ -53,6 +53,7 @@ limits all source inspection and edits to records for that scope. It never repla
    Check verbs and payloads, including newly accepted Data. Look for exits beyond the named gate or group.
    Report unverified callers, wrong edges and missing parts by id, source and the correction needed.
 6. Verify each starter or the client evidence in rule 1. Reclassify unsupported apps only with evidence, else follow step 1.
+   After corrections recheck with `seefore check --workdir=<target>`.
 7. Report counts by folder, each app and its starter, and up to five lines on choices.
    List unsupported claims, omitted findings, reasons and unopened folders. Suggest `--parallel-agents=4` for large trees.
    Offer `seefore --server --workdir=<target>` and `{{flows}} <a journey> --workdir=<target>`.
