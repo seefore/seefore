@@ -3,7 +3,7 @@
 // a name differs only by case, or where a file came after the look.
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, readdir, symlink, unlink, writeFile } from 'node:fs/promises';
+import { chmod, stat, mkdir, mkdtemp, readFile, readdir, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, test } from 'vitest';
@@ -468,4 +468,27 @@ test.each([true, false])('apply needs a verifiable original, even with a saved m
       expect(await everything(folder)).toEqual(before);
     }
   }
+});
+
+test.skipIf(process.platform === 'win32')('preflight every replacement including the decision and preserve group-write mode', async () => {
+  const folder = await folderOf(CHANGED);
+  const api = 'apps/app-api.yaml', system = 'systems/system-shop.yaml';
+  const edits = [{ path: api, text: 'name: Edited\n' }, { path: system, text: 'name: Edited too\n' }];
+  const change = { path: 'changes/change-by-clerk.yaml', text: 'status: applied\n' };
+  const publish = () => writeApplied(folder, edits, [], change, []);
+  for (const target of [system, change.path]) {
+    await chmod(join(folder, target), 0o444);
+    await expect(publish()).rejects.toThrow(target);
+    expect(await everything(folder)).toEqual(CHANGED);
+    await chmod(join(folder, target), 0o664);
+  }
+  await publish();
+  for (const target of [system, change.path]) expect((await stat(join(folder, target))).mode & 0o777).toBe(0o664);
+});
+
+test.skipIf(process.platform === 'win32')('a rename carries a private source mode to a fresh name', async () => {
+  const folder = await folderOf(SHOP);
+  await chmod(join(folder, 'people/person-clerk.yaml'), 0o600);
+  expect((await runIn(folder, 'rename', 'person-clerk', 'person-admin')).code).toBe(0);
+  expect((await stat(join(folder, 'people/person-admin.yaml'))).mode & 0o777).toBe(0o600);
 });

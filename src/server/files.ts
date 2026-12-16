@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { constants } from 'node:fs';
 import { hostname } from 'node:os';
 import { link, lstat, mkdir, open, readFile, readdir, realpath, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -149,9 +150,23 @@ export async function withModelLock<T>(folder: string, preview: boolean, work: (
   }
 }
 
+/** A directory rename alone would allow replacing a read-only file. Check
+ * the actual target without creating or truncating it before publication. */
+async function replacementMode(dest: string): Promise<number> {
+  const file = await open(dest, constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0));
+  try {
+    const mode = (await file.stat()).mode & 0o777;
+    if (!(mode & 0o222)) throw new Error(`Read-only file: ${dest}`);
+    return mode;
+  } finally {
+    await file.close();
+  }
+}
+
 /** Stage everything first. A link publishes a new file without replacing a late arrival.
  * Replacements are atomic per file. The change decision always comes after the removals. */
-async function publish(folder: string, written: readonly SourceFile[], gone: readonly string[], fresh: readonly string[], decision?: SourceFile, cycles: readonly string[] = []) {
+async function publish(folder: string, written: readonly SourceFile[], gone: readonly string[], fresh: readonly string[],
+  { decision, cycles = [], origins }: { decision?: SourceFile; cycles?: readonly string[]; origins?: ReadonlyMap<string, string> } = {}) {
   const staged = new Map<string, string>();
   const backups: string[] = [];
   let displaced = false;
@@ -164,11 +179,14 @@ async function publish(folder: string, written: readonly SourceFile[], gone: rea
       const dir = dirname(dest);
       await mkdir(dir, { recursive: true });
       const tmp = join(dir, `.seefore-${randomUUID()}.tmp`);
-      const mode = fresh.includes(path) ? 0o666 : (await lstat(dest)).mode & 0o777;
-      const file = await open(tmp, 'wx', mode);
+      const existing = fresh.includes(path) ? undefined : await replacementMode(dest);
+      const source = origins?.get(path);
+      const mode = source && source !== path ? (await lstat(join(folder, source))).mode & 0o777 : existing;
+      const file = await open(tmp, 'wx', mode === undefined ? 0o666 : 0o600);
       staged.set(path, tmp);
       try {
         await file.writeFile(text);
+        if (mode !== undefined) await file.chmod(mode);
       } finally {
         await file.close();
       }
@@ -224,9 +242,9 @@ export async function writeRenamed(folder: string, files: readonly SourceFile[],
   }
   const cycles = [...moves.keys()];
   for (const path of cycles) edits.push(targets.get(path)!);
-  await publish(folder, edits, gone, fresh, undefined, cycles);
+  await publish(folder, edits, gone, fresh, { cycles, origins: new Map(changed.map(f => [f.to, f.from])) });
 }
 
 export async function writeApplied(folder: string, written: readonly SourceFile[], gone: readonly string[], change: SourceFile, fresh: readonly string[]): Promise<void> {
-  await publish(folder, written, gone, fresh, change);
+  await publish(folder, written, gone, fresh, { decision: change });
 }
