@@ -1,0 +1,8 @@
+from: app-plan
+to: resource-accounts
+name: Reads and updates access in
+access: read-write
+data:
+  - data-account
+  - data-plan
+  - data-renewal

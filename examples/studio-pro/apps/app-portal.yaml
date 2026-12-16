@@ -1,0 +1,6 @@
+name: Account portal
+description: The website where a customer buys Pro and manages renewal.
+in: system-studio
+kind: browser
+technology: tech-react
+repository: repo-web

@@ -1,0 +1,14 @@
+name: Save the renewal choice
+at: app-billing
+update:
+  connection-renewal:
+    - data-account
+    - data-renewal
+outcomes:
+  ok:
+    name: Renewal is off. The paid month stays active.
+    set:
+      data-renewal:
+        status: disabled
+  write-failed:
+    name: The new choice could not be saved

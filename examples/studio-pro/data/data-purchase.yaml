@@ -1,0 +1,8 @@
+name: Purchase
+description: A draft is saved when checkout opens and has no payment attempt. Checking is a saved instruction to look this payment up again. Paid means Billing recorded the provider’s confirmation.
+states:
+  status:
+    - draft
+    - checking
+    - unpaid
+    - paid

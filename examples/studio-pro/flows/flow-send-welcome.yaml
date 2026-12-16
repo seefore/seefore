@@ -1,0 +1,10 @@
+name: Send “Welcome to Pro”
+at: app-email-worker
+send:
+  connection-welcome:
+    - data-welcome
+outcomes:
+  ok:
+    name: The provider accepts the email
+  unavailable:
+    name: The provider cannot accept the email

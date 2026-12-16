@@ -1,0 +1,60 @@
+name: Send the welcome email
+description: The worker asks the Plan service for the plan on every run, just before it sends. A welcome email can still be waiting after Pro has ended, which is the second case. An email the provider cannot take stays queued for the next run, which checks the plan again.
+feature: feature-email
+trigger:
+  name: The email worker picks up a welcome email
+  by: app-email-worker
+init:
+  - data-welcome:
+      status: queued
+    data-plan:
+      status: pro
+  - data-welcome:
+      status: queued
+    data-plan:
+      status: free
+steps:
+  - stage: Check who can use Pro
+  - flow-load-email
+  - flow-ask-plan
+  - flow: flow-read-plan
+    on:
+      ok-free: next
+  - flow: flow-tell-worker
+    on:
+      ok-free: next
+  - flow: flow-skip-email
+    when:
+      data-plan:
+        status: free
+    on:
+      ok: skipped
+  - stage: Send a useful message
+  - flow: flow-send-welcome
+    on:
+      unavailable: pending
+  - flow: flow-mark-sent
+    on:
+      ok: accepted
+ends:
+  accepted:
+    name: The email provider accepted the welcome email for an account on Pro.
+    require:
+      data-welcome:
+        status: accepted
+      data-plan:
+        status: pro
+  skipped:
+    name: The account is back on Free. No welcome email goes out.
+    require:
+      data-plan:
+        status: free
+      data-welcome:
+        status: skipped
+  pending:
+    name: The email is still queued. The next run asks for the plan again before it sends.
+    require:
+      data-plan:
+        status: pro
+      data-welcome:
+        status: queued

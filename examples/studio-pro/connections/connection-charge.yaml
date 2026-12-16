@@ -1,0 +1,6 @@
+from: component-checkout
+to: system-payment-provider
+name: Requests a charge from
+data:
+  - data-payment-token
+  - data-reference

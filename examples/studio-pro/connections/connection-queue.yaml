@@ -1,0 +1,7 @@
+from: app-plan
+to: resource-outbox
+name: Queues welcome emails in
+access: write
+data:
+  - data-account
+  - data-welcome

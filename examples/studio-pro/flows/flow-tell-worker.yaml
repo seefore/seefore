@@ -1,0 +1,16 @@
+name: Tell the worker which plan the account has
+at: app-plan
+reply:
+  connection-worker-plan:
+    - data-plan
+outcomes:
+  ok:
+    name: The worker sees Pro
+    when:
+      data-plan:
+        status: pro
+  ok-free:
+    name: The worker sees Free
+    when:
+      data-plan:
+        status: free

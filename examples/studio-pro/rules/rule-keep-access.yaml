@@ -1,0 +1,9 @@
+name: A customer still has Pro after turning off renewal.
+description: Checked when the portal confirms the change and when an old plan update runs again. The end of the paid period is not checked here.
+kind: end
+after:
+  data-renewal:
+    status: disabled
+must:
+  data-plan:
+    status: pro

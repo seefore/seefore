@@ -1,0 +1,16 @@
+name: Tell the app which plan the account has
+at: app-plan
+reply:
+  connection-plan-check:
+    - data-plan
+outcomes:
+  ok:
+    name: The app sees Pro
+    when:
+      data-plan:
+        status: pro
+  ok-free:
+    name: The app sees Free
+    when:
+      data-plan:
+        status: free

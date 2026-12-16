@@ -1,0 +1,11 @@
+name: Close the unpaid purchase
+at: component-checkout
+update:
+  connection-purchases:
+    - data-purchase
+outcomes:
+  ok:
+    name: No payment is due and the plan stays Free
+    set:
+      data-purchase:
+        status: unpaid

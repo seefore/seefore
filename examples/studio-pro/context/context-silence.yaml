@@ -1,0 +1,6 @@
+must: When the provider goes quiet, look the purchase up by its reference. Never start a new purchase for the same click.
+why: The provider may have taken $49 and lost the reply, or the request may never have arrived. Billing sees the same silence either way. A new purchase has a new reference, so the provider treats its charge as a new payment.
+about:
+  - system-payment-provider
+  - data-payment
+  - component-payment-lookup

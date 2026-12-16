@@ -1,0 +1,13 @@
+name: Pick up a purchase still marked Checking
+at: component-payment-lookup
+read:
+  connection-purchases:
+    - data-reference
+    - data-account
+    - data-purchase
+outcomes:
+  ok:
+    name: Billing finds the original purchase reference
+    when:
+      data-purchase:
+        status: checking

@@ -1,0 +1,7 @@
+name: Welcome email
+description: A link to the first PDF export. Queued and accepted refer to the outgoing message, not to inbox delivery.
+states:
+  status:
+    - queued
+    - accepted
+    - skipped

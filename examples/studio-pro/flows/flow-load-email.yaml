@@ -1,0 +1,12 @@
+name: Find a queued welcome email
+at: app-email-worker
+read:
+  connection-outbox:
+    - data-account
+    - data-welcome
+outcomes:
+  ok:
+    name: One message is waiting
+    when:
+      data-welcome:
+        status: queued

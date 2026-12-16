@@ -1,0 +1,6 @@
+name: PDF
+description: The exported file of a design.
+states:
+  status:
+    - created
+    - blocked

@@ -1,0 +1,25 @@
+name: Check the original payment
+description: The provider looks the purchase up by its reference. Its answer depends on what actually happened. This request carries no payment token, so it is safe to ask again.
+at: component-payment-lookup
+send:
+  connection-lookup:
+    - data-reference
+outcomes:
+  ok:
+    name: The provider confirms the $49 charge
+    when:
+      data-payment:
+        charge: made
+    set:
+      data-payment:
+        answer: paid
+  ok-clear:
+    name: The provider confirms no money was taken
+    when:
+      data-payment:
+        charge: unset
+    set:
+      data-payment:
+        answer: clear
+  no-answer:
+    name: The provider gives no answer

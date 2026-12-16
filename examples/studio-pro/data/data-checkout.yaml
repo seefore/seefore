@@ -1,0 +1,6 @@
+name: Checkout decision
+description: What the customer did on the checkout page. Submitted means they clicked Pay, and the click tells the portal so. Abandoned means they left without paying.
+states:
+  status:
+    - submitted
+    - abandoned

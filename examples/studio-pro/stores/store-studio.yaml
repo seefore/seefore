@@ -1,0 +1,5 @@
+name: Studio database
+description: Stores purchases, account access and messages awaiting delivery.
+in: system-studio
+kind: database
+technology: tech-postgresql

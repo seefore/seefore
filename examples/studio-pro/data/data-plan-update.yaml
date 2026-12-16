@@ -1,0 +1,6 @@
+name: Plan update
+description: Saved with the paid purchase. A pending update can be picked up again if the Plan service stops.
+states:
+  status:
+    - pending
+    - done

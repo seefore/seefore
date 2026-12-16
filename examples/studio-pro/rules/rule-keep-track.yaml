@@ -1,0 +1,19 @@
+name: Every charge ends with Pro, a pending upgrade or a saved payment check.
+description: A paid customer must never disappear from the recovery process.
+kind: end
+after:
+  data-payment:
+    charge: made
+must:
+  - data-purchase:
+      status: paid
+    data-plan-update:
+      status: done
+    data-plan:
+      status: pro
+  - data-purchase:
+      status: paid
+    data-plan-update:
+      status: pending
+  - data-purchase:
+      status: checking

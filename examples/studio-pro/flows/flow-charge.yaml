@@ -1,0 +1,34 @@
+name: Ask the provider to charge $49
+description: One click starts this request. It carries the payment token and the purchase reference. A lost reply and a lost request look the same to Billing.
+at: component-checkout
+send:
+  connection-charge:
+    - data-payment-token
+    - data-reference
+outcomes:
+  ok:
+    name: The provider charges $49 and replies
+    set:
+      data-payment:
+        charge: made
+        answer: paid
+  reply-lost:
+    name: The provider charges $49 but the reply gets lost
+    set:
+      data-payment:
+        charge: made
+        answer: unknown
+  request-lost:
+    name: The request never reaches the provider
+    set:
+      data-payment:
+        answer: unknown
+  ok-declined:
+    name: The provider declines the payment
+    when:
+      data-payment:
+        charge: unset
+    set:
+      data-payment:
+        charge: refused
+        answer: declined

@@ -1,0 +1,114 @@
+name: From Pay to the first PDF
+description: One $49 purchase followed from the portal into Studio. If the provider goes quiet or the app still says Free, can the customer still get the PDF without paying again?
+feature: feature-upgrade
+trigger:
+  name: The customer buys Pro to export a PDF
+  by: person-customer
+  over: connection-customer-portal
+  data:
+    - data-account
+    - data-payment-token
+init:
+  data-plan:
+    status: free
+  data-purchase:
+    status: draft
+steps:
+  - stage: Pay once
+  - scenario: scenario-upgrade
+    on:
+      pro: next
+      waiting: next
+      unpaid: unpaid
+      checking: next
+  - stage: Follow up on “Checking payment”
+  - scenario: scenario-check-payment
+    when:
+      data-purchase:
+        status: checking
+    on:
+      paid: next
+      unpaid: unpaid
+      checking: checking
+  - stage: Try to export the PDF
+  - scenario: scenario-export
+    id: first-export
+    on:
+      ready: ready
+      locked: next
+  - stage: Restore the paid upgrade
+  - scenario: scenario-restore
+    on:
+      pro: next
+      waiting: waiting
+      already: next
+  - stage: Try the export again
+  - scenario: scenario-export
+    id: second-export
+    on:
+      ready: ready
+      locked: waiting
+ends:
+  ready:
+    name: The PDF is created. The upgrade was paid once and Pro is active.
+    require:
+      data-payment:
+        charge: made
+        answer: paid
+      data-purchase:
+        status: paid
+      data-plan-update:
+        status: done
+      data-plan:
+        status: pro
+      data-renewal:
+        status: enabled
+      data-welcome:
+        status: queued
+      data-pdf:
+        status: created
+  waiting:
+    name: The PDF stays locked. The paid upgrade is saved for another try.
+    require:
+      data-payment:
+        charge: made
+        answer: paid
+      data-purchase:
+        status: paid
+      data-plan-update:
+        status: pending
+      data-plan:
+        status: free
+      data-welcome:
+        status: unset
+      data-pdf:
+        status: blocked
+  checking:
+    name: The purchase is saved for another check. The customer stays on Free and should not pay again.
+    require:
+      data-purchase:
+        status: checking
+      data-plan:
+        status: free
+      data-plan-update:
+        status: unset
+      data-pdf:
+        status: unset
+  unpaid:
+    name: No money was taken. The customer stays on Free.
+    require:
+      data-purchase:
+        status: unpaid
+      data-plan:
+        status: free
+      data-plan-update:
+        status: unset
+      data-pdf:
+        status: unset
+      data-payment:
+        charge:
+          - refused
+          - unset
+        answer:
+          - declined
+          - clear

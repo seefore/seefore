@@ -1,10 +1,11 @@
-// Where the example model of the repository is: a ride app, a whole model that a person can check
-// and open. `npm run dev` shows it when no folder is given, and test/example.test.ts holds what
-// the check says of it. And the example with one fault put in, which the readme shows.
+// The examples a person can check and open from a checkout.
 import { fileURLToPath } from 'node:url';
 import type { SourceFile } from '../src/model/read.ts';
 
-/** The folder of the example model. */
+/** The model shown by `npm run dev` without --workdir and by the live demo. */
+export const DEFAULT_EXAMPLE = fileURLToPath(new URL('../examples/studio-pro', import.meta.url));
+
+/** City Rides supplies the README walkthrough and the existing test fixtures. */
 export const EXAMPLE = fileURLToPath(new URL('../examples/city-rides', import.meta.url));
 
 /** The one file the fault changes, and the line it changes in it. */

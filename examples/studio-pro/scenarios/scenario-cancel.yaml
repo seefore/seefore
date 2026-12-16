@@ -1,0 +1,36 @@
+name: Cancel the next renewal
+description: A customer on Pro turns off renewal. Do they lose Pro today? The save can fail, and then the portal must not confirm the cancellation.
+feature: feature-cancel
+trigger:
+  name: The customer selects Cancel renewal in the portal
+  by: person-customer
+  over: connection-customer-portal
+  data: data-account
+init:
+  data-renewal:
+    status: enabled
+  data-plan:
+    status: pro
+steps:
+  - stage: Stop the next renewal
+  - flow-cancel
+  - flow: flow-stop
+    on:
+      write-failed: next
+  - stage: Confirm what was saved
+  - flow: flow-report
+    on:
+      ok: cancelled
+      ok-still-on: unchanged
+ends:
+  cancelled:
+    name: The portal confirms auto-renewal is off. The customer still has Pro.
+    require:
+      data-renewal:
+        status: disabled
+    unchanged: data-plan
+  unchanged:
+    name: The portal reports a failure. Renewal stays on and Pro is unchanged.
+    unchanged:
+      - data-renewal
+      - data-plan

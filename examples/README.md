@@ -1,4 +1,13 @@
-# The example model
+# Example models
+
+## Studio Pro
+
+The [live demo](https://seefore.dev/demo/) and `npm run dev` open [Studio Pro](studio-pro/).
+From the repository root, run `npm ci` before starting the development server for the first time.
+Open **Features** → **Upgrade to Pro** → [**The same Pay request arrives twice**](studio-pro/scenarios/scenario-pay-twice.yaml)
+to follow a single $49 payment through two deliveries of the same request.
+
+## City Rides
 
 `city-rides/` is a whole model of a made-up ride app: a rider asks for a ride on a phone, a driver
 takes it, and the card is held and then charged. It is here to be checked and opened, and to be

@@ -1,0 +1,21 @@
+name: Show the purchase status in the portal
+at: app-billing
+reply:
+  connection-portal-billing:
+    - data-purchase
+outcomes:
+  ok:
+    name: The customer sees Paid
+    when:
+      data-purchase:
+        status: paid
+  ok-wait:
+    name: The customer sees “Checking payment. Please do not pay again.”
+    when:
+      data-purchase:
+        status: checking
+  ok-unpaid:
+    name: The customer sees “No payment taken”
+    when:
+      data-purchase:
+        status: unpaid

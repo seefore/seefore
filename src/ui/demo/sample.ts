@@ -1,4 +1,4 @@
-// The model the demo shows: the example model of the repository, examples/city-rides, a made-up
+// The component gallery uses examples/city-rides, a made-up
 // ride app, as its files are on disk when the demo is built, with a short overlay laid over it:
 // files added, files replaced whole and files left out. The example has no fault, so the overlay
 // puts some in on purpose, so that every part has every state to show. The example gives an
@@ -11,8 +11,14 @@
 // of the scenario that breaks the rule, so the model as it would be holds the rule again.
 // test/demo.test.ts holds what the check says of it.
 import type { ModelAnswer } from '../../model/answer.ts';
+import { readModel } from '../../model/read.ts';
 import type { SourceFile } from '../../model/read.ts';
-import { EXAMPLE_FILES, answerOf } from '../example.ts';
+import { exampleFiles } from '../example.ts';
+
+const EXAMPLE_FILES = exampleFiles(import.meta.glob<string>('./**/*.yaml', { base: '../../../examples/city-rides', query: '?raw', import: 'default', eager: true }));
+
+/** Read City Rides with the gallery's sample changes. */
+export const answerOf = (files: readonly SourceFile[]): ModelAnswer => ({ ...readModel(files), folder: 'city-rides' });
 
 /** Files the example does not have. */
 const ADDED: Record<string, string> = {

@@ -1,0 +1,17 @@
+name: Save Paid and queue the Pro upgrade together
+description: The same database write records the payment and saves the plan update that turns on Pro. If the write fails, Billing can still find the original purchase.
+at: component-checkout
+update:
+  connection-purchases:
+    - data-purchase
+    - data-plan-update
+outcomes:
+  ok:
+    name: Paid and the pending plan update are saved together
+    set:
+      data-purchase:
+        status: paid
+      data-plan-update:
+        status: pending
+  write-failed:
+    name: The write fails. The purchase stays Checking.

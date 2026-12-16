@@ -30,7 +30,6 @@ import {
 import type { Button as Choice, FactEntry, Panel, Place, Scene, Stand, Words } from '../../model/reading.ts';
 import { scenarioView, thingsOf, withRows } from '../../model/view.ts';
 import { RecordLink, RecordLinks } from '../common.tsx';
-import { answerOf } from '../example.ts';
 import { EndingEvidence } from '../ending.tsx';
 import { GraphInspector } from '../inspector.tsx';
 import { recordKind, SidePanel } from '../panel.tsx';
@@ -42,7 +41,7 @@ import { NameLink, Said } from '../parts/links.tsx';
 import { FactsList, Tag } from '../parts/sidepanel.tsx';
 import { BreakDot, PanelStep, RowDot, StepsList } from '../parts/steps.tsx';
 import { Example, Gallery, Group } from './gallery.tsx';
-import { SAMPLE, SAMPLE_FILES } from './sample.ts';
+import { answerOf, SAMPLE, SAMPLE_FILES } from './sample.ts';
 
 const catalogue = catalogueOf(SAMPLE.records);
 const things = thingsOf(SAMPLE.records);

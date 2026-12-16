@@ -1,0 +1,17 @@
+name: Decide to pay
+at: person-customer
+send:
+  connection-customer-portal:
+    - data-payment-token
+    - data-checkout
+outcomes:
+  ok:
+    name: The customer clicks Pay $49
+    set:
+      data-checkout:
+        status: submitted
+  never:
+    name: The customer leaves without paying
+    set:
+      data-checkout:
+        status: abandoned

@@ -1,0 +1,93 @@
+name: The same Pay request arrives twice
+description: One click on Pay, delivered to Billing twice by a double click or a resend from the portal. The second delivery is walked after the first has finished, whatever its ending, and it must not reach the provider. Two deliveries that race each other are for a test of the conditional update itself.
+feature: feature-upgrade
+trigger:
+  name: The customer clicks Pay $49 in the account portal
+  by: person-customer
+  over: connection-customer-portal
+  data:
+    - data-account
+    - data-payment-token
+init:
+  data-plan:
+    status: free
+  data-purchase:
+    status: draft
+steps:
+  - stage: The first delivery
+  - scenario: scenario-upgrade
+    id: first-delivery
+    on:
+      pro: next
+      waiting: next
+      checking: next
+      unpaid: next
+  - stage: The same request again
+  - scenario: scenario-upgrade
+    id: second-delivery
+    on:
+      pro: pro
+      waiting: waiting
+      checking: checking
+      unpaid: unpaid
+ends:
+  pro:
+    name: Paid. The customer has Pro and can export a PDF. The welcome email is queued.
+    require:
+      data-payment:
+        charge: made
+        answer: paid
+      data-purchase:
+        status: paid
+      data-plan-update:
+        status: done
+      data-plan:
+        status: pro
+      data-renewal:
+        status: enabled
+      data-welcome:
+        status: queued
+  waiting:
+    name: Paid, but the app still says Free. The saved plan update is waiting for another try.
+    require:
+      data-payment:
+        charge: made
+        answer: paid
+      data-purchase:
+        status: paid
+      data-plan-update:
+        status: pending
+      data-plan:
+        status: free
+      data-welcome:
+        status: unset
+  checking:
+    name: The purchase is saved for another check. The customer stays on Free and should not pay again.
+    require:
+      data-purchase:
+        status: checking
+      data-plan:
+        status: free
+      data-plan-update:
+        status: unset
+  unpaid:
+    name: No money was taken. The customer stays on Free.
+    require:
+      - data-payment:
+          charge: refused
+          answer: declined
+        data-purchase:
+          status: unpaid
+        data-plan:
+          status: free
+        data-plan-update:
+          status: unset
+      - data-payment:
+          charge: unset
+          answer: clear
+        data-purchase:
+          status: unpaid
+        data-plan:
+          status: free
+        data-plan-update:
+          status: unset

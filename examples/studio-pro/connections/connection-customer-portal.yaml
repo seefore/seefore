@@ -1,0 +1,7 @@
+from: person-customer
+to: app-portal
+name: Manages the subscription in
+data:
+  - data-account
+  - data-payment-token
+  - data-checkout

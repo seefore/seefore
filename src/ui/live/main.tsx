@@ -10,16 +10,16 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { HashRouter, Route, Routes } from 'react-router-dom';
-import { EXAMPLE_FILES, answerOf } from '../example.ts';
 import { keepPlaceLinks } from '../hash.ts';
 import { PAGE_ROUTES } from '../routes.tsx';
 import { Shell } from '../shell.tsx';
+import { liveModel } from './model.ts';
 
 /** The website the demo stands on: one folder up, whatever its address is. */
 const SITE = { to: '../', title: 'seefore.dev' };
 
 /** The example, as the command would answer it. */
-const load = () => Promise.resolve(answerOf(EXAMPLE_FILES));
+const load = () => Promise.resolve(liveModel());
 
 keepPlaceLinks();
 

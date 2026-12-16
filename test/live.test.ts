@@ -9,11 +9,11 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 import { skipsChrome, withChrome } from '../scripts/chrome.ts';
-import { EXAMPLE } from '../scripts/example.ts';
+import { DEFAULT_EXAMPLE } from '../scripts/example.ts';
 import { serve } from '../scripts/serve.ts';
 import { readFolder } from '../src/server/files.ts';
 import { startServer } from '../src/server/server.ts';
-import { EXAMPLE_FILES, answerOf } from '../src/ui/example.ts';
+import { liveModel } from '../src/ui/live/model.ts';
 
 const root = (path: string): string => fileURLToPath(new URL(`../${path}`, import.meta.url));
 const LIVE = root('dist/live');
@@ -38,16 +38,17 @@ const SIDEBAR = `({
 })`;
 type Sidebar = { entries: { title: string; to: string }[]; out: { title: string; leads: string } | null; project: string };
 
-test('the model the live demo shows is what the command answers for the example as it is on disk, and nothing is wrong with it', async () => {
-  const shown = answerOf(EXAMPLE_FILES);
-  expect(shown).toEqual(await readFolder(EXAMPLE));
+test('the live demo and the default development server read the same Studio Pro model', async () => {
+  const shown = liveModel();
+  expect(shown.name).toBe('Studio Pro');
+  expect(shown).toEqual(await readFolder(DEFAULT_EXAMPLE));
   expect(shown.problems.filter((problem) => problem.severity !== 'info')).toEqual([]);
 });
 
 test('the build of the live demo holds nothing of the demo of the parts, and carries the licence and the notices of what it ships', () => {
   expect(existsSync(join(LIVE, 'index.html')), 'the live demo is built: run "npm run build:live" first').toBe(true);
   const files = readdirSync(LIVE, { recursive: true, withFileTypes: true }).flatMap((entry) => (entry.isFile() ? [join(entry.parentPath, entry.name)] : []));
-  expect(files.filter((file) => readFileSync(file, 'latin1').includes('demo-nav-group'))).toEqual([]);
+  expect(files.filter((file) => /demo-nav-group|scenario-cancel-a-ride/.test(readFileSync(file, 'latin1')))).toEqual([]);
   for (const file of ['LICENSE', 'THIRD_PARTY_NOTICES.md']) expect(readFileSync(join(LIVE, file), 'utf8'), file).toBe(readFileSync(root(file), 'utf8'));
   // Its addresses are relative, so that it opens from any folder of a website.
   expect(readFileSync(join(LIVE, 'index.html'), 'utf8')).not.toMatch(/(?:src|href)="\//);
@@ -64,7 +65,7 @@ test.skipIf(SKIPPED)(
         await page.open(address);
         await page.until(SHOWS);
         const sidebar = await page.value<Sidebar>(SIDEBAR);
-        expect(sidebar.project).toBe('City rides');
+        expect(sidebar.project).toBe('Studio Pro');
         expect(sidebar.entries.map((entry) => entry.title)).toEqual(['Architecture', 'Context', 'Features', 'Models', 'Rules', 'Changes', 'Problems']);
         // The way out leads one folder up, to the website the demo stands on.
         expect(sidebar.out).toEqual({ title: 'seefore.dev', leads: '/' });
@@ -80,19 +81,19 @@ test.skipIf(SKIPPED)(
             expect(to).toBe('#/problems');
             expect(await page.value('document.querySelector("main").innerText')).toContain('No errors or warnings.');
             expect(await page.value('document.querySelector(".finding-group").innerText')).toBe('Notes');
-            expect(await page.value('[...document.querySelectorAll("section[aria-label=Notes] article")].filter(el => el.checkVisibility()).length')).toBe(5);
+            expect(await page.value('[...document.querySelectorAll("section[aria-label=Notes] article")].filter(el => el.checkVisibility()).length')).toBe(10);
           }
           expect(page.errors(), `${title} writes no error`).toEqual([]);
         }
         // A scenario, by its address alone: its steps stand in the sidebar, where the way out is not.
         await page.open('about:blank');
-        await page.open(`${address}#/scenarios/scenario-cancel-a-ride`);
+        await page.open(`${address}#/scenarios/scenario-pay-twice`);
         await page.until(`document.querySelector('.journey-bar') !== null && ${SHOWS}`);
         expect((await page.value<Sidebar>(SIDEBAR)).entries).toEqual([]);
         // The hash router restores the exact staged position from the browser address.
-        const scenario = `${address}#/scenarios/scenario-finish-and-pay?case=1&at=0`;
+        const scenario = `${address}#/scenarios/scenario-upgrade?case=1&at=0`;
         await page.open(scenario);
-        await page.until(`document.querySelector('.sidebar-title')?.textContent === 'Finish the ride and pay'`);
+        await page.until(`document.querySelector('.sidebar-title')?.textContent === 'Pay for Pro'`);
         await page.value(`document.querySelector('[aria-label="Scenario view"] a:last-child').click()`);
         const overview = scenario + '&view=overview';
         await page.until(`document.querySelectorAll('.journey-step').length === 5`);
@@ -114,12 +115,13 @@ test.skipIf(SKIPPED)(
   skipped('the page the command serves has no way out to a website'),
   async () => {
     expect(existsSync(join(PAGE, 'index.html')), 'the page is built: run "npm run build" first').toBe(true);
-    const server = await startServer(EXAMPLE, PAGE, 0);
+    const server = await startServer(DEFAULT_EXAMPLE, PAGE, 0);
     try {
       await withChrome(async (page) => {
         await page.open(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`);
         await page.until(SHOWS);
         const sidebar = await page.value<Sidebar>(SIDEBAR);
+        expect(sidebar.project).toBe('Studio Pro');
         expect(sidebar.entries.length).toBe(7);
         expect(sidebar.out).toBeNull();
       });

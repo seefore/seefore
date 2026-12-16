@@ -1,0 +1,3 @@
+name: Payment provider
+description: Takes card payments for Studio. It charges a payment token under a purchase reference and can look a payment up by that reference. A charge under a new reference is a new payment.
+external: true

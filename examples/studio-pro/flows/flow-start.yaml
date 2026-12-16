@@ -1,0 +1,10 @@
+name: Pay $49 for Pro
+at: app-portal
+send:
+  connection-portal-billing:
+    - data-account
+    - data-payment-token
+outcomes:
+  ok:
+    name: Billing receives one upgrade request
+    reply: later

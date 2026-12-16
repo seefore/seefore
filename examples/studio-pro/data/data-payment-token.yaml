@@ -1,0 +1,2 @@
+name: Payment token
+description: A reference to the customer’s saved payment method. Studio never holds the card number.

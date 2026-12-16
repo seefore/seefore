@@ -1,0 +1,10 @@
+name: A confirmed payment never becomes unknown again.
+description: A later lookup that gets no answer teaches Billing nothing. It must not erase a confirmation the provider already gave.
+kind: state
+change:
+  data-payment: answer
+to: unknown
+after:
+  data-payment:
+    answer: paid
+never: true

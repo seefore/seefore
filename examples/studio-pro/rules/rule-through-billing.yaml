@@ -1,0 +1,5 @@
+name: The portal reaches the payment provider only through Billing.
+kind: way
+from: app-portal
+to: system-payment-provider
+through: app-billing

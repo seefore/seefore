@@ -1,0 +1,16 @@
+name: Show the saved renewal choice
+at: app-billing
+reply:
+  connection-portal-billing:
+    - data-renewal
+outcomes:
+  ok:
+    name: The portal confirms cancellation
+    when:
+      data-renewal:
+        status: disabled
+  ok-still-on:
+    name: The portal says renewal is still on
+    when:
+      data-renewal:
+        status: enabled

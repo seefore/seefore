@@ -1,0 +1,5 @@
+from: app-email-worker
+to: system-email
+name: Sends a welcome email through
+data:
+  - data-welcome

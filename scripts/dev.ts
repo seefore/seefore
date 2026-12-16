@@ -6,12 +6,12 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build, createServer } from 'vite';
-import { EXAMPLE } from './example.ts';
+import { DEFAULT_EXAMPLE } from './example.ts';
 
 const here = (path: string): string => fileURLToPath(new URL(path, import.meta.url));
 const given = process.argv.slice(2).find((arg) => arg.startsWith('--workdir='))?.slice('--workdir='.length);
 // npm runs this in the package's folder; a folder given is read from where npm was run.
-const workdir = given === undefined || given === '' ? EXAMPLE : resolve(process.env.INIT_CWD ?? process.cwd(), given);
+const workdir = given === undefined || given === '' ? DEFAULT_EXAMPLE : resolve(process.env.INIT_CWD ?? process.cwd(), given);
 
 // The command will not start without a built page, though Vite serves its own.
 if (!existsSync(here('../dist/ui/index.html'))) await build({ logLevel: 'warn' });

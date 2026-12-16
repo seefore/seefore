@@ -1,0 +1,6 @@
+name: Pay request
+description: One delivery of the customer’s click on Pay to Billing. A double click or a resend from the portal delivers the same click twice.
+states:
+  delivery:
+    - first
+    - repeat

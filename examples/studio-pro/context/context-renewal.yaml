@@ -1,0 +1,5 @@
+must: Cancelling turns off the next renewal. The customer keeps Pro for the rest of the paid period.
+why: The current month is already paid for.
+about:
+  - data-renewal
+  - data-plan

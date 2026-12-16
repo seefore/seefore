@@ -1,0 +1,6 @@
+must: Pro means the customer can export a PDF.
+why: A receipt proves payment. It does not give access in the app.
+about:
+  - data-purchase
+  - data-plan
+  - data-pdf

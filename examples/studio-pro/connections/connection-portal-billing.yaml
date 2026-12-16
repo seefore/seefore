@@ -1,0 +1,8 @@
+from: app-portal
+to: app-billing
+name: Buys Pro or stops renewal through
+data:
+  - data-account
+  - data-payment-token
+  - data-purchase
+  - data-renewal
