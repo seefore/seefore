@@ -35,7 +35,7 @@ export type Entry = {
 };
 
 /** The rules whose fault is a warning, and those whose fault is said as information. */
-const WARNINGS = new Set(['connection-via-end', 'connection-dup', 'flow-unused', 'flow-always-acts', 'ending-unused', 'hidden-unused', 'context-many', 'change-no-effect', 'change-same-key', 'change-behind', 'review-many', 'review-thread', 'review-behind', 'ending-unreached', 'step-never-entered', 'rule-looks-at-nothing', 'rule-debt-paid']);
+const WARNINGS = new Set(['connection-via-end', 'connection-dup', 'flow-unused', 'flow-always-acts', 'ending-unused', 'hidden-unused', 'context-many', 'change-no-effect', 'change-same-key', 'change-behind', 'change-unmarked', 'review-many', 'review-thread', 'review-behind', 'ending-unreached', 'step-never-entered', 'rule-looks-at-nothing', 'rule-debt-paid']);
 const INFOS = new Set(['record-unused', 'part-alone', 'scenario-assumes', 'scenario-incomplete', 'scenario-not-walked', 'outcome-never-offered', 'rule-not-judged', 'ending-asks-nothing', 'flow-does-nothing', 'connection-accepts-any']);
 
 /** The most context lines a model holds before the check warns. */
@@ -871,8 +871,8 @@ function contextLines(model: Model): void {
 /** Check the saved marks against the proposed edits even when the change is history. */
 function baseCoverage(model: Model, entry: Entry, base: ChangeBase): void {
   const targets = baseTargets(entry.fields);
-  const fault = (at: string, message: string) =>
-    model.fault('change-base', entry, at, message, 'Keep a mark for each updated key and removed record. Check the edits against the originals before taking new marks from `seefore list changes --json`.', undefined, true);
+  const fault = (at: string, message: string, extra = false) =>
+    model.fault('change-base', entry, at, message, extra ? `Remove the obsolete mark at ${quote(at)} and any empty parent maps.` : 'Keep a mark for each updated key and removed record. Check the edits against the originals before taking new marks from `seefore list changes --json`.', undefined, true);
   for (const { path, keys } of targets) {
     const saved = base[path];
     const at = `base.${path}`;
@@ -882,11 +882,11 @@ function baseCoverage(model: Model, entry: Entry, base: ChangeBase): void {
     } else if (typeof saved === 'string') fault(at, `Updating ${quote(path)} needs one mark per key.`);
     else {
       for (const key of keys) if (!Object.hasOwn(saved, key)) fault(at, `The mark for ${quote(key)} of ${quote(path)} is missing.`);
-      for (const key of Object.keys(saved)) if (!keys.includes(key)) fault(`${at}.${key}`, `This change does not update ${quote(key)} of ${quote(path)}.`);
+      for (const key of Object.keys(saved)) if (!keys.includes(key)) fault(`${at}.${key}`, `This change does not update ${quote(key)} of ${quote(path)}.`, true);
     }
   }
   for (const path of Object.keys(base)) if (!targets.some((target) => target.path === path))
-    fault(`base.${path}`, `This change neither updates nor removes ${quote(path)}.`);
+    fault(`base.${path}`, `This change neither updates nor removes ${quote(path)}.`, true);
 }
 
 function change(model: Model, entry: Entry): void {
@@ -916,6 +916,9 @@ function change(model: Model, entry: Entry): void {
     if (verb !== 'add' && there === undefined && !model.twice(record.id)) model.fault('change-no-record', entry, at, `\`${verb}\` names ${quote(path)}, but ${model.missing(record.id)}.`, 'Mend the path, or put the record under `add`.', undefined, true);
     if (!there?.sound || there.folder !== record.folder) continue;
     const saved = base?.[path];
+    const unmarked = (field: string, target: string) =>
+      model.fault('change-unmarked', entry, field, `Cannot apply ${quote(entry.id)} without a base mark for ${quote(target)}.`, 'Check the original and copy the matching currentBase mark from `seefore list changes --json` into `base`.', undefined, true);
+    if (verb === 'remove' && !base) unmarked(at, path);
     if (verb === 'remove' && typeof saved === 'string' && saved !== baseMark(there.fields))
       model.fault('change-behind', entry, at, `${quote(entry.id)} would remove ${quote(path)}, which changed since the proposal was written.`, 'Review the newer record before confirming its removal and refreshing the mark.', undefined, true);
     if (verb === 'update' && isMap(c['update'])) {
@@ -923,7 +926,8 @@ function change(model: Model, entry: Entry): void {
       for (const [key, value] of Object.entries(isMap(keys) ? keys : {})) {
         const now = baseValue(there.fields, key);
         if (value === null ? now === undefined : canonical(value) === canonical(now))
-          model.fault('change-no-effect', entry, `${at}.${key}`, value === null ? `\`update\` takes ${quote(key)} out of ${quote(path)}, but the record has no ${quote(key)}.` : `${quote(key)} of ${quote(path)} under \`update\` is what the record says already.`, 'Take the line out.');
+          model.fault('change-no-effect', entry, `${at}.${key}`, value === null ? `\`update\` takes ${quote(key)} out of ${quote(path)}, but the record has no ${quote(key)}.` : `${quote(key)} of ${quote(path)} under \`update\` is what the record says already.`, `Remove ${quote(`${at}.${key}`)}, its base mark if present and any empty parent maps.`);
+        else if (!base) unmarked(`${at}.${key}`, `${path}.${key}`);
         else if (isMap(saved) && Object.hasOwn(saved, key) && saved[key] !== baseMark(now))
           model.fault('change-behind', entry, `${at}.${key}`, `${quote(entry.id)} would ${value === null ? 'clear' : 'replace'} ${quote(key)} on ${quote(path)}, which changed since the proposal was written.`, 'Reconcile the edit with the current value before refreshing its mark.', undefined, true);
       }

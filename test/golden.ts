@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parse, stringify } from 'yaml';
 import type { ModelRead, Problem } from '../src/model/answer.ts';
+import { baseTargets, baseMark, baseValue } from '../src/model/change.ts';
 import { folderOfId } from '../src/model/folders.ts';
 import { readModel } from '../src/model/read.ts';
 import type { SourceFile } from '../src/model/read.ts';
@@ -21,6 +22,18 @@ export function sources(files: Files, marker: string | null = MARKER): SourceFil
     text: typeof value === 'string' ? value : stringify(value, { aliasDuplicateObjects: false }),
   }));
   return marker === null ? out : [{ path: 'seefore.yaml', text: marker }, ...out];
+}
+
+/** A proposal based on the fixture as written, for tests unrelated to missing or stale protection. */
+export function marked(files: Files, draft: Record<string, unknown>) {
+  if ('base' in draft || draft.status) return draft;
+  const base: Record<string, unknown> = {};
+  for (const { path, keys } of baseTargets(draft)) {
+    const record = files[path.split('/')[1]];
+    if (!record || typeof record === 'string') return draft;
+    base[path] = keys ? Object.fromEntries(keys.map((k) => [k, baseMark(baseValue(record, k))])) : baseMark(record);
+  }
+  return Object.keys(base).length ? { ...draft, base } : draft;
 }
 
 export function read(files: Files, marker: string | null = MARKER): ModelRead {

@@ -1,6 +1,6 @@
 import type { Laid, ModelRead, ModelRecord } from './answer.ts';
 import { decidesOn } from './catalogue.ts';
-import { baseMark, baseTargets, baseValue, pathOf, writtenBy } from './change.ts';
+import { applyBlockers, baseMark, baseTargets, baseValue, pathOf, writtenBy } from './change.ts';
 import { FOLDER_NAMES, VERBS, ofModel } from './folders.ts';
 import { isMap, outcomesOf, strings } from './judge.ts';
 import { reviewProgress } from './review.ts';
@@ -119,7 +119,9 @@ function changesOf(model: ModelRead): ListedChange[] {
     if (text(change.fields.status) !== undefined) return change;
     const { next, mark } = reviewProgress(model, change);
     const candidate = currentBase(change, records);
-    return { ...change, next, mark, ...(candidate && { currentBase: candidate }) };
+    const blocked = applyBlockers(model, change);
+    const action = blocked.length ? `apply blocked: ${blocked.map((p) => p.message).join(' ')}${next === 'nothing open' ? '' : ' · ' + next}` : next;
+    return { ...change, next: action, mark, ...(candidate && { currentBase: candidate }) };
   });
 }
 

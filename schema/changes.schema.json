@@ -69,7 +69,7 @@
         ]
       },
       "minProperties": 1,
-      "description": "The original mark of each key updated (\"absent\" for a missing key) and each whole record removed. Get currentBase from `seefore list changes --json`. Reconcile newer edits before refreshing marks."
+      "description": "Required to apply effective updates and removals. The original mark of each key updated (\"absent\" for a missing key) and each whole record removed. Get currentBase from `seefore list changes --json`. Reconcile newer edits before refreshing marks."
     },
     "add": {
       "description": "The path of a record to the record, whole.",

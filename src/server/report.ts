@@ -3,6 +3,7 @@ import { writtenBy } from '../model/change.ts';
 import { MOST_CONFIGURATIONS } from '../model/course.ts';
 import { asItWouldBe } from '../model/diff.ts';
 import { ofModel } from '../model/folders.ts';
+import { reviewProgress } from '../model/review.ts';
 import { compareProblems } from '../model/problem.ts';
 import { counted } from '../model/walk.ts';
 
@@ -11,6 +12,9 @@ import { counted } from '../model/walk.ts';
 export function previewOf(base: ModelAnswer, change: ModelRecord): ModelAnswer {
   const after = asItWouldBe(base, change.id)!;
   const own = base.problems.filter((p) => p.file === change.file && p.rule.startsWith('change-'));
+  const review = reviewProgress(base, change);
+  if (review.invalid) for (const p of review.problems) if (p.severity === 'error')
+    own.push({ ...p, severity: 'info', rule: 'review-invalid', message: `Invalid review (advisory only). ${p.message}` });
   return {
     ...after,
     records: after.records.filter((record) => ofModel(record.kind)),

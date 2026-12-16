@@ -30,7 +30,7 @@ const MODEL: SourceFile[] = [
   file('rules/rule-api-in-go', 'kind: shape\nname: The API is written in Go\neach: {kind: apps}\nmust: {technology: tech-go}\n'),
   file('context/context-one-host', 'must: All of it runs on one host.\nwhy: There is one host.\nabout: [system-shop]\n'),
 ];
-const LEDGER = 'name: A ledger\nprompt: Keep a ledger.\nadd:\n  stores/store-ledger: {name: Ledger, in: system-shop, kind: database}\n  connections/connection-api-ledger: {from: app-api, to: store-ledger, access: write}\nupdate:\n  apps/app-api: {description: Takes the orders.}\nremove: [people/person-clerk]\n';
+const LEDGER = `base: {apps/app-api: {description: "absent"}, people/person-clerk: "${baseMark({ name: 'Clerk' })}"}\n` + 'name: A ledger\nprompt: Keep a ledger.\nadd:\n  stores/store-ledger: {name: Ledger, in: system-shop, kind: database}\n  connections/connection-api-ledger: {from: app-api, to: store-ledger, access: write}\nupdate:\n  apps/app-api: {description: Takes the orders.}\nremove: [people/person-clerk]\n';
 const changeText: Record<string, string> = {
   'change-ledger': LEDGER,
   'change-done': 'name: Done\nprompt: Nothing more.\n',
@@ -208,7 +208,7 @@ test('the model as a change would make it: each record it adds, updates and remo
 
 test('a line a change, with who is next from its review: the corrector, the second reading, the person or nobody; and its mark', () => {
   expect(lines({ folders: ['changes'] })).toEqual([
-    `changes/change-broken  A broken change  no review  ${markOf('change-broken')}`,
+    expect.stringMatching(/changes\/change-broken .*apply blocked: .*app-apy.*no review/),
     `changes/change-done  Done  nothing open  ${markOf('change-done')}`,
     `changes/change-fixing  Fixing  the second reading: 1 fixed  ${markOf('change-fixing')}`,
     `changes/change-ledger  A ledger  the corrector: 2 open  ${markOf('change-ledger')}`,

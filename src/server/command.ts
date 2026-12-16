@@ -142,7 +142,7 @@ const VERBS: readonly Verb[] = [
   {
     verb: 'apply',
     call: 'seefore apply <change> [--workdir=<dir>] [--dry-run]',
-    what: "Lays a change onto the model's files and marks it applied; refuses one that the check faults",
+    what: "Lays a change onto the model's files and marks it applied. Refuses errors on the change, missing or stale base marks and newly unfinished paths",
     options: [
       ['<change>', 'The id of the change: the name of its file in changes/'],
       WORKDIR,

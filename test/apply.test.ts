@@ -11,7 +11,7 @@ import { EXAMPLES } from '../src/model/guide.ts';
 import { changeMark } from '../src/model/mark.ts';
 import { readModel } from '../src/model/read.ts';
 import type { SourceFile } from '../src/model/read.ts';
-import { recipe, sources } from './golden.ts';
+import { marked, recipe, sources } from './golden.ts';
 
 /** A record's file, a line an argument, ending with a line break. */
 const file = (path: string, ...lines: string[]): SourceFile => ({ path: `${path}.yaml`, text: `${lines.join('\n')}\n` });
@@ -34,9 +34,16 @@ const SHOP: SourceFile[] = [
 const faults = (problems: readonly Problem[]): string[] => problems.filter((problem) => problem.severity !== 'info').map((problem) => `${problem.file}:${problem.line}: ${problem.rule}: ${problem.message}`);
 
 /** The shop with one change, `changes/change-a.yaml`, whose body is the text given. */
-const withChange = (body: string, model: SourceFile[] = SHOP, id = 'change-a'): SourceFile[] => [...model, { path: `changes/${id}.yaml`, text: `name: A change\nprompt: Make it so.\n${body}` }];
-/** The mark of the change whose body is the text given: what a review that read it as it is bears in `read`. */
-const markOf = (body: string): string => changeMark(parse(`name: A change\nprompt: Make it so.\n${body}`));
+function proposalText(body: string, model = SHOP) {
+  const text = `name: A change\nprompt: Make it so.\n${body}`;
+  const fields = parse(text);
+  if (fields.base || fields.status) return text;
+  const records = Object.fromEntries(model.filter(f => !/^(reviews|changes)\//.test(f.path)).map(f => [f.path.split('/').at(-1)!.slice(0, -5), parse(f.text)]));
+  const { base } = marked(records, fields);
+  return base ? text.replace('prompt:', `base: ${JSON.stringify(base)}\nprompt:`) : text;
+}
+const withChange = (body: string, model: SourceFile[] = SHOP, id = 'change-a'): SourceFile[] => [...model, { path: `changes/${id}.yaml`, text: proposalText(body, model) }];
+const markOf = (body: string): string => changeMark(parse(proposalText(body)));
 
 /** What applying the change comes to, when it is not refused. */
 function applied(files: readonly SourceFile[], id = 'change-a'): Applied {
@@ -80,12 +87,12 @@ test('apply keeps each loss warning once and writes the change without changing 
   records['rule-answered'] = { name: 'Only definite answers', kind: 'end', must: { 'data-payment': { answer: ['accepted', 'refused'] } } };
   const files = sources({
     ...records,
-    'change-a': {
+    'change-a': marked(records, {
       name: 'Record an exception',
       prompt: 'Allow the worker to finish without an answer.',
       update: { 'flows/flow-submit-charge': { send: null }, 'rules/rule-answered': { debt: 'scenario-worker-charge' } },
       remove: ['rules/rule-shop-through-billing'],
-    },
+    }),
   });
   const before = readModel(files);
   expect(before.rulings?.['rule-answered']?.state).toBe('broken');
@@ -184,8 +191,12 @@ test("the files it removes go, and `status: applied` is the change's one new las
   expect(done.after.records.some((each) => each.id === 'store-old')).toBe(false);
   expect(done.after.records.find((each) => each.kind === 'changes')?.fields.status).toBe('applied');
   // A file that ends with no line break gets one first; one with carriage returns gets its own.
-  expect(applied(withChange('remove:\n  - stores/store-old')).change.text).toBe('name: A change\nprompt: Make it so.\nremove:\n  - stores/store-old\nstatus: applied\n');
-  expect(applied([...SHOP, { path: 'changes/change-a.yaml', text: 'name: A change\r\nprompt: Make it so.\r\nremove:\r\n  - stores/store-old\r\n' }]).change.text).toBe('name: A change\r\nprompt: Make it so.\r\nremove:\r\n  - stores/store-old\r\nstatus: applied\r\n');
+  const raw = files.at(-1)!;
+  for (const text of [raw.text.trimEnd(), raw.text.replaceAll('\n', '\r\n')]) {
+    const result = applied([...SHOP, { ...raw, text }]);
+    const eol = text.includes('\r') ? '\r\n' : '\n';
+    expect(result.change.text).toBe(`${text.trimEnd()}${eol}status: applied${eol}`);
+  }
 });
 
 test('what the check faults, a decided change, an input alone and a change that is not there are refused, and nothing moves', () => {

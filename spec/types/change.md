@@ -5,7 +5,6 @@
 - **A change is held alone, against the model as it would be.** That model is checked, walked and judged like any other; a change with an error of its own is not laid. What it says that today's model does not is reported on the change, each under its own check. Two problems are the same only when they name the same thing: the same ending and the result that led to it, the same step, the same Data. A rule's own faults and warnings count too: a change that leaves a rule unjudged, or looking at nothing, is told so. A fault the model has today is not laid on the change, nor one that today's model only withholds: where a record's error keeps a rule from being judged or a scenario from being walked, both are done all the same for this comparison.
 - **Once decided, it bears `status`** and is read in its form alone: its keys, paths and status, not the records it holds. `applied` is written by `seefore apply`, never by hand. `rejected` needs the person's reason in `why`.
 - **Compare declarations by ID.** Each projection is compared with today's base. `seefore check --against=<dir>` also compares that folder's base with today's. Both bases exclude changes and reviews. Neither a change nor a review can act in a walk or be judged by a rule.
-
 ## Shape
 Use `changes/<id>.yaml` with `id` matching `^change-[a-z0-9]+(?:-[a-z0-9]+)*$` (≤ 80 chars). Each record path pairs a model folder with an ID that fits it, as in `apps/app-ledger`. Exclude `changes` and `reviews`.
 ```yaml
@@ -31,19 +30,20 @@ why: string         # only with `status: rejected`: the person's reason, single 
 | `change-add-exists` | error | **IF** an open change adds a record that is there, **REJECT**. | Put the keys that change under `update`, or take another id. |
 | `change-no-record` | error | **IF** an open change updates or removes a record that is not there, **REJECT**. | Mend the path, or put the record under `add`. |
 | `change-base` | error | **IF** present, `base` **MUST** be nonempty and cover exactly the updated paths with a map of their edited keys and the removed paths with single marks, even after a decision. A mark is the first eight lowercase hex digits of SHA-256 of the entire parsed value as JSON with mapping keys sorted, or `"absent"` for a missing key. | Reconcile edits before copying marks from `currentBase` in `seefore list changes --json`. |
+| `change-unmarked` | warn | **IF** an effective update or removal has no `base`, **WARN**. Both apply modes refuse missing or stale marks and new `review` paths by root, step and reason. | Check originals against `currentBase` and complete new paths. |
 | `change-behind` | warn | **IF** an open change would overwrite a key or remove a record whose mark differs from `base`, **WARN** at each such edit. Skip unresolved targets and edits with no effect. `rename` moves paths and carries forward only current marks on open changes. | Reread the record and preserve newer work before refreshing its mark. |
 | `change-status` | error | **IF** `status` is neither `applied` nor `rejected`, or `rejected` has no `why`, or `why` stands without `rejected`, **REJECT**. | Leave `status` out while the change is open; give the reason for a no. |
 | `change-rule` | warn | **IF** a rule disappears, gains `debt` IDs (including on addition), or an open change updates it, **WARN** once for that rule, naming any new exceptions. | Confirm the edit or restore the rule. |
 | `change-ending` | warn | **IF** a scenario, ending or `unchanged` target disappears, or a new `require` alternative fails to include all facts of any one old alternative with equal or narrower tag sets, **WARN** once per ending or removed scenario. Absent `require` accepts anything. Include hidden scenarios. | Confirm the edit or restore the check. |
 | `change-operation` | warn | **IF** a flow loses or replaces a `send`, `reply`, `create`, `update` or `delete`, changes its target, drops carried Data or loses a response on a send outcome (including `later`), **WARN** per operation. Match by verb and connection and resolve payloads in each model, even on untouched flows. | Confirm the edit or restore the operation. |
 | `change-incomplete` | error / info | **IF** the reference cannot be read, **FAIL**. **IF** a comparison lacks a usable declaration, name it and skip only the affected check or operation. Report an error for a reference fault and information for a current or proposed fault. A unique ID suffices for rule removal. | Mend the declaration or choose a readable reference. |
-| `change-no-effect` | warn | **IF** an `update` writes a key as the record has it, or takes out a key the record has not, **WARN**. | Take the line out. |
+| `change-no-effect` | warn | **IF** an `update` writes a key as the record has it, or takes out a key the record has not, **WARN**. | Remove the key, its mark and empty maps. |
 | `change-same-key` | warn | **IF** two open changes update the same key of one record to two values, **WARN** on both. | Apply one, then write the other against what it left. |
 
 ## Golden Cases
 | Input | Expected |
 | :--- | :--- |
-| A proposal with only `name`, `prompt`, `given` and `assumed`, or an unmarked app rename clearing `description` | `PASS` |
+| A proposal with only `name`, `prompt`, `given` and `assumed`, or additions only. Then an unmarked app rename clearing `description` | `PASS`, then `WARN: change-unmarked` per edit |
 | Empty or malformed marks, extra or missing key, record mark for an update | `ERROR: change-base`. With valid syntax and resolvable edits, listing still returns the complete candidate. |
 | A later addition to a marked list, a later edit to a removed record, or a new value for a marked absent key | `WARN: change-behind` for each. No drift warning for an unrelated key, reordered mapping, already intended value or decided change. |
 | Add a refund flow and a scenario saving before refunding. Then omit the save step. | `PASS`, then `ERROR: rules/rule-refund-needs-a-saved-order` on the change |

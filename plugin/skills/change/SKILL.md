@@ -76,7 +76,7 @@ Write only `changes/<id>.yaml`. The person decides after review.
    - Describe the resulting system in present tense. Keep uncertainties and plans outside those records.
    - After drafting an update or removal, run `seefore list changes --workdir=<target> --json`. Find this
      change by ID. Reread the originals and reconcile any newer work with your draft.
-     For a new draft copy its `currentBase` into `base`, quoting each mark. Additions
+     Resolve `change-unmarked` before apply. For a new draft check the originals and copy its `currentBase` into `base`, quoting each mark. Additions
      alone need no marks. If the candidate is missing, check the records and report gaps.
    - When amending, keep marks for untouched edits. On `change-behind`, reread the
      named record and reconcile the edit before refreshing its mark from `currentBase`.

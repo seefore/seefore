@@ -643,7 +643,7 @@ const KeyMarks = nonEmpty(z.record(z.string(), z.union([Mark, z.literal('absent'
 // Coverage belongs to the checker so a draft with an edit still to mark stays in `list changes`.
 const ChangeBase = nonEmpty(z.record(z.string(), z.union([Mark, KeyMarks])), 'change-base').meta({
   minProperties: 1, rule: 'change-base', covers: 'change-base',
-  description: 'The original mark of each key updated ("absent" for a missing key) and each whole record removed. Get currentBase from `seefore list changes --json`. Reconcile newer edits before refreshing marks.',
+  description: 'Required to apply effective updates and removals. The original mark of each key updated ("absent" for a missing key) and each whole record removed. Get currentBase from `seefore list changes --json`. Reconcile newer edits before refreshing marks.',
 });
 export type ChangeBase = z.infer<typeof ChangeBase>;
 

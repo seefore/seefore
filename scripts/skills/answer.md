@@ -9,11 +9,11 @@ Its review is `reviews/review-<name>.yaml`.
 Run `seefore list changes --workdir=<target>`. Stop on `applied` or `rejected`. An open change ends with its mark.
 Several actions can appear together. A yes on a review question never authorizes applying the proposal.
 
-With `yes` or `no <why>` go straight to the decision below. The review is advisory. Name
+With `yes` or `no <why>` go straight to the decision below. The review is advisory. Missing or stale marks and new unfinished paths block apply. Name
 any outstanding points after applying. Neither decision edits the review.
 
 With the id alone, run `seefore check --workdir=<target> --json` and handle each outstanding action.
-- On `change-behind` or `change-base`, reread the named originals and reconcile the
+- On `change-unmarked`, `change-behind` or `change-base`, reread the named originals and reconcile the
   proposal with newer work, even if the review has no open points. Follow step 4 below.
 - With `no review`, suggest `{{review}} <id> --workdir=<target>`. For an `invalid review`, run `seefore check --workdir=<target>`
   and report what needs repair. Keep its file. Ask the person before attributing old comments

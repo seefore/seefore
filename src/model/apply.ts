@@ -3,6 +3,7 @@ import type { Pair, YAMLMap } from 'yaml';
 import type { ModelRead, Problem } from './answer.ts';
 import { markerFault, readModel } from './read.ts';
 import type { SourceFile } from './read.ts';
+import { applyBlockers } from './change.ts';
 import { canonical } from './mark.ts';
 import { list, nearest, quote } from './problem.ts';
 import { reviewProgress } from './review.ts';
@@ -182,7 +183,7 @@ const many = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's
 /** Inform the person even when a review could not be read. Review progress never gates apply. */
 function reviewLine(progress: ReturnType<typeof reviewProgress>): string {
   const { review, invalid, open, questions, fixed, declined, reopened, behind } = progress;
-  if (invalid) return 'Review: invalid. See the problems on the review file.';
+  if (invalid) return 'Review: invalid. Advisory only. See the problems on the review file.';
   if (!review) return 'Review: none.';
   const disputes = declined + reopened;
   const parts = [
@@ -221,7 +222,7 @@ export function applyChange(files: readonly SourceFile[], asked: string): Applie
   const record = before.records.find((each) => each.kind === 'changes' && each.id === id);
   if (record?.fields.status === 'applied') return refuse(`${named} is applied already.`);
   if (record?.fields.status === 'rejected') return refuse(`${named} is rejected. To open it again, take \`status\` and \`why\` out of its file.`);
-  const faults = before.problems.filter((problem) => problem.file === path && problem.severity === 'error');
+  const faults = record ? applyBlockers(before, record) : before.problems.filter((problem) => problem.file === path && problem.severity === 'error');
   if (faults.length > 0) return refuse(`The check faults ${named}:`, faults);
   const laid = before.laid?.find((each) => each.change === id);
   if (record === undefined || laid === undefined) return refuse(`The check did not read ${named}: \`seefore check\` says why.`);

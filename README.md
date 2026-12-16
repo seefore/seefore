@@ -190,7 +190,7 @@ Run `seefore --help` for all commands (`init`, `check`, `trace`, `list`, `guide`
 
 ## Checking a model in CI
 
-`seefore check` exits with 1 on errors or when any journey in the base model ends at `review`. A payment refusal with a declared ending can pass. A timeout with no route fails because the next step is unknown. A journey left unfinished only by an open change counts when you select that preview or apply the change.
+`seefore check` exits with 1 on errors or when any journey in the base model ends at `review`. A payment refusal with a declared ending can pass. A timeout with no route fails because the next step is unknown. A new unfinished path fails the selected preview and blocks apply.
 
 To fail on warnings too and save the report even when the check fails, run
 
@@ -216,7 +216,7 @@ Each open change is compared with the current model. To catch edits made directl
 seefore check --workdir=architecture --against=../previous/architecture --fail-on=warning
 ```
 
-The comparison reports lost or changed ending checks, missing or replaced calls and writes, lost payload items, removed rules and new exceptions in `debt`. It compares records by ID, so a rename can appear as a removal. The two folders contribute their base records only. Current open changes still get their own checks. Warnings invite review and leave `seefore apply` available.
+The comparison reports lost or changed ending checks, missing or replaced calls and writes, lost payload items, removed rules and new exceptions in `debt`. It compares records by ID, so a rename can appear as a removal. The two folders contribute their base records only. Current open changes still get their own checks. Comparison warnings invite review. Missing or stale base marks block apply.
 
 ## Inspecting a journey
 
@@ -257,9 +257,9 @@ The cancellation scenario now has 17 journeys, including one ending at `cancelle
 
 Use the bare change ID from `seefore list changes`. Add `--json` to get the selected preview at the top level, even when the projected model fails. Its diagnostics and exit status cover the proposed model and the selected change’s own checks. Projected file locations may refer to records that exist only in the preview. The selected `records` count excludes changes and reviews. The base count includes both. Use `--against` separately to compare base folders.
 
-An update replaces a whole key. To detect newer work that a proposal could overwrite, run `seefore list changes --json` after drafting it. Check the original records and copy the proposal's `currentBase` into its optional [`base` map](spec/types/change.md), quoting the marks. Each updated key gets one mark and each removed record gets one. Additions need none.
+An update replaces a whole key. To detect newer work that a proposal could overwrite, run `seefore list changes --json` after drafting it. Check the original records and copy the proposal's `currentBase` into its [`base` map](spec/types/change.md), quoting the marks. Each updated key gets one mark and each removed record gets one. Additions need none.
 
-If `seefore check` reports `change-behind`, compare the named edit with today's record before refreshing that mark. For example, keep a newly added item when extending a list. `seefore apply --dry-run <id>` shows the warning too. Applying still replaces the list.
+If `seefore check` reports `change-behind`, compare the named edit with today's record before refreshing that mark. For example, keep a newly added item when extending a list. Both `seefore apply --dry-run <id>` and `seefore apply <id>` refuse stale or missing marks on effective edits. Unmarked drafts remain readable.
 
 Run `seefore list changes` to see who needs to act. A [review](spec/types/review.md) separates defects to fix, questions for a person and advisory notes. In the [City Rides review](examples/city-rides/reviews/review-late-cancel-fee.yaml), replay a declined fee or inspect the connection between Billing and Card holds. Each example uses the baseline **Before** or the proposal **After**.
 
