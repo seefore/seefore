@@ -942,7 +942,14 @@ function change(model: Model, entry: Entry): void {
     const there = model.one(record.id);
     if (verb === 'add' && (there !== undefined || model.twice(record.id))) model.fault('change-add-exists', entry, at, `\`add\` holds ${quote(path)}, but ${quote(record.id)} is there already.`, 'Put the keys that change under `update`, or take another id.', undefined, true);
     if (verb !== 'add' && there === undefined && !model.twice(record.id)) model.fault('change-no-record', entry, at, `\`${verb}\` names ${quote(path)}, but ${model.missing(record.id)}.`, 'Mend the path, or put the record under `add`.', undefined, true);
-    if (!there?.sound || there.folder !== record.folder) continue;
+    if (!there?.sound || there.folder !== record.folder) {
+      // Keep the draft inspectable, including one that would repair a bad record.
+      // No unique original means we cannot establish a no-op or trust a saved mark.
+      if (verb !== 'add' && (there || model.twice(record.id)))
+        model.fault('change-unmarked', entry, at, `Cannot verify the original ${quote(path)} for ${quote(entry.id)}.`,
+          'Resolve duplicate IDs and repair the original record before checking its base mark.', undefined, true);
+      continue;
+    }
     const saved = base?.[path];
     const unmarked = (field: string, target: string) =>
       model.fault('change-unmarked', entry, field, `Cannot apply ${quote(entry.id)} without a base mark for ${quote(target)}.`, 'Check the original and copy the matching currentBase mark from `seefore list changes --json` into `base`.', undefined, true);

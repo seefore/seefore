@@ -224,7 +224,7 @@ export function applyChange(files: readonly SourceFile[], asked: string): Applie
   if (record?.fields.status === 'applied') return refuse(`${named} is applied already.`);
   if (record?.fields.status === 'rejected') return refuse(`${named} is rejected. To open it again, take \`status\` and \`why\` out of its file.`);
   const faults = record ? applyBlockers(before, record) : before.problems.filter((problem) => problem.file === path && problem.severity === 'error');
-  if (faults.length > 0) return refuse(`The check faults ${named}:`, faults);
+  if (faults.length > 0) return refuse(`Cannot apply ${named}:`, faults);
   const laid = before.laid?.find((each) => each.change === id);
   if (record === undefined || laid === undefined) return refuse(`The check did not read ${named}: \`seefore check\` says why.`);
   if (record.fields.add === undefined && record.fields.update === undefined && record.fields.remove === undefined) return refuse(`${named} has no \`add\`, \`update\` or \`remove\`: there is nothing to apply.`);

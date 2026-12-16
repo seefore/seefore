@@ -201,7 +201,7 @@ test("the files it removes go, and `status: applied` is the change's one new las
 
 test('what the check faults, a decided change, an input alone and a change that is not there are refused, and nothing moves', () => {
   const faulted = applyChange(withChange('update:\n  apps/app-apy:\n    name: Nothing\n'), 'change-a');
-  expect(faulted).toEqual({ refusals: ['The check faults `changes/change-a`:'], faults: [expect.objectContaining({ file: 'changes/change-a.yaml', rule: 'change-no-record' })] });
+  expect(faulted).toEqual({ refusals: ['Cannot apply `changes/change-a`:'], faults: [expect.objectContaining({ file: 'changes/change-a.yaml', rule: 'change-no-record' })] });
   // A file that does not read is faulted at itself.
   const unread = applyChange([...SHOP, { path: 'changes/change-a.yaml', text: 'name: A change\nprompt: Make it: so.\n' }], 'change-a');
   expect('faults' in unread && unread.faults.map((problem) => problem.rule)).toEqual(['yaml-strict']);

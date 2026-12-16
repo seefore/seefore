@@ -287,7 +287,7 @@ Use the bare change ID from `seefore list changes`. Add `--json` to get the sele
 
 An update replaces a whole key. To detect newer work that a proposal could overwrite, run `seefore list changes --json` after drafting it. Check the original records and copy the proposal's `currentBase` into its [`base` map](spec/types/change.md), quoting the marks. Each updated key gets one mark and each removed record gets one. Additions need none.
 
-If `seefore check` reports `change-behind`, compare the named edit with today's record before refreshing that mark. For example, keep a newly added item when extending a list. Both `seefore apply --dry-run <id>` and `seefore apply <id>` refuse stale or missing marks on effective edits. Unmarked drafts remain readable.
+If `seefore check` reports `change-behind`, compare the named edit with today's record before refreshing that mark. For example, keep a newly added item when extending a list. Both `seefore apply --dry-run <id>` and `seefore apply <id>` refuse stale or missing marks on effective edits. If an original is malformed or its ID is ambiguous, repair it before applying. Unmarked drafts remain readable.
 
 Run `seefore list changes` to see who needs to act. A [review](spec/types/review.md) separates defects to fix, questions for a person and advisory notes. In the [City Rides review](examples/city-rides/reviews/review-late-cancel-fee.yaml), replay a declined fee or inspect the connection between Billing and Card holds. Each example uses the baseline **Before** or the proposal **After**.
 

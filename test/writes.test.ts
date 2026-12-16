@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, test } from 'vitest';
 import { parse } from 'yaml';
+import { baseMark } from '../src/model/change.ts';
 import { changeMark } from '../src/model/mark.ts';
 import type { SourceFile } from '../src/model/read.ts';
 import { removeRecords } from '../src/model/remove.ts';
@@ -436,4 +437,35 @@ test.each(['SIGINT', 'SIGTERM', 'SIGHUP'])('defer %s while writing and release t
   expect(child.signal, child.stderr).toBe(signal);
   expect(existsSync(join(folder, '.seefore-write.lock'))).toBe(false);
   expect(await readFile(join(folder, 'finished'), 'utf8')).toBe('yes');
+});
+
+test.each([true, false])('apply needs a verifiable original, even with a saved mark: %s', async saved => {
+  const path = 'systems/system-shop';
+  const original = 'Original';
+  for (const [text, duplicate, removing] of [
+    ['name: Newer\nname: Typo\n', false, true],
+    ['name: [Newer]\n', false, false],
+    ['name: Newer\n', true, true],
+  ] as const) {
+    const draft = { name: 'Change shop', prompt: 'Change shop',
+      ...(removing ? { remove: [path] } : { update: { [path]: { name: 'Proposal' } } }),
+      ...(saved && { base: { [path]: removing ? baseMark({ name: original }) : { name: baseMark(original) } } }),
+    };
+    const folder = await folderOf({
+      'seefore.yaml': SHOP['seefore.yaml']!, [path + '.yaml']: text, 'changes/change-shop.yaml': JSON.stringify(draft),
+      ...(duplicate && { 'apps/system-shop.yaml': 'name: Another\n' }),
+    });
+    const before = await everything(folder);
+    const listed = JSON.parse((await runIn(folder, 'list', 'changes', '--json')).out[0]!);
+    expect(listed.changes[0].next).toMatch(/apply blocked.*verify.*systems\/system-shop/);
+    expect(listed.changes[0].currentBase).toBeUndefined();
+    const report = JSON.parse((await runIn(folder, 'check', '--json')).out[0]!);
+    expect(report.problems).toContainEqual(expect.objectContaining({ rule: 'change-unmarked', record: 'change-shop' }));
+    for (const flags of [['--dry-run'], []]) {
+      const result = await runIn(folder, 'apply', 'change-shop', ...flags);
+      expect(result.code).toBe(1);
+      expect(result.err.join()).toContain('Cannot verify the original');
+      expect(await everything(folder)).toEqual(before);
+    }
+  }
 });
