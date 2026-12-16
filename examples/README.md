@@ -53,5 +53,5 @@ Select **Send the update** again and try the result where the Push service gives
 The earlier payment choices stay in place. **Undo** brings back the previous position.
 
 **Full** shows the individual steps, including retries. **Overview** groups them by stage.
-Switch views at any point, or use **Jump to** to open a complete journey. The browser address
-keeps your choices and position. Scenarios without stages work the same in both views.
+Switch views at any point. The browser address keeps your choices and position.
+Scenarios without stages work the same in both views.

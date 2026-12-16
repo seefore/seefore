@@ -1,46 +1,47 @@
 // The changes: their list, and the pages of one. A change takes the sidebar, as a scenario does
 // with its steps: its name, its four pages, Need, Records, Scenarios and Review, each at an
-// address of its own, and the way back to Changes. Under it, a flow it adds or updates and each
-// scenario it touches have a page of their own, drawn on the model as it would be with the change.
+// address of its own, and the way back to Changes. Proposed flows open in Records. Scenarios
+// run on the model as it would be with the change.
 import { useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { FileDiff, FileText, MessagesSquare } from 'lucide-react';
-import { matchPath, Outlet, useLocation, useMatch, useOutletContext, useParams } from 'react-router-dom';
+import { ChevronRight, FileDiff, FileText, MessagesSquare, Route } from 'lucide-react';
+import { Link, matchPath, Outlet, useLocation, useOutletContext, useParams } from 'react-router-dom';
 import type { ModelAnswer, ModelRecord } from '../model/answer.ts';
 import { catalogueOf, problemsOf } from '../model/catalogue.ts';
 import type { Catalogue } from '../model/catalogue.ts';
 import { writtenBy } from '../model/change.ts';
-import { asItWouldBe, changeWrites, scenariosTouched } from '../model/diff.ts';
+import { asItWouldBe, changeWrites, outcomesOf, scenariosTouched } from '../model/diff.ts';
 import type { ChangeWrites } from '../model/diff.ts';
 import { ModelProblem, NameOf, SIGN, useModel } from './common.tsx';
+import { journeySummary } from './features.tsx';
 import { List } from './models.tsx';
 import { SideNavigation } from './parts/frame.tsx';
 import { iconOf, KindTile } from './parts/kinds.tsx';
-import { Missing, NameLink, Quiet } from './parts/links.tsx';
+import { Missing } from './parts/links.tsx';
 import { GridRow } from './parts/lists.tsx';
-import { EmptyState, Section, SectionStack, TextPanel } from './parts/panels.tsx';
+import { EmptyState, Section, Text, TextPanel } from './parts/panels.tsx';
 import { ProblemList } from './parts/problems.tsx';
-import { SentenceList, WrittenMark, WrittenRecords } from './parts/records.tsx';
+import { SentenceList, WrittenGroups, WrittenRecords } from './parts/records.tsx';
 import type { WrittenRow } from './parts/records.tsx';
-import { Mark } from './parts/tiles.tsx';
+import { RowDot } from './parts/steps.tsx';
+import { Mark, Marks } from './parts/tiles.tsx';
 import type { Tone } from './parts/tiles.tsx';
-import { Crumbs, LargeTitle, TitleRow, useTitle } from './parts/titles.tsx';
-import { ReviewContent, reviewWords } from './review.tsx';
-import { ids, RecordBody } from './record.tsx';
-import type { Written } from './record.tsx';
+import { LargeTitle, TitleRow, useTitle } from './parts/titles.tsx';
+import { ReviewContent, ReviewResult } from './review.tsx';
+import { ids } from './record.tsx';
 import type { ModelState } from './shell.tsx';
 
-const COLS = 'minmax(0, 1fr) 120px 200px';
+const COLS = 'minmax(0, 1fr) clamp(72px, 20%, 120px)';
 const LIST = { to: '/changes', title: 'Changes' };
 const STATUS: Record<string, { words: string; tone?: Tone }> = { open: { words: 'Open', tone: 'info' }, applied: { words: 'Applied', tone: 'success' }, rejected: { words: 'Rejected' } };
 const statusOf = (change: ModelRecord): string => (typeof change.fields.status === 'string' ? change.fields.status : 'open');
 
-/** The changes, `/changes`: the open ones first, each with its status and its review. */
+/** List changes with their status, showing open changes first. */
 export function ChangesList() {
   useTitle('Changes');
-  const { answer, catalogue, line } = useModel();
-  if (catalogue === undefined || answer === undefined) return line;
+  const { catalogue, line } = useModel();
+  if (catalogue === undefined) return line;
   const changes = catalogue.of('changes').sort((a, b) => Number(statusOf(a) !== 'open') - Number(statusOf(b) !== 'open'));
   return (
     <>
@@ -48,7 +49,7 @@ export function ChangesList() {
       {changes.length === 0 ? (
         <EmptyState title="No changes yet.">A change is a proposal: what a person asked for, and the records it would add, update and remove.</EmptyState>
       ) : (
-        <List label="Changes" empty="" heading={['Change', 'Status', 'Review']} cols={COLS}>
+        <List label="Changes" empty="" heading={['Change', 'Status']} cols={COLS}>
           {changes.map((change) => {
             const status = STATUS[statusOf(change)] ?? { words: statusOf(change) };
             return (
@@ -58,7 +59,7 @@ export function ChangesList() {
                 cols={COLS}
                 tile={<KindTile kind="changes" size="sm" />}
                 name={<NameOf record={change} />}
-                cells={[<Mark tone={status.tone}>{status.words}</Mark>, statusOf(change) === 'open' ? reviewWords(answer, change) : '']}
+                cells={[<Mark tone={status.tone}>{status.words}</Mark>]}
               />
             );
           })}
@@ -78,26 +79,19 @@ export const CHANGE_PAGES = [
   { at: '/review', title: 'Review', icon: MessagesSquare },
 ] as const;
 
-/** What an address is under a change: one of its pages, a flow under it, or a scenario under it; none elsewhere. */
-export function changeAt(pathname: string): { change: string; flow?: string; scenario?: string } | undefined {
+/** What an address is under a change: one of its pages or a scenario under it. */
+export function changeAt(pathname: string): { change: string; scenario?: string } | undefined {
   for (const page of CHANGE_PAGES) {
     const found = matchPath(`/changes/:change${page.at}`, pathname);
     if (found !== null) return { change: found.params.change ?? '' };
   }
-  const flow = matchPath('/changes/:change/flows/:id', pathname);
-  if (flow !== null) return { change: flow.params.change ?? '', flow: flow.params.id ?? '' };
   const scenario = matchPath('/changes/:change/scenarios/:id', pathname);
   if (scenario !== null) return { change: scenario.params.change ?? '', scenario: scenario.params.id ?? '' };
   return undefined;
 }
 
-/**
- * The model as it would be with a change, as the pages under the change read it: the answer; its
- * catalogue, by which a scenario, and a flow the change adds or updates, leads to its page under
- * the change, and any other record where it leads today; and those flows, each with what the
- * change does to it.
- */
-export type WouldBe = { answer: ModelAnswer; catalogue: Catalogue; flows: ReadonlyMap<string, 'add' | 'update'> };
+/** Proposed scenarios have their own replay. Other edits open at their entries in Records. */
+export type WouldBe = { answer: ModelAnswer; catalogue: Catalogue };
 
 /** The model as it would be with each change, kept for the answer it was made from, so that it is made once. */
 const made = new WeakMap<ModelAnswer, Map<string, WouldBe | undefined>>();
@@ -115,10 +109,14 @@ function makeWouldBe(answer: ModelAnswer, id: string): WouldBe | undefined {
   const change = answer.records.find((record) => record.kind === 'changes' && record.id === id);
   if (after === undefined || change === undefined) return undefined;
   const plain = catalogueOf(after.records);
-  const flows = new Map(writtenBy(change.fields).flatMap((each): [string, 'add' | 'update'][] => (each.folder === 'flows' && each.verb !== 'remove' && plain.record(each.id)?.kind === 'flows' ? [[each.id, each.verb]] : [])));
-  const address = (record: string): string | undefined =>
-    plain.record(record)?.kind === 'scenarios' ? `/changes/${id}/scenarios/${record}` : flows.has(record) ? `/changes/${id}/flows/${record}` : plain.address(record);
-  return { answer: after, catalogue: { ...plain, address }, flows };
+  const edits = new Set(writtenBy(change.fields).filter(edit => edit.verb !== 'remove').map(edit => edit.id));
+  const address = (record: string): string | undefined => {
+    const kind = plain.record(record)?.kind;
+    if (kind === 'scenarios') return `/changes/${id}/scenarios/${record}`;
+    if (kind && edits.has(record)) return `/changes/${id}/records#${record}`;
+    return plain.address(record);
+  };
+  return { answer: after, catalogue: { ...plain, address } };
 }
 
 /** What stands in the place of a page of a change where there is none to show: while the model is read, or where the address names no change. */
@@ -127,16 +125,11 @@ function Away({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-/**
- * A change, at `/changes/<change>` and under it: it takes the sidebar, with its name, its pages,
- * the one the reader is on lit, and Records on a flow under it, and the way back to Changes; and
- * the page the address names stands beside it. An address that names no change says so.
- */
+/** The change sidebar shows the current page and the way back to Changes. */
 export function ChangeFrame() {
   const { change: id = '' } = useParams();
   const state = useOutletContext<ModelState>();
   const { catalogue, side, line } = useModel();
-  const flow = useMatch('/changes/:change/flows/:id') !== null;
   const change = catalogue?.record(id);
   if (catalogue === undefined) return <Away>{line}</Away>;
   if (change?.kind !== 'changes')
@@ -145,7 +138,7 @@ export function ChangeFrame() {
         <Missing list={LIST} />
       </Away>
     );
-  const entries = CHANGE_PAGES.map((page) => ({ to: `/changes/${id}${page.at}`, icon: page.icon, title: page.title, lit: page.at === '/records' && flow }));
+  const entries = CHANGE_PAGES.map((page) => ({ to: `/changes/${id}${page.at}`, icon: page.icon, title: page.title }));
   return (
     <>
       {side !== null && createPortal(<SideNavigation title={catalogue.nameOf(id)} label="The change" entries={entries} back={LIST} />, side)}
@@ -155,42 +148,52 @@ export function ChangeFrame() {
 }
 
 /** The change a page of it is of, and the model; the frame of a change draws its pages only once the model is read and has the change. */
-function useChange(): { change: ModelRecord; answer: ModelAnswer; catalogue: Catalogue; crumbs: HTMLElement | null } {
+function useChange(): { change: ModelRecord; answer: ModelAnswer; catalogue: Catalogue } {
   const { change: id = '' } = useParams();
-  const { answer, catalogue, crumbs } = useModel();
-  return { change: catalogue?.record(id) as ModelRecord, answer: answer as ModelAnswer, catalogue: catalogue as Catalogue, crumbs };
+  const { answer, catalogue } = useModel();
+  return { change: catalogue?.record(id) as ModelRecord, answer: answer as ModelAnswer, catalogue: catalogue as Catalogue };
 }
 
-/** The title row of each page of a change: its name, and its status. */
-function ChangeTitle({ change }: { change: ModelRecord }) {
+function ChangeStatus({ change }: { change: ModelRecord }) {
   const status = STATUS[statusOf(change)] ?? { words: statusOf(change) };
-  return <TitleRow tile={<KindTile kind="changes" size="sm" />} title={<NameOf record={change} />} marks={<Mark tone={status.tone}>{status.words}</Mark>} />;
+  return <Mark tone={status.tone}>{status.words}</Mark>;
 }
 
-/** The page Need of a change, `/changes/<change>`: what was asked for, why it was rejected, what the person gave and what was assumed without them, and what the check says with it. */
+/** The article puts the change type and status together above the title. */
+function ChangeTitle({ change, label }: { change: ModelRecord; label?: string }) {
+  const mark = <ChangeStatus change={change} />;
+  return (
+    <TitleRow
+      tile={<KindTile kind="changes" size="sm" />}
+      title={<NameOf record={change} />}
+      marks={label ? <Marks><Mark>{label}</Mark>{mark}</Marks> : mark}
+    />
+  );
+}
+
+/** The request leads the article. Keep the requester's answers separate from assumptions. */
 export function ChangeNeed() {
   const { change, answer, catalogue } = useChange();
   useTitle(catalogue.nameOf(change.id));
   const { fields } = change;
   return (
-    <>
-      <ChangeTitle change={change} />
-      <SectionStack>
-        {typeof fields.prompt === 'string' && (
-          <Section title="Asked for">
-            <TextPanel>{fields.prompt}</TextPanel>
-          </Section>
-        )}
-        {typeof fields.why === 'string' && (
-          <Section title="Why it was rejected">
-            <TextPanel>{fields.why}</TextPanel>
-          </Section>
-        )}
-        <Lines title="Given by the person" lines={ids(fields.given)} />
-        <Lines title="Assumed without them" lines={ids(fields.assumed)} />
-        <Told change={change} answer={answer} />
-      </SectionStack>
-    </>
+    <article className="reading-article change-article">
+      <div className="article-intro">
+        <ChangeTitle change={change} label="Change" />
+        {typeof fields.prompt === 'string' && <Text>{fields.prompt}</Text>}
+      </div>
+      {typeof fields.why === 'string' && (
+        <Section title="Reason for rejection">
+          <TextPanel>{fields.why}</TextPanel>
+        </Section>
+      )}
+      <Lines title="From the requester" lines={ids(fields.given)} />
+      <Lines title="Assumptions" lines={ids(fields.assumed)} />
+      <ChangeCheck change={change} answer={answer} />
+      <Section title="Review">
+        <TextPanel><ReviewResult answer={answer} change={change} /></TextPanel>
+      </Section>
+    </article>
   );
 }
 
@@ -203,16 +206,18 @@ function Lines({ title, lines }: { title: string; lines: readonly string[] }) {
   );
 }
 
-/** What the check says of the change: its own form, and what the model would newly say with it; or, while nothing is said, that it is laid with nothing new. */
-function Told({ change, answer }: { change: ModelRecord; answer: ModelAnswer }) {
+/** Only an open change with a preview can report new problems in the proposed model. */
+function ChangeCheck({ change, answer }: { change: ModelRecord; answer: ModelAnswer }) {
   const told = problemsOf(answer.problems, change.file);
   const laid = answer.laid?.some((each) => each.change === change.id) === true;
+  const unavailable = !laid && statusOf(change) === 'open';
   return (
-    <Section title="The check, with this change">
+    <Section title="Model check">
       {told.length === 0 ? (
-        <TextPanel>{laid ? 'Laid over the model, it brings nothing new.' : statusOf(change) === 'open' ? 'Not laid over the model.' : 'Decided: read in its form alone.'}</TextPanel>
+        <TextPanel>{laid ? 'No new problems found in the proposed model.' : unavailable ? 'Preview unavailable. This change could not be checked against the model.' : 'Only the change file was checked.'}</TextPanel>
       ) : (
         <ProblemList>
+          {unavailable && <Text>Preview unavailable.</Text>}
           {told.map((problem, index) => (
             <ModelProblem key={index} problem={problem} />
           ))}
@@ -229,21 +234,26 @@ export const APPLIED = 'Applied: the model holds what it wrote now, and keeps no
  * The page Records of a change, `/changes/<change>/records`: the records it writes, a row each,
  * with what it writes there: the values before from the model as it is, for a change that is open
  * or rejected; for one that is applied, the values it wrote alone, and a quiet line that says why.
- * A flow it adds or updates leads to its page under the change; any other record where it leads
- * today.
+ * Links to existing records open their regular model pages.
  */
 export function ChangeRecords() {
   const { change, answer, catalogue } = useChange();
   useTitle(`${catalogue.nameOf(change.id)} · Records`);
   const written = changeWrites(change, catalogue);
-  const target = useLocation().hash.slice(1);
-  const flows = wouldBeOf(answer, change.id)?.flows;
-  const address = (id: string): string | undefined => (flows?.has(id) === true ? `/changes/${change.id}/flows/${id}` : catalogue.address(id));
+  const rows = writtenRows(written, catalogue.address);
+  const { hash, search, key } = useLocation();
+  const target = hash.slice(1);
+  const outcome = new URLSearchParams(search).get('outcome');
+  const flow = outcome && wouldBeOf(answer, change.id)?.catalogue.record(target);
+  const fields = flow && flow.kind === 'flows' && outcomesOf(flow.fields).find(([id]) => id === outcome)?.[1];
+  const citation = outcome ? { id: outcome, found: !!fields, name: fields && typeof fields.name === 'string' ? fields.name : undefined } : undefined;
   return (
-    <>
-      <ChangeTitle change={change} />
-      <SectionStack>{written.records.length === 0 ? <EmptyState title="It writes no record." /> : <WrittenRecords key={target} target={target} title="Records" rows={writtenRows(written, address)} note={written.before ? undefined : APPLIED} />}</SectionStack>
-    </>
+    <article className="reading-article records-article">
+      <TitleRow tile={<FileDiff aria-hidden="true" />} title="Records" marks={statusOf(change) === 'open' ? undefined : <ChangeStatus change={change} />} />
+      {rows.length === 0 ? <EmptyState title="It writes no record." /> : (
+        <WrittenRecords key={key} rows={rows} target={target} citation={citation} note={written.before ? undefined : APPLIED} />
+      )}
+    </article>
   );
 }
 
@@ -251,96 +261,72 @@ export function ChangeRecords() {
 export function writtenRows(written: ChangeWrites, address: (id: string) => string | undefined): WrittenRow[] {
   return written.records.map((record): WrittenRow => {
     const to = address(record.id);
-    const link = to !== undefined ? <NameLink to={to}>{record.name}</NameLink> : undefined;
-    const row = { path: record.path, name: record.name, ...(link !== undefined ? { link } : {}) };
+    const row = { path: record.path, name: record.name, to };
     if (record.verb === 'update') return { mark: '~', ...row, keys: record.keys };
     return { mark: record.verb === 'add' ? '+' : '−', ...row, ...(record.lines !== undefined ? { lines: record.lines } : {}) };
   });
 }
 
-const SCENARIO_COLS = 'minmax(0, 1fr) 160px';
-
-/** Why a change that is not laid has no scenarios to list: decided, or with an error of its own. */
-const NOT_LAID: Record<string, string> = {
-  open: 'Not laid over the model: it has an error of its own, which Need tells.',
-  applied: 'Applied: what it wrote is in the model now, so it is laid over it no more.',
-  rejected: 'Rejected: it is laid over the model no more.',
+/** A decision retires the proposed model. Invalid changes have no preview to replay. */
+const NO_REPLAY: Record<string, string> = {
+  open: 'An error in this change prevents replay. See the model check on Need.',
+  applied: 'These changes are now part of the current model.',
+  rejected: 'There is no scenario preview for a rejected change.',
 };
 
-/**
- * The page Scenarios of a change, `/changes/<change>/scenarios`: the scenarios it touches, and
- * what it does to each. A row opens the scenario's page under the change, drawn on the model as
- * it would be; that of a scenario it removes does not open. A change that is not laid says why it
- * has no list.
- */
+/** A scenario removed by the change keeps its old name and has no replay. */
+function ProposedScenario({ id, removed, after, before }: { id: string; removed: boolean; after: WouldBe; before: Catalogue }) {
+  const scenario = !removed && after.catalogue.record(id);
+  const title = scenario ? after.catalogue.nameOf(id) : before.nameOf(id);
+  const to = scenario && after.catalogue.address(id);
+  const summary = scenario && journeySummary(scenario, after.catalogue, after.answer.walks);
+  const name = (
+    <>
+      <Route aria-hidden="true" />
+      <span className="scenario-name">{title}</span>
+    </>
+  );
+  return (
+    <li>
+      {to && summary ? (
+        <Link className="scenario-link" to={to}>
+          {name}
+          <span className="scenario-count">{summary.breaks && <RowDot />}{summary.words}</span>
+          <ChevronRight aria-hidden="true" />
+        </Link>
+      ) : <div className="scenario-removed">{name}</div>}
+    </li>
+  );
+}
+
+/** Replay every affected scenario against the proposed model, including indirectly affected ones. */
 export function ChangeScenarios() {
   const { change, answer, catalogue } = useChange();
   useTitle(`${catalogue.nameOf(change.id)} · Scenarios`);
   const after = wouldBeOf(answer, change.id);
+  const rows = after ? scenariosTouched(change, after.catalogue).map(({ id, verb }) => ({ id, mark: SIGN[verb] })) : [];
   return (
-    <>
-      <ChangeTitle change={change} />
-      <SectionStack>
-        <Section title="Scenarios">
-          {after === undefined ? (
-            <TextPanel>
-              <Quiet>{NOT_LAID[statusOf(change)] ?? NOT_LAID.rejected}</Quiet>
-            </TextPanel>
-          ) : (
-            <List label="Scenarios" empty="It touches no scenario." heading={['Scenario', 'Change']} cols={SCENARIO_COLS}>
-              {scenariosTouched(change, after.catalogue).map(({ id, verb }) => (
-                <GridRow
-                  key={id}
-                  to={verb === 'remove' ? undefined : after.catalogue.address(id)}
-                  cols={SCENARIO_COLS}
-                  tile={<KindTile kind="scenarios" size="sm" />}
-                  name={after.catalogue.record(id) !== undefined ? after.catalogue.nameOf(id) : catalogue.nameOf(id)}
-                  cells={[<WrittenMark sign={SIGN[verb]} />]}
-                />
-              ))}
-            </List>
-          )}
-        </Section>
-      </SectionStack>
-    </>
+    <article className="reading-article change-scenarios">
+      <TitleRow tile={<Route aria-hidden="true" />} title="Scenarios" marks={statusOf(change) === 'open' ? undefined : <ChangeStatus change={change} />} />
+      {!after ? (
+        <Text>{NO_REPLAY[statusOf(change)] ?? NO_REPLAY.open}</Text>
+      ) : !rows.length ? (
+        <EmptyState title="It touches no scenario." />
+      ) : (
+        <WrittenGroups rows={rows}>
+          {row => <ProposedScenario key={row.id} id={row.id} removed={row.mark === '−'} after={after} before={catalogue} />}
+        </WrittenGroups>
+      )}
+    </article>
   );
 }
 
 export function ChangeReview() {
   const { change, answer, catalogue } = useChange();
   useTitle(`${catalogue.nameOf(change.id)} · Review`);
-  return (
-    <>
-      <ChangeTitle change={change} />
-      <ReviewContent change={change} answer={answer} catalogue={catalogue} after={wouldBeOf(answer, change.id)} />
-    </>
-  );
-}
-
-/**
- * A flow under a change, `/changes/<change>/flows/<flow>`: its page as it would be with the
- * change, with what the change does to it and to each of its outcomes, against the flow as it is,
- * and its steps, each a link to its scenario under the change at that step. Its crumbs lead to the
- * records of the change. A change that is not laid, or a flow the model as it would be has not,
- * has no such page.
- */
-export function ChangeFlow() {
-  const { id = '' } = useParams();
-  const { change, answer, catalogue, crumbs } = useChange();
-  const after = wouldBeOf(answer, change.id);
-  const flow = after?.catalogue.record(id);
-  const records = `/changes/${change.id}/records`;
-  useTitle(after !== undefined && flow?.kind === 'flows' ? after.catalogue.nameOf(id) : catalogue.nameOf(change.id));
-  if (after === undefined || flow?.kind !== 'flows') return <Missing list={{ to: records, title: 'Records' }} />;
-  const verb = after.flows.get(id);
-  const before = catalogue.record(id);
-  const written: Written | undefined = verb === 'add' ? { verb } : verb === 'update' && before !== undefined ? { verb, before } : undefined;
-  return (
-    <>
-      <Crumbs into={crumbs} trail={[{ to: records, title: catalogue.nameOf(change.id) }]} here={after.catalogue.nameOf(id)} />
-      <RecordBody record={flow} catalogue={after.catalogue} answer={after.answer} written={written} />
-    </>
-  );
+  const { key } = useLocation();
+  const reading = { change, answer, catalogue, after: wouldBeOf(answer, change.id) };
+  return <ReviewContent key={key} reading={reading} status={<ChangeStatus change={change} />} />;
 }
 
 /**

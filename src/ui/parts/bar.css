@@ -28,8 +28,7 @@
   color: var(--text-strong);
   overflow-wrap: anywhere;
 }
-/* At the end, the small word "Ends" before the ending's sentence; and where the steps are out of
-   sight, the step one stands at among them, as "Step 3 of 6", before the title. */
+/* Step number where the steps are out of sight. */
 .journey-bar-count {
   flex-shrink: 0;
   font-size: var(--fs-body);
@@ -94,7 +93,7 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-4);
-  margin-top: var(--space-5);
+  margin-top: var(--space-6);
 }
 @container (width < 440px) {
   .results {
@@ -107,10 +106,20 @@
   align-items: flex-start;
   gap: var(--space-2);
   min-width: 0;
-  padding: var(--space-4) var(--space-5) var(--space-4);
+  padding: var(--space-5) var(--space-6);
   border-width: 1px;
-  border-radius: var(--radius-card);
+  border-radius: var(--radius-control);
   text-align: left;
+}
+.result:enabled:not(:hover, [aria-pressed='true']) {
+  background: var(--surface-panel);
+}
+.result:focus-visible {
+  outline-offset: -3px;
+}
+.result-caption, .result-lead, .result-why {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .result:disabled {
   background: transparent;
@@ -155,12 +164,186 @@
   color: var(--text-quiet);
 }
 
-/* At the end: what it requires and what it keeps unchanged, each a small caption over an aligned list. */
+/* Steps and endings use an article heading and a rule above the diagram. */
+.journey-bar:has(> .results, > .outcome-header) {
+  background: transparent;
+  border: 0;
+  border-bottom: var(--divider);
+  border-radius: 0;
+  padding: 0 var(--space-1) var(--space-6);
+}
+.journey-bar:has(> .results) .journey-bar-title {
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-5);
+  font-size: var(--fs-title);
+  line-height: var(--lh-title);
+}
+.journey-bar:has(> .results) :is(.bar-text, .bar-quiet) {
+  max-width: var(--reading-width);
+}
+
+/* Focus keeps the observed values in view, with expectations behind one disclosure. */
+.outcome-header, .outcome-group {
+  flex: none;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-body);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+}
+.outcome-header {
+  display: grid;
+  gap: var(--space-3) var(--space-5);
+
+  .outcome-status {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    font-size: var(--fs-compact);
+    line-height: var(--lh-compact);
+    font-weight: var(--fw-medium);
+    color: var(--text-quiet);
+    &[data-tone=success] { color: var(--success); }
+    &[data-tone=danger] { color: var(--danger); }
+    &[data-tone=warning] { color: var(--warning); }
+  }
+  .journey-bar-title {
+    display: block;
+    font-size: var(--fs-title);
+    line-height: var(--lh-title);
+    text-wrap: pretty;
+  }
+  /* Keep the same heading cue for screen readers as the last row in Steps. */
+  .outcome-prefix {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .outcome-rest {
+    display: block;
+    margin-top: var(--space-2);
+    max-width: var(--reading-width);
+    color: var(--text-body);
+    font-size: var(--fs-body);
+    line-height: var(--lh-body);
+    font-weight: var(--fw-regular);
+    letter-spacing: normal;
+  }
+  @container (width >= 590px) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    .outcome-status { grid-column: 2; grid-row: 1; align-self: start; margin-top: var(--space-3); }
+  }
+  @container (width < 560px) {
+    .journey-bar-title { font-size: var(--fs-heading); line-height: var(--lh-heading); }
+  }
+}
+.journey-bar:has(> .outcome-header) > .bar-text {
+  max-width: var(--reading-width);
+  margin-top: var(--space-3);
+  color: var(--text-quiet);
+  font-size: var(--fs-compact);
+  line-height: var(--lh-compact);
+}
+.outcome-group {
+  margin-top: var(--space-5);
+  .journey-line {
+    display: grid;
+    gap: var(--space-1);
+    line-height: var(--lh-body);
+    margin-bottom: var(--space-4);
+  }
+  .journey-label {
+    padding: 0;
+    font-weight: var(--fw-medium);
+    line-height: var(--lh-compact);
+    letter-spacing: normal;
+  }
+  .journey-value { max-width: none; }
+  strong { font-weight: var(--fw-semibold); color: var(--text-strong); }
+}
+.outcome-values {
+  display: flex;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-1) var(--space-4);
+    padding: var(--space-3) var(--space-5);
+    background: var(--surface-panel);
+    border-radius: var(--radius-control);
+    border: var(--divider);
+  }
+}
+/* Give the names and disclosure a full 24px hit area within their existing line spacing. */
+.journey-bar button.name-link {
+  padding-block: var(--space-1);
+  margin-block: calc(-1 * var(--space-1));
+}
+.outcome-details {
+  summary {
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
+    font-size: var(--fs-compact);
+    color: var(--text-quiet);
+    cursor: pointer;
+    padding-block: var(--space-1);
+    margin-block: var(--space-3) calc(-1 * var(--space-1));
+    width: fit-content;
+    &:hover { color: var(--text-strong); }
+  }
+  &[open] summary {
+    margin-bottom: var(--space-3);
+    svg { transform: rotate(90deg); }
+  }
+  .outcome-columns, .outcome-any, .outcome-allowed, .outcome-or {
+    color: var(--text-quiet);
+    font-size: var(--fs-compact);
+    line-height: var(--lh-compact);
+  }
+  .outcome-any, .outcome-columns { font-size: var(--fs-caption); font-weight: var(--fw-medium); }
+  .outcome-any { margin-bottom: var(--space-3); }
+  .outcome-columns, .outcome-row {
+    display: grid;
+    align-items: baseline;
+    column-gap: var(--space-5);
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 2fr) var(--space-6);
+  }
+  .outcome-columns { padding-bottom: var(--space-2); }
+  .outcome-row { border-top: var(--divider); padding-block: var(--space-3); }
+  .outcome-allowed > span { display: none; }
+  .outcome-check { display: flex; align-self: center; justify-self: end; color: var(--text-quiet); }
+  [data-unmet=true] :is(.outcome-actual, .outcome-check) { color: var(--danger); }
+  .outcome-or { padding-bottom: var(--space-2); font-style: italic; }
+
+  @container (width < 560px) {
+    .outcome-columns { display: none; }
+    .outcome-row {
+      grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto;
+      gap: var(--space-1) var(--space-4);
+    }
+    .outcome-actual { text-align: right; }
+    .outcome-check { grid-row: 1; grid-column: 3; }
+    .outcome-allowed { grid-column: 1/-1; }
+    .outcome-allowed > span { display: inline; }
+  }
+}
+
+/* Requirements of a nested scenario that the last result left. */
 .end-lists {
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
-  column-gap: var(--space-10);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5) var(--space-10);
   margin-top: var(--space-5);
+}
+@container (width >= 820px) {
+  .end-lists:has(.end-list + .end-list) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .bar-caption {
   margin-bottom: var(--space-2);
@@ -172,10 +355,16 @@
 }
 .end-row {
   display: grid;
-  grid-template-columns: minmax(0, 180px) minmax(0, 1fr) auto;
-  column-gap: var(--space-5);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 0.9fr);
+  gap: var(--space-1) var(--space-4);
+  padding-block: var(--space-3);
+  border-top: var(--divider);
   font-size: var(--fs-body);
   line-height: 19px;
+}
+.end-row > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .end-or {
   font-size: var(--fs-caption);
@@ -184,13 +373,25 @@
 }
 .end-name {
   color: var(--text-body);
-  overflow-wrap: anywhere;
 }
-.end-value,
+.end-value {
+  color: var(--text-strong);
+}
 .end-verdict {
+  text-align: right;
   color: var(--text-quiet);
 }
 .end-verdict.is-broken {
   color: var(--danger);
   font-weight: var(--fw-semibold);
+}
+/* When three columns no longer fit, align the verdict under its value. */
+@container (width < 315px) {
+  .end-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .end-verdict {
+    grid-column: 2;
+    text-align: left;
+  }
 }

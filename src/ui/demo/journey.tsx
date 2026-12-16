@@ -10,13 +10,12 @@ import {
   afterWords,
   brokenAt,
   dataPanel,
+  endingStatus,
   endingWords,
   endLists,
   factEntries,
   factsPanel,
-  journeyEntries,
   journeyPlace,
-  linePanel,
   momentsOf,
   opens,
   resultButtons,
@@ -32,8 +31,10 @@ import type { Button as Choice, FactEntry, Panel, Place, Scene, Stand, Words } f
 import { scenarioView, thingsOf, withRows } from '../../model/view.ts';
 import { RecordLink, RecordLinks } from '../common.tsx';
 import { answerOf } from '../example.ts';
+import { EndingEvidence } from '../ending.tsx';
+import { GraphInspector } from '../inspector.tsx';
 import { recordKind, SidePanel } from '../panel.tsx';
-import { BarQuiet, BarText, EndList, EndLists, JourneyBar, Line, Lines, NotWalked, ProblemLines, Results } from '../parts/bar.tsx';
+import { BarQuiet, BarText, EndList, EndLists, JourneyBar, Line, Lines, NotWalked, Results } from '../parts/bar.tsx';
 import { CanvasEmpty } from '../parts/field.tsx';
 import { FOLD } from '../parts/frame.tsx';
 import { CanvasFrame } from '../parts/panels.tsx';
@@ -119,9 +120,6 @@ export const RESULTS: readonly Choice[] = choicesAt(HOLDING);
 export const WITH_OFF: readonly Choice[] = choicesAt(CANCELLING);
 /** The starting case at step 0 of Ask for a ride. */
 export const STARTS: readonly Choice[] = choicesAt(ZERO);
-/** The journeys of Jump to, on Cancel a ride, one of which breaks a rule; and the one the reader is on. */
-export const ENTRIES = journeyEntries(CANCEL.course, catalogue, CANCEL.journeys);
-export const ON = CANCEL.journeys.indexOf(CANCELLED);
 /** The problems told at step 0 of Cancel a ride. */
 export const TOLD = CANCEL.problems.filter((problem) => problem.severity !== 'info' || problem.rule === 'scenario-incomplete');
 /**
@@ -138,7 +136,7 @@ function Steps({ place, under }: { place: At; under?: boolean }) {
   const { course } = walked;
   return (
     <StepsList
-      under={under === true ? { says: `Changed by ${catalogue.nameOf('change-late-cancel-fee')}`, back: { to: '/changes/change-late-cancel-fee/scenarios', title: 'Back to the change' } } : undefined}
+      under={under === true ? { says: 'Changed in this proposal', back: { to: '/changes/change-late-cancel-fee/scenarios', title: 'Back to the change' } } : undefined}
       name={catalogue.nameOf(walked.id)}
       trigger={shown?.trigger?.name !== undefined && shown.trigger.name !== '' ? shown.trigger.name : catalogue.nameOf(walked.id)}
       stand={stand}
@@ -293,7 +291,7 @@ export function StepsPage() {
 }
 
 /**
- * What the bar says at a step: its sentence, the rules the move breaks, the problems told there,
+ * What the bar says at a step: its sentence, the rules the move breaks,
  * and the results; `folded`, the step it stands at, as where the steps are out of sight.
  */
 function AtStep({ place, choices, folded }: { place: At; choices: readonly Choice[]; folded?: boolean }) {
@@ -327,12 +325,10 @@ function Breaks({ rules }: { rules: readonly string[] }) {
 function AtEnd({ place }: { place: At }) {
   const { walked, stand, path } = place;
   if (stand.kind !== 'end' || path === undefined) return null;
-  const { require, unchanged } = endLists(catalogue, stand.end);
   return (
-    <JourneyBar title={endingWords(walked.course, stand.end.ending)} ends>
+    <JourneyBar title={endingWords(walked.course, stand.end.ending)} ends={endingStatus(stand.end)}>
       <BarText>{afterWords(walked.course, catalogue, path)}</BarText>
-      <Breaks rules={stand.end.broken} />
-      <EndLists require={require} unchanged={unchanged} said={saidIn(walked)} />
+      <EndingEvidence catalogue={catalogue} end={stand.end} said={saidIn(walked)} />
     </JourneyBar>
   );
 }
@@ -352,11 +348,10 @@ export function BarPage() {
   return (
     <Gallery title="The bar">
       <Group title="JourneyBar">
-        <Example name="at step 0, with the problems of the scenario's file and its two starting cases" wide>
+        <Example name="Step 0 with two starting cases" wide>
           <JourneyBar title={zero?.trigger?.name !== undefined && zero.trigger.name !== '' ? zero.trigger.name : catalogue.nameOf(CANCEL.id)}>
             {zero !== undefined && <BarText>{saidIn(CANCEL)(startWords(catalogue, zero))}</BarText>}
             <BarQuiet>{String(CANCEL.scenario.fields.description)}</BarQuiet>
-            <ProblemLines problems={TOLD} />
             <Results choices={choicesAt(CANCEL_ZERO)} onTake={nothing} />
           </JourneyBar>
         </Example>
@@ -507,7 +502,7 @@ const FACTS_OFFERING = factEntries(catalogue, factsOf(ASK.course), OFFERING.mome
 /**
  * A list of facts as a reader would have it in the middle of a journey of finishing a ride and
  * paying, made up, since the sample's is short: seven facts, two with several groups, two set by
- * the last step, under three heads, and one kept in two stores. In the order factEntries hands
+ * the last step, and one kept in two stores. In the order factEntries hands
  * them over.
  */
 const MANY_FACTS: FactEntry[] = [
@@ -545,20 +540,25 @@ const MANY_FACTS: FactEntry[] = [
   { data: 'data-payout', name: 'Payout', lines: [{ value: 'due', changed: false }], kept: [] },
 ];
 
-/** The side panel of a part, a line, a store, a Data and the list of facts, on the page of the scenario, one too long for its field and one as a sheet; then the list of facts alone and a tag in each state. */
+/** Show the actual inspector for diagram selections, then the separate data and Facts panels. */
 export function SidePanelPage() {
   return (
     <Gallery title="Side panel">
-      <Group title="SidePanel">
-        <Example name="a part: PanelFrame with a KindTile in the colour of its kind, PanelDescription, FactRows of FactRow, PanelSection with PanelRows of PanelStep, and with Connections of Connection, PanelOpen" wide>
-          <Shown panel={thingPanel(RELEASED.scene, 'component-finder')} />
+      <Group title="GraphInspector in Architecture and scenarios">
+        <Example name="Part" wide>
+          <Field><GraphInspector id="component-finder" view={ASK.view} catalogue={catalogue} sheet={false} onPick={nothing} /></Field>
         </Example>
-        <Example name="a line, with the steps on it: its tile is grey, a KindTile of a kind with no colour" wide>
-          <Shown panel={linePanel(RELEASED.scene, 'app-api->app-billing')} />
+        <Example name="Connection and direction" wide>
+          <Field><GraphInspector id="app-api->app-billing" view={ASK.view} catalogue={catalogue} sheet={false} onPick={nothing} /></Field>
         </Example>
-        <Example name="a store" wide>
-          <Shown panel={thingPanel(RELEASED.scene, 'store-db')} />
+        <Example name="Part in a short diagram" wide>
+          <Field short><GraphInspector id="app-billing" view={ASK.view} catalogue={catalogue} sheet={false} onPick={nothing} /></Field>
         </Example>
+        <Example name={`Sheet below ${FOLD} points`} wide>
+          <Field><GraphInspector id="app-billing" view={ASK.view} catalogue={catalogue} sheet onPick={nothing} /></Field>
+        </Example>
+      </Group>
+      <Group title="Scenario data and Facts">
         <Example name="a Data of one group, in a store's row: its State stands among its facts, StateTags" wide>
           <Shown panel={dataPanel(RELEASED.scene, 'data-hold', 'resource-holds')} />
         </Example>
@@ -568,22 +568,11 @@ export function SidePanelPage() {
         <Example name="a Data of three groups, made up: PanelSection State with StateLines, a group on each line" wide>
           <Shown panel={THREE_GROUPS} back />
         </Example>
-        <Example name="the list of facts: FactsList, an Entry for each fact under the head of where it is kept; its tile an IconTile" wide>
+        <Example name="FactsList with one card per Data, its states and the places it is kept" wide>
           <Shown panel={factsPanel(FACTS)} />
         </Example>
-        <Example name="the list of facts, made up: many facts, two with several groups, two set by the last step, under three heads; Ride kept in two stores" wide>
+        <Example name="Sample facts with several groups and Ride kept in two stores" wide>
           <Shown panel={factsPanel(MANY_FACTS)} />
-        </Example>
-        <Example name="a part, on the diagram of the model" wide>
-          <Field>
-            <SidePanel panel={thingPanel({ catalogue, view: ASK.view, things, kindWords: recordKind }, 'app-matching')} catalogue={catalogue} opens={(id) => opens({ catalogue, view: ASK.view, data: false }, id)} onOpen={nothing} onClose={nothing} />
-          </Field>
-        </Example>
-        <Example name="too long for its field: as tall as the field less its gaps, its body scrolls under the head" wide>
-          <Shown panel={thingPanel(RELEASED.scene, 'app-billing')} short />
-        </Example>
-        <Example name={`a sheet, as in a window narrower than ${FOLD} points: at the foot of the field, as wide as it and at the most half as tall, its body scrolling`} wide>
-          <Shown panel={thingPanel(RELEASED.scene, 'app-billing')} sheet />
         </Example>
       </Group>
       <Group title="FactsList, of Entry">

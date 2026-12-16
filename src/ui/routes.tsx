@@ -16,7 +16,7 @@
 // of an icon's strokes went to the theme and the base. Some later rules win over earlier ones by
 // their place alone: the shape of the button of a menu, of Undo, Restart and Facts, and of the way
 // back and Open its page in the side panel, over the sizes of a button.
-import { Route } from 'react-router-dom';
+import { Navigate, Route, useLocation, useParams } from 'react-router-dom';
 import './parts/fonts.css';
 import '@xyflow/react/dist/style.css';
 import './parts/theme.css';
@@ -39,10 +39,12 @@ import './parts/steps.css';
 import './parts/bar.css';
 import './parts/controls.css';
 import './parts/sidepanel.css';
+import './inspector.css';
+import './article.css';
 import './overview.css';
 import './problems.css';
 import { Architecture } from './architecture.tsx';
-import { AsItWouldBe, ChangeFlow, ChangeFrame, ChangeNeed, ChangeRecords, ChangeReview, ChangeScenarios, ChangesList } from './changes.tsx';
+import { AsItWouldBe, ChangeFrame, ChangeNeed, ChangeRecords, ChangeReview, ChangeScenarios, ChangesList } from './changes.tsx';
 import { ContextList, ContextPage } from './context.tsx';
 import { FeaturePage, FeaturesList } from './features.tsx';
 import { ConnectionsList, FlowsList, NamesList, SoftwareList, TABS } from './models.tsx';
@@ -54,6 +56,14 @@ import { RulePage, RulesList } from './rules.tsx';
 import { ScenarioPage } from './scenario.tsx';
 
 const [software, actors, connections, data, flows, technologies, repositories] = TABS;
+
+/** Old bookmarks go directly to the proposed source in Records. */
+function LegacyFlowRedirect() {
+  const { id } = useParams();
+  const { hash } = useLocation();
+  const query = hash ? '?outcome=' + encodeURIComponent(hash.slice(1)) : '';
+  return <Navigate replace to={`../records${query}#${id}`} />;
+}
 
 /** An address no page has: it says so, with the way back to the diagram. */
 function Unknown() {
@@ -88,13 +98,13 @@ export const PAGE_ROUTES = (
     <Route path="rules/:id" element={<RulePage />} />
     <Route path="changes" element={<ChangesList />} />
     <Route path="problems" element={<ProblemsPage />} />
-    {/* A change and its pages, a flow under it, and a scenario under it, which is handed the model as it would be with the change. */}
+    {/* A change and its pages. Its scenarios run on the proposed model. */}
     <Route path="changes/:change" element={<ChangeFrame />}>
       <Route index element={<ChangeNeed />} />
       <Route path="records" element={<ChangeRecords />} />
       <Route path="scenarios" element={<ChangeScenarios />} />
       <Route path="review" element={<ChangeReview />} />
-      <Route path="flows/:id" element={<ChangeFlow />} />
+      <Route path="flows/:id" element={<LegacyFlowRedirect />} />
     </Route>
     <Route path="changes/:change/scenarios/:id" element={<AsItWouldBe />}>
       <Route index element={<ScenarioPage />} />

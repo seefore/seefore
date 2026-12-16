@@ -1,16 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Boxes, CircleAlert, Compass, ListChecks, PencilRuler, Puzzle, Waypoints } from 'lucide-react';
-import { NavigationType, Outlet, useLocation, useMatch, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom';
+import { Link, Outlet, useLocation, useMatch, useSearchParams } from 'react-router-dom';
 import type { ModelAnswer } from '../model/answer.ts';
 import { catalogueOf } from '../model/catalogue.ts';
 import type { Catalogue } from '../model/catalogue.ts';
 import { DEPTHS, depthOf, diagramAt, focusesOf, focusFor } from '../model/view.ts';
 import type { Depth, Focus } from '../model/view.ts';
 import { changeAt, wouldBeOf } from './changes.tsx';
+import { usePageHistory } from './parts/history.ts';
 import { tabAt } from './models.tsx';
 import { problemCounts } from './problems.tsx';
-import { AppFade, AppInset, AppShell, CrumbsPlace, DrawerButton, HistoryGroup, NavDot, NavEntry, Navigation, PageMain, SideOut, SidePlace, Sidebar, SkipLink, TopRow, useFolded } from './parts/frame.tsx';
+import { AppFade, AppInset, AppShell, CrumbsPlace, DrawerButton, NavDot, NavEntry, Navigation, PageMain, SideOut, SidePlace, Sidebar, SkipLink, TopRow, useFolded } from './parts/frame.tsx';
 import { FocusMenu } from './parts/menus.tsx';
 import type { FocusOption } from './parts/menus.tsx';
 import { Tabs } from './parts/tabs.tsx';
@@ -19,7 +20,7 @@ import { Tabs } from './parts/tabs.tsx';
  * What the shell knows of the model, and hands to the page: the answer and its catalogue, or why
  * there is none; the places in the shell that a page fills itself: the sidebar under the name, on
  * the page of a scenario, with its steps, and on a page of a change, with its entries; and the top
- * bar after the arrows, on the page of one record: its breadcrumb, or on the page of a scenario
+ * bar on the page of one record for its breadcrumb, or on the page of a scenario for
  * its own controls; and whether the sidebar is folded away, in a narrow window, so that the page
  * of a scenario says in its bar where the reader stands, as its steps are out of sight. Under a
  * change, the route of a scenario hands its page the model as it would be with the change, and
@@ -45,53 +46,6 @@ export function focusOptions(depth: Depth, focus: string | undefined, choices: r
   return options.map((option) => ({ key: option.id ?? '', name: option.name, to: diagramAt(depth, option.id), under: option.in !== undefined, chosen: option.id === current?.id }));
 }
 
-/**
- * Whether the tab's history has a page of this one to go back to, and one to go forward to. The
- * router keeps the place of each page in the history as `history.state.idx`, from 0 for the first
- * page opened here. The furthest place reached is kept; a push drops what lay ahead, so it brings
- * the furthest back to the place of now. The tab keeps the furthest too, so that a page loaded
- * again, or come back to, still knows what lies ahead; a page opened afresh has nowhere to go
- * forward.
- */
-function useHistoryMoves(): { back: boolean; forward: boolean } {
-  const location = useLocation();
-  const type = useNavigationType();
-  const [moves, setMoves] = useState({ key: '', place: 0, furthest: 0 });
-  if (moves.key !== location.key) {
-    const idx: unknown = (window.history.state as { idx?: unknown } | null)?.idx;
-    const place = typeof idx === 'number' ? idx : 0;
-    const furthest = moves.key === '' ? keptFurthest(place) : type === NavigationType.Push ? place : Math.max(moves.furthest, place);
-    setMoves({ key: location.key, place, furthest });
-  }
-  useEffect(() => {
-    try {
-      window.sessionStorage.setItem(FURTHEST, String(moves.furthest));
-    } catch {
-      // A tab that keeps nothing forgets what lies ahead on a reload, and no more.
-    }
-  }, [moves.furthest]);
-  return { back: moves.place > 0, forward: moves.place < moves.furthest };
-}
-
-/** Where the tab keeps the furthest place reached in its history. */
-const FURTHEST = 'seefore-furthest';
-
-/**
- * The furthest place for the first page of a load: what the tab kept, where this page was loaded
- * again or come back to in the history, and no further than the history is long; else the place
- * of the page itself, which has nothing ahead of it.
- */
-function keptFurthest(place: number): number {
-  try {
-    const [load] = performance.getEntriesByType('navigation');
-    if (!(load instanceof PerformanceNavigationTiming) || (load.type !== 'reload' && load.type !== 'back_forward')) return place;
-    const kept = Number(window.sessionStorage.getItem(FURTHEST));
-    return Number.isInteger(kept) && kept > place ? Math.min(kept, place + window.history.length - 1) : place;
-  } catch {
-    return place;
-  }
-}
-
 /** The model as the command that serves the page answers it, at `/api/model`. */
 async function fromServer(): Promise<ModelAnswer> {
   const response = await fetch('/api/model');
@@ -115,12 +69,9 @@ function navigationDots(answer: ModelAnswer) {
 }
 
 /**
- * The window: the sidebar with the name and its entries, the top bar with a back and a forward
- * arrow, each off where the history has nowhere to go its way, and, on the Architecture page, the choice of depth and of focus, and the page beside them.
- * On the page of a scenario its steps stand in the sidebar, a home button before the arrows, and
- * its Jump to, Undo and Restart, and Facts after them; on a page of a change its entries stand in
- * the sidebar, and the home button before the arrows; on the page of any other record its
- * breadcrumb stands in the top bar.
+ * The sidebar holds the navigation, a scenario's steps or a change's entries.
+ * Architecture has depth and scope controls. Scenarios have their own controls.
+ * Lists, articles and change pages on wide screens need no top row without a breadcrumb.
  *
  * In a narrow window the sidebar is folded away, and the page takes the whole width: a button
  * first in the top row opens it over the page, with a dot for Rules and Problems.
@@ -128,18 +79,17 @@ function navigationDots(answer: ModelAnswer) {
  * sidebar is in its place, and the focus stays where it is.
  *
  * Left out, `load` reads the model from the command, `navigation` is the entries of the pages,
- * and `home`, where the name and the home button lead, is the diagram. The demo gives its own.
+ * and `home`, where the sidebar logo leads, is the diagram. The demo gives its own.
  * `site` is given where the page stands on a website, as the live demo does: the way out to it
  * stands at the foot of the navigation. The page the command serves has none.
  */
 export function Shell({ load = fromServer, navigation, home = '/', site }: { load?: () => Promise<ModelAnswer>; navigation?: ReactNode; home?: string; site?: { to: string; title: string } }) {
-  const navigate = useNavigate();
   const { pathname } = useLocation();
   const [params] = useSearchParams();
-  const moves = useHistoryMoves();
   const depth = depthOf(params.get('depth'));
   const [model, setModel] = useState<{ answer?: ModelAnswer; failed?: string }>({});
   const catalogue = useMemo(() => (model.answer ? catalogueOf(model.answer.records) : undefined), [model.answer]);
+  usePageHistory(!!catalogue);
   // The focus the address names, and the choices of the depth: none at Systems.
   const records = model.answer?.records;
   const wanted = params.get('focus');
@@ -170,15 +120,20 @@ export function Shell({ load = fromServer, navigation, home = '/', site }: { loa
   };
   const side = asked !== undefined && found() ? asked : undefined;
   const reading = side === 'steps';
-  // The crumbs of the page of one record, and of a flow or a scenario under a change; the pages of a change have none.
-  const crumbed = (under === undefined && /^\/[^/]+\/[^/]+$/.test(pathname)) || under?.flow !== undefined || under?.scenario !== undefined;
-  const inModels = tabAt(pathname) !== undefined;
+  // An article has its own heading and needs no breadcrumb or empty toolbar.
+  const context = useMatch('/context/:id');
+  const rule = useMatch('/rules/:id');
+  const feature = useMatch('/features/:id');
+  const inModels = tabAt(pathname.toLowerCase()) !== undefined;
+  const article = context !== null || rule !== null || feature !== null || inModels;
+  const crumbed = (under === undefined && !article && /^\/[^/]+\/[^/]+$/.test(pathname)) || under?.scenario !== undefined;
   const [place, setPlace] = useState<HTMLElement | null>(null);
   const [crumbs, setCrumbs] = useState<HTMLElement | null>(null);
 
   // The sidebar folded away in a narrow window, and whether it is open over the page. The window
   // made wide again closes it, and the sidebar is in its place.
   const folded = useFolded();
+  const showTopRow = folded || pathname === '/' || reading || crumbed;
   const [drawer, setDrawer] = useState(false);
   const open = folded && drawer;
   useEffect(() => {
@@ -207,7 +162,7 @@ export function Shell({ load = fromServer, navigation, home = '/', site }: { loa
   const project = model.answer ? (model.answer.name ?? model.answer.folder) : undefined;
   return (
     <AppShell side={side} folded={folded}>
-      <AppFade />
+      {showTopRow && <AppFade />}
       <SkipLink inert={open} />
       <Sidebar home={home} project={project} drawer={folded ? { open, onClose: close } : undefined}>
         {side !== undefined ? (
@@ -232,13 +187,17 @@ export function Shell({ load = fromServer, navigation, home = '/', site }: { loa
         )}
       </Sidebar>
       <AppInset inert={open}>
-        <TopRow>
-          {folded && <DrawerButton ref={opener} opens={reading ? 'steps' : 'sidebar'} open={open} dot={side === undefined && navigation === undefined && dots?.drawer} onClick={() => setDrawer(true)} />}
-          <HistoryGroup home={side !== undefined ? home : undefined} canGoBack={moves.back} canGoForward={moves.forward} onBack={() => void navigate(-1)} onForward={() => void navigate(1)} />
-          {crumbed && <CrumbsPlace ref={setCrumbs} />}
-          {pathname === '/' && <Tabs label="Depth" look="pill" tabs={links.map((link) => ({ to: link.to, title: DEPTH_WORDS[link.depth] }))} current={links.find((link) => link.depth === depth)?.to} />}
-          {pathname === '/' && choices.length > 0 && <FocusMenu key={depth} options={focusOptions(depth, focus, choices)} />}
-        </TopRow>
+        {showTopRow && (
+          <TopRow>
+            {folded && <DrawerButton ref={opener} opens={reading ? 'steps' : 'sidebar'} open={open} dot={side === undefined && navigation === undefined && dots?.drawer} onClick={() => setDrawer(true)} />}
+            {folded && side === 'entries' && under && catalogue && pathname !== `/changes/${under.change}` && (
+              <Link className="change-name text-link" to={`/changes/${under.change}`}>{catalogue.nameOf(under.change)}</Link>
+            )}
+            {crumbed && <CrumbsPlace ref={setCrumbs} />}
+            {pathname === '/' && <Tabs label="Depth" look="pill" tabs={links.map((link) => ({ to: link.to, title: DEPTH_WORDS[link.depth] }))} current={links.find((link) => link.depth === depth)?.to} />}
+            {pathname === '/' && choices.length > 0 && <FocusMenu key={depth} options={focusOptions(depth, focus, choices)} />}
+          </TopRow>
+        )}
         <PageMain>
           <Outlet context={handed} />
         </PageMain>

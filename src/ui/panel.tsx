@@ -1,18 +1,24 @@
-import { List } from 'lucide-react';
 import type { ModelRecord } from '../model/answer.ts';
 import type { Catalogue } from '../model/catalogue.ts';
 import type { EvidenceSection, Panel } from '../model/reading.ts';
+import { RecordLink } from './common.tsx';
 import { kindWords } from './diagram.tsx';
 import { KindTile } from './parts/kinds.tsx';
 import { NameLink, Said } from './parts/links.tsx';
 import { FactRow, FactRows } from './parts/lists.tsx';
 import { Connection, Connections, FactsList, PanelBack, PanelDescription, PanelFrame, PanelOpen, PanelRows, PanelSection, StateLines, StateTags } from './parts/sidepanel.tsx';
 import { PanelStep } from './parts/steps.tsx';
-import { IconTile } from './parts/tiles.tsx';
 
 /** The kind of a record in words, as its box's label says it: "External system", "Store · database". */
 export const recordKind = (record: ModelRecord): string =>
   kindWords({ kind: record.kind, ...(record.fields.external === true ? { external: true as const } : {}), ...(typeof record.fields.kind === 'string' ? { type: record.fields.kind } : {}) });
+
+/** Edited records stay inside the proposal. An unchanged record opens today's article. */
+export function panelDestination(to: string, proposal: boolean, label: string) {
+  if (!proposal) return { label };
+  if (to.startsWith('/changes/')) return { label: 'Open proposed edit' };
+  return { label: 'Open current model', state: { currentModel: true } };
+}
 
 /** Unlike ordinary step links these positions belong to this replay alone. */
 type ReplayLink = (at: number) => (() => void) | undefined;
@@ -26,7 +32,7 @@ function EvidenceRows({ sections, catalogue, onAt }: { sections: EvidenceSection
         return (
           <div key={index} className={broken ? 'evidence-row is-broken' : 'evidence-row'}>
             {jump ? <button type="button" className="evidence-title text-link" onClick={jump}>{name}</button> : <strong className="evidence-title">{name}</strong>}
-            {rule && <div><NameLink to={catalogue.address(rule)}>{catalogue.nameOf(rule)}</NameLink></div>}
+            {rule && <div><RecordLink catalogue={catalogue} id={rule} /></div>}
             {details.map((line, i) => <div key={i}>{line}</div>)}
           </div>
         );
@@ -36,16 +42,8 @@ function EvidenceRows({ sections, catalogue, onAt }: { sections: EvidenceSection
 }
 
 /**
- * The side panel over the field: one thing at a time, with a close button. It stands at the top
- * right, as tall as what it holds; where the sidebar is folded away, in a narrow window, it is a
- * `sheet` at the foot of the field. Its head says what it is of, its tile in the colour of the
- * kind of thing it is of, as a list has it; its facts stand as grey labels at the left and plain
- * values at the right, then its sections: the states of a Data of several groups, under State,
- * where a Data of one group has its state among the facts; the steps, each a button where `onStep`
- * takes the reader there; the connections; the entries of Facts, under the heads of the stores
- * that keep them. "Open its page" goes to the record's own page. A Data opened from Facts leads
- * back there. It looks the record's page up, and draws with the parts of parts/sidepanel.tsx, and
- * its facts with those of parts/lists.tsx, as a record's page does.
+ * The panel shows one record or the list of facts over the diagram. Opening a card
+ * shows the Data and its history, with a way back to the same replay's facts.
  */
 export function SidePanel({
   panel,
@@ -58,6 +56,7 @@ export function SidePanel({
   onBack,
   onClose,
   sheet = false,
+  proposal = false,
 }: {
   panel: Panel;
   catalogue: Catalogue;
@@ -71,17 +70,17 @@ export function SidePanel({
   onClose: () => void;
   /** Whether it is a sheet at the foot of the field, as in a narrow window. */
   sheet?: boolean;
+  proposal?: boolean;
 }) {
   const address = panel.open !== undefined ? catalogue.address(panel.open) : undefined;
-  // The list of facts has a tile of its own; anything else the tile of its kind, which has the
-  // colour of the kind where the kind is a thing that has one.
-  const tile = panel.icon === 'facts' ? <IconTile icon={List} /> : <KindTile kind={panel.icon} />;
+  const tile = panel.icon === 'facts' ? null : <KindTile kind={panel.icon} />;
   // A Data of several groups names each in its lines.
   const groups = panel.state !== undefined && panel.state.some((line) => line.group !== undefined) ? panel.state : undefined;
   const state = groups === undefined ? panel.state : undefined;
+  const entries = panel.entries;
   return (
-    <PanelFrame tile={tile} name={panel.name} kind={panel.kind} scope={panel.scope} back={panel.back === true && onBack !== undefined && <PanelBack onBack={onBack} />} sheet={sheet} onClose={onClose}>
-      {panel.summary && <EvidenceRows sections={panel.summary} catalogue={catalogue} onAt={onAt} />}
+    <PanelFrame tile={tile} name={panel.name} kind={panel.kind} scope={panel.scope} showScope={panel.icon !== 'facts'} back={panel.back === true && onBack !== undefined && <PanelBack onBack={onBack} />} sheet={sheet} onClose={onClose}>
+      {entries !== undefined && onEntry !== undefined && <FactsList entries={entries} onOpen={onEntry} />}
       {panel.description !== undefined && <PanelDescription>{panel.description}</PanelDescription>}
       {(panel.facts.length > 0 || state !== undefined) && (
         <FactRows>
@@ -134,9 +133,8 @@ export function SidePanel({
           </Connections>
         </PanelSection>
       )}
-      {panel.entries !== undefined && onEntry !== undefined && <FactsList entries={panel.entries} onOpen={onEntry} />}
       {panel.evidence && <EvidenceRows sections={panel.evidence} catalogue={catalogue} onAt={onAt} />}
-      {address !== undefined && <PanelOpen to={address} />}
+      {address !== undefined && <PanelOpen to={address} {...panelDestination(address, proposal, 'Open its page')} />}
     </PanelFrame>
   );
 }

@@ -7,7 +7,7 @@ import type { Course, Step } from './course.ts';
 import { concerns, eventsOf, evidenceAt, operationsOf, storeHistory, touches, uses } from './evidence.ts';
 import type { Comparison, Event, Evidence, Operation, Result } from './evidence.ts';
 import { STORE_VERBS, VERBS } from './folders.ts';
-import { factsOf, follow, looksOf, menuOrder } from './follow.ts';
+import { factsOf, follow, looksOf } from './follow.ts';
 import { isMap, strings, targetOf } from './judge.ts';
 import { recordOf } from './view.ts';
 import type { Things, View } from './view.ts';
@@ -288,35 +288,6 @@ export function startButtons(c: Course, catalogue: Catalogue, chosen: number | u
   });
 }
 
-/** A journey as the menu "Jump to" lists it: its place in the walk's list, its ending, how it gets there, and whether it breaks a rule. */
-export type JourneyEntry = { index: number; ending: string; how: string; breaks: boolean };
-
-/**
- * The journeys the check found, in the order of a menu: each by its ending and how it gets there.
- * Where two read the same, the result where they part is said: ", after Payment is declined"; or,
- * where they part at the start, its starting case.
- */
-export function journeyEntries(c: Course, catalogue: Catalogue, journeys: readonly Journey[]): JourneyEntry[] {
-  const said = journeys.map((journey) => ({ ending: endingWords(c, journey.ending), how: whyWords(c, catalogue, journey.why) }));
-  const results = (journey: Journey) => journey.moves.flatMap((move) => (move.outcome !== undefined ? [{ step: move.step, outcome: move.outcome }] : []));
-  const cases = caseWords(c, catalogue);
-  return menuOrder(journeys).map((index) => {
-    const journey = journeys[index] as Journey;
-    const { ending, how } = said[index] as { ending: string; how: string };
-    const same = journeys.findIndex((_, other) => other !== index && said[other]?.ending === ending && said[other]?.how === how);
-    let parts = '';
-    if (same >= 0) {
-      const other = journeys[same] as Journey;
-      const mine = results(journey);
-      const theirs = results(other);
-      const at = mine.findIndex((each, n) => each.step !== theirs[n]?.step || each.outcome !== theirs[n]?.outcome);
-      if (journey.case !== other.case) parts = `, from ${cases[journey.case] ?? ''}`;
-      else if (at >= 0) parts = `, after ${outcomeWords(c, (mine[at] as { step: number }).step, (mine[at] as { outcome: string }).outcome)}`;
-    }
-    return { index, ending, how: `${how}${parts}`, breaks: journey.broken.length > 0 || journey.moves.some((move) => move.broken.length > 0) };
-  });
-}
-
 /**
  * Where a reader is on a scenario, as the address keeps it: the starting case, by its place among
  * the course's from 0, none before one is taken; the outcomes taken in order; and where the reader
@@ -470,44 +441,42 @@ export function itemRows(c: Course, catalogue: Catalogue, looks: readonly Look[]
   return looks.map(({ look, step: _step, ...item }) => ({ ...item, key: itemKey(item), name: catalogue.nameOf(item.data), look, did: LOOK_WORDS[look], lit: acted.has(itemKey(item)), changed: moved.has(itemKey(item)) }));
 }
 
-/** One line of a Data in Facts or its panel: a group, where the Data has several, and its tag; none where it is not set; and whether the last result set it. */
+/** Cards name every state group. A Data panel can omit the name of its only group. */
 export type FactLine = { group?: string; value?: string; changed: boolean; source?: string };
 /** A place where an item of a Data is kept in the scenario, as Facts has it: the name of its store, the name of its resource where it is in one, and what this path did to it there, in words: "stored", "only read". */
-export type FactPlace = { store: string; resource?: string; did: string };
+type Storage = { did: string; before?: string; result?: string };
+export type FactPlace = Storage & { store: string; resource?: string };
 /** An entry of Facts: a Data, a line for each group the scenario uses, and each place an item of it is kept, in the order of the scenario's stores; none where no store of the scenario keeps it. */
 export type FactEntry = { data: string; name: string; lines: FactLine[]; kept: FactPlace[] };
 
 /** The lines of a Data's groups with their tags now. */
-function linesOf(catalogue: Catalogue, data: string, groups: readonly string[], facts: Facts, changed: ReadonlySet<string>): FactLine[] {
-  const many = groupsOf(catalogue, data).length > 1;
+function linesOf(data: string, groups: readonly string[], facts: Facts, changed: ReadonlySet<string>, showGroup: boolean): FactLine[] {
   return groups.map((group) => {
     const tag = facts[`${data}.${group}`];
     const set = tag !== undefined && tag !== 'unset';
-    return { ...(many ? { group } : {}), ...(set ? { value: tag } : {}), changed: set && changed.has(`${data}.${group}`) };
+    return { ...(showGroup ? { group } : {}), ...(set ? { value: tag } : {}), changed: set && changed.has(`${data}.${group}`) };
   });
 }
 
 /** Each place an item of a Data is kept, and what the path did to it there, in the order of `stores`, then of the items; none where no store keeps it here. */
-function placesOf(catalogue: Catalogue, data: string, looks: readonly Look[], stores: readonly string[], did: (look: Look) => string): FactPlace[] {
+function placesOf(catalogue: Catalogue, data: string, looks: readonly Look[], stores: readonly string[], storage: (look: Look) => Storage): FactPlace[] {
   return looks
     .filter((look) => look.data === data)
     .sort((a, b) => stores.indexOf(a.store) - stores.indexOf(b.store))
-    .map((look) => ({ store: catalogue.nameOf(look.store), ...(look.resource !== undefined ? { resource: catalogue.nameOf(look.resource) } : {}), did: did(look) }));
+    .map((look) => ({ store: catalogue.nameOf(look.store), ...(look.resource !== undefined ? { resource: catalogue.nameOf(look.resource) } : {}), ...storage(look) }));
 }
 
 /**
- * Facts: each Data whose facts the scenario uses, with its tags where the reader stands and each
- * place it is kept, in the order Facts sets them under its heads: by the first store that keeps
- * each, in the order of the scenario's stores, which is that of the first step that touches each;
- * those no store keeps last; and among those of one store, in the order the scenario uses them.
+ * Order cards by the first store that keeps each Data, with unstored items last.
+ * Within each store, preserve the order in which the scenario uses the items.
  */
-export function factEntries(catalogue: Catalogue, facts: readonly DataFacts[], now: Moment, changed: ReadonlySet<string>, did = (look: Look) => LOOK_WORDS[look.look]): FactEntry[] {
+export function factEntries(catalogue: Catalogue, facts: readonly DataFacts[], now: Moment, changed: ReadonlySet<string>, storage: (look: Look) => Storage = look => ({ did: LOOK_WORDS[look.look] })): FactEntry[] {
   const stores = [...new Set(now.looks.map((look) => look.store))];
   // The rank of a Data is that of the first store that keeps it; one kept nowhere comes after them all.
   const rank = (data: string) => Math.min(stores.length, ...now.looks.filter((look) => look.data === data).map((look) => stores.indexOf(look.store)));
   return [...facts]
     .sort((a, b) => rank(a.data) - rank(b.data))
-    .map(({ data, groups }) => ({ data, name: catalogue.nameOf(data), lines: linesOf(catalogue, data, groups, now.facts, changed), kept: placesOf(catalogue, data, now.looks, stores, did) }));
+    .map(({ data, groups }) => ({ data, name: catalogue.nameOf(data), lines: linesOf(data, groups, now.facts, changed, true), kept: placesOf(catalogue, data, now.looks, stores, storage) }));
 }
 
 /**
@@ -609,7 +578,6 @@ export type Panel = {
   group?: { members: Words; visible: number; total: number; context: { id: string; strength: 'Must' | 'Prefer'; text: string; why: string }[] };
   entries?: FactEntry[];
   scope?: string;
-  summary?: EvidenceSection[];
   evidence?: EvidenceSection[];
   open?: string;
 };
@@ -738,7 +706,7 @@ export function thingPanel(scene: Scene, id: string): Panel {
   };
 }
 
-const ACCESS: Record<string, string> = { read: 'Reads', write: 'Writes', 'read-write': 'Reads and writes' };
+export const ACCESS: Record<string, string> = { read: 'Reads', write: 'Writes', 'read-write': 'Reads and writes' };
 
 /** A line: its connections, each with its name, its two ends, its access and the Data it carries; and the steps that act on it. */
 export function linePanel(scene: Scene, id: string): Panel {
@@ -872,17 +840,20 @@ function testRow(c: Course, cat: Catalogue, event: Event, check: Comparison): Ev
   return { at, title: `${step} · ${condition}`, details };
 }
 
+function transactionWords(operations: Operation[], result: Result, onlyRead: boolean) {
+  const verbs = new Set(operations.map((op) => op.verb));
+  const labels = { read: onlyRead ? 'only read' : 'read', delete: 'deleted', create: 'created', update: 'updated' };
+  const action = operations[0].applied ? Object.entries(labels).filter(([verb]) => verbs.has(verb)).map(([, label]) => label).join(' + ')
+    : `${[...verbs].join(' + ')} not committed`;
+  return `${action} · ${position(result)}`;
+}
+
 /** Both panels report attempts, even if none committed and the store still looks untouched. */
 function storedWords(course: Course, seen: Evidence, look: Look, untouched = LOOK_WORDS.untouched): string {
   const { latest, success, changed } = storeHistory(course, seen, look.data, shelfOf(look));
   const actions = [...new Set([changed, success, latest])].flatMap((item) => {
     if (!item) return [];
-    const { operations, result } = item;
-    const verbs = new Set(operations.map((op) => op.verb));
-    const labels = { read: changed ? 'read' : 'only read', delete: 'deleted', create: 'created', update: 'updated' };
-    const action = operations[0].applied ? Object.entries(labels).filter(([verb]) => verbs.has(verb)).map(([, label]) => label).join(' + ')
-      : `${[...verbs].join(' + ')} not committed`;
-    return [`${action} · ${position(result)}`];
+    return [transactionWords(item.operations, item.result, !changed)];
   });
   return actions.length ? actions.join(' · ') : untouched;
 }
@@ -907,38 +878,44 @@ function visibleFacts(facts: readonly DataFacts[], seen: Evidence): DataFacts[] 
   return [...groups].map(([data, set]) => ({ data, groups: [...set] }));
 }
 
-/** The heading and latest effects remain visible without opening any Data. */
+/** Show current facts and, on a revisited step, the choice made after entry. */
 export function pathFacts(catalogue: Catalogue, reading: Reading, facts: readonly DataFacts[]): Panel {
   const { course, now, changed, start, path, seen, scope, number } = replay(reading);
-  const { latest, selected, history } = seen;
-  const summary: EvidenceSection[] = [];
-  if (latest) summary.push({ title: 'Latest result', rows: [resultRow(course, catalogue, latest)] });
-  const checks = history.flatMap((event) => {
-    const current = event === latest || event.at === seen.at;
-    const priorEntry = event.kind === 'entry' && event.at === latest?.at;
-    if (!current && !priorEntry) return [];
-    return event.tests.filter((test) => current || test.kind === 'rule' || test.kind === 'absent' || test.kind === 'call-fault')
-      .map((test) => testRow(course, catalogue, event, test));
-  });
-  const evidence = checks.length ? [{ title: 'Checks on this path', rows: checks }] : [];
-  if (selected) evidence.push({
-    title: 'Chosen here · after entry',
-    rows: [resultRow(course, catalogue, selected), ...selected.tests.map((test) => testRow(course, catalogue, selected, test))],
-  });
   const visible = visibleFacts(facts, seen);
-  const entries = factEntries(catalogue, visible, now, changed, (look) => storedWords(course, seen, look));
+  const entries = factEntries(catalogue, visible, now, changed, (look) => {
+    const did = storedWords(course, seen, look);
+    if (reading.stand.kind !== 'stop') return { did };
+    const before = `Before step ${reading.stand.stop.step + 1}`;
+    const choice = seen.selected;
+    if (!choice) return { did, before };
+    // Only the recorded outcome can establish a write. Keep an attempted
+    // write distinct from a successful read in the same transaction.
+    const here = choice.operations.filter(op => touches(course, op, look.data, shelfOf(look)));
+    const result = [true, false].flatMap(applied => {
+      const group = here.filter(op => op.applied === applied);
+      return group.length ? [transactionWords(group, choice, false)] : [];
+    }).join(' · ');
+    return { did, before, ...(result ? { result } : {}) };
+  });
   for (const entry of entries) {
-    const groups = visible.find(({ data }) => data === entry.data)?.groups ?? [];
-    entry.lines.forEach((line, i) => {
-      const fact = `${entry.data}.${groups[i]}`;
+    for (const line of entry.lines) {
+      const fact = `${entry.data}.${line.group}`;
       const source = seen.sources.get(fact);
       if (source) {
         const invocation = source.id.includes('/') ? ` · ${source.id}` : '';
         line.source = `Set by ${actor(catalogue, source)} · ${position(source)} · ${source.outcome}${invocation}`;
       } else if (start?.assumed[fact] !== undefined) line.source = `${path ? 'Assumed' : 'Preview'} · Case ${number}`;
-    });
+    }
   }
-  return { ...factsPanel(entries), scope, summary, evidence };
+  const panel = { ...factsPanel(entries), scope };
+  const { selected } = seen;
+  if (selected) {
+    panel.evidence = [{
+      title: 'Chosen here · after entry',
+      rows: [resultRow(course, catalogue, selected), ...selected.tests.map((test) => testRow(course, catalogue, selected, test))],
+    }];
+  }
+  return panel;
 }
 
 function dataHistory(cat: Catalogue, reading: ReturnType<typeof replay>, data: string): Pick<Panel, 'evidence' | 'scope'> {
@@ -982,8 +959,9 @@ export function dataPanel(scene: Scene, data: string, shelf?: string, back?: boo
   }
   // Its groups as Facts has them, those the scenario uses first.
   const used = reading === undefined ? [] : (factsOf(reading.course).find((each) => each.data === data)?.groups ?? []);
-  const groups = [...new Set([...used, ...groupsOf(catalogue, data)])];
-  const state = reading !== undefined && groups.length > 0 ? linesOf(catalogue, data, groups, reading.now.facts, reading.changed) : undefined;
+  const declared = groupsOf(catalogue, data);
+  const groups = [...new Set([...used, ...declared])];
+  const state = reading !== undefined && groups.length > 0 ? linesOf(data, groups, reading.now.facts, reading.changed, declared.length > 1) : undefined;
   let steps: Panel['steps'];
   if (reading !== undefined && shelf !== undefined) {
     const c = reading.course;
@@ -1007,7 +985,7 @@ export function dataPanel(scene: Scene, data: string, shelf?: string, back?: boo
 
 /** Facts: each Data whose facts the scenario uses, with its tags where the reader stands, and each place it is kept, as factEntries orders them. */
 export function factsPanel(entries: FactEntry[]): Panel {
-  return { icon: 'facts', name: 'Facts', facts: [], entries };
+  return { icon: 'facts', name: 'Fact', facts: [], entries };
 }
 
 /** Whether a name in a panel or the bar can open a panel of its own on this drawing: a thing drawn, a connection drawn, a resource whose store is drawn, or, on the page of a scenario, a Data. */

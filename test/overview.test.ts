@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { EXAMPLE } from '../scripts/example.ts';
 import type { Journey, ModelRead } from '../src/model/answer.ts';
 import { catalogueOf } from '../src/model/catalogue.ts';
-import { alternatives, byEnding, savedExamples, stageButtons, stageMenu } from '../src/model/examples.ts';
+import { alternatives, savedExamples, stageButtons } from '../src/model/examples.ts';
 import { courseIn, follow } from '../src/model/follow.ts';
 import { issuesOf, outlineOf, replayFrom, scenarioSearch, stageRows, stagesOf } from '../src/model/overview.ts';
 import { readModel } from '../src/model/read.ts';
@@ -50,10 +50,10 @@ test('a step link can follow a branch that merged before the ending, without add
 });
 
 test('the outline makes no selection, and a shared cursor does not truncate the story or shift the evidence', async () => {
-  const { c, replay, outline, saved, show } = await rides();
+  const { replay, outline, saved, show } = await rides();
   expect(replay('view=overview')).toEqual({ place: { taken: [] } });
   expect(outline.map((row) => row.title)).toEqual(['Finish the ride', 'Collect the fare', 'Free the driver', 'Send the update']);
-  expect(byEnding(c, saved).map(({ key, examples }) => [key, examples.length])).toEqual([['paid', 1], ['unpaid', 3], ['untold', 4]]);
+  expect([...Map.groupBy(saved, (e) => e.ending)].map(([key, group]) => [key, group.length]).sort()).toEqual([['paid', 1], ['unpaid', 3], ['untold', 4]]);
   const link = `case=1&took=${unpaid}&at=6&view=overview`;
   const { path, place } = replay(link);
   expect(scenarioSearch(place, true)).toBe(link);
@@ -127,22 +127,22 @@ test('a custom retry, its exact position and a pending choice survive without a 
   expect(c.steps[2].id).toBe('flow-lock');
 });
 
-test('a stale shared link reports the first unavailable choice, case or position before normalization', () => {
+test.each(['', '&view=overview'])('a stale link reports the first unavailable choice, case or position before normalization %s', (view) => {
   const { replay } = open(read(goldenModel()));
   const prefix = { start: 0, taken: ['ok', 'ok', 'ok', 'ok'] };
   for (const bad of ['obsolete', '.ok']) {
-    const result = replay(`case=1&took=ok.ok.ok.ok.${bad}&at=9&view=overview`);
+    const result = replay(`case=1&took=ok.ok.ok.ok.${bad}&at=9${view}`);
     expect(result.stale).toMatchObject({ message: expect.stringContaining('Choice 5'), prefix });
     expect(result.path).toBeUndefined();
   }
-  expect(replay('case=1&took=expired.ok&view=overview').stale?.message).toContain('Choice 2');
-  expect(replay('case=4&view=overview').stale).toEqual({ message: 'Case 4 is unavailable.' });
-  expect(replay('took=ok&view=overview').stale?.message).toContain('no starting case');
-  for (const at of ['-1', '6', '1.5', 'late']) {
-    expect(replay(`case=1&took=ok.ok.ok.ok&at=${at}&view=overview`).stale).toMatchObject({ message: expect.stringContaining('Position'), prefix });
+  expect(replay('case=1&took=expired.ok' + view).stale?.message).toContain('Choice 2');
+  expect(replay('case=4' + view).stale).toEqual({ message: 'Case 4 is unavailable.' });
+  expect(replay('took=ok' + view).stale?.message).toContain('no starting case');
+  for (const at of ['-1', '6', '1.5', 'late', '', '%20', '1e0']) {
+    expect(replay(`case=1&took=ok.ok.ok.ok&at=${at}${view}`).stale).toMatchObject({ message: expect.stringContaining('Position'), prefix });
   }
-  expect(replay('case=1&took=ok.ok.ok.ok.obsolete').place).toEqual(prefix);
-  expect(replay('step=1&view=overview').place.at).toBe(1);
+  expect(replay('journey=1' + view).path).toBeDefined();
+  expect(replay('step=1' + view).place.at).toBe(1);
 });
 
 test('keep the chosen start, a stage with a skipped opener, and review when no step ran', () => {
@@ -153,10 +153,10 @@ test('keep the chosen start, a stage with a skipped opener, and review when no s
   steps.splice(4, 0, { stage: 'Finish' });
   steps.splice(1, 0, { stage: 'Charge' });
   steps.unshift({ stage: 'Verify' });
-  const { show, outline, saved } = open(read(m));
+  const { show, outline } = open(read(m));
   expect(outline.map((row) => row.title)).toEqual(['Verify', 'Charge', 'Finish']);
-  expect(saved.find((e) => e.place.start === 1)?.assumptions).toContain('expired');
   const second = show('ok.ok.declined.ok', 1);
+  expect(second.path.start?.facts['data-card.status']).toBe('expired');
   expect(second.stages.map((s) => s.title)).toEqual(['Charge', 'Finish']);
   expect(second.stages[1].occurrences[0].step).toBe(5);
   const offers = second.change(0).flatMap((b) => b.options);
@@ -165,7 +165,7 @@ test('keep the chosen start, a stage with a skipped opener, and review when no s
   m['scenario-pay'].steps = steps.slice(0, 2);
   const allSkipped = open(read(m));
   expect(allSkipped.show('', 1)).toMatchObject({ stages: [], issues: [expect.stringContaining('Needs review')], path: { end: { ending: 'review' } } });
-  expect(byEnding(allSkipped.c, allSkipped.saved).at(-1)?.key).toBe('review');
+  expect(allSkipped.saved.find((e) => e.place.start === 1)?.ending).toBe('review');
 });
 
 test('a call is folded under its own opening and a failing inner ending remains visible', () => {
@@ -180,27 +180,25 @@ test('a call is folded under its own opening and a failing inner ending remains 
   expect(show('ok.failed').issues).toEqual([]);
 });
 
-test('the picker and alternatives distinguish earlier decisions in repeated calls with the same title and ending', () => {
+test('stage alternatives distinguish earlier decisions in repeated calls with the same title and ending', () => {
   const m = enteringModel();
   m['flow-note'] = { name: 'Keep a note', at: 'app-shop', outcomes: { 'ok-keep': { name: 'Also send a copy' }, 'ok-private': { name: 'Keep a private copy' } } };
   m['scenario-note'] = { name: 'Note', hidden: true, steps: [{ flow: 'flow-note', on: { 'ok-keep': 'done', 'ok-private': 'done' } }], ends: { done: { name: 'Done.' } } };
   m['scenario-refund'].steps = ['flow-hold', ...['first', 'second', 'last'].flatMap((id) => [{ stage: 'Note' }, { scenario: 'scenario-note', id, on: { done: 'next' } }]), { flow: 'flow-pay-back', on: { ok: 'refunded' } }];
   const { c, cat, journeys, show } = open(read(m), 'scenario-refund');
-  // Supply every combination to the menu. A reduced walk can keep only one of them.
+  // Supply every combination to the stage. A reduced walk can keep only one of them.
   const choices = ['ok-keep', 'ok-private'];
   const all: Journey[] = choices.flatMap((first) => choices.flatMap((second) => choices.map((last) => ({
     ...journeys[0], moves: journeys[0].moves.map((move) => ({ ...move, ...({ 2: { outcome: first }, 4: { outcome: second }, 6: { outcome: last } } as Record<number, { outcome: string }>)[move.step] })),
   }))));
   const examples = savedExamples(c, cat, [...all, all[0]]);
-  expect(new Set(examples.map((e) => e.label)).size).toBe(8);
-  expect(examples[0].label).toMatch(/Also send a copy · first.*second.*last/);
+  expect(examples).toHaveLength(8);
   const { stages } = show('ok.ok-keep.ok-keep.ok-keep.ok');
   expect(stages.map((s) => s.key)).toEqual([0, 1, 3, 5]);
   const [branch] = alternatives(c, examples, 0, stages, stages[1]);
   expect(branch.label).toContain('Keep a private copy · first');
   expect(branch.options.map((option) => option.place)).toEqual(all.slice(4).map((journey) => journeyPlace(journey)));
   expect(branch.direct?.place).toEqual(journeyPlace(all[4]));
-  expect(new Set(branch.options.map((e) => e.label)).size).toBe(4);
   const partial = show('ok.ok-keep.ok-keep');
   const [tie] = alternatives(c, examples, 0, partial.stages, partial.stages[1]);
   expect(tie.direct).toBeUndefined();
@@ -298,16 +296,16 @@ test('revisiting a match offers each driver outcome once and leaves the release 
   }
 });
 
-test('Jump to names the failed service and tells the driver decision before the release', async () => {
-  const { c, saved } = await requests();
-  const menu = stageMenu(c, saved);
-  expect(menu).toHaveLength(23);
-  const how = (ending: string) => menu.filter((item) => item.ending === saved.find((e) => e.ending === ending)!.title).map((item) => item.how);
-  expect(how('unanswered')).toEqual(['No answer from the Maps service', 'No answer from the Payment service']);
-  const noDriver = how('no-driver');
-  expect(noDriver).toHaveLength(9);
-  expect(new Set(noDriver).size).toBe(9);
-  for (const line of noDriver) expect(line).toMatch(/driver.* → (The hold|No answer from the Payment service)/);
+test('stage choices keep successful paths first and shorter exceptions ahead of longer ones', () => {
+  const { c, cat, journeys } = open(read(goldenModel()));
+  const saved = savedExamples(c, cat, journeys.toReversed());
+  expect(saved.map((e) => e.place.taken.join('.'))).toEqual([
+    'ok.ok.ok.ok.ok',
+    'expired',
+    'ok.ok.duplicate',
+    'ok.ok.timeout.exhausted',
+    'ok.ok.ok.declined.ok',
+  ]);
 });
 
 test('a later release never removes the reservation from the previous stage', () => {

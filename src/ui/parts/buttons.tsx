@@ -30,7 +30,7 @@ export function ButtonLink({ look, size, className, ...props }: ComponentProps<t
   return <Link className={buttonClass(look, size, className)} {...props} />;
 }
 
-/** A pill of controls on the raised fill, such as the top row's arrows. */
+/** A pill of controls on the raised fill, such as the sidebar toggle. */
 export function Pill({ className, ...props }: ComponentProps<'div'>) {
   return <div className={join('pill', className)} {...props} />;
 }

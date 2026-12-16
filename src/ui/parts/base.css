@@ -28,6 +28,8 @@ body {
   background: var(--surface-page);
   color: var(--text-body);
 }
+/* Allow for the scrollbar on long lists and articles in a 320px window. */
+body:has(.reading-article, .row-list-heading, .problems-page) { min-width: 0; }
 h1,
 h2,
 h3,

@@ -2,10 +2,9 @@
 // page stands in: the link to skip, as a key brings it into sight; an entry of the sidebar at
 // rest, lit each way, with each dot and with a long name; the dots side by side, those of the
 // sidebar, of a step and of a row; the wordmark; the button that opens the sidebar folded away,
-// closed, open and with a dot; back and forward, each where it can be used and where it cannot;
-// the tabs in their two looks; the menu of focus beside Jump to, in a top row, and each open by
-// itself; the places the frame keeps for a page to fill; and the sidebar of a change, as it fills
-// its place. Tabs and menus look the same in a top row and out of it.
+// closed, open and with a dot, the two looks of the tabs, the
+// focus menu open and closed, the places the frame keeps for a page to fill, and the sidebar
+// of a change.
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -14,8 +13,7 @@ import { catalogueOf } from '../../model/catalogue.ts';
 import { DEPTHS, diagramAt, focusesOf } from '../../model/view.ts';
 import { CHANGE_PAGES } from '../changes.tsx';
 import { TABS } from '../models.tsx';
-import { JumpMenu } from '../parts/controls.tsx';
-import { Brand, CrumbsPlace, DrawerButton, FOLD, HistoryGroup, NavDot, NavEntry, SideNavigation, SideOut, SidePlace, SkipLink, TopRow } from '../parts/frame.tsx';
+import { Brand, CrumbsPlace, DrawerButton, FOLD, NavDot, NavEntry, SideNavigation, SideOut, SidePlace, SkipLink, TopRow } from '../parts/frame.tsx';
 import type { SideEntry } from '../parts/frame.tsx';
 import { FocusMenu } from '../parts/menus.tsx';
 import { BreakDot, RowDot } from '../parts/steps.tsx';
@@ -23,7 +21,7 @@ import { Tabs } from '../parts/tabs.tsx';
 import { Crumbs } from '../parts/titles.tsx';
 import { focusOptions } from '../shell.tsx';
 import { Example, Gallery, Group } from './gallery.tsx';
-import { ENTRIES, ON, StepsAtZero } from './journey.tsx';
+import { StepsAtZero } from './journey.tsx';
 import { SAMPLE } from './sample.ts';
 
 /** This page, which an entry is lit on. */
@@ -96,7 +94,7 @@ const CHANGE = 'change-late-cancel-fee';
 const changeEntries = (lit: string): SideEntry[] => CHANGE_PAGES.map((page) => ({ to: `/changes/${CHANGE}${page.at}`, icon: page.icon, title: page.title, lit: page.title === lit }));
 const CHANGES = { to: '/changes', title: 'Changes' };
 
-/** The parts of the frame: the entries of the sidebar and their dots, the wordmark, the button that opens the sidebar, back and forward, the tabs, the menus, and the places a page fills. */
+/** The parts of the frame: the entries of the sidebar and their dots, the wordmark, the button that opens the sidebar, the tabs, the menus, and the places a page fills. */
 export function FramePage() {
   return (
     <Gallery title="The frame">
@@ -188,20 +186,6 @@ export function FramePage() {
           <DrawerButton opens="steps" open={false} onClick={nothing} />
         </Example>
       </Group>
-      <Group title="HistoryGroup, back and forward">
-        <Example name="on a page opened afresh: nowhere to go either way">
-          <HistoryGroup canGoBack={false} canGoForward={false} onBack={nothing} onForward={nothing} />
-        </Example>
-        <Example name="after a link was followed: back only">
-          <HistoryGroup canGoBack canGoForward={false} onBack={nothing} onForward={nothing} />
-        </Example>
-        <Example name="after a step back: both">
-          <HistoryGroup canGoBack canGoForward onBack={nothing} onForward={nothing} />
-        </Example>
-        <Example name="with the home button, on the page of a scenario">
-          <HistoryGroup home={HOME} canGoBack canGoForward={false} onBack={nothing} onForward={nothing} />
-        </Example>
-      </Group>
       <Group title="Tabs, in its two looks">
         <Example name="pill: the tabs of depth, Containers lit" wide>
           <Tabs label="Depth" look="pill" tabs={DEPTH_TABS} current={diagramAt('containers')} />
@@ -210,21 +194,15 @@ export function FramePage() {
           <Tabs label="Models" look="segmented" tabs={TABS} current={TABS[0].to} />
         </Example>
       </Group>
-      <Group title="FocusMenu and JumpMenu, the menus of the top row">
-        <Example name="closed, side by side in a top row: the menu of focus at Components, and Jump to on the sample's Cancel a ride" wide>
+      <Group title="FocusMenu">
+        <Example name="Closed at Components" wide>
           <TopRow>
             <FocusMenu options={OPTIONS} />
-            <JumpMenu entries={ENTRIES} on={ON} onChoose={nothing} />
           </TopRow>
         </Example>
         <Example name="FocusMenu, open by itself: an app under its system">
           <OpenMenu>
             <FocusMenu options={OPTIONS} />
-          </OpenMenu>
-        </Example>
-        <Example name="JumpMenu, open by itself: a journey that breaks a rule, and the one the reader is on">
-          <OpenMenu>
-            <JumpMenu entries={ENTRIES} on={ON} onChoose={nothing} />
           </OpenMenu>
         </Example>
       </Group>
@@ -255,7 +233,7 @@ export function FramePage() {
             </InPlace>
           </div>
         </Example>
-        <Example name="on a flow under it: Records is lit, as what the page belongs under">
+        <Example name="Records is lit while reading proposed edits">
           <div className="demo-sidebar">
             <InPlace>
               <SideNavigation title={catalogue.nameOf(CHANGE)} label="The change" entries={changeEntries('Records')} back={CHANGES} />

@@ -47,7 +47,7 @@ const outcomesOf = (flow: string) =>
 
 /** The sample as its fuller change would make it, which has an error of none of its own. */
 const AFTER = catalogueOf(asItWouldBe(SAMPLE, 'change-late-cancel-fee')?.records ?? []);
-/** The outcomes of a flow as the page of a flow under a change shows them, each with the mark of what the change does to it, from what the flow holds as it would be and as it is. */
+/** Sample outcome marks computed from the proposed flow and the original. */
 const markedOutcomes = (after: Record<string, unknown>, before: Record<string, unknown> | undefined): Outcome[] =>
   outcomesWritten(after, before).map(({ id, fields, verb }: OutcomeWritten) => ({
     id,
@@ -178,8 +178,7 @@ const HOLD_OUTCOMES = isMap(record('flow-hold-card').fields.outcomes) ? (record(
 
 /**
  * A change made up to look as a real one would, "Keep rides for seven years", of the ride app, in
- * the shape WrittenRecords takes: it adds two records, updates four and removes one. Seven records
- * are more than five, so its rows are closed at first.
+ * the shape WrittenRecords takes. It adds two records, updates four and removes one.
  */
 const KEEP_RIDES: readonly WrittenRow[] = [
   {
@@ -275,18 +274,17 @@ export function ChangePartsPage() {
   return (
     <Gallery title="A change's parts">
       <Group title="WrittenRecords, the records a change writes">
-        <Example name="the sample's change, open: a connection added, not yet in the model, and a store whose description it writes anew; two records, so both open" wide>
-          <WrittenRecords title="Records" rows={writtenRows(changeWrites(change, catalogue), catalogue.address)} />
+        <Example name="A new connection and a change to the store description. Open a row to see its path and edits." wide>
+          <WrittenRecords rows={writtenRows(changeWrites(change, catalogue), catalogue.address)} />
         </Example>
         <Example name="the same change, applied: the values it wrote alone, and the line that says why" wide>
-          <WrittenRecords title="Records" rows={writtenRows(changeWrites({ ...change, fields: { ...change.fields, status: 'applied' } }, catalogue), catalogue.address)} note={APPLIED} />
+          <WrittenRecords rows={writtenRows(changeWrites({ ...change, fields: { ...change.fields, status: 'applied' } }, catalogue), catalogue.address)} note={APPLIED} />
         </Example>
         <Example name="a record removed, quiet and struck through, and one updated in two keys: one taken out, one written anew" wide>
-          <WrittenRecords title="Records" rows={rowsOf({ update: { 'apps/app-api': { technology: null, description: 'Takes every call of both apps, and keeps the rides.' } }, remove: [`flows/${LONG}`] })} />
+          <WrittenRecords rows={rowsOf({ update: { 'apps/app-api': { technology: null, description: 'Takes every call of both apps, and keeps the rides.' } }, remove: [`flows/${LONG}`] })} />
         </Example>
         <Example name="a list and a map of entries: of Cancel a ride's steps one gone and one changed; of Hold the fare on the card's outcomes one renamed and one put in" wide>
           <WrittenRecords
-            title="Records"
             rows={rowsOf({
               update: {
                 'scenarios/scenario-cancel-a-ride': { steps: STEPS.filter((step) => step !== 'flow-ask-release').map((step) => (isMap(step) && step.flow === 'flow-release-hold' ? { ...step, on: { ...(step.on as Record<string, unknown>), exhausted: 'next' } } : step)) },
@@ -295,8 +293,8 @@ export function ChangePartsPage() {
             })}
           />
         </Example>
-        <Example name="made up, Keep rides for seven years: seven records, so closed at first; a record of twelve lines cut at eight, a key taken out, and four steps as before" wide>
-          <WrittenRecords title="Records" rows={KEEP_RIDES} />
+        <Example name="Keep rides for seven years. Expand a row to see the full file, a removed key or the edited steps." wide>
+          <WrittenRecords rows={KEEP_RIDES} />
         </Example>
       </Group>
       <Group title="ReviewPoints, the points of a review in rows that open">
@@ -305,9 +303,6 @@ export function ChangePartsPage() {
         </Example>
         <Example name="the review of the sample's small change: one block open, one note fixed" wide>
           <ReviewPoints title="Review" points={reviewRows(record('review-cache-sessions'), catalogue)} />
-        </Example>
-        <Example name="every point closed: Open all at the head" wide>
-          <ReviewPoints title="Review" points={reviewRows(record('review-late-cancel-fee'), catalogue).map((row) => ({ ...row, opened: false }))} />
         </Example>
         <Example name="with the problems of the review's own file over the rows: the review read the change before it was last written" wide>
           <ReviewPoints
@@ -322,8 +317,8 @@ export function ChangePartsPage() {
             }
           />
         </Example>
-        <Example name="one point alone, with nothing to say but its name: no chevron, it does not open, and there is no Open all" wide>
-          <ReviewPoints title="Review" points={[{ key: 'settled', name: String(point('lost-on-restart').name), severity: 'note', status: 'Settled', opened: false, about: [], thread: [] }]} />
+        <Example name="A finding with only a title and status has no disclosure arrow." wide>
+          <ReviewPoints title="Review" points={[{ key: 'settled', name: String(point('lost-on-restart').name), severity: 'note', status: 'Settled', about: [], thread: [] }]} />
         </Example>
         <Example name="each status in its tone, with nothing to say: open, fixed, declined, closed, reopened and settled" wide>
           <ReviewPoints
@@ -335,7 +330,7 @@ export function ChangePartsPage() {
               ['Closed', 'success'],
               ['Reopened', 'warning'],
               ['Settled', undefined],
-            ].map(([status, tone]) => ({ key: String(status), name: String(point('no-limit').name), severity: 'block', status: String(status), tone: tone as Tone | undefined, opened: false, about: [], thread: [] }))}
+            ].map(([status, tone]) => ({ key: String(status), name: String(point('no-limit').name), severity: 'block', status: String(status), tone: tone as Tone | undefined, about: [], thread: [] }))}
           />
         </Example>
       </Group>

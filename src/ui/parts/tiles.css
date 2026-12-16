@@ -60,8 +60,8 @@
   height: 15px;
 }
 .tile-sm {
-  width: 24px;
-  height: 24px;
+  width: var(--list-tile);
+  height: var(--list-tile);
   border-radius: var(--radius-control);
 }
 .tile-sm svg {

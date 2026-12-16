@@ -28,8 +28,8 @@
 /* Segmented, as the tabs of Models: one control, the current tab lit. The control has the corner
    of a card and the tab that of a control, which is the outer corner less the room inside. */
 .tabs-segmented {
-  display: flex;
-  flex-wrap: wrap;
+  /* Let whole links wrap together so the last tab never gets a row to itself. */
+  text-wrap: balance;
   width: fit-content;
   max-width: 100%;
   margin: 0 0 var(--space-7);
@@ -39,6 +39,7 @@
 }
 .tabs-segmented a {
   display: inline-flex;
+  vertical-align: top;
   align-items: center;
   height: 26px;
   padding: 0 var(--space-5);
@@ -56,4 +57,11 @@
   background: var(--surface-selected);
   color: var(--text-strong);
   font-weight: var(--fw-semibold);
+}
+/* Reserve two rows for the Models tabs on the smallest phones. */
+@media (width < 380px) {
+  .tabs-segmented a {
+    padding-inline: var(--space-4);
+    font-size: var(--fs-compact);
+  }
 }

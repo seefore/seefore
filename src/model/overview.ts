@@ -12,16 +12,15 @@ export const scenarioSearch = (place: Place, overview: boolean) => [searchOf(pla
 
 type Replay = { place: Place; path?: Path; stale?: { message: string; prefix?: Place } };
 
-/** Full accepts old bookmarks. On a shared Overview, check what was requested before
- * allowing the normalizer to replace it. A correct prefix is an offer, never a redirect. */
+/** Validate explicit replay coordinates in either view before normalization.
+ * The legacy journey and step bookmarks still use their original lookup. */
 export function replayFrom(c: Course, walk: Walk, get: (name: string) => string | null): Replay {
   const { place, old } = placeFrom(get, walk.journeys, c.steps, walk.stepPaths);
   const empty = { taken: [] };
-  const shared = get('view') === 'overview' && !old;
   const raw = get('took');
-  if (shared && (get('case') !== null || raw !== null || get('at') !== null)) {
-    if (place.start === undefined || !c.starts[place.start]) {
-      return { place: empty, stale: { message: get('case') === null ? 'The link has no starting case.' : `Case ${get('case')} is unavailable.` } };
+  if (!old && (get('case') !== null || raw !== null || get('at') !== null)) {
+    if (!/^\d+$/.test(get('case') ?? '') || place.start === undefined || !c.starts[place.start]) {
+      return { place: empty, stale: { message: get('case') === null ? 'The link has no starting case.' : `Case ${get('case')?.trim() || '(empty)'} is unavailable.` } };
     }
     // Even an empty choice between two dots has a position. Do not shift later choices up.
     if (raw) place.taken = raw.split('.');
@@ -29,14 +28,15 @@ export function replayFrom(c: Course, walk: Walk, get: (name: string) => string 
   const settled = settle(c, place);
   if (!settled.path) return settled;
   const last = enteredOf(settled.path).length + (settled.path.end ? 1 : 0);
-  if (shared) {
+  if (!old) {
     const prefix = { start: place.start, taken: settled.place.taken };
     const index = prefix.taken.length;
     if (index < place.taken.length) {
       return { place: empty, stale: { message: `Choice ${index + 1} (${place.taken[index] || 'empty'}) is unavailable on this path.`, prefix } };
     }
-    if (get('at') !== null && (place.at === undefined || place.at < 0 || place.at > last)) {
-      return { place: empty, stale: { message: `Position ${get('at')} is outside this journey (0–${last}).`, prefix } };
+    const at = get('at');
+    if (at !== null && (!/^\d+$/.test(at) || place.at === undefined || place.at < 0 || place.at > last)) {
+      return { place: empty, stale: { message: `Position ${at.trim() || '(empty)'} is outside this journey (0–${last}).`, prefix } };
     }
   }
   // An explicit last position (including a pending choice) survives a view switch.

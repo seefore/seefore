@@ -110,61 +110,137 @@
   line-height: var(--lh-caption);
   color: var(--text-quiet);
 }
-/* Facts: an entry for each Data, a button that opens it, under the head of a section for each
-   store that keeps them, and last for those kept nowhere; the sections as far apart as those of
-   the panel's body, wherever the list stands. Every tag stands in one column, down the whole
-   list: that of a fact with one state after its name; those of a fact with several groups each
-   after its group's name, quiet, on a line of its own, under the fact's name, which has a line of
-   its own in the strong ink. Under them, quiet, each place it is kept. */
-.facts-sections {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-6);
+/* Each card groups a Data's name, state values and storage locations. */
+.side-panel:has(.fact-cards) {
+  background: var(--surface-panel);
+  .panel-head {
+    align-items: center;
+    padding: var(--space-4) var(--space-4) var(--space-4) var(--space-6);
+  }
+  .panel-body { padding: var(--space-5); }
+  .path-evidence { padding: var(--space-2) var(--space-2) var(--space-4); }
 }
-.facts-list {
+.fact-cards {
+  container: cards / inline-size;
   display: flex;
+  flex: none;
   flex-direction: column;
-  gap: var(--space-1);
-  margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-4)) 0;
+  gap: var(--space-5);
 }
-.facts-entry {
+.fact-card {
+  --card-inset: var(--space-5);
   display: grid;
-  grid-template-columns: 168px minmax(0, 1fr);
-  column-gap: var(--space-5);
-  align-items: baseline;
+  grid-template-columns: minmax(0, 1fr);
+  flex: none;
   width: 100%;
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-control);
-  font-size: var(--fs-body);
-  line-height: 19px;
+  overflow: hidden;
+  padding: 0;
+  scroll-margin-block: var(--space-5);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-card);
+  background: var(--surface-panel);
+  overflow-wrap: anywhere;
+  color: var(--text-strong);
+  font-size: var(--fs-compact);
+  line-height: var(--lh-compact);
   text-align: left;
 }
-.facts-entry:hover {
-  background: var(--surface-hover);
+.fact-card:hover {
+  background: var(--surface-raised);
+  border-color: var(--changed-border);
 }
+.fact-card:focus-visible { outline-offset: 1px; }
 .fact-name {
-  min-width: 0;
-  color: var(--text-body);
-  overflow-wrap: anywhere;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--card-inset);
+  background: var(--surface-raised);
+  font-size: var(--fs-body);
+  line-height: var(--lh-section);
+  font-weight: var(--fw-semibold);
+  letter-spacing: -0.01em;
 }
-.fact-name-over {
-  grid-column: 1 / -1;
-  color: var(--text-strong);
+.fact-name svg {
+  width: 16px;
+  height: 16px;
+  color: var(--text-quiet);
 }
+.fact-states, .fact-places {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  border-top: var(--divider);
+}
+.fact-states { padding: var(--space-5); }
+.fact-state {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  line-height: var(--lh-body);
+}
+.fact-group { color: var(--text-body); }
+.fact-group::first-letter { text-transform: uppercase; }
 .fact-value {
   min-width: 0;
-  color: var(--text-body);
-  overflow-wrap: anywhere;
+  justify-self: end;
+  text-align: right;
+  font-weight: var(--fw-medium);
+  background: var(--neutral-tint);
+  padding: var(--space-1) var(--space-4);
+  border-radius: var(--radius-control);
 }
-.fact-group {
-  min-width: 0;
+.fact-card .is-unset { font-weight: var(--fw-regular); }
+.fact-card .fact-value-text.is-now { font-weight: var(--fw-bold); }
+.fact-places { padding: var(--space-4) var(--card-inset); }
+.fact-place {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--space-3);
+  align-items: start;
+}
+.fact-place svg {
+  width: 13px;
+  height: 13px;
+  margin-top: var(--space-1);
   color: var(--text-quiet);
-  overflow-wrap: anywhere;
 }
-/* A group's line is as high as a line of State in a Data's panel. */
-.fact-group,
-.fact-group + .fact-value {
-  line-height: 24px;
+.facts-where {
+  color: var(--text-body);
+  font-size: var(--fs-caption);
+}
+.fact-source, .fact-action, .fact-empty {
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--text-quiet);
+}
+.fact-source { grid-column: 1 / -1; }
+.fact-action { grid-column: 2; }
+
+/* Leave room for the visible step above the sheet, including when a card opens its Data. */
+.field-page:has(.side-panel-sheet :is(.fact-cards, .panel-back-row)) .journey-bar {
+  max-height: clamp(104px, 100% - 520px, 48%);
+}
+.side-panel-sheet:has(.fact-cards) {
+  .panel-head { padding-block: var(--space-2); }
+  .panel-body { padding: var(--space-4); }
+  .fact-card { --card-inset: var(--space-4); }
+}
+@media (height < 600px) {
+  .field-page:has(.side-panel:not(.side-panel-sheet) :is(.fact-cards, .panel-back-row)) .journey-bar {
+    max-height: clamp(72px, 100% - 316px, 48%);
+  }
+  .side-panel:has(.fact-cards) {
+    .panel-head { padding-block: var(--space-2); }
+    .panel-body { padding: var(--space-4); }
+    .fact-card { scroll-margin-block: var(--space-2); }
+    .fact-name, .fact-states, .fact-places { padding-block: var(--space-2); }
+    .fact-places { gap: var(--space-2); }
+  }
+}
+@container cards (width < 295px) {
+  .fact-places { gap: var(--space-2); }
 }
 /* The tags of a Data of several groups, under the head State: each group on a line of its own, its
    name, quiet, in the column of the labels of the facts, then its tag. */
@@ -196,17 +272,6 @@
 .fact-value-text.is-now {
   color: var(--current);
   font-weight: var(--fw-semibold);
-}
-.fact-source,
-.facts-where {
-  grid-column: 1 / -1;
-  font-size: var(--fs-caption);
-  line-height: var(--lh-caption);
-  color: var(--text-quiet);
-  overflow-wrap: anywhere;
-}
-.fact-source {
-  color: var(--text-body);
 }
 .path-evidence {
   overflow-wrap: anywhere;

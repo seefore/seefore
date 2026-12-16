@@ -14,9 +14,9 @@ export function NameText({ name }: { name: string | undefined }) {
 }
 
 /** A link to a page under a name, among words, in their ink and underlined; with no page to go to, the name stands alone, quieter. */
-export function NameLink({ to, children }: { to?: string; children: ReactNode }) {
+export function NameLink({ to, state, children }: { to?: string; state?: unknown; children: ReactNode }) {
   return to !== undefined ? (
-    <Link className="text-link" to={to}>
+    <Link className="text-link" to={to} state={state}>
       {children}
     </Link>
   ) : (

@@ -3,7 +3,6 @@
 
 .large-title {
   margin: 0 0 var(--space-7);
-  padding: 0 var(--space-2);
   font-size: var(--fs-page-title);
   line-height: var(--lh-page-title);
   font-weight: var(--fw-bold);
