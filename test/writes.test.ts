@@ -492,3 +492,30 @@ test.skipIf(process.platform === 'win32')('a rename carries a private source mod
   expect((await runIn(folder, 'rename', 'person-clerk', 'person-admin')).code).toBe(0);
   expect((await stat(join(folder, 'people/person-admin.yaml'))).mode & 0o777).toBe(0o600);
 });
+
+test('a proposal must remove the surviving reference, even if step-host already failed', async () => {
+  const worker = 'apps/app-worker', scenario = 'scenarios/scenario-tidy';
+  const original = { name: 'Worker', in: 'system-shop', kind: 'service' };
+  const tidy = { flow: 'flow-tidy', in: 'app-worker', on: { ok: 'done' } };
+  const proposal = { name: 'Cleanup', prompt: 'Remove worker', remove: [worker], base: { [worker]: baseMark(original) } };
+  const path = 'changes/change-cleanup.yaml';
+  const folder = await folderOf({
+    ...SHOP, [worker + '.yaml']: JSON.stringify(original), [path]: JSON.stringify(proposal),
+    'features/feature-job.yaml': 'name: Job', 'flows/flow-tidy.yaml': 'name: Tidy\nat: app-api',
+    [scenario + '.yaml']: JSON.stringify({ name: 'Tidy', feature: 'feature-job', steps: [tidy], ends: { done: { name: 'Done' } } }),
+  });
+  const before = await everything(folder);
+  for (const flags of [['--dry-run'], []]) {
+    const result = await runIn(folder, 'apply', 'change-cleanup', ...flags);
+    expect(result.code).toBe(1);
+    expect(result.err.join()).toContain('scenario-tidy.yaml');
+    expect(await everything(folder)).toEqual(before);
+  }
+  expect((await runIn(folder, 'list', 'changes')).out.join()).toContain('apply blocked');
+  await writeFile(join(folder, path), JSON.stringify({ ...proposal,
+    update: { [scenario]: { steps: [{ flow: tidy.flow, on: tidy.on }] } },
+    base: { ...proposal.base, [scenario]: { steps: baseMark([tidy]) } },
+  }));
+  expect((await runIn(folder, 'apply', 'change-cleanup')).code).toBe(0);
+  expect((await runIn(folder, 'check')).code).toBe(0);
+});

@@ -5,6 +5,7 @@ import type { Written } from './change.ts';
 import { compareModels } from './compare.ts';
 import type { Difference } from './compare.ts';
 import { asItWouldBe } from './diff.ts';
+import { referencesOf } from './references.ts';
 import { livePoint, reviewPoints } from './review.ts';
 import { fileHasError, reviewDiagram, reviewTrace } from './review-evidence.ts';
 import { changeMark } from './mark.ts';
@@ -529,8 +530,10 @@ function layChanges(files: readonly SourceFile[], entries: readonly Entry[], bef
       }
       p.proposal = { file: change.file, ...(exact || change.keys.get(key) || START), field: edit.verb, record: change.id };
     }
+    const reported = new Set<string>();
     for (const found of read.compared) {
       if (found.rule === 'rule-not-judged' || found.rule === 'scenario-not-walked' || said.has(sameAs(found))) continue;
+      if (found.severity === 'error') reported.add(found.file);
       // At the key at fault where the change writes it, else at the line that names the record in the change; what the change does not write is told at what it takes away, or at its body.
       const record = kept.find((each) => `${each.path}.yaml` === found.file);
       const key = record === undefined ? undefined : `${record.verb}.${record.path}`;
@@ -539,6 +542,21 @@ function layChanges(files: readonly SourceFile[], entries: readonly Entry[], bef
       const field = record?.verb ?? ['remove', 'update', 'add'].find((verb) => change.fields[verb] !== undefined);
       const forced = !ordinary.has(sameAs(found));
       told.push({ ...make(change.file, place ?? START, found.rule, `${forced ? 'Comparison only (forced walk). ' : ''}With this change, ${quote(found.file.replace(/\.yaml$/, ''))}: ${found.message}`, found.fix), ...(forced ? { comparisonOnly: true as const } : found.examples && { examples: found.examples }), record: change.id, ...(field !== undefined ? { field } : {}) });
+    }
+    // A surviving host or other typed reference can be invalid both before
+    // and after removal. Check the projection, without other drafts or reviews.
+    const removed = new Map(written.filter(edit => edit.verb === 'remove').map(edit => [edit.id, edit]));
+    if (removed.size) for (const record of read.entries) {
+      if (!record.read || reported.has(record.file)) continue;
+      for (const ref of referencesOf(record.folder, record.fields)) {
+        const target = removed.get(ref.id);
+        if (!target || !ref.kinds.includes(target.folder)) continue;
+        const index = strings(change.fields.remove).indexOf(target.path);
+        const at = position(change, `remove[${index}]`);
+        told.push({ ...error(change.file, at, 'change-no-record',
+          `Cannot remove ${quote(target.path)}. ${quote(record.file)} still names it at ${quote(dotted(ref.path))}.`,
+          'Update or remove the referring record in this proposal.'), record: change.id, field: 'remove' });
+      }
     }
     // What the change writes, as the check read it there, and what the check says of the model as it would be, for the pages under the change.
     const writes = new Set(kept.map((each) => `${each.path}.yaml`));
@@ -554,7 +572,7 @@ function layChanges(files: readonly SourceFile[], entries: readonly Entry[], bef
  * model. For `compared`, repeat a withheld walk or judging by force. Only the ordinary walk
  * can establish that no caller offers an outcome in the proposed model.
  */
-function readLaid(files: readonly SourceFile[], markerProblems: readonly Problem[], cache: Cache): { declarations: Declarations; records: ModelRecord[]; problems: Problem[]; compared: Problem[]; results: ReturnType<typeof walkResults> } {
+function readLaid(files: readonly SourceFile[], markerProblems: readonly Problem[], cache: Cache): { entries: Entry[]; declarations: Declarations; records: ModelRecord[]; problems: Problem[]; compared: Problem[]; results: ReturnType<typeof walkResults> } {
   const { entries, problems, allRead } = readEntries(files, markerProblems, cache);
   const declared = declarations(entries, problems);
   problems.push(...checkModel(entries, allRead).problems);
@@ -567,7 +585,7 @@ function readLaid(files: readonly SourceFile[], markerProblems: readonly Problem
     : walked.problems;
   const compared = [...problems, ...findings].sort(compareProblems);
   problems.push(...walked.problems);
-  return { declarations: declared, records: entries.filter((entry) => entry.sound).map(({ folder, id, file, fields }) => ({ kind: folder, id, file, fields })), problems: problems.sort(compareProblems), compared, results: walkResults(walked) };
+  return { entries, declarations: declared, records: entries.filter((entry) => entry.sound).map(({ folder, id, file, fields }) => ({ kind: folder, id, file, fields })), problems: problems.sort(compareProblems), compared, results: walkResults(walked) };
 }
 
 /**

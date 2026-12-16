@@ -27,7 +27,7 @@ why: string         # only with `status: rejected`: the person's reason, single 
 | `change-path` | error | **IF** a key of `add` or `update`, or an item of `remove`, is not the path of a record, **REJECT**. | Name the record by its folder and its id, as `apps/app-ledger`. |
 | `change-twice` | error | **IF** one record is named twice in a change, under any of `add`, `update` and `remove`, **REJECT**. | Keep it in one place. A record replaced by another takes another id. |
 | `change-add-exists` | error | **IF** an open change adds a record that is there, **REJECT**. | Put the keys that change under `update`, or take another id. |
-| `change-no-record` | error | **IF** an open change updates or removes a record that is not there, **REJECT**. | Mend the path, or put the record under `add`. |
+| `change-no-record` | error | **IF** an open change edits a missing record or removes one still named in the projected model, **REJECT**. | Mend the path, or put the record under `add`. |
 | `change-base` | error | **IF** present, `base` **MUST** be nonempty and cover exactly the updated paths with a map of their edited keys and the removed paths with single marks, even after a decision. A mark is the first eight lowercase hex digits of SHA-256 of the entire parsed value as JSON with mapping keys sorted, or `"absent"` for a missing key. | Reconcile edits before copying marks from `currentBase` in `seefore list changes --json`. |
 | `change-unmarked` | warn | **IF** an effective update or removal lacks `base` or the original is ambiguous or malformed, **WARN**. Both apply modes refuse missing or stale marks and new `review` paths by root, step and reason. | Check originals against `currentBase` and complete new paths. |
 | `change-behind` | warn | **IF** an open change would overwrite a key or remove a record whose mark differs from `base`, **WARN** at each such edit. Skip unresolved targets and edits with no effect. `rename` moves paths and carries forward only current marks on open changes. | Reread the record and preserve newer work before refreshing its mark. |
@@ -62,7 +62,7 @@ why: string         # only with `status: rejected`: the person's reason, single 
 | An invalid verb or target, or an unreadable connection alongside a second write that disappears | `change-incomplete` for the unusable declaration and `WARN: change-operation` only for the lost second write |
 | A change with no `name`, or no `prompt` | `ERROR: change-input` |
 | `add: {flow/flow-x: …}`; `update: {flows/app-api: …}`; `remove: [changes/change-refund]`; `remove: [reviews/review-refund]` | `ERROR: change-path` |
-| `add` of `apps/app-api`, which is there; `update` or `remove` of a record that is not | `ERROR: change-add-exists`; `change-no-record`; neither is laid, having an error of its own |
+| `add` of `apps/app-api`, which is there; `update` or `remove` of a record that is not | `ERROR: change-add-exists`; `change-no-record`; neither is laid. A removal leaving a stale step host also blocks apply |
 | `update` and `remove` of one record | `ERROR: change-twice` |
 | `update` of `name` to what it is; `description: null` on a record with no description | `WARN: change-no-effect` |
 | `applied` even with an existing addition or unknown record key, or `rejected` with `why`. Then `rejected` without `why`, `why` alone or `status: done` | `PASS`, then `ERROR: change-status` |
