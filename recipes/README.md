@@ -147,3 +147,11 @@ What stays unsaid:
 - **How long, and how often.** A wait, a deadline and the number of tries are words.
 - **That a part acts on an old value.** A fact has one value for every part that has its Data. Only a fact of the part's own keeps what it learned apart.
 - **A journey that returns to an earlier step** other than by trying one step again.
+
+### Test concurrent work in the owning system
+
+A walk follows one order of events. Separate starts have independent facts. A rule about doing something once covers only that walk.
+
+- In the job runner, pause and restart workers, then verify every requested copy eventually appears. Reassign work and reject a stale report from its previous owner. Naming two roles cannot identify worker instances.
+- Give two workers the same queued delivery and check for duplicate effects. After a partial failure, count posts to every recipient across the retry, including recipients that succeeded earlier.
+- In the persistence layer, race two claims on one callback marker. Only one should succeed. Submit the same cart concurrently and verify that the transaction creates just one order.

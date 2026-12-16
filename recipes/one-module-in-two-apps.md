@@ -188,6 +188,12 @@ expect:
 - **The rule holds.** The flows are at the component, whichever app runs them. A flow at the server that set the lock itself would break it.
 - **A step with no `in`** for such a flow is rejected as `step-host`, before any walk.
 
+### Verify the host of each call
+
+Run `seefore trace scenario-check-out --ending=done` and `seefore trace scenario-handle-payment-event --ending=done`. Both run `flow-take-cart-lock` and `flow-release-cart-lock`. The checkout uses `component-locks` in `app-server`. The event uses the same component in `app-worker`. Each host is explicit on both flow steps.
+
+A call to a hidden scenario has no host parameter. Putting `in` on the call gives `step-form`. If the sequence must be hidden, write one short wrapper per host and keep the shared operations in the flows.
+
 ## What it cannot show
 
 - **Every wrong host.** Naming the wrong app is caught only where the Data would then be in the wrong place. Two apps that both reach the same store can hide it. So let a step in the app that should have the result test it, as the two steps under the lock do here. Which app really runs the code is still read from the source.

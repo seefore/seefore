@@ -877,3 +877,41 @@ test('operation controls distinguish deletion, a missing write and a second dest
   expect(extra.rulings?.['rule-order-changes-only-in-its-table'].state).toBe('holds');
   expect(extra.rulings?.['rule-no-order-copy'].breaks).toContain('flow-save-order');
 });
+
+test('shared lock flows take their host from each flow step, never a scenario call', () => {
+  const { records } = recipe('one-module-in-two-apps.md');
+  const model = read(records);
+  for (const [id, host] of [['scenario-check-out', 'app-server'], ['scenario-handle-payment-event', 'app-worker']]) {
+    const t = trace(model, id, { ending: 'done' });
+    if (!('show' in t)) throw new Error(JSON.stringify(t));
+    expect(t.steps.flatMap(s => s.kind === 'flow' && s.actor === 'component-locks' ? [s.host] : [])).toEqual([host, host]);
+  }
+  records['scenario-lock'] = { name: 'Lock', hidden: true, steps: [{ flow: 'flow-take-cart-lock', in: 'app-worker', on: { ok: 'held', busy: 'busy' } }], ends: { held: { name: 'Held.' }, busy: { name: 'Busy.' } } };
+  (records['scenario-check-out'].steps as unknown[])[0] = { scenario: 'scenario-lock', in: 'app-server', on: { held: 'next', busy: 'refused' } };
+  expect(read(records).problems.some(p => p.rule === 'step-form' && p.message.includes('enters a scenario'))).toBe(true);
+});
+
+test('moving the same cancellation between the two shared steps changes the outcome', () => {
+  const model = read(recipe('a-rollback-that-two-journeys-run.md').records);
+  for (const [when, ending, state] of [['after', 'too-late', 'placed'], ['before', 'cancelled', 'cancelled']]) {
+    const t = trace(model, `scenario-cancel-${when}-release`, { ending });
+    if (!('show' in t)) throw new Error(JSON.stringify(t));
+    expect(t.steps.flatMap(s => s.kind === 'call' && 'scenario' in s ? [s.scenario] : [])).toEqual(['scenario-open-return', 'scenario-give-back-stock']);
+    expect(t.steps.at(-1)).toMatchObject({ taken: { facts: { 'data-order.status': state, 'data-stock.status': 'free' } } });
+    expect(t.steps.findIndex(s => s.id === 'flow-take-late-cancel')).toBe(when === 'before' ? 2 : 4);
+  }
+});
+
+test('retrying a check keeps one submission while a fresh send/check pair records two', () => {
+  const model = read(recipe('a-code-sent-back.md').records);
+  for (const [id, path, sends, ending] of [
+    ['scenario-sign-in-with-a-code', 'ok.ok.ok.wrong.ok', 1, 'signed-in'],
+    ['scenario-submit-again', 'ok.ok.ok.wrong.ok.ok', 2, 'signed-in'],
+    ['scenario-submit-again', 'ok.ok.ok.wrong.ok.wrong', 2, 'refused'],
+  ] as const) {
+    const t = trace(model, id, { case: 1, took: path.split('.') });
+    if (!('show' in t)) throw new Error(JSON.stringify(t));
+    expect(t.steps.filter(s => 'flow' in s && s.flow === 'flow-send-code')).toHaveLength(sends);
+    expect(t.show.ending).toBe(ending);
+  }
+});

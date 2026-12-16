@@ -216,6 +216,69 @@ rule-no-stock-left-held:
     - data-case: {status: open}
 ```
 
+## A cancellation between writes
+
+Suppose support opens a case and then releases stock. A late cancellation can still change a placed order while the stock is held. Split the work at that boundary. Both journeys enter the same two pieces. Only the second takes the cancellation between them.
+
+```yaml
+scenario-open-return:
+  name: Record the return before freeing stock
+  hidden: true
+  steps:
+    - {flow: flow-hand-to-a-person, on: {ok: filed}}
+  ends:
+    filed:
+      name: The support case is open.
+      require: {data-case: {status: open}}
+
+flow-take-late-cancel:
+  name: Accept cancellation while stock is held
+  at: app-orders
+  update: {connection-orders-table: [data-order]}
+  outcomes:
+    ok:
+      name: The order is cancelled
+      when: {data-stock: {status: held}}
+      set: {data-order: {status: cancelled}}
+    refused:
+      name: The release already completed
+      when: {data-stock: {status: free}}
+
+scenario-cancel-after-release:
+  name: Cancellation arrives after the return
+  feature: feature-orders
+  init: {data-stock: {status: held}, data-order: {status: placed}}
+  steps:
+    - {scenario: scenario-open-return, on: {filed: next}}
+    - {scenario: scenario-give-back-stock, on: {undone: next, stuck: pending}}
+    - {flow: flow-take-late-cancel, on: {refused: too-late}}
+  ends:
+    too-late:
+      name: Stock is free and the order still says placed.
+      require: {data-stock: {status: free}, data-order: {status: placed}}
+    pending:
+      name: Support still has to release the stock.
+      require: {data-stock: {status: held}, data-case: {status: open}}
+
+scenario-cancel-before-release:
+  name: Cancellation arrives while the case is open
+  feature: feature-orders
+  init: {data-stock: {status: held}, data-order: {status: placed}}
+  steps:
+    - {scenario: scenario-open-return, on: {filed: next}}
+    - {flow: flow-take-late-cancel, on: {ok: next}}
+    - {scenario: scenario-give-back-stock, on: {undone: cancelled, stuck: pending}}
+  ends:
+    cancelled:
+      name: The order is cancelled and stock is free.
+      require: {data-stock: {status: free}, data-order: {status: cancelled}}
+    pending:
+      name: Support has to release stock for a cancelled order.
+      require: {data-order: {status: cancelled}, data-case: {status: open}}
+```
+
+Compare `seefore trace scenario-cancel-after-release --ending=too-late` with `seefore trace scenario-cancel-before-release --ending=cancelled`. The first leaves the order placed. The second cancels it. These are two specified orders of events. A concurrency test must exercise other arrival times.
+
 ## What it must give
 
 ```yaml
@@ -232,13 +295,24 @@ expect:
     ends: {cancelled: 1, cancelled-stock-held: 1}
     review: []
     issues: [scenario-assumes, rules/rule-no-stock-left-held]
+  scenario-open-return:
+    ends: {}
+    issues: []
+  scenario-cancel-after-release:
+    ends: {too-late: 1, pending: 1}
+    review: []
+    issues: [scenario-assumes]
+  scenario-cancel-before-release:
+    ends: {cancelled: 1, pending: 1}
+    review: []
+    issues: [scenario-assumes]
   rule-no-stock-left-held: "broken: scenario-cancel-an-order at cancelled-stock-held"
 ```
 
-- **The rollback has no journeys of its own.** It is walked only inside the two journeys that enter it. A fault in its steps would be told once, at its own file, with the journeys that show it.
+- **The rollback has no journeys of its own.** It is walked only inside the journeys that enter it. A fault in its steps would be told once, at its own file, with the journeys that show it.
 - **The payment is complete.** Where the release fails, the rollback ends at `stuck` with the stock still held, which the rule would not allow at an end. `stuck` is no end: the journey goes on to the step that hands the stock to a person, and the rule holds where it ends.
 - **The cancel is not.** It routes `stuck` straight to an ending of its own. The rule is judged there, and breaks once, at `cancelled-stock-held`: not at `stuck`.
-- **`stuck` keeps the stock unchanged**, against the stock as the journey brought it in: held in both.
+- **`stuck` keeps the stock unchanged**, against the stock as the journey brought it in: held in each caller.
 
 ## What it cannot show
 

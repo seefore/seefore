@@ -8,7 +8,7 @@ A journey waits for a person and then goes on. The shop mails a code; the shoppe
 - What they send is not theirs to judge. Whether the code is right is a result of our step that checks it: right, wrong, run out.
 - The code the shop keeps and the code the shopper sends are two things, two Data: the shopper may send any code. Right and wrong are facts of the code sent; kept, run out and locked, of the code kept.
 - The check is a `read` of the kept code, and each of its results asks that the code is `kept`, a fact that only the step that keeps it sets. Without that step, the check has no result.
-- A wrong code is tried again on our check: `retry`, and `exhausted` once the tries are used up. The walk does not go back to the shopper's step: their next code is the check entered again.
+- Retrying the check examines the same submission again. To show a new submission, include a second send and check with distinct step IDs.
 - Use a flow of someone outside where a journey waits for them and then goes on: a code, an approval, a signature, a call back. A visit that nothing waits for is a scenario of its own.
 
 ```yaml
@@ -150,6 +150,30 @@ scenario-sign-in-with-a-code:
       name: The shopper sent no code, and none was checked.
       require: {data-code-sent: {check: unset}}
 
+scenario-submit-again:
+  name: Give the shopper one more submission
+  feature: feature-sign-in
+  steps:
+    - flow-keep-code
+    - flow-mail-code
+    - {id: first-send, flow: flow-send-code, on: {never: stopped}}
+    - {id: first-check, flow: flow-check-code, on: {ok: signed-in, wrong: next, expired: too-late}}
+    - {id: second-send, flow: flow-send-code, on: {never: stopped}}
+    - {id: second-check, flow: flow-check-code, on: {ok: signed-in, wrong: refused, expired: too-late}}
+  ends:
+    signed-in:
+      name: The submitted code passed.
+      require: {data-code-sent: {check: right}}
+    refused:
+      name: Both attempts failed.
+      require: {data-code-sent: {check: wrong}}
+    too-late:
+      name: The kept code expired.
+      require: {data-code-kept: {status: expired}}
+    stopped:
+      name: The shopper did not submit the requested code.
+      require: {data-code-kept: {status: kept}}
+
 scenario-check-a-code-never-kept:
   name: Sign in with a code that was never kept
   feature: feature-sign-in
@@ -189,6 +213,10 @@ expect:
     ends: {signed-in: 1, too-late: 2, locked: 1, not-back: 1}
     review: []
     issues: []
+  scenario-submit-again:
+    ends: {signed-in: 2, refused: 1, too-late: 2, stopped: 2}
+    review: []
+    issues: []
   scenario-check-a-code-never-kept:
     ends: {not-back: 1}
     review: []
@@ -196,11 +224,11 @@ expect:
 ```
 
 - **The first scenario is complete.** The shopper's step is walked as any step, and where a thing is, is not asked of the shopper. On `ok` the code they send comes to the web shop; on `never` nothing comes, and the journey ends at `not-back`.
-- **A wrong code is tried again at the check,** not at the shopper's step. Once the tries are used up, `exhausted` goes on to the step that locks the code. `too-late` is reached twice: by the first code sent, and by a code sent after a wrong one.
-- **The second fails `run-no-outcome` at the check.** No step kept a code, so nothing set it `kept`, and every result of the check fails its `when`. The journey stops there, and the endings after it are not reached.
+- **One send or two.** In `seefore trace scenario-sign-in-with-a-code --case=1 --took=ok.ok.ok.wrong.ok`, the check runs twice on one submission. In `seefore trace scenario-submit-again --case=1 --took=ok.ok.ok.wrong.ok.ok`, the shopper sends twice and succeeds. End with `wrong` instead of the last `ok` to reach `refused`.
+- **The missing code fails `run-no-outcome` at the check.** No step kept a code, so nothing set it `kept`, and every result of the check fails its `when`. The journey stops there, and the endings after it are not reached.
 
 ## What it cannot show
 
 - **How long the shopper has.** There is no time. `expired` is a result of the check, and `never` says only that the shopper did not come back.
-- **The second code as an act of the shopper.** A retry enters the check again: the shopper's step is not walked a second time, and nothing counts the tries.
+- **A general attempt limit.** The extra send makes two submissions visible in this example. Test the actual lockout threshold in the sign-in service.
 - **Which code is right.** The walk does not compare the two codes: right and wrong are both offered, whatever was sent.
