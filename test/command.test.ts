@@ -640,7 +640,7 @@ test('list --json gives one line of JSON: the records listed, each whole with wh
   const laid = (await json('--change=change-ledger')) as { records: { id: string; change?: string; fields: Record<string, unknown> }[] };
   expect(laid.records.map((record) => [record.id, record.change])).toEqual([['system-shop', undefined], ['app-api', 'update'], ['store-ledger', 'add'], ['data-order', 'remove'], ['flow-pay', undefined]]);
   expect(laid.records.find((record) => record.id === 'app-api')?.fields['name']).toBe('The API');
-  expect(laid).not.toHaveProperty('notListed');
+  expect(laid).toHaveProperty('notListed', []);
   // The changes: each whole, and while it is not decided, who is next on it and its mark, as its line says them.
   const changes = (await json('changes')) as { changes: { id: string; next?: string; mark?: string; fields: Record<string, unknown> }[] };
   const line = (await runIn(folder, ['list', 'changes'])).out[0]?.split('  ') ?? [];

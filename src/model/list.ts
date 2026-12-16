@@ -1,7 +1,7 @@
 import type { Laid, ModelRead, ModelRecord } from './answer.ts';
 import { decidesOn } from './catalogue.ts';
 import { applyBlockers, baseMark, baseTargets, baseValue, pathOf, writtenBy } from './change.ts';
-import { FOLDER_NAMES, VERBS, ofModel } from './folders.ts';
+import { FOLDER_NAMES, VERBS, folderOfId, ofModel } from './folders.ts';
 import { isMap, outcomesOf, strings } from './judge.ts';
 import { reviewProgress } from './review.ts';
 import type { ChangeBase } from './records.ts';
@@ -188,7 +188,10 @@ function find(model: ModelRead, asked: ListAsked): Found | { error: string } {
   const record = shown.find((each) => each.id === near || `${each.kind}/${each.id}` === near);
   if (record === undefined) {
     const id = near.includes('/') ? near.slice(near.indexOf('/') + 1) : near;
-    const close = nearest(id, shown.map((each) => each.id));
+    const broken = model.problems.find(p => p.severity === 'error' && (near.includes('/') ? p.file === `${near}.yaml` : p.file.endsWith(`/${id}.yaml`)));
+    if (broken) return { error: `Cannot list ${quote(broken.file)}. ${broken.message} ${broken.fix}` };
+    const kind = near.includes('/') ? near.split('/')[0] : folderOfId(id);
+    const close = nearest(id, shown.filter(each => !kind || each.kind === kind).map(each => each.id));
     return { error: `No record has the id ${quote(id)}.${close !== undefined ? ` The nearest id is ${quote(close)}.` : ''}` };
   }
   const names = namesOf(record.kind, record.fields);

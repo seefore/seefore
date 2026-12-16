@@ -358,15 +358,15 @@ export async function run(given: readonly string[], cwd: string, io: Io): Promis
   if (options.against) {
     try {
       reference = { folder: options.against, files: await readTexts(options.against) };
-    } catch {
-      return fail(`cannot read the reference folder "${options.against}"`);
+    } catch (error) {
+      return fail(readFailure(error, options.against, true));
     }
   }
   let model: ModelAnswer;
   try {
     model = await readFolder(options.workdir, reference);
-  } catch {
-    return fail(`cannot read the folder "${options.workdir}"`);
+  } catch (error) {
+    return fail(readFailure(error, options.workdir));
   }
   if (!existsSync(join(options.workdir, 'seefore.yaml'))) return fail(`"${options.workdir}" is not a model: it has no seefore.yaml`);
   if (options.check) {
@@ -512,8 +512,8 @@ async function inspect(args: readonly string[], cwd: string, io: Io, fail: (mess
   let model: ModelAnswer;
   try {
     model = await readFolder(folder);
-  } catch {
-    return fail(`cannot read the folder "${folder}"`);
+  } catch (error) {
+    return fail(readFailure(error, folder));
   }
   if (!existsSync(join(folder, 'seefore.yaml'))) return fail(`"${folder}" is not a model: it has no seefore.yaml`);
   const result = trace(model, words[1], selectors, change);
@@ -550,29 +550,42 @@ async function list(args: readonly string[], cwd: string, io: Io, fail: (message
   let model: ModelAnswer;
   try {
     model = await readFolder(folder);
-  } catch {
-    return fail(`cannot read the folder "${folder}"`);
+  } catch (error) {
+    return fail(readFailure(error, folder));
   }
   if (!existsSync(join(folder, 'seefore.yaml'))) return fail(`"${folder}" is not a model: it has no seefore.yaml`);
+  const marker = model.problems.find(p => p.file === 'seefore.yaml' && p.severity === 'error' && !model.walks);
+  if (marker) {
+    if (!json) return fail(`${marker.file}: ${marker.rule}: ${marker.message} ${marker.fix}`);
+    io.out(JSON.stringify({ error: marker }));
+    return 1;
+  }
   const { folders, ...rest } = asked;
   const wanted = { ...rest, ...(folders.length > 0 ? { folders } : {}) };
   // A file with an error is no record, so nothing lists it: say which, or a reader takes the list for whole. With no folder named, a change and a review are not listed, so their files are not said either.
   const among = (file: string) => (folders.length === 0 ? ofModel(file.split('/')[0] as string) : folders.some((each) => file.startsWith(`${each}/`)));
   const left = [...new Set(model.problems.filter((problem) => problem.severity === 'error' && problem.file.includes('/') && among(problem.file) && !model.records.some((record) => record.file === problem.file)).map((problem) => problem.file))];
-  const laid = asked.change !== undefined || (folders.length === 1 && folders[0] === 'changes');
   if (json) {
     const whole = listed(model, wanted);
     if ('error' in whole) return fail(whole.error);
-    io.out(JSON.stringify({ folder: model.folder, name: model.name, ...whole, ...(laid ? {} : { notListed: left }) }));
+    io.out(JSON.stringify({ folder: model.folder, name: model.name, ...whole, notListed: left }));
     return 0;
   }
   const said = listLines(model, wanted);
   if ('error' in said) return fail(said.error);
   // A model with nothing to list says so: a skill must tell an empty model from one that is not there.
-  if (said.lines.length === 0) io.out(folders.length === 1 && folders[0] === 'changes' ? 'No changes yet.' : 'No records yet.');
+  if (!left.length && said.lines.length === 0) io.out(folders.length === 1 && folders[0] === 'changes' ? 'No changes yet.' : 'No records yet.');
   for (const line of said.lines) io.out(line);
-  if (left.length > 0 && !laid) io.out(`Not listed, since ${left.length === 1 ? 'it has' : 'they have'} an error: ${left.join(', ')}. \`seefore check\` says what.`);
+  if (left.length > 0) io.out(`Not listed, since ${left.length === 1 ? 'it has' : 'they have'} an error: ${left.join(', ')}. \`seefore check\` says what.`);
   return 0;
+}
+
+function readFailure(error: unknown, folder: string, reference = false): string {
+  const err = error as NodeJS.ErrnoException;
+  if (err.code !== 'ENOENT' || err.path !== folder) {
+    if (err.message) return `cannot read ${err.path ?? folder}: ${err.message}`;
+  }
+  return `cannot read the ${reference ? 'reference ' : ''}folder "${folder}"`;
 }
 
 async function editModel(folder: string, preview: boolean, fail: (message: string) => number,

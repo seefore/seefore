@@ -84,11 +84,11 @@ test('list says so when there is nothing to list, so that an empty model is told
   await writeFile(join(folder, 'architecture/seefore.yaml'), 'format: 3\nname: Shop\n');
   await mkdir(join(folder, 'architecture/stores'));
   await writeFile(join(folder, 'architecture/stores/store-broken.yaml'), 'name: Pg: the database\n');
-  expect((await runIn(folder, 'list', 'stores')).out).toEqual(['No records yet.', 'Not listed, since it has an error: stores/store-broken.yaml. `seefore check` says what.']);
+  expect((await runIn(folder, 'list', 'stores')).out).toEqual(['Not listed, since it has an error: stores/store-broken.yaml. `seefore check` says what.']);
   // A faulty review, or change, is no record that `list` lists: with no folder named it is not said.
   await mkdir(join(folder, 'architecture/reviews'));
   await writeFile(join(folder, 'architecture/reviews/review-gone.yaml'), 'read: "12345678"\n');
-  expect((await runIn(folder, 'list')).out).toEqual(['No records yet.', 'Not listed, since it has an error: stores/store-broken.yaml. `seefore check` says what.']);
+  expect((await runIn(folder, 'list')).out).toEqual(['Not listed, since it has an error: stores/store-broken.yaml. `seefore check` says what.']);
   await rm(folder, { recursive: true, force: true });
 });
 
@@ -311,4 +311,24 @@ test('list near a group shows the owner and member, and remove keeps the group w
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
+});
+
+test('list distinguishes a bad marker, unreadable records and empty folders', async () => {
+  const folder = await folderOf({
+    'seefore.yaml': 'format: 2\nname: Shop\n',
+    'changes/change-bad.yaml': 'name: [',
+    'flows/flow-tidy.yaml': 'name: [',
+    'systems/system-shop.yaml': 'name: Shop\n',
+  });
+  for (const scope of [[], ['changes'], ['scenarios']]) {
+    const result = await runIn(folder, 'list', ...scope, '--json');
+    expect(result.code).toBe(1);
+    expect(JSON.parse(result.out[0]!)).toEqual({ error: expect.objectContaining({ rule: 'marker-format', message: expect.stringMatching(/format 2.*format 3/) }) });
+    expect((await runIn(folder, 'list', ...scope)).err.join()).toContain('marker-format');
+  }
+  await writeFile(join(folder, 'seefore.yaml'), 'format: 3\nname: Shop\n');
+  expect(JSON.parse((await runIn(folder, 'list', 'changes', '--json')).out[0]!)).toMatchObject({ changes: [], notListed: ['changes/change-bad.yaml'] });
+  expect((await runIn(folder, 'list', 'changes')).out).toEqual([expect.stringContaining('changes/change-bad.yaml')]);
+  expect((await runIn(folder, 'list', '--near=flow-tidy')).err.join()).toContain('flows/flow-tidy.yaml');
+  await rm(folder, { recursive: true, force: true });
 });

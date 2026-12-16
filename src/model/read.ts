@@ -248,6 +248,8 @@ function readFile(file: SourceFile, twice: boolean): FileRead {
   const parts = file.path.split('/');
   const folder = parts[0] as string;
   const name = parts[1] ?? '';
+  if (parts.length === 2 && FOLDER_NAMES.includes(folder) && name.endsWith('.yml'))
+    return { problems: [error(file.path, START, 'unknown-folder', 'A record needs the `.yaml` extension.', `Rename it to ${quote(file.path.slice(0, -4) + '.yaml')}.`)] };
   if (parts.length !== 2 || !FOLDER_NAMES.includes(folder) || !name.endsWith('.yaml'))
     return { problems: [error(file.path, START, 'unknown-folder', `seefore reads no file here: a record is \`<folder>/<id>.yaml\`, in one of the folders ${list([...FOLDER_NAMES])}.`, 'Move the record to the folder of its type, or remove it.')] };
   const id = name.slice(0, -'.yaml'.length);

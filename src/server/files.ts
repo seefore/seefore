@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
 import { link, lstat, mkdir, open, readFile, readdir, realpath, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
-import type { ModelAnswer } from '../model/answer.ts';
+import { FOLDER_NAMES, idFits } from '../model/folders.ts';
+import { START, compareProblems, info } from '../model/problem.ts';
+import type { ModelAnswer, Problem } from '../model/answer.ts';
 import { readModel } from '../model/read.ts';
 import type { Reference, SourceFile } from '../model/read.ts';
 
@@ -11,11 +13,18 @@ import type { Reference, SourceFile } from '../model/read.ts';
  * order. It skips `node_modules` and folders whose name starts with a dot. It fails as Node
  * does when the folder is not there or cannot be read.
  */
-export async function listFiles(folder: string): Promise<string[]> {
+export async function listFiles(folder: string, skipped?: Problem[]): Promise<string[]> {
   const found: string[] = [];
   const walk = async (dir: string, prefix: string): Promise<void> => {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
-      if (entry.isDirectory()) {
+      const path = prefix + entry.name;
+      const kind = prefix.slice(0, -1);
+      const record = FOLDER_NAMES.includes(kind) && !entry.name.startsWith('.');
+      if (entry.isSymbolicLink() && ((!prefix && FOLDER_NAMES.includes(entry.name)) || (record && /\.ya?ml$/.test(entry.name)))) {
+        skipped?.push(info(path, START, 'record-skipped', `Skipped the symbolic link ${path}.`, 'Use a regular file or folder inside the model.'));
+      } else if (record && entry.isFile() && !entry.name.includes('.') && idFits(kind, entry.name)) {
+        skipped?.push(info(path, START, 'record-skipped', `Skipped ${path} because it has no extension.`, `Rename it to ${path}.yaml.`));
+      } else if (entry.isDirectory()) {
         if (entry.name !== 'node_modules' && !entry.name.startsWith('.')) {
           await walk(join(dir, entry.name), `${prefix}${entry.name}/`);
         }
@@ -29,13 +38,15 @@ export async function listFiles(folder: string): Promise<string[]> {
 }
 
 /** The path and text of each YAML file under a folder, as `listFiles` finds them. */
-export async function readTexts(folder: string): Promise<SourceFile[]> {
-  return Promise.all((await listFiles(folder)).map(async (path) => ({ path, text: await readFile(join(folder, path), 'utf8') })));
+export async function readTexts(folder: string, skipped?: Problem[]): Promise<SourceFile[]> {
+  return Promise.all((await listFiles(folder, skipped)).map(async (path) => ({ path, text: await readFile(join(folder, path), 'utf8') })));
 }
 
 /** Reads the folder anew: the text of each YAML file goes into the reader of `src/model/`. */
 export async function readFolder(folder: string, against?: Reference): Promise<ModelAnswer> {
-  return { folder: basename(resolve(folder)), ...readModel(await readTexts(folder), against) };
+  const skipped: Problem[] = [];
+  const model = readModel(await readTexts(folder, skipped), against);
+  return { folder: basename(resolve(folder)), ...model, problems: [...model.problems, ...skipped].sort(compareProblems) };
 }
 
 /** Takes the files of removed records away. */

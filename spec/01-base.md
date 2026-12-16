@@ -47,7 +47,8 @@ A component is in its app or apps, an app in its system, a resource in its store
 | `marker-missing` | error | **IF** `seefore.yaml` is missing from the model root, **REJECT**, and read no record. | Add `seefore.yaml` with `format: 3` and `name`. |
 | `marker-format` | error | **IF** `seefore.yaml` does not read, is missing `name`, or `format` is not the integer `3`, **REJECT** and read no record. After YAML parses, another positive integer format MUST yield only this error at `format`. | Supply `name` and `format: 3`. For older models first migrate operations, trigger inputs and replies. For newer models upgrade Seefore. |
 | `yaml-strict` | error | **IF** a file is not one plain YAML mapping (or has comments, anchors, aliases, custom tags, directives, duplicate keys, or a key that is not a string), **REJECT**. | Rewrite as one plain YAML mapping. |
-| `unknown-folder` | error | **IF** a `.yaml` file lies in a folder of the model root that is not one of the eighteen, **REJECT**. | Move the record to the folder of its type, or remove it. The fix names the eighteen. |
+| `record-skipped` | info | **IF** discovery sees a linked record folder, a linked YAML record or a matching ID without an extension, skip it without following links. | Use regular files named `<id>.yaml`. |
+| `unknown-folder` | error | **IF** a file has suffix `.yml` or a `.yaml` file lies in a folder of the model root that is not one of the eighteen, **REJECT**. | Move the record to the folder of its type, or remove it. The fix names the eighteen. |
 | `unknown-key` | error | **IF** a file contains a key not defined in its spec, **REJECT**. | Remove the key or fix its spelling. |
 | `id-unique` | error | **IF** two records across any folders share one `id`, **REJECT** at each file; what names that `id` is not faulted until one of them goes. | Give each record a globally unique `id`. |
 | `string-format` | error | **IF** a `string` is blank, exceeds its max length, has outer spaces, or has a line break (`\n`, `\r`, U+0085, U+2028 or U+2029) on a single-line field, **REJECT**. | Trim text, keep within limit, or omit if empty. |
@@ -67,6 +68,7 @@ A component is in its app or apps, an app in its system, a resource in its store
 | `seefore.yaml` with `format: 1`, or one that does not read, beside `owners/owner-team.yaml` and an app with `owner: owner-team` | `ERROR: marker-format` alone: no record is read |
 | File containing `# comment`, `&anchor`, or duplicate key | `ERROR: yaml-strict` |
 | A key `1: x` or `true: x`, or a `%YAML 1.2` directive | `ERROR: yaml-strict` |
+| `apps/app-api` without extension, linked `apps` or linked `apps/app-api.yaml` | `INFO: record-skipped` |
 | `flow/flow-pay.yaml`, or `notes/todo.yaml` | `ERROR: unknown-folder` |
 | `technologies/tech-go.yaml` and `data/data-receipt.yaml`, which no other record names | `INFO: record-unused`, for each |
 | An empty group named in context, and an app reached only by a connection to a grouped component | `INFO: record-unused` on the group alone |
