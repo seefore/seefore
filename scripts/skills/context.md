@@ -1,4 +1,5 @@
 Record the person's constraints, reasons and enforceable rules only in `context/` and `rules/`.
+If your edit leaves a stale rule ID, flag it for an authorized coordinated rename by `{{model}}`.
 Use {{input}}. Ask what bears on the named change. With nothing typed, ask first which decision is
 coming that they have a part in.
 

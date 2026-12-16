@@ -10,7 +10,7 @@ const actions = {
   flows: 'trace a business journey through code and model its outcomes and critical writes',
   context: 'interview them about design constraints and record the agreed context and rules',
   change: 'draft a design change with its assumptions and proposed record edits',
-  review: 'review a proposed design change and record defects, questions and advice',
+  review: 'review a proposed design change or explicitly review the whole model read-only',
   answer: 'answer review points, amend a proposal or record an explicit decision on it',
 };
 type Skill = keyof typeof actions;

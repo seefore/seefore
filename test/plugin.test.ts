@@ -209,10 +209,10 @@ for (const plugin of [true, false]) {
 
 test('the skill model removes only records of its own folders, and stops where another skill\'s work names one', async () => {
   const text = (await readFile(root('plugin/skills/model/SKILL.md'), 'utf8')).replace(/\s+/g, ' ');
-  // What is another skill's work is said at the top, and the sentence of a removal leans on it.
-  expect(text).toContain("A feature, a flow, a scenario, data, context, a rule or a change is another skill's work.");
-  expect(text).toContain('a record that is no longer true goes by `seefore remove <id> --workdir=<target>`, never by another way, and only from a folder that step 4 names, with the records there that name it.');
-  expect(text).toContain("If another skill's work names it, leave both alone and report it.");
+  expect(text).toContain('Other skills own ordinary edits');
+  expect(text).toMatch(/direct edits and removals to step 4 folders.*seefore remove .*only after a dry run/);
+  expect(text).toContain("If another skill's work names a removal, leave both alone and report it.");
+  expect(text).toMatch(/rule, flow, scenario, Data or feature.*seefore rename .*--dry-run.*authorization covering every affected file.*outside scope, report and stop/);
 });
 
 /** The readers that the skill `review` starts, each an agent of the plugin with a fresh context. */
@@ -244,7 +244,7 @@ test('the universal review verifies code and model evidence separately without c
   const claude = await skill('review');
   expect(claude).toContain('four isolated subagents');
   expect(claude).toContain('three or more independent readers');
-  expect(claude).not.toContain('single pass');
+  expect(claude.split('## Proposal review')[1]).not.toContain('single pass');
 });
 
 test('the plugin ships the readers of a review and no other agent, and the skill review names each', async () => {
@@ -403,8 +403,7 @@ test('flows tests two edits separately and distinguishes a model failure from a 
   expect(flows).toContain('Fix `flow-data` or `flow-verb` in the copy and retry.');
   expect(flows).toContain('Invalid edits or a persistent `scenario-not-walked` leave the test unverified.');
   expect(flows).toContain('A matching rule error, `run-absent` or ending error means the model protects the promise.');
-  expect(flows).toContain('A `change-operation` or `change-ending` warning alone means only the comparison caught it.');
-  expect(flows).toContain('Report the unprotected operation in test 1. Expect this result for the weaker ending in test 2.');
+  expect(flows).toMatch(/change-operation.*change-ending.*comparison alone caught it.*missing standalone protection/);
   expect(flows).toContain('Missing comparison or `change-incomplete` leaves comparison unverified. Report the standalone result.');
   expect(flows).toContain('Report a miss only after a valid, complete comparison if both checks let the edit through.');
   expect(flows).toContain('both test results');
@@ -648,4 +647,19 @@ test('the flows comparison detects two independent edits on exit zero and leaves
   await writeFile(join(copy, scenario.path), scenario.text);
   expect(await compare()).toMatchObject([{ rule: 'change-ending', file: scenario.path }]);
   expect(await readTexts(target)).toEqual(before);
+});
+
+test.each(['skills/seefore-', 'plugin/skills/'])('both distributions distinguish scoped evidence, write permissions and read-only review in %s', async prefix => {
+  const prompt = async (id: string) => (await readFile(root(`${prefix}${id}/SKILL.md`), 'utf8')).replace(/\s+/g, ' ');
+  for (const id of SKILLS)
+    expect(await prompt(id)).toMatch(/confirmed absent from its parent.*explicit model path.*Never initialize automatically.*permission errors.*relay stderr/);
+  expect(await prompt('change')).toMatch(/nested or other repository only at a path.*explicitly supplied for this design.*Without that path report.*Never look for it or search neighboring/);
+  expect(await prompt('model')).toMatch(/owned client without local code.*handlers or configuration.*internals unverified.*--dry-run.*authorization covering every affected file.*outside scope, report and stop/);
+  for (const id of ['context', 'flows']) expect(await prompt(id)).toMatch(/stale .*authorized coordinated rename/);
+  const flows = await prompt('flows');
+  expect(flows).toMatch(/place, end, shape or way checks in the report only.*code, a counterexample and limits.*no policy/);
+  expect(flows).toMatch(/looked: 0.*rule-looks-at-nothing.*inconclusive.*comparison warnings/);
+  const [whole, proposal] = (await prompt('review')).split('## Proposal review');
+  expect(whole).toMatch(/Only when explicitly asked.*read-only.*single pass.*changes: \[\].*12 source files.*witness or gap.*2–3 high-impact paths.*no walks continue structural review.*in the session.*No writes/);
+  expect(proposal).toMatch(/sole unreviewed open change.*With several.*stop.*With none, stop/);
 });

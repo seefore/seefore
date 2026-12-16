@@ -162,7 +162,7 @@ npx skills add seefore/seefore
 
 The six skills are `seefore-model`, `seefore-flows`, `seefore-context`, `seefore-change`, `seefore-review` and `seefore-answer`. For example, use `$seefore-model services/orders --workdir=models/shop` in Codex. This limits source inspection to `services/orders` and writes model records in `models/shop`. Include the same `--workdir` on later requests for a custom model.
 
-Invoke each skill explicitly. Codex, Cursor and Claude Code have explicit-invocation settings. On Antigravity the instruction to wait for an explicit request is best effort. The universal reviewer runs a single pass, checks available source files and probes affected scenario walks. A trace checks only the YAML model.
+Invoke each skill explicitly. Codex, Cursor and Claude Code have explicit-invocation settings. On Antigravity the instruction to wait for an explicit request is best effort. An explicit whole-model review in either distribution is read-only. It samples up to three paths and reports gaps in the session, even with no proposal. The universal proposal reviewer runs a single pass, checks available source files and probes affected scenario walks. A trace checks only the YAML model.
 
 To update just these skills, run
 
@@ -177,7 +177,7 @@ npx skills update seefore-model seefore-flows seefore-context seefore-change see
 /plugin install seefore@seefore
 ```
 
-Use `/seefore:model`, `/seefore:flows` and the other names in the workflow table. By default `/seefore:review` starts four independent readers. Only one reader sees source code. The single-pass reviewer has yet to be benchmarked against this mode.
+Use `/seefore:model`, `/seefore:flows` and the other names in the workflow table. For a proposal, `/seefore:review` starts four independent readers by default. Only one reader sees source code. The single-pass reviewer has yet to be benchmarked against this mode.
 
 To update the plugin, run these commands in your shell and restart Claude Code.
 

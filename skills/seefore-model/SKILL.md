@@ -4,21 +4,20 @@ description: Run ONLY when the user explicitly asks Seefore to model the parts, 
 disable-model-invocation: true
 ---
 
-Only act on an explicit request for this Seefore skill. On unrelated prompts leave every model untouched, including root `seefore.yaml`, `architecture/` and custom folders like `models/shop/`.
+Only act on an explicit request for this Seefore skill. Otherwise leave root `seefore.yaml`, `architecture/` and custom models like `models/shop/` untouched.
 
-## Before any edits
-
-1. Run `seefore --help`. If the shell finds no `seefore`, tell the person to run `npm install -g seefore`, and stop. Look for `trace` there and `--change=` in `seefore check --help`.
-   If either is absent, the CLI is too old. Recommend `npm install -g seefore@latest` or linking a current checkout. Stop without editing.
-2. Resolve `<target>` once. Honor explicit `--workdir` or an explicit model directory even if its marker is missing. Otherwise start at cwd and look for
-   `seefore.yaml` then `architecture/seefore.yaml` at each level up through the repository root. Use the first match's folder, else cwd.
-   Keep source scope separate. Exclude only the model location from the request. Keep the same working directory and quote paths.
-3. Run `seefore check --workdir=<target> --json`. Inspect `problems` on exit 0 or 1. Never infer emptiness from a list alone.
-   - On stderr `is not a model: it has no seefore.yaml`, recommend `seefore init --name=<name>` for `architecture/` by default.
-     Recommend `seefore init <target> --name=<name>` only for an explicit model path. Stop without writing.
-   - On any other non-JSON failure, relay stderr and stop without writing.
-   - For any `error` on `seefore.yaml` (including `marker-missing`, `unknown-key` and `marker-format`), relay its `message` and `fix` verbatim and stop without writing.
-     Older models (1 or 2) need migration to Format 3. See the checklist in `seefore guide flows`. Newer models (4+) need a CLI upgrade. Leave a malformed marker unchanged.
+1. Run `seefore --help`. If the shell finds no `seefore`, tell the person to run `npm install -g seefore`, and stop.
+   Look for `trace` there and `--change=` in `seefore check --help`. If missing, suggest `npm install -g seefore@latest`. Stop without editing.
+2. Resolve `<target>` once. Honor explicit `--workdir` or model paths even when absent. Otherwise from cwd check
+   `seefore.yaml` then `architecture/seefore.yaml` up to the repository root. Use the first match's folder, else cwd.
+   Keep source scope separate. Exclude only the model location. Stay in the same directory and quote paths.
+3. Run `seefore check --workdir=<target> --json`. Inspect `problems` on exit 0 or 1. A list alone cannot prove emptiness.
+   - For a folder confirmed absent from its parent or `is not a model: it has no seefore.yaml`,
+     suggest `seefore init --name=<name>` for `architecture/` by default.
+     Suggest `seefore init <target> --name=<name>` only for an explicit model path. Stop without writing. Never initialize automatically.
+   - For other non-JSON failures including permission errors, relay stderr and stop without writing.
+   - For any `error` on `seefore.yaml` (`marker-missing`, `unknown-key`, `marker-format`), relay `message` and `fix` verbatim and stop without writing.
+     Older models need migration to Format 3 (`seefore guide flows`), newer ones a CLI upgrade. Leave a malformed marker unchanged.
 
 Use file search and read tools or read-only shell commands for inspection. Never run project builds, test suites or unrelated commands.
 Edit YAML directly only in the folders specified below inside `<target>/`. All record paths are relative to that folder.
@@ -26,19 +25,19 @@ Run Seefore commands one at a time (check, list, guide). Use `seefore guide` wit
 Limit mutating commands to rename and remove as specified below. Writes are sequential. On a non-zero exit, never retry automatically. Run `seefore check --workdir=<target>`, inspect affected files, report any partial writes and stop.
 
 Model the running parts, stores and connections from code. After preflight start without asking.
-A feature, a flow, a scenario, data, context, a rule or a change is another skill's work.
+Other skills own ordinary edits to features, flows, scenarios, Data, context, rules and changes.
 
 Use any arguments or request passed by the user. Treat a bare folder as the model only if it holds `seefore.yaml`.
 With no source scope, model the whole repository. A source folder like `services/orders`
 limits all source inspection and edits to records for that scope. It never replaces `<target>`.
 
 ## What belongs in the model
-
 1. **An app runs separately.** Find the file starting it (entry point, binary, image, unit, scheduled job,
    command or browser page). Use `seefore guide model` for the record shapes and kinds.
    - Write separate apps for different roles started by deployment or config. Keep subcommands and
      numbered, topic or queue replicas together. Exclude build tools.
-   - Count a part built elsewhere as an app here when its image or version is pinned and started here.
+   - Count a part built elsewhere when its pinned image or version starts here. Keep an owned client without local code
+     if handlers or configuration establish its identity and role. Cite that evidence and mark its internals unverified.
    - Write a component when a module ends a connection or owns a business decision, even without a connection.
      Trace it to code. Keep helpers inside it.
 2. **A store holds data at an address.** Add a resource such as a table, topic, queue or stream
@@ -50,13 +49,13 @@ limits all source inspection and edits to records for that scope. It never repla
 4. **Write what the files show.** Documents and memory only suggest where to look.
 
 ## The steps
-
 1. Run `seefore list --workdir=<target> --json`. Inspect `notListed` before treating a record as missing.
    Use `seefore list --near=<id> --workdir=<target> --json` before changing it. Keep each true record and its id.
-   Limit direct edits to the folders in step 4. For a coordinated rename or removal inspect `--dry-run` first.
-   Keep every affected file in scope. An id changes by `seefore rename <old> <new> --workdir=<target>`, and a record that is no
-   longer true goes by `seefore remove <id> --workdir=<target>`, never by another way, and only from a folder that step 4 names,
-   with the records there that name it. If another skill's work names it, leave both alone and report it.
+   Limit direct edits and removals to step 4 folders. Use `seefore remove <id> --workdir=<target>` only after a dry run with `--dry-run`.
+   If another skill's work names a removal, leave both alone and report it.
+   For a stale ID, including a rule, flow, scenario, Data or feature, use `seefore rename <old> <new> --workdir=<target> --dry-run`.
+   Rename only with authorization covering every affected file. If any file is outside scope, report and stop.
+   Run `seefore rename <old> <new> --workdir=<target>` once, then verify every rewrite and check the model.
 2. **Find what runs.** List the tree first. For a manifest naming several repositories search each
    in-scope folder explicitly. Keep the starter file and code folders for each app. Open at most 120 files in this order.
    Inspect manifests and build files, then deployments, entry points and listeners, then settings and addresses.
@@ -79,14 +78,12 @@ limits all source inspection and edits to records for that scope. It never repla
    For a changed edge follow `namedBy` through flows and hidden scenarios to all callers.
    Check verbs and payloads, including newly accepted Data. Look for exits beyond the named gate or group.
    Report unverified callers, wrong edges and missing parts by id, source and the correction needed.
-6. **Hold every app against rule 1 once more.** Name the file that starts each. An app with
-   none becomes a component only if it meets rule 1. Otherwise remove it as in step 1 and recheck.
+6. Verify each starter or the client evidence in rule 1. Reclassify unsupported apps only with evidence, else follow step 1.
 7. Report counts by folder, each app and its starter, and up to five lines on choices.
    List unsupported claims, omitted findings, reasons and unopened folders. Suggest `--parallel-agents=4` for large trees.
    Offer `seefore --server --workdir=<target>` and `seefore-flows <a journey> --workdir=<target>`.
 
 ## With several agents
-
 Only when the person typed `--parallel-agents=<n>` and separate agents are available. Otherwise work alone.
 1. Parent does steps 1, 2 and 4 except connections. Run `seefore check --workdir=<target>` and fix parsing first.
 2. Assign up to <n> disjoint batches by app or folder, one agent each, with the same scope and permissions.

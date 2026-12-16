@@ -4,21 +4,20 @@ description: Run ONLY when the user explicitly asks Seefore to draft a design ch
 disable-model-invocation: true
 ---
 
-Only act on an explicit request for this Seefore skill. On unrelated prompts leave every model untouched, including root `seefore.yaml`, `architecture/` and custom folders like `models/shop/`.
+Only act on an explicit request for this Seefore skill. Otherwise leave root `seefore.yaml`, `architecture/` and custom models like `models/shop/` untouched.
 
-## Before any edits
-
-1. Run `seefore --help`. If the shell finds no `seefore`, tell the person to run `npm install -g seefore`, and stop. Look for `trace` there and `--change=` in `seefore check --help`.
-   If either is absent, the CLI is too old. Recommend `npm install -g seefore@latest` or linking a current checkout. Stop without editing.
-2. Resolve `<target>` once. Honor explicit `--workdir` or an explicit model directory even if its marker is missing. Otherwise start at cwd and look for
-   `seefore.yaml` then `architecture/seefore.yaml` at each level up through the repository root. Use the first match's folder, else cwd.
-   Keep source scope separate. Exclude only the model location from the request. Keep the same working directory and quote paths.
-3. Run `seefore check --workdir=<target> --json`. Inspect `problems` on exit 0 or 1. Never infer emptiness from a list alone.
-   - On stderr `is not a model: it has no seefore.yaml`, recommend `seefore init --name=<name>` for `architecture/` by default.
-     Recommend `seefore init <target> --name=<name>` only for an explicit model path. Stop without writing.
-   - On any other non-JSON failure, relay stderr and stop without writing.
-   - For any `error` on `seefore.yaml` (including `marker-missing`, `unknown-key` and `marker-format`), relay its `message` and `fix` verbatim and stop without writing.
-     Older models (1 or 2) need migration to Format 3. See the checklist in `seefore guide flows`. Newer models (4+) need a CLI upgrade. Leave a malformed marker unchanged.
+1. Run `seefore --help`. If the shell finds no `seefore`, tell the person to run `npm install -g seefore`, and stop.
+   Look for `trace` there and `--change=` in `seefore check --help`. If missing, suggest `npm install -g seefore@latest`. Stop without editing.
+2. Resolve `<target>` once. Honor explicit `--workdir` or model paths even when absent. Otherwise from cwd check
+   `seefore.yaml` then `architecture/seefore.yaml` up to the repository root. Use the first match's folder, else cwd.
+   Keep source scope separate. Exclude only the model location. Stay in the same directory and quote paths.
+3. Run `seefore check --workdir=<target> --json`. Inspect `problems` on exit 0 or 1. A list alone cannot prove emptiness.
+   - For a folder confirmed absent from its parent or `is not a model: it has no seefore.yaml`,
+     suggest `seefore init --name=<name>` for `architecture/` by default.
+     Suggest `seefore init <target> --name=<name>` only for an explicit model path. Stop without writing. Never initialize automatically.
+   - For other non-JSON failures including permission errors, relay stderr and stop without writing.
+   - For any `error` on `seefore.yaml` (`marker-missing`, `unknown-key`, `marker-format`), relay `message` and `fix` verbatim and stop without writing.
+     Older models need migration to Format 3 (`seefore guide flows`), newer ones a CLI upgrade. Leave a malformed marker unchanged.
 
 Use file search and read tools or read-only shell commands for inspection. Never run project builds, test suites or unrelated commands.
 Edit YAML directly only in the folders specified below inside `<target>/`. All record paths are relative to that folder.
@@ -94,9 +93,9 @@ Write only `changes/<id>.yaml`. The person decides after review.
 
 - **What is in reach**. For each touched app (or its component) check `repository` with `seefore list --near=<id> --workdir=<target>`.
   By default use the repository containing `<target>`. List its root once. Build files, deploy files or source
-  folders indicate available code. Exclude unrelated projects and nested repositories. Documents alone are no code.
-  For any other repository in `seefore list repositories --workdir=<target>` use only a folder the person supplied in this session.
-  Never look for it. Report missing access by repository id.
+  folders indicate available code. Documents alone are no code. Use `seefore list repositories --workdir=<target>`.
+  Use a nested or other repository only at a path the person explicitly supplied for this design.
+  Without that path report the evidence gap by repository id. Never look for it or search neighboring repositories.
 - **Verify facts that would change the draft.** Does a part do this already? Identify each sender, reader
   and writer. Check payloads, active settings, deployment defaults, actual store operations and their results.
   Compare the records you rely on with the implementation. Check again if an answer changes the design.

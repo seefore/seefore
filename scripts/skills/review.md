@@ -1,3 +1,17 @@
+## Explicit whole-model review
+
+Only when explicitly asked to review the whole model, use this read-only procedure before selecting a change.
+Work alone in a single pass, even with `changes: []`. Use the preflight check and `seefore list --workdir=<target> --json`.
+Inspect structure, context, assumptions, ownership, rule coverage and debt. Compare promises with actual operations.
+Using the source scope below, open at most 12 source files in total. Verify active code and conditions this session.
+Cite each source witness or gap. A model trace alone proves no code behaviour.
+Where walks permit, sample 2–3 high-impact paths including failures with `seefore trace <scenario> --workdir=<target> --json`.
+Check starts, payloads, outcomes and endings. Identify blocked paths and omitted areas. With no walks continue structural review.
+Rank distinct findings by severity, impact and evidence in the session. Include checks run, gaps and unverified claims.
+Stop here. No writes, proposals, review records, answer threads, isolated proposal reviews or challenge copies.
+
+## Proposal review
+
 Review one design change. Write only its `reviews/review-<name>.yaml`. Never edit the proposal, decide it or
 approve a design. Record questions for the person as points.
 

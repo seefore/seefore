@@ -1,29 +1,42 @@
 ---
 name: seefore-review
-description: Run ONLY when the user explicitly asks Seefore to review a proposed design change and record defects, questions and advice.
+description: Run ONLY when the user explicitly asks Seefore to review a proposed design change or explicitly review the whole model read-only.
 disable-model-invocation: true
 ---
 
-Only act on an explicit request for this Seefore skill. On unrelated prompts leave every model untouched, including root `seefore.yaml`, `architecture/` and custom folders like `models/shop/`.
+Only act on an explicit request for this Seefore skill. Otherwise leave root `seefore.yaml`, `architecture/` and custom models like `models/shop/` untouched.
 
-## Before any edits
-
-1. Run `seefore --help`. If the shell finds no `seefore`, tell the person to run `npm install -g seefore`, and stop. Look for `trace` there and `--change=` in `seefore check --help`.
-   If either is absent, the CLI is too old. Recommend `npm install -g seefore@latest` or linking a current checkout. Stop without editing.
-2. Resolve `<target>` once. Honor explicit `--workdir` or an explicit model directory even if its marker is missing. Otherwise start at cwd and look for
-   `seefore.yaml` then `architecture/seefore.yaml` at each level up through the repository root. Use the first match's folder, else cwd.
-   Keep source scope separate. Exclude only the model location from the request. Keep the same working directory and quote paths.
-3. Run `seefore check --workdir=<target> --json`. Inspect `problems` on exit 0 or 1. Never infer emptiness from a list alone.
-   - On stderr `is not a model: it has no seefore.yaml`, recommend `seefore init --name=<name>` for `architecture/` by default.
-     Recommend `seefore init <target> --name=<name>` only for an explicit model path. Stop without writing.
-   - On any other non-JSON failure, relay stderr and stop without writing.
-   - For any `error` on `seefore.yaml` (including `marker-missing`, `unknown-key` and `marker-format`), relay its `message` and `fix` verbatim and stop without writing.
-     Older models (1 or 2) need migration to Format 3. See the checklist in `seefore guide flows`. Newer models (4+) need a CLI upgrade. Leave a malformed marker unchanged.
+1. Run `seefore --help`. If the shell finds no `seefore`, tell the person to run `npm install -g seefore`, and stop.
+   Look for `trace` there and `--change=` in `seefore check --help`. If missing, suggest `npm install -g seefore@latest`. Stop without editing.
+2. Resolve `<target>` once. Honor explicit `--workdir` or model paths even when absent. Otherwise from cwd check
+   `seefore.yaml` then `architecture/seefore.yaml` up to the repository root. Use the first match's folder, else cwd.
+   Keep source scope separate. Exclude only the model location. Stay in the same directory and quote paths.
+3. Run `seefore check --workdir=<target> --json`. Inspect `problems` on exit 0 or 1. A list alone cannot prove emptiness.
+   - For a folder confirmed absent from its parent or `is not a model: it has no seefore.yaml`,
+     suggest `seefore init --name=<name>` for `architecture/` by default.
+     Suggest `seefore init <target> --name=<name>` only for an explicit model path. Stop without writing. Never initialize automatically.
+   - For other non-JSON failures including permission errors, relay stderr and stop without writing.
+   - For any `error` on `seefore.yaml` (`marker-missing`, `unknown-key`, `marker-format`), relay `message` and `fix` verbatim and stop without writing.
+     Older models need migration to Format 3 (`seefore guide flows`), newer ones a CLI upgrade. Leave a malformed marker unchanged.
 
 Use file search and read tools or read-only shell commands for inspection. Never run project builds, test suites or unrelated commands.
 Edit YAML directly only in the folders specified below inside `<target>/`. All record paths are relative to that folder.
 Run Seefore commands one at a time (check, list, guide, trace). Use `seefore guide` without `--workdir`. Pin model commands and follow-ups to `--workdir=<target>`.
 Run no mutating CLI command.
+
+## Explicit whole-model review
+
+Only when explicitly asked to review the whole model, use this read-only procedure before selecting a change.
+Work alone in a single pass, even with `changes: []`. Use the preflight check and `seefore list --workdir=<target> --json`.
+Inspect structure, context, assumptions, ownership, rule coverage and debt. Compare promises with actual operations.
+Using the source scope below, open at most 12 source files in total. Verify active code and conditions this session.
+Cite each source witness or gap. A model trace alone proves no code behaviour.
+Where walks permit, sample 2–3 high-impact paths including failures with `seefore trace <scenario> --workdir=<target> --json`.
+Check starts, payloads, outcomes and endings. Identify blocked paths and omitted areas. With no walks continue structural review.
+Rank distinct findings by severity, impact and evidence in the session. Include checks run, gaps and unverified claims.
+Stop here. No writes, proposals, review records, answer threads, isolated proposal reviews or challenge copies.
+
+## Proposal review
 
 Review one design change. Write only its `reviews/review-<name>.yaml`. Never edit the proposal, decide it or
 approve a design. Record questions for the person as points.

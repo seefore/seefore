@@ -67,9 +67,9 @@ Write only `changes/<id>.yaml`. The person decides after review.
 
 - **What is in reach**. For each touched app (or its component) check `repository` with `seefore list --near=<id> --workdir=<target>`.
   By default use the repository containing `<target>`. List its root once. Build files, deploy files or source
-  folders indicate available code. Exclude unrelated projects and nested repositories. Documents alone are no code.
-  For any other repository in `seefore list repositories --workdir=<target>` use only a folder the person supplied in this session.
-  Never look for it. Report missing access by repository id.
+  folders indicate available code. Documents alone are no code. Use `seefore list repositories --workdir=<target>`.
+  Use a nested or other repository only at a path the person explicitly supplied for this design.
+  Without that path report the evidence gap by repository id. Never look for it or search neighboring repositories.
 - **Verify facts that would change the draft.** Does a part do this already? Identify each sender, reader
   and writer. Check payloads, active settings, deployment defaults, actual store operations and their results.
   Compare the records you rely on with the implementation. Check again if an answer changes the design.

@@ -1,7 +1,7 @@
 Trace one business question from {{input}}. For several journeys take the first and say so.
 Leave changes to `{{change}}` and policies, exceptions and team obligations to `{{context}}`.
 Own `features/`, `data/`, `flows/` and `scenarios/`. Add to `connections/`, `rules/` or approved part folders only as specified below.
-Keep paths, symbols, lines and revisions in the report, outside the YAML.
+Keep sources out of YAML. Flag stale IDs for authorized coordinated rename by `{{model}}`.
 
 ## 1. Set the boundary
 Run `seefore list --workdir=<target> --json`. Check `notListed` and preflight errors. For an empty model offer `{{model}} --workdir=<target>` and stop.
@@ -11,7 +11,7 @@ Before shared edits follow `namedBy` through flows and hidden scenarios to every
 
 ## 2. Follow the code
 Name the folder in each search. Inspect up to 40 source files. Report gaps. Use receiving handlers or config for absent code.
-Ask **What was saved? What did the caller learn? Who still owes work?** Trace calls, decisions, writes, replies and failures in order.
+Ask **What was saved? What did the caller learn? Who still owes work? Which operation proves it?** Trace calls through failures.
 Check the insert result, scheduling, acknowledgments and handoff into the worker. Check other writers including cancellation and cleanup.
 Check all exits before claiming one gate. Inspect `seefore guide recipes` and `seefore guide <recipe>` through its limits.
 Look for lost replies, competing writers, compensation, a loop over items or a fan-out (ask which of the four ways in `many-of-one-kind` fits),
@@ -19,7 +19,7 @@ steps started together (`Promise.all`, a wait group, `parallelize`), work not aw
 
 ## 3. Write only what the trace supports
 Use `seefore guide flows` for hosts, operations, payloads, outcomes and routing. Keep valid IDs.
-Name features as users do. Use one Data per business identity. Separate saved state, knowledge and recovery.
+Name features as users do. Separate saved state, knowledge and recovery for each business identity.
 - Add a missing connection between existing ends only with evidence, even for a lock on an existing store.
   See `seefore guide connections`. Report wrong edges with sources and corrections. Leave them at `review`.
 - Trace past gaps. Add only parts the person has already approved. For a missing part write **no flow on it** and none after it.
@@ -29,20 +29,20 @@ Name features as users do. Use one Data per business identity. Separate saved st
 - Give each result a distinct caption. Name remote effects even when the caller gets no answer.
   Never claim the caller confirmed an unobserved effect. Preserve earlier confirmation. See `work-done-and-the-answer-lost`.
 - Give known failures declared endings. Use `review` for an unknown continuation and say why.
-  Share steps in a hidden scenario as in `a-rollback-that-two-journeys-run`.
+  Share steps in a hidden scenario as in `a-rollback-that-two-journeys-run`. Split by effect, observation, remedy, actor or verdict.
 - Model worker runs separately. Label `init` facts as assumptions. Find the producer and check its write. Enter it only for a linked journey.
-- Combine results only when effect, observation, remedy, next actor and rule verdict agree.
 - Check every clause of an ending against `require`, `unchanged` or a specific rule that judged that path. Report unsupported promises.
 - Check every setter (even unused flows) and caller. Add a technical `state` rule only if the code and question require
   a successful write carrying the Data to one table or store for that transition. Reuse an equivalent rule if present.
   See `seefore guide rules` and `seefore guide only-one-part-may-change-a-fact`. It cannot prove the verb or that a row remains.
-- Keep a local decision at the deciding part. Check the later save separately and distinguish its effect.
+- Keep a local decision at the deciding part. Check the later save separately.
+- Propose place, end, shape or way checks in the report only. Cite code, a counterexample and limits.
+  Observation creates no policy. Send confirmed policies to `{{context}}`.
 
 ## 4. Challenge the model
 Use `--allow-review` only while drafting. Finish with `seefore check --workdir=<target> --json`. A base journey at `review` gives exit 1.
 Inspect the report on either exit, including errors, warnings, walks and rules. Report rules that missed the path.
-Trace an ordinary path and a costly failure in code. Compare the model with `seefore trace <scenario> --workdir=<target> --json`,
-selecting `--ending=<id>` as needed. After shared edits recheck each caller's cases, routes and endings.
+Compare success and costly failure with code via `seefore trace <scenario> --workdir=<target> --json` and `--ending=<id>`. Recheck all callers.
 Verify one critical write or handoff by actor, verb, target, actual payload and chosen result. A `set` alone proves no read or write.
 Mend from evidence and recheck up to three times. Never drop cases, weaken checks, invent evidence or add `debt` to improve counts.
 
@@ -53,12 +53,11 @@ Check the unchanged copy, then each independent edit. If `seefore check --help` 
 `seefore check --workdir=<copy> --against=<target> --json`. Otherwise use `seefore check --workdir=<copy> --json`.
 1. Remove the chosen write or send. Drop any orphaned replies. Keep outcomes, sets and routes.
 2. Restore the copy. Remove one material `require` fact or `unchanged` target from an ending.
-
 Inspect JSON on both exits. Count only new findings. Fix `flow-data` or `flow-verb` in the copy and retry.
 - Invalid edits or a persistent `scenario-not-walked` leave the test unverified.
 - A matching rule error, `run-absent` or ending error means the model protects the promise.
-- A `change-operation` or `change-ending` warning alone means only the comparison caught it.
-  Report the unprotected operation in test 1. Expect this result for the weaker ending in test 2.
+- A walked rule with `looked: 0` or `rule-looks-at-nothing` is inconclusive for that promise, even with comparison warnings.
+- Only `change-operation` or `change-ending` warns? The comparison alone caught it. Report the missing standalone protection.
 - Missing comparison or `change-incomplete` leaves comparison unverified. Report the standalone result.
 - Report a miss only after a valid, complete comparison if both checks let the edit through.
 For a risky first model seek independent review from code before showing scenarios. Recheck discrepancies.
