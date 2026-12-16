@@ -8,11 +8,14 @@ import { skipsChrome, withChrome } from '../scripts/chrome.ts';
 import type { Page } from '../scripts/chrome.ts';
 import { EXAMPLE, withFault } from '../scripts/example.ts';
 import type { Problem } from '../src/model/answer.ts';
+import { catalogueOf } from '../src/model/catalogue.ts';
+import { describeFinding } from '../src/ui/finding.ts';
+import { ruleReplays } from '../src/ui/rule-replays.ts';
 import type { SourceFile } from '../src/model/read.ts';
 import { run } from '../src/server/command.ts';
 import { readTexts } from '../src/server/files.ts';
 import { startServer } from '../src/server/server.ts';
-import { enteringModel, sources } from './golden.ts';
+import { enteringModel, goldenModel, read, sources } from './golden.ts';
 
 const PAGE = fileURLToPath(new URL('../dist/ui', import.meta.url));
 const browser = test.skipIf(skipsChrome());
@@ -92,6 +95,44 @@ browser('Problems matches check on a faulted model, including open changes and t
     expect(await page.value(`performance.getEntriesByName(location.origin + '/api/model').length`)).toBe(1);
   });
 }, 60_000);
+
+test('one rule failing at two endings gives each finding its own replay and never substitutes another ending', () => {
+  const model = read({
+    ...goldenModel(),
+    'rule-expired': { kind: 'end', name: 'End with an expired card', must: { 'data-card': { status: 'expired' } } },
+  });
+  const catalogue = catalogueOf(model.records);
+  const problems = model.problems.filter(p => p.rule === 'rules/rule-expired');
+  const links = () => problems.map(p => describeFinding(model, catalogue, p, 'Broken rule').action?.to);
+  expect(links()).toEqual(['/scenarios/scenario-pay?case=1&took=ok.ok.ok.ok.ok', '/scenarios/scenario-pay?case=1&took=ok.ok.duplicate']);
+  const traces = () => [...ruleReplays(model, catalogue, catalogue.record('rule-expired')!, model.rulings!['rule-expired']!.breaks)];
+  expect(traces().map(item => item.to)).toEqual(links());
+  expect(traces().map(item => item.location)).toEqual(['paid', 'stopped']);
+  const walk = model.walks!['scenario-pay']!;
+  walk.journeys = walk.journeys.filter(j => j.ending !== 'paid');
+  expect(links()).toEqual([undefined, '/scenarios/scenario-pay?case=1&took=ok.ok.duplicate']);
+  expect(traces().map(item => item.location)).toEqual(['stopped']);
+});
+
+test('rule evidence uses the value at the check and opens the move that changed it', () => {
+  const model = read({
+    ...goldenModel(),
+    'rule-before-burn': {
+      name: 'Already burned', kind: 'state', change: { 'data-voucher': 'status' }, to: 'burned',
+      must: { 'data-voucher': { status: 'burned' } },
+    },
+  });
+  const catalogue = catalogueOf(model.records);
+  const rule = catalogue.record('rule-before-burn')!;
+  const traces = () => [...ruleReplays(model, catalogue, rule, model.rulings![rule.id]!.breaks)];
+  expect(traces()).toMatchObject([{
+    step: 5, subject: 'flow-burn', to: '/scenarios/scenario-pay?case=1&took=ok.ok.ok.ok.ok&at=5',
+    rows: [{ fact: 'data-voucher.status', actual: 'locked', value: 'burned' }],
+  }]);
+  // Keep the saved journey but change the check. A stale report cannot supply evidence.
+  rule.fields.must = { 'data-voucher': { status: 'locked' } };
+  expect(traces()).toEqual([]);
+});
 
 browser('Problems links misnamed records when their IDs still lead to the right page', async () => {
   const files = sources({

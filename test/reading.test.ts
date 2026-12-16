@@ -197,7 +197,7 @@ test('the end says what led there in a sentence, and what its ending requires an
   const { catalogue, c } = golden();
   const paid = follow(c, 0, ['ok', 'ok', 'ok', 'ok', 'ok']);
   expect(afterWords(c, catalogue, paid)).toBe('After step 5, Burn the voucher: Burned.');
-  expect(endLists(catalogue, paid.end as NonNullable<typeof paid.end>)).toEqual({ require: [{ name: { id: 'data-voucher', name: 'Voucher' }, value: 'burned', holds: true }], unchanged: [] });
+  expect(endLists(catalogue, paid.end as NonNullable<typeof paid.end>)).toEqual({ require: [{ fact: 'data-voucher.status', name: { id: 'data-voucher', name: 'Voucher' }, actual: 'burned', value: 'burned', holds: true }], unchanged: [] });
   const shared = open(recipe('one-module-in-two-apps.md').records, 'scenario-check-out');
   const refused = follow(shared.c, 0, ['busy']);
   expect(endLists(shared.catalogue, refused.end as NonNullable<typeof refused.end>).unchanged.map((row) => `${row.name.toString() === row.name ? row.name : (row.name as { name: string }).name} ${row.value} ${row.holds}`)).toEqual(['Cart as at the start true', 'Lock on a cart as at the start true']);
@@ -206,13 +206,13 @@ test('the end says what led there in a sentence, and what its ending requires an
   const voucher = { id: 'data-voucher', name: 'Voucher' };
   const held = either('unset');
   expect(endLists(held.catalogue, follow(held.c, 0, ['expired']).end as NonNullable<Path['end']>).require).toEqual([
-    { name: voucher, value: 'not set', holds: true, way: 0 },
-    { name: voucher, value: 'released', holds: false, way: 1, spare: true },
+    { fact: 'data-voucher.status', name: voucher, actual: 'not set', value: 'not set', holds: true, way: 0 },
+    { fact: 'data-voucher.status', name: voucher, actual: 'not set', value: 'released', holds: false, way: 1, spare: true },
   ]);
   const broken = either('locked');
   expect(endLists(broken.catalogue, follow(broken.c, 0, ['expired']).end as NonNullable<Path['end']>).require).toEqual([
-    { name: voucher, value: 'locked', holds: false, way: 0 },
-    { name: voucher, value: 'released', holds: false, way: 1 },
+    { fact: 'data-voucher.status', name: voucher, actual: 'not set', value: 'locked', holds: false, way: 0 },
+    { fact: 'data-voucher.status', name: voucher, actual: 'not set', value: 'released', holds: false, way: 1 },
   ]);
   // Past the last step the journey's own words say why.
   const unrouted = golden((m) => {

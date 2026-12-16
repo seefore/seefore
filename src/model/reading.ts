@@ -126,8 +126,19 @@ export function afterWords(c: Course, catalogue: Catalogue, path: Path): string 
   const end = path.end;
   if (end === undefined) return '';
   const last = enteredOf(path).at(-1);
-  if (!end.why.endsWith(PAST) && last?.taken !== undefined) return `After step ${last.step + 1}, ${resultWords(c, catalogue, last.step, last.taken.outcome)}.`;
-  return `${whyWords(c, catalogue, end.why)}.`;
+  const words = !end.why.endsWith(PAST) && last?.taken !== undefined
+    ? `After step ${last.step + 1}, ${resultWords(c, catalogue, last.step, last.taken.outcome)}`
+    : whyWords(c, catalogue, end.why);
+  return /[.!?]$/.test(words) ? words : words + '.';
+}
+
+/** Judge the checks at this ending only. Completion alone is not a passed check. */
+export function endingStatus(end: PathEnd) {
+  if (end.broken.length) return end.broken.length === 1 ? 'rule' : 'rules';
+  if (!isMet(end.require) || end.unchanged.some(item => !item.holds)) return 'unmet';
+  if (end.ending === 'review') return 'review';
+  if (end.checks?.some(check => check.verdict === 'debt')) return 'debt';
+  return end.require.length || end.unchanged.length || end.checks?.length ? 'passed' : 'plain';
 }
 
 /**
@@ -141,16 +152,34 @@ export function endLists(catalogue: Catalogue, end: { require: readonly Asked[];
   const whole = isMet(end.require);
   return {
     require: end.require.map((each) => ({
+      fact: each.fact,
       name: factWord(catalogue, each.fact),
+      actual: tagWords(each.is),
       value: each.wants.map(tagWords).join(' or '),
       holds: each.holds,
       ...(each.way !== undefined ? { way: each.way } : {}),
       ...(each.way !== undefined && !each.holds && whole ? { spare: true as const } : {}),
     })),
-    unchanged: end.unchanged.map((each) => ({ name: named(catalogue, each.data), value: left ? 'as when entered' : 'as at the start', holds: each.holds })),
+    unchanged: end.unchanged.map((each) => ({
+      fact: each.data, name: named(catalogue, each.data), actual: each.holds ? 'unchanged' : 'changed',
+      value: left ? 'as when entered' : 'as at the start', holds: each.holds,
+    })),
   };
 }
-export type EndRow = { name: Word; value: string; holds: boolean; way?: number; spare?: true };
+export type EndRow = { fact: string; name: Word; actual: string; value: string; holds: boolean; way?: number; spare?: true };
+
+/** A broken rule can be the only source of evidence. Its alternatives are
+ * independent of the ending's own requirements and of other rules. */
+export function endingGroups(catalogue: Catalogue, end: PathEnd) {
+  const groups: { rule?: string; rows: EndRow[] }[] = end.broken.map(rule => {
+    const check = end.checks?.find(item => item.id === rule && item.verdict === 'broken');
+    return { rule, rows: endLists(catalogue, { require: check?.asks ?? [], unchanged: [] }).require };
+  });
+  const { require, unchanged } = endLists(catalogue, end);
+  if (require.length) groups.push({ rows: require });
+  if (unchanged.length) groups.push({ rows: unchanged });
+  return groups;
+}
 
 /**
  * Step 0 in sentences: who starts it and over what, what it brings and to where, and what it
