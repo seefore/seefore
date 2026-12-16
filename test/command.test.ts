@@ -1,5 +1,6 @@
+import { existsSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1195,7 +1196,7 @@ test('init writes only the marker in architecture by default', async () => {
 
   // Neither a second init nor one inside the model changes it.
   expect(await runIn(folder, ['init', '--name=Other'])).toEqual({ code: 1, out: [], err: ['seefore: "architecture" is a model already: it has seefore.yaml. Nothing is written.'] });
-  expect(await runIn(join(folder, 'architecture'), ['init', 'inner', '--name=Other'])).toEqual({ code: 1, out: [], err: ['seefore: this folder is a model already: it has seefore.yaml. Nothing is written.'] });
+  expect(await runIn(join(folder, 'architecture'), ['init', 'inner', '--name=Other'])).toEqual({ code: 1, out: [], err: [expect.stringContaining('is inside the model')] });
   expect(await readFile(join(folder, 'architecture/seefore.yaml'), 'utf8')).toBe('format: 3\nname: Shop\n');
   expect((await readdir(folder, { recursive: true })).sort()).toEqual(['architecture', join('architecture', 'seefore.yaml')]);
 });
@@ -1306,4 +1307,44 @@ test('a forced comparison cannot supply coverage or replay evidence in a blocked
   expect(preview.result.notWalked['scenario-order']).toBeDefined();
   expect(preview.result.walks['scenario-order']).toBeUndefined();
   expect(preview.result.problems.some((p: Problem) => p.comparisonOnly)).toBe(false);
+});
+
+test('init checks the physical target, including links, before creating anything', async () => {
+  const folder = await modelFolder({});
+  const other = await mkdtemp(join(tmpdir(), 'seefore-other-'));
+  onTestFinished(() => rm(other, { recursive: true, force: true }));
+  await mkdir(join(folder, 'apps'), { recursive: true });
+  await symlink(join(folder, 'apps'), join(other, 'link'));
+  for (const dir of [join(folder, 'apps', 'new'), join(other, 'link', 'new')])
+    expect((await runIn(other, ['init', dir, '--name=New'])).code).toBe(1);
+  expect(existsSync(join(folder, 'apps', 'new'))).toBe(false);
+  for (const name of ['bad\x07', 'two\nlines']) {
+    const bad = await runIn(folder, ['init', other, `--name=${name}`]);
+    expect(bad.err).toEqual(['seefore: Use a one-line name of 1 to 100 characters without control characters. Nothing is written.']);
+    expect(existsSync(join(other, 'seefore.yaml'))).toBe(false);
+  }
+  expect((await runIn(folder, ['init', other, '--name=Łódź'])).code).toBe(0);
+  expect(JSON.parse((await runIn(other, ['check', '--json'])).out[0]).name).toBe('Łódź');
+});
+
+test('reject duplicate scalar options before reading or writing and explain unknown verbs', async () => {
+  for (const [verb, key] of [['check', '--against'], ['check', '--fail-on'], ['--server', '--port'], ['rename', '--list'], ['init', '--name'],
+    ...['list', 'apply', 'remove', 'rename', 'trace', 'check', '--server'].map(v => [v, '--workdir'])])
+    expect((await runIn('/here', [verb, `${key}=a`, key, 'b'])).err).toEqual([`seefore: give ${key} only once`]);
+  for (const verb of ['chek', 'Check', 'server'])
+    expect((await runIn('/here', [verb])).err[0]).toMatch(/unknown command .*?(check|--server)/);
+});
+
+test('the executable needs the current folder only for relative paths', async () => {
+  const folder = await modelFolder({});
+  const main = new URL('../src/server/main.ts', import.meta.url).href;
+  const start = (args: string[]) => spawnSync(process.execPath, ['--input-type=module', '-e',
+    `process.argv = ['node', 'seefore', ...${JSON.stringify(args)}]; process.cwd = () => { throw Object.assign(new Error('gone'), {code:'ENOENT'}) }; await import('${main}');`], { encoding: 'utf8' });
+  for (const args of [['--version'], ['guide'], ['check', '--workdir', folder]]) {
+    const command = start(args);
+    expect(command.status, command.stderr).toBe(0);
+  }
+  const bad = start(['check', '--workdir=.']);
+  expect(bad.status).toBe(1);
+  expect(bad.stderr.trim().split('\n')).toEqual([expect.stringContaining('absolute paths')]);
 });

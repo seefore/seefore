@@ -194,7 +194,7 @@ test('remove takes records away, and refuses while a record that stays names one
   const folder = await shop();
   const refused = await runIn(folder, 'remove', 'tech-postgres');
   expect(refused).toEqual({ code: 1, out: [], err: ['seefore: `tech-postgres` stays: stores/store-orders.yaml:4:14 names it', 'seefore: remove what names it in the same call, or change it first', 'seefore: nothing is removed'] });
-  expect((await runIn(folder, 'remove', 'context-one-region', '--dry-run')).out).toEqual(['context/context-one-region.yaml', '1 record removed.', 'A dry run: nothing is removed.']);
+  expect((await runIn(folder, 'remove', 'context-one-region', '--dry-run')).out).toEqual(['context/context-one-region.yaml', '1 record would be removed.', 'A dry run: nothing is removed.']);
   expect(existsSync(join(folder, 'context/context-one-region.yaml'))).toBe(true);
   expect(await runIn(folder, 'remove', 'context-one-region')).toEqual({ code: 0, out: ['context/context-one-region.yaml', '1 record removed.'], err: [] });
   expect(existsSync(join(folder, 'context/context-one-region.yaml'))).toBe(false);

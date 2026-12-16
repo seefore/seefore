@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import type { ModelAnswer, ModelRead, ModelRecord, Problem } from '../model/answer.ts';
 import { fileURLToPath } from 'node:url';
 import { applyChange } from '../model/apply.ts';
@@ -152,7 +152,7 @@ const VERBS: readonly Verb[] = [
   },
   {
     verb: 'rename',
-    call: 'seefore rename <old> <new> [--workdir=<dir>] [--dry-run]',
+    call: 'seefore rename (<old> <new> | --list=<file>) [--workdir=<dir>] [--dry-run]',
     what: 'Renames records within their existing folder and rewrites references to them',
     options: [
       ['<old> <new>', 'The id a record has and the id it gets'],
@@ -200,8 +200,14 @@ const VALUED = new Map(
  */
 function joinValues(args: readonly string[]): string[] | { error: string } {
   const joined: string[] = [];
+  const seen = new Set<string>();
   for (let at = 0; at < args.length; at++) {
     const arg = args[at] === '-h' ? '--help' : (args[at] as string);
+    const key = arg.split('=', 1)[0];
+    if (VALUED.has(key)) {
+      if (seen.has(key)) return { error: `give ${key} only once` };
+      seen.add(key);
+    }
     const form = VALUED.get(arg);
     if (form === undefined) {
       joined.push(arg);
@@ -236,6 +242,10 @@ function help(args: readonly string[], io: Io, fail: (message: string) => number
   io.out(verb.call);
   io.out(`${verb.what}.`);
   for (const line of columns(verb.options)) io.out(line);
+  if (asked === 'rename') {
+    io.out('A connection ID follows a renamed endpoint when it contains its name as whole hyphen-separated words. An explicit connection pair in --list wins.');
+    io.out('Preview with seefore rename component-dispatcher component-poster --dry-run. Only typed references change. Search prose and external links for the old ID, such as flow-take-order.');
+  }
   if (asked === 'check') {
     io.out('JSON records counts all records read. recordCounts splits model, changes and reviews. list returns model records by default. A selected preview counts projected records.');
     io.out('held measures coverage. For example, held.facts = {"held":1,"of":2,"not":["data-order.status"]} means one of two assigned facts is tested and nothing tests data-order.status.');
@@ -330,7 +340,7 @@ export function readOptions(args: readonly string[], cwd: string): Options | { e
  * Runs the command. It gives 1 when something is wrong, said in one line. Else it gives 0
  * once the server listens, and the server keeps running until the person stops it.
  */
-export async function run(given: readonly string[], cwd: string, io: Io): Promise<number> {
+export async function run(given: readonly string[], directory: string | (() => string), io: Io): Promise<number> {
   const fail = (message: string): number => {
     // A quoted argument or path can itself contain a line break.
     io.err(`seefore: ${message.replaceAll('\r', '\\r').replaceAll('\n', '\\n')}`);
@@ -345,11 +355,25 @@ export async function run(given: readonly string[], cwd: string, io: Io): Promis
     return 0;
   }
   const verb = args.find((arg) => !arg.startsWith('--'));
+  if (verb === 'guide') return guide(args, io, fail);
+  if (verb && !verb.startsWith('-') && !VERBS.some(item => item.verb === verb))
+    return fail(`unknown command "${verb}". ${verb === 'server' ? 'Use --server.' : 'Choose ' + VERBS.map(item => item.verb).join(', ') + '.'}`);
+
+  // Absolute paths and commands without a model work even if the shell's
+  // directory has disappeared. Never resolve a relative path against a fallback.
+  const path = (key: string) => args.find(a => a.startsWith(key + '='))?.slice(key.length + 1);
+  const target = verb === 'init' ? args.find(a => !a.startsWith('--') && a !== 'init') : path('--workdir');
+  let cwd: string;
+  if (typeof directory === 'string') cwd = directory;
+  else if (target && isAbsolute(target) && [path('--against'), path('--list')].every(p => !p || isAbsolute(p))) cwd = dirname(target);
+  else {
+    try { cwd = directory(); }
+    catch { return fail('The current folder is unavailable. Change to an existing folder or supply absolute paths with --workdir.'); }
+  }
   if (verb === 'init') return init(args, cwd, io, fail);
   if (verb === 'rename') return rename(args, cwd, io, fail);
   if (verb === 'remove') return remove(args, cwd, io, fail);
   if (verb === 'apply') return apply(args, cwd, io, fail);
-  if (verb === 'guide') return guide(args, io, fail);
   if (verb === 'trace') return inspect(args, cwd, io, fail);
   if (verb === 'list') return list(args, cwd, io, fail);
   const options = readOptions(args, cwd);
@@ -639,11 +663,8 @@ async function remove(args: readonly string[], cwd: string, io: Io, fail: (messa
     }
     if (!dryRun) await removeFiles(folder, done.files);
     for (const file of done.files) io.out(file);
-    io.out(`${done.files.length} ${done.files.length === 1 ? 'record' : 'records'} removed.`);
-    if (dryRun) {
-      io.out('A dry run: nothing is removed.');
-      return 0;
-    }
+    io.out(`${many(done.files.length, 'record')} ${dryRun ? 'would be removed' : 'removed'}.`);
+    if (dryRun) io.out('A dry run: nothing is removed.');
     return 0;
   });
 }
