@@ -198,3 +198,8 @@ test('the model guide puts Checkout in a named boundary without changing the rev
   expect(parse(EXAMPLES['changes']!.text).base).toEqual({ 'apps/app-order-api': { technology: 'absent' } });
   expect(parse(EXAMPLES['reviews']!.text).read).toBe('0c2350df');
 });
+
+test('migration starts with a delivery example and preserves the earlier baseline', () => {
+  const guide = text('flows').replace(/\s+/g, ' ');
+  for (const phrase of ['ok-empty', 'pinned older CLI', 'separate copy', 'multi-verb', 'trigger inputs', 'by lists missing reply', 'only between format 3 folders']) expect(guide).toContain(phrase);
+});

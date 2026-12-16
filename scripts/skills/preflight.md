@@ -12,7 +12,7 @@ Only act on an explicit request for this Seefore skill. On unrelated prompts lea
      Recommend `seefore init <target> --name=<name>` only for an explicit model path. Stop without writing.
    - On any other non-JSON failure, relay stderr and stop without writing.
    - For any `error` on `seefore.yaml` (including `marker-missing`, `unknown-key` and `marker-format`), relay its `message` and `fix` verbatim and stop without writing.
-     Older models (1 or 2) need migration to Format 3. Newer models (4+) need a CLI upgrade. Leave a malformed marker unchanged.
+     Older models (1 or 2) need migration to Format 3. See the checklist in `seefore guide flows`. Newer models (4+) need a CLI upgrade. Leave a malformed marker unchanged.
 
 {{inspect}} Never run project builds, test suites or unrelated commands.
 Edit YAML directly only in the folders specified below inside `<target>/`. All record paths are relative to that folder.

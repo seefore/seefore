@@ -53,7 +53,7 @@ export function problemsToCompare(files: readonly SourceFile[]): Problem[] {
 function otherFormat(format: unknown) {
   if (typeof format !== 'number' || !Number.isInteger(format) || format < 1 || format === 3) return undefined;
   const fix = format < 3
-    ? 'Rewrite the earlier model for `format: 3`. List the Data on each operation, declare trigger inputs and make replies explicit. Changing the marker alone cannot convert the records. See `seefore guide flows`.'
+    ? 'Rewrite the earlier model for `format: 3`. List the Data on each operation, declare trigger inputs and make replies explicit. Changing the marker alone cannot convert the records. Save a report with the pinned older CLI and convert a copy for a format 3 baseline. See the migration checklist in `seefore guide flows`.'
     : `Upgrade Seefore to a version that reads format ${format}. Leave the model unchanged.`;
   return { message: `This model uses format ${format}. This Seefore reads format 3.`, fix };
 }

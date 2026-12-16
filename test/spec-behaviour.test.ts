@@ -614,3 +614,8 @@ test('only an unconditional opening request in an independent visible scenario i
   expect(warnings(['flow-x'], true)).toHaveLength(1);
   expect(warnings([{ flow: 'flow-x', when: { 'data-card': { status: 'active' } } }])).toHaveLength(1);
 });
+
+test('a scalar verb names the mapping it needs', () => {
+  const bad = read(FLOWS({ 'flow-x': { ...SEND, send: 'connection-shopper-gateway' } }));
+  expect(bad.problems.find(p => p.rule === 'flow-verb')?.fix).toContain('send: {connection-example: [data-order]}');
+});

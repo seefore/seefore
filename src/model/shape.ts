@@ -143,7 +143,9 @@ export function checkShape<T>(file: string, yaml: YamlFile, schema: z.ZodType<T>
               valuePosition(yaml, doc, path),
               rule,
               `${capital(label(path))} must be ${expected(issue.expected)}, but this is ${found}.`,
-              `Change the value of ${label(path)} to ${expected(issue.expected)}.`,
+              rule === 'flow-verb' && path.length === 1
+                ? `Map each connection to its exact Data list, as in \`${String(path[0])}: {connection-example: [data-order]}\`. Use [] only for a known empty payload.`
+                : `Change the value of ${label(path)} to ${expected(issue.expected)}.`,
             ),
           );
         }

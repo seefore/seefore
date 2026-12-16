@@ -226,6 +226,16 @@ The comparison reports lost starts, guards, failure exits, ending checks, operat
 
 Check diagnostics from a walk include a replay command. In JSON, `problems[].examples` retains selectors by root and starting case. With `trace --ending` the chosen path is a sample. Its JSON `samples` lists the saved paths for this selection. Equivalent configurations are explored once and equal ending reasons and final facts count once. Extra examples can preserve a distinct rule break even if the ending count stays the same.
 
+### Migrating an earlier model to format 3
+
+Run `seefore guide flows` and start with [a lookup that finds nothing](recipes/a-lookup-that-finds-nothing.md). Renaming `ok-empty` to `empty` stops delivery even if the step still routes it to `next`.
+
+1. Run the pinned older CLI on the original. Save its check report and leave that folder unchanged. Work in a separate copy.
+2. With one operation and explicit data, bind that payload to its connection. For example, `send: {connection-bank: [data-order]}`. Inspect multi-verb flows and missing payloads by hand. Use `[]` only for a known empty body.
+3. List trigger inputs and trace both directions. A bank approval can reach its ending while the buyer input and reply are missing. Check that the caller actually receives the answer.
+4. Check every renamed outcome and its `on` routes. Audit reply direction, `by` lists missing `reply`, skipped calls and unused responses. Recheck blocked roots after each repair.
+5. Save the first readable format 3 copy. Compare endings, coverage, debt and representative deliveries with the pinned report. Use `--against` only between format 3 folders and keep a separate reviewed checkpoint for later edits.
+
 ## Inspecting a journey
 
 Use `seefore trace` to see one path through a visible scenario. It prints the starting facts, each step and choice, changes to facts, payloads, replies and rule checks. The last two lines give a link to open in the local viewer and a `show:` line to paste into a review point.
