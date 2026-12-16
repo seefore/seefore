@@ -783,8 +783,10 @@ function rulesLine(model: ModelRead): string | undefined {
   const states = Object.values(model.rulings ?? {}).map((ruling) => ruling.state);
   if (states.length === 0) return undefined;
   const of = (state: string) => states.filter((each) => each === state).length;
+  const withDebt = Object.values(model.rulings ?? {}).filter(r => r.state === 'holds' && r.debt.length).length;
   const words: [number, string, string][] = [
-    [of('holds'), 'holds', 'hold'],
+    [of('holds') - withDebt, 'holds', 'hold'],
+    [withDebt, 'holds with debt', 'hold with debt'],
     [of('broken'), 'broken', 'broken'],
     [of('nothing'), 'looks at nothing', 'look at nothing'],
     [of('not-judged'), 'not judged', 'not judged'],

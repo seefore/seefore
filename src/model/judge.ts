@@ -518,7 +518,7 @@ export function judge(m: Records, rules: readonly string[], noted: readonly Reco
     const whole = waits.records.length === 0 && waits.scenarios.length === 0;
     // Something it would look at is kept back, and nothing broke: neither `holds` nor `nothing` would be safe to say.
     if (breaks.size === 0 && !whole) {
-      out[id] = { state: 'not-judged', ...(looked > 0 ? { looked } : {}), breaks: [], owed: [], paid: [], waits };
+      out[id] = { state: 'not-judged', ...(looked > 0 ? { looked } : {}), breaks: [], owed: [...owed].sort(), paid: [], waits };
       continue;
     }
     // What stands in debt may break it only in what is kept back: it is told as paid only where all was looked at.

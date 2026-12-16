@@ -49,7 +49,7 @@ Suppose the Payment service never answers a request to release the hold. If canc
 
 ```text
 scenarios/scenario-cancel-a-ride.yaml:66:5: error: A journey of `scenario-cancel-a-ride` that ends at `hold-left` breaks the rule `rule-no-hold-left`, “No journey ends with the card still held, unless the ride is matched or started, or a later try is to charge or release it.”.
-  Mend: Mend the journey, or list `scenario-cancel-a-ride` in `debt` for now.
+  Mend: Mend the journey, or list `scenario-cancel-a-ride` in `debt` for now. This covers all its endings.
 ```
 
 <details>
@@ -262,6 +262,8 @@ All selectors must match the same journey. Without selectors you get the first s
 With `--json`, copy `.show` into a Review v2 point. It includes the model side (`before` for the base, `after` for the selected change), scenario, case, outcomes in `took`, cursor `at` and any ending. The cursor points to the first requested rule break, otherwise the first requested entry, otherwise the last position. The late-fee trace focuses on position 8 and keeps all 13 outcomes through the ending at 14.
 
 Finding a counterexample or a `review` ending succeeds. Use `check` for the CI verdict. An unsuccessful query exits with 1. A valid query returns `no-match` or `unavailable` on stdout with a reason. Invalid arguments, selectors and replay choices produce an error on stderr, even with `--json`.
+
+A matched `debt` exception is reported separately. Flow debt covers all matching uses. End-rule debt covers every ending of a scenario. A way exception excludes every route through the named connection. The report retains known matches while other walks are blocked. Proposal previews flag newly observed sites. `--against` compares declarations only.
 
 ## Reviewing a proposed change
 

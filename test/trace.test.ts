@@ -114,7 +114,9 @@ test('a saved example beyond the ending counts supplies a break, but a debt cann
   expect(model.walks!['scenario-pay'].journeys).toHaveLength(6);
   expect(verified(model, 'scenario-pay', { rule }).show).toMatchObject({ case: 2, took: ['ok', 'ok', 'duplicate'], at: 1, ending: 'stopped' });
   records[rule].debt = 'flow-verify';
-  expect(trace(read(records), 'scenario-pay', { rule })).toMatchObject({ status: 'no-match' });
+  const covered = trace(read(records), 'scenario-pay', { rule });
+  expect(covered).toMatchObject({ status: 'no-match', covered: { id: 'flow-verify', example: { case: 2, took: ['ok'] } } });
+  if (!('error' in covered)) expect(traceLines(covered).join(' ')).toContain('Covered by debt flow-verify');
 });
 
 test('search continues past a matching prefix and keeps evidence after a merge, even into a hidden call', () => {
@@ -235,7 +237,7 @@ test('a rule waiting for another scenario still has evidence here. Only truncati
     [rule]: { kind: 'end', name: 'Check hold', must: { 'data-hold': { status: ['held', 'freed'] } } },
   });
   expect(model.rulings![rule]).toMatchObject({ state: 'not-judged', waits: { scenarios: ['scenario-bad'] } });
-  expect(trace(model, refund, { rule })).toMatchObject({ status: 'no-match' });
+  expect(trace(model, refund, { rule })).toMatchObject({ status: 'no-match', evaluation: 'incomplete' });
   model.walkSizes![refund] = { configs: 10000, truncated: false };
   expect(verified(model, refund, {}).end?.checks).toContainEqual(expect.objectContaining({ id: rule, verdict: 'holds' }));
   delete model.walks![refund];

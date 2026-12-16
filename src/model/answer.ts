@@ -98,7 +98,8 @@ export type WalkSizes = Record<string, { configs: number; truncated: boolean }>;
  * Where a step of it enters another scenario, `steps` gives the steps its journeys take, those of
  * each scenario entered laid in after the step that enters it: a move names a step by its place there.
  */
-export type Walk = { endings: Record<string, number>; review: string[]; broken: string[]; journeys: Journey[]; steps?: CourseStep[]; stepPaths?: StepPath[] };
+export type Observation = { looked: number; breaks: string[]; debt: string[] };
+export type Walk = { observations?: Record<string, Observation>; cut?: true; endings: Record<string, number>; review: string[]; broken: string[]; journeys: Journey[]; steps?: CourseStep[]; stepPaths?: StepPath[] };
 
 /** A path to steps absent from saved journeys. Each course index maps to the number
  * of choices needed to arrive there, so nearby steps can share one prefix. */
@@ -348,7 +349,8 @@ export type DataFacts = { data: string; groups: string[] };
  * what it waits for. A rule that waits for a scenario has `looked` where it looked at something
  * in the scenarios that were walked.
  */
-export type Ruling = { memberships?: Record<string, string[]>; unseenTargets?: string[]; state: 'holds' | 'broken' | 'nothing' | 'not-judged'; looked?: number; breaks: string[]; debt: string[]; waits?: Waits };
+export type DebtSite = { id: string; allRoutes?: true; from?: string; to?: string; example?: Replay; added?: true };
+export type Ruling = { debtSites?: DebtSite[]; memberships?: Record<string, string[]>; unseenTargets?: string[]; state: 'holds' | 'broken' | 'nothing' | 'not-judged'; looked?: number; breaks: string[]; debt: string[]; waits?: Waits };
 
 /**
  * What keeps a rule from being judged, as `spec/05-reach.md` says it. `records`: the records

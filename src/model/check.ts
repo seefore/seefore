@@ -1,4 +1,4 @@
-import type { Held, Problem, Ruling, Walk, WalkSizes } from './answer.ts';
+import type { DebtSite, Held, Problem, Ruling, Walk, WalkSizes } from './answer.ts';
 import { addressForm, baseMark, baseTargets, baseValue, pathOf } from './change.ts';
 import { componentHosts } from './containment.ts';
 import { EXHAUSTED } from './course.ts';
@@ -844,7 +844,7 @@ function rule(model: Model, entry: Entry): void {
   if (dead !== undefined) return model.fault('rule-ref', entry, undefined, `The rule names ${quote(dead)}, but ${model.missing(dead)}.`, 'Mend the id, or remove it.');
   const debtKinds = DEBT_KINDS[kind] as string[];
   const wrongDebt = strings(r['debt']).find((id) => !model.twice(id) && !debtKinds.includes(model.kindOf(id) ?? ''));
-  if (wrongDebt !== undefined) return shape(`\`debt\` names ${quote(wrongDebt)}, which cannot break ${called}: \`debt\` names ${kinds(debtKinds)}.`);
+  if (wrongDebt !== undefined) return model.fault('rule-shape', entry, 'debt', `\`debt\` names ${quote(wrongDebt)}, which cannot break ${called}: \`debt\` names ${kinds(debtKinds)}.`, `Replace ${quote(wrongDebt)} with the ID of ${kinds(debtKinds)}, or remove that exception.`);
   // No journey ends in a hidden scenario: the journeys that enter it end in theirs.
   const hiddenDebt = kind === 'end' ? strings(r['debt']).find((id) => !model.twice(id) && model.kindOf(id) === 'scenarios' && model.fields(id)['hidden'] === true) : undefined;
   if (hiddenDebt !== undefined) return model.fault('rule-shape', entry, undefined, `\`debt\` names ${quote(hiddenDebt)}, a hidden scenario: no journey ends in it, so it can break no rule of end.`, 'Name the scenario whose journey ends there.');
@@ -1413,7 +1413,9 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
       else offers.set(flow, ids);
     }
     const { endings, review, broken, journeys, steps: course, stepPaths } = walked;
-    walks[entry.id] = { endings, review, broken, journeys, ...(course && { steps: course }), ...(stepPaths && { stepPaths }) };
+    const observations = Object.fromEntries(Object.entries(walked.noted).map(([id, n]) =>
+      [id, { looked: n.looked, breaks: [...n.breaks].sort(), debt: [...n.owed].sort() }]));
+    walks[entry.id] = { ...(cut.has(entry.id) && { cut: true as const }), observations, endings, review, broken, journeys, ...(course && { steps: course }), ...(stepPaths && { stepPaths }) };
     noted.push(walked.noted);
   }
   // The scenarios that a step of another enters.
@@ -1483,6 +1485,29 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
     const said = saidOf(entry);
     const waits = ruling.waits === undefined ? undefined : { ...ruling.waits, ...(ruling.waits.scenarios.length > 0 ? count : {}) };
     rulings[id] = { state: ruling.state, ...(ruling.looked !== undefined ? { looked: ruling.looked } : {}), breaks: ruling.breaks, debt: ruling.owed, ...(waits !== undefined ? { waits } : {}) };
+    if (ruling.owed.length) {
+      const sites: DebtSite[] = [];
+      for (const debt of ruling.owed) {
+        const connection = model.one(debt);
+        if (connection?.folder === 'connections') {
+          const { from, to } = connection.fields;
+          sites.push({ id: debt, ...(entry.fields.kind === 'way' && { allRoutes: true as const }), from: String(from), to: String(to) });
+          continue;
+        }
+        const unique = new Set<string>();
+        for (const root of noted) for (const [who, examples] of root[id]?.examples ?? []) {
+          if (who.split(' at ')[0] !== debt) continue;
+          for (const example of examples) {
+            const key = JSON.stringify([example.scenario, example.step, example.ending]);
+            if (unique.has(key)) continue;
+            unique.add(key);
+            sites.push({ id: debt, example });
+          }
+        }
+        if (!unique.size) sites.push({ id: debt });
+      }
+      rulings[id]!.debtSites = sites;
+    }
     if (ruling.memberships) rulings[id]!.memberships = ruling.memberships;
     const unseen = !short.length && ruling.state !== 'not-judged' && entry.fields.kind === 'place' && entry.fields.must
       ? strings(entry.fields.at).filter(target => !noted.some(root => root[id]?.targets?.has(target))) : [];
@@ -1509,12 +1534,12 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
     for (const who of ruling.breaks) {
       const [scenario, ending] = who.split(' at ');
       if (who.includes(' -> ')) continue;
-      if (ending !== undefined) model.fault(`rules/${id}`, model.one(scenario as string) ?? entry, `ends.${ending}`, `A journey of ${quote(scenario)} that ends at ${quote(ending)} breaks ${said}.`, `Mend the journey, or list ${quote(scenario)} in \`debt\` for now.`, entry);
+      if (ending !== undefined) model.fault(`rules/${id}`, model.one(scenario as string) ?? entry, `ends.${ending}`, `A journey of ${quote(scenario)} that ends at ${quote(ending)} breaks ${said}.`, `Mend the journey, or list ${quote(scenario)} in \`debt\` for now. This covers all its endings.`, entry);
       else {
         // A record that breaks `must` says which of its lines it does not match.
         const misses = ruling.misses?.[who] ?? [];
         const which = misses.length > 0 ? ` It does not match ${list(misses)} of \`must\`.` : '';
-        model.fault(`rules/${id}`, model.one(who) ?? entry, undefined, `${quote(who)} breaks ${said}.${which}`, `Mend the model, or list ${quote(who)} in \`debt\` for now.`, entry);
+        model.fault(`rules/${id}`, model.one(who) ?? entry, undefined, `${quote(who)} breaks ${said}.${which}`, `Mend the model, or list ${quote(who)} in \`debt\` for now. This covers every matching use of that record.`, entry);
       }
       const examples = noted.flatMap(root => root[id]?.examples?.get(who) ?? []);
       if (examples.length) model.problems.at(-1)!.examples = examples;
@@ -1532,7 +1557,7 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
         entry,
         entry.fields['through'] !== undefined ? 'through' : 'never',
         `A way from ${quote(from)} to ${quote(first.split(' -> ')[1] as string)} breaks ${said}. It goes by ${list(ways[first] ?? [])}.${rest}`,
-        'Change a connection of the way, or the rule. To let the way stand for now, add one of its connections to `debt` of the rule.',
+        'Change a connection or the rule. A connection in `debt` exempts every route through it. Choose the narrowest applicable connection.',
       );
     }
     if (ruling.state === 'nothing') model.fault('rule-looks-at-nothing', entry, undefined, `${capital(said)} looks at nothing: as written it cannot break.`, unseen.length ? `No matching operation reached ${list(unseen)}. Check the target, operation and payload.` : 'Mend what it chooses, or drop the rule.');

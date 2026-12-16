@@ -17,7 +17,14 @@ function asks(tests: Asked[]): string {
 
 function explain(result: Exclude<TraceResult, { show: unknown }>): string {
   switch (result.reason) {
-    case 'no-matching-path': return 'No matching path in this walk.';
+    case 'no-matching-path': {
+      const e = result.covered?.example;
+      if (e) return `Covered by debt ${result.covered!.id}. Replay: seefore trace ${e.scenario}${e.change ? ' --change=' + e.change : ''} --case=${e.case} --took=${e.took.join('.')}`;
+      if (result.evaluation === 'incomplete') return 'Rule evaluation incomplete. Check the blockers.';
+      if (result.evaluation === 'unseen') return 'No matching observation in this walk.';
+      if (result.evaluation === 'checked') return 'Rule checked in this walk. No uncovered break.';
+      return 'No matching path in this walk.';
+    }
     case 'replay-mismatch': return 'The selectors do not match this replay.';
     case 'run-too-large': return 'Walk unavailable. The scenario exceeded the walk limit (run-too-large).';
     case 'walk-unavailable': return 'Walk unavailable. Run seefore check to see why.';

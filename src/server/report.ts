@@ -53,6 +53,15 @@ export function walkReport(model: WalkSource) {
 export function walkLines(report: ReturnType<typeof walkReport>, preview = false): string[] {
   const lines: string[] = [];
   for (const [id, ruling] of Object.entries(report.rulings ?? {})) {
+    if (ruling.debt.length) {
+      lines.push(`${id}  ${ruling.state} with ${ruling.debt.length} matched debt ID${ruling.debt.length === 1 ? '' : 's'}: ${ruling.debt.join(', ')}`);
+      for (const site of ruling.debtSites ?? []) {
+        const prefix = site.added ? 'newly observed ' : '';
+        const e = site.example;
+        if (e) lines.push(`  ${prefix}${site.id} in ${e.scenario} at ${e.ending ?? e.step} · seefore trace ${e.scenario}${e.change ? ' --change=' + e.change : ''} --case=${e.case} --took=${e.took.join('.')}`);
+        else if (site.from) lines.push(`  ${prefix}${site.id} (${site.from} → ${site.to})${site.allRoutes ? ' exempts every route through this connection.' : ''}`);
+      }
+    }
     for (const [component, hosts] of Object.entries(ruling.memberships ?? {}))
       lines.push(`${id}  through counts ${component} in ${hosts.join(' and ')}. This static path does not identify a running host.`);
     if (ruling.unseenTargets) lines.push(`${id}  no matching operation observed at ${ruling.unseenTargets.join(', ')}`);

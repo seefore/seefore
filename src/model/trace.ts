@@ -1,4 +1,4 @@
-import type { Journey, ModelRead, Path } from './answer.ts';
+import type { DebtSite, Journey, ModelRead, Path } from './answer.ts';
 import type { Course } from './course.ts';
 import { asItWouldBe } from './diff.ts';
 import { eventsOf } from './evidence.ts';
@@ -16,7 +16,7 @@ import { walkCourse } from './walk.ts';
 export type Selectors = { ending?: string; rule?: string; via?: string; case?: number; took?: string[] };
 type Side = { scenario: string; model: 'before' | 'after'; change?: string };
 type Miss = Side & { selectors: Selectors } & (
-  | { status: 'no-match'; reason: 'no-matching-path' | 'replay-mismatch' }
+  | { status: 'no-match'; reason: 'no-matching-path' | 'replay-mismatch'; covered?: DebtSite; evaluation?: 'incomplete' | 'unseen' | 'checked' }
   | { status: 'unavailable'; reason: 'run-too-large' | 'walk-unavailable' }
   | { status: 'unavailable'; reason: 'blocked'; blockers: string[] }
   | { status: 'unavailable'; reason: 'rule-unavailable'; rule: string; blockers?: string[] }
@@ -167,7 +167,15 @@ export function trace(base: ModelRead, scenario: string, selectors: Selectors, c
   const route = selectors.took ? { start: selectors.case! - 1, taken: selectors.took }
     : saved ? journeyPlace(saved)
     : walkCourse(course, { via, ending, rule });
-  if (!route) return miss;
+  if (!route) {
+    if (rule && !ending && !via && !selectors.took) {
+      const ruling = model.rulings![rule];
+      const covered = ruling.debtSites?.find(site => site.example?.scenario === scenario);
+      const evaluation = ruling.state === 'not-judged' || walk.cut ? 'incomplete' : walk.observations?.[rule]?.looked ? 'checked' : 'unseen';
+      return { ...miss, evaluation, ...(covered && { covered }) };
+    }
+    return miss;
+  }
 
   const start = route.start!;
   const path = follow(course, start, route.taken);

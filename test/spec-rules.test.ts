@@ -72,7 +72,7 @@ test('the `lock` step removed: broken, `flow-burn`, reported as `rules/rule-burn
 });
 
 test('the same, with `debt: flow-burn`: holds, 1 in debt', () => {
-  expect(ruled(withRule({ ...BURN, debt: 'flow-burn' }, noLock))).toEqual(holds(1, ['flow-burn']));
+  expect(ruled(withRule({ ...BURN, debt: 'flow-burn' }, noLock))).toMatchObject({ ...holds(1, ['flow-burn']), debtSites: [{ id: 'flow-burn', example: { scenario: 'scenario-pay', step: 'flow-burn' } }] });
 });
 
 test('`debt: flow-burn`, where nothing breaks: holds, rule-debt-paid', () => {
@@ -235,7 +235,7 @@ test('way: every way from a person to the engine passes the gateway: holds (look
 
 test('way: the same, with a connection from the shopper straight to the engine: broken, `person-shopper -> app-engine`; with it in `debt`: holds, 1 in debt; with `via: app-gateway`: holds', () => {
   expect(ruled(withRule(GATE, straight()))).toEqual(broken(1, ['person-shopper -> app-engine']));
-  expect(ruled(withRule({ ...GATE, debt: 'connection-shopper-engine' }, straight()))).toEqual(holds(1, ['connection-shopper-engine']));
+  expect(ruled(withRule({ ...GATE, debt: 'connection-shopper-engine' }, straight()))).toEqual({ ...holds(1, ['connection-shopper-engine']), debtSites: [{ id: 'connection-shopper-engine', from: 'person-shopper', to: 'app-engine', allRoutes: true }] });
   expect(ruled(withRule(GATE, straight({ via: 'app-gateway' })))).toEqual(holds(1));
 });
 
@@ -254,7 +254,7 @@ test('way: with the straight connection only, in `debt`, `through` the gateway: 
     dropConnections(m);
     straight()(m);
   };
-  expect(ruled(parts(R('way', { from: 'person-shopper', to: 'app-engine', through: 'app-gateway', debt: 'connection-shopper-engine' }), only))).toEqual(holds(1, ['connection-shopper-engine']));
+  expect(ruled(parts(R('way', { from: 'person-shopper', to: 'app-engine', through: 'app-gateway', debt: 'connection-shopper-engine' }), only))).toEqual({ ...holds(1, ['connection-shopper-engine']), debtSites: [{ id: 'connection-shopper-engine', from: 'person-shopper', to: 'app-engine', allRoutes: true }] });
 });
 
 test('way: from the shopper `never` to what is in the shop: broken, three ways, told once at the rule: to the gateway, by its connection, and 2 more ends', () => {
@@ -995,4 +995,14 @@ test('a static through gate reports the shared component memberships it uses', (
   const both = ['app-api', 'app-worker'];
   expect(way(both)).toMatchObject({ state: 'holds', memberships: { 'component-billing': both } });
   expect(way(['app-api'])).toMatchObject({ state: 'broken' });
+});
+
+test('a second root can add observed debt without editing the rule, and unrelated blockers keep the witnessed debt', () => {
+  const base = withRule({ ...BURN, debt: 'flow-burn' }, noLock);
+  const proposed = read({ ...base, 'change-second': { name: 'Again', prompt: 'Try again', add: { 'scenarios/scenario-again': { ...base['scenario-pay'], name: 'Again' } } } });
+  const sites = proposed.laid?.[0]?.rulings['rule-a']?.debtSites;
+  expect(sites).toHaveLength(2);
+  expect(sites?.filter(s => s.added)).toMatchObject([{ id: 'flow-burn', example: { scenario: 'scenario-again', model: 'after', change: 'change-second' } }]);
+  const blocked = read({ ...base, 'scenario-bad': '[' });
+  expect(blocked.rulings?.['rule-a']).toMatchObject({ state: 'not-judged', debt: ['flow-burn'], debtSites: [{ example: { scenario: 'scenario-pay' } }] });
 });

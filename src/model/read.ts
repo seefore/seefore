@@ -1,5 +1,5 @@
 import { isMap, isSeq, stringify } from 'yaml';
-import type { Laid, ModelRead, ModelRecord, Problem } from './answer.ts';
+import type { DebtSite, Ruling, Laid, ModelRead, ModelRecord, Problem } from './answer.ts';
 import { addressForm, layOver, names, partsOf, pathOf, writtenBy } from './change.ts';
 import type { Written } from './change.ts';
 import { compareModels } from './compare.ts';
@@ -121,7 +121,7 @@ function readAll(files: readonly SourceFile[], against?: Reference): { model: Mo
   // What today's model says with nothing withheld: walked and judged again by force only where a record's error, or a cut walk, held something back.
   let forced: Problem[] | undefined;
   const compared = (): Problem[] => (forced ??= walked.withheld ? [...before, ...walkAndJudge(entries, alone, true).problems] : before);
-  const changes = layChanges(files, entries, declared, alone, compared, cache);
+  const changes = layChanges(files, entries, declared, alone, compared, cache, walked.rulings);
   problems.push(...changes.problems);
   if (against) problems.push(...againstFolder(against, declared, cache, walked.problems));
   const records: ModelRecord[] = entries.filter((entry) => entry.sound).map(({ folder, id, file, fields }) => ({ kind: folder, id, file, fields }));
@@ -468,7 +468,7 @@ function proposalProblems(change: Entry, writes: Written[], before: Declarations
  * rulings of that model as the check reads it, with nothing forced. `today` gives what the model
  * says today with nothing withheld; `cache` the files read so far.
  */
-function layChanges(files: readonly SourceFile[], entries: readonly Entry[], before: Declarations, problems: readonly Problem[], today: () => readonly Problem[], cache: Cache): { problems: Problem[]; laid: Laid[] } {
+function layChanges(files: readonly SourceFile[], entries: readonly Entry[], before: Declarations, problems: readonly Problem[], today: () => readonly Problem[], cache: Cache, baseline: Record<string, Ruling>): { problems: Problem[]; laid: Laid[] } {
   const faulty = new Set(problems.filter((problem) => problem.severity === 'error').map((problem) => problem.file));
   const open = entries.filter((entry) => entry.folder === 'changes' && entry.sound && entry.fields['status'] === undefined);
   if (open.length === 0) return { problems: [], laid: [] };
@@ -498,6 +498,16 @@ function layChanges(files: readonly SourceFile[], entries: readonly Entry[], bef
     told.push(...proposalProblems(change, writesOfChange, before, read.declarations, [...new Set([...read.problems, ...read.compared])]));
     for (const problem of new Set([...read.problems, ...read.compared])) {
       if (problem.examples) problem.examples = problem.examples.map(e => ({ ...e, model: 'after', change: change.id }));
+    }
+    // Compare observed sites only on the two ordinary walks already made for this proposal.
+    const siteKey = (site: DebtSite) => JSON.stringify([site.id, site.from, site.to, site.example?.scenario, site.example?.step, site.example?.ending]);
+    for (const [id, ruling] of Object.entries(read.results.rulings)) {
+      if (!ruling.debtSites) continue;
+      const previous = new Set(baseline[id]?.debtSites?.map(siteKey));
+      for (const site of ruling.debtSites) {
+        if (!previous.has(siteKey(site))) site.added = true;
+        if (site.example) site.example = { ...site.example, model: 'after', change: change.id };
+      }
     }
     for (const found of read.compared) {
       if (found.rule === 'rule-not-judged' || found.rule === 'scenario-not-walked' || said.has(sameAs(found))) continue;

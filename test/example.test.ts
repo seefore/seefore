@@ -41,6 +41,7 @@ test('the check finds no error and no warning in the example; what it tells for 
   expect(answer.records.length).toBe(98);
   expect(faults(answer)).toEqual([]);
   expect(answer.problems.map((problem) => `${problem.file}: ${problem.rule}`)).toEqual([
+    ...Array(2).fill('scenarios/scenario-ask-for-a-ride.yaml: run-unanswered'),
     'scenarios/scenario-cancel-a-ride.yaml: scenario-assumes',
     'scenarios/scenario-finish-and-pay.yaml: scenario-assumes',
     'scenarios/scenario-start-the-ride.yaml: scenario-assumes',
@@ -211,7 +212,7 @@ test('check previews the same walks and rulings as the City Rides page without w
   for (const [rule, ruling] of Object.entries(after.rulings!)) expect(lines).toContain(`${rule}  ${ruling.state}`);
   const summary = { change: id, addedScenarios: [], removedScenarios: [], review: 0, walks: selected.walks, rulings: after.rulings };
   expect(today.laid).toEqual([summary]);
-  expect(selected).toEqual({ folder: base.folder, name: base.name, records: 101, problems: after.problems, errors: 0, warnings: 0, infos: 3, ...summary });
+  expect(selected).toEqual({ folder: base.folder, name: base.name, records: 101, problems: after.problems, errors: 0, warnings: 0, infos: 5, ...summary });
   expect(await readTexts(EXAMPLE)).toEqual(before);
 });
 
@@ -299,7 +300,8 @@ test.each([
   for (const course of [c, before]) expect(walk(course.records, id, Object.keys(staged.rulings ?? {})).configurations).toBe(configurations);
   expect(staged.walks).toEqual(plain.walks);
   expect(staged.rulings).toEqual(plain.rulings);
-  expect(staged.problems).toEqual(plain.problems);
+  const withoutLines = ({ line, ...problem }: typeof staged.problems[number]) => problem;
+  expect(staged.problems.map(withoutLines)).toEqual(plain.problems.map(withoutLines));
   const journeys = staged.walks?.[id]?.journeys ?? [];
   expect(journeys).toHaveLength(paths);
   for (const j of journeys) {
