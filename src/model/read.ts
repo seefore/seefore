@@ -13,7 +13,7 @@ import { checkModel, walkAndJudge } from './check.ts';
 import type { Entry } from './check.ts';
 import { connectionsOf, FOLDER_NAMES, NOUN, PREFIX, VERBS, folderOfId, idFits, ofModel } from './folders.ts';
 import { idProblem } from './id.ts';
-import { arrival, strings } from './judge.ts';
+import { arrival, factOf, outcomesOf, pairs, placeKind, strings, whereFits } from './judge.ts';
 import { START, capital, compareProblems, error, info, list, nearest, quote, some, warning } from './problem.ts';
 import type { Position } from './problem.ts';
 import { MarkerSchema, shapeFor } from './records.ts';
@@ -357,8 +357,19 @@ function differences(before: Declarations, after: Declarations, findings: readon
   for (const p of findings) {
     if (p.rule !== 'rule-looks-at-nothing' || !p.record) continue;
     const rule = after.byId.get(p.record)?.fields;
-    if (rule?.kind !== 'place' || !rule.must) continue;
-    const removed = changes.filter(d => d.lost && arrival(older, older.get(d.id)!, rule, undefined, [d.lost]).size);
+    if (!rule?.must) continue;
+    const removed = changes.filter(({ id, lost }) => {
+      if (!lost) return false;
+      const flow = older.get(id)!;
+      if (rule.kind === 'place') return arrival(older, flow, rule, undefined, [lost]).size > 0;
+      if (rule.kind !== 'state' || placeKind(strings(rule.at)[0]) === 'reach') return false;
+      const fact = factOf(rule.change);
+      if (!lost.data.includes(fact.split('.')[0])) return false;
+      // Judge the removed operation alone so a sibling write cannot take the blame.
+      const single = { at: flow.at, [lost.verb]: { [lost.connection]: lost.data } };
+      return outcomesOf(flow).some(([outcome, result]) => whereFits(older, single, rule, undefined, outcome)
+        && pairs(result.set).some(([key, tags]) => key === fact && (rule.to === undefined || strings(rule.to).includes(tags[0]))));
+    });
     if (removed.length) p.fix += ` Compare the removed operations: ${removed.map(d => quote(d.id + '.' + d.lost!.verb + '.' + d.lost!.connection)).join(', ')}.`;
   }
   return changes;

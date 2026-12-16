@@ -204,12 +204,12 @@ expect:
   scenario-show-what-never-came-back:
     ends: {shown: 2}
     review: []
-    issues: [run-absent, run-unanswered]
+    issues: [run-absent]
   rule-receipt-only-to-the-shopper: "broken: connection-partner-gateway"
 ```
 
 - **The first scenario is complete.** The gateway may test the payment, because the engine returned it.
-- **The second fails `run-absent`.** The engine knows the risk; no step returns it to the gateway. Widening the connection alone cannot deliver it. The call is still open at `shown` (`run-unanswered`).
+- **The second fails `run-absent`.** The engine knows the risk; no step returns it to the gateway. Widening the connection alone cannot deliver it. Trace the example to see the open call at `shown`. The missing input cuts the walk short, so `run-unanswered` is withheld for this root.
 - **The rule is broken by the partner's connection,** which accepts the receipt. No flow uses that connection; what it accepts is enough.
 
 ## What it cannot show

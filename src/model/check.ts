@@ -9,7 +9,7 @@ import type { Position } from './problem.ts';
 import type { ChangeBase } from './records.ts';
 import { label } from './shape.ts';
 import { fileSteps, isStage } from './steps.ts';
-import { goesOn, judge, operations, pairs } from './judge.ts';
+import { goesOn, judge, operations, pairs, seenInWholeWalk } from './judge.ts';
 import type { Back, Judged, Noted } from './judge.ts';
 import { recordsNaming, referencesOf } from './references.ts';
 import { walk } from './walk.ts';
@@ -1408,14 +1408,15 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
     if (!whole) for (const id of [entry.id, ...enteredBy(steps, entry.id)]) unsure.add(id);
     if (walked === undefined) continue;
     if (!force) walkSizes[entry.id] = { configs: walked.configurations, truncated: walked.tooLarge === true };
+    if (walked.findings.some(f => CUTS.has(f.rule))) cut.add(entry.id);
     for (const finding of walked.findings) {
+      if (finding.rule === 'run-unanswered' && cut.has(entry.id)) continue;
       const key = `${finding.rule}\n${finding.home}\n${finding.path}\n${finding.message}`;
       const existing = found.get(key);
       if (existing) {
         existing.shown.add(entry.id);
         if (finding.examples) (existing.finding.examples ??= []).push(...finding.examples);
       } else found.set(key, { finding, shown: new Set([entry.id]) });
-      if (CUTS.has(finding.rule)) cut.add(entry.id);
     }
     // A scenario too large to walk has no walk: it is told so, and no rule noted a thing in it.
     if (walked.tooLarge) continue;
@@ -1552,13 +1553,18 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
       ? strings(entry.fields.at).filter(target => !noted.some(root => root[id]?.targets?.has(target))) : [];
     if (unseen.length) rulings[id]!.unseenTargets = unseen;
     if (ruling.state === 'not-judged' && waits !== undefined) {
+      const seen = seenInWholeWalk(walks, id, entry.fields.never === true);
       const whys: string[] = [];
       const unwalked = waits.scenarios.filter((each) => notWalked[each] !== undefined);
       const shortened = waits.scenarios.filter((each) => notWalked[each] === undefined);
       // A walk that was cut, and no scenario kept back: said as it was.
-      if (unwalked.length === 0 && shortened.length > 0) whys.push('a scenario has an error that cuts its walk short, and the rule found no break');
-      else if (unwalked.length > 0) {
-        const sofar = count.walked === 0 ? 'it needs a journey' : `${ruling.looked === undefined ? 'it looked at nothing' : 'it found no break'} in the ${count.walked} of ${count.of} scenarios that were walked${shortened.length > 0 ? ' whole' : ''}`;
+      if (unwalked.length === 0 && shortened.length > 0) {
+        const observed = count.walked === 0 ? 'no scenario was walked whole'
+          : !seen ? 'there was no matching observation in the scenarios walked whole'
+          : 'the rule found no break in the scenarios walked whole';
+        whys.push(`a scenario has an error that cuts its walk short, and ${observed}`);
+      } else if (unwalked.length > 0) {
+        const sofar = count.walked === 0 ? 'it needs a journey' : `${seen ? 'it found no break' : 'it looked at nothing'} in the ${count.walked} of ${count.of} scenarios that were walked${shortened.length > 0 ? ' whole' : ''}`;
         const also = shortened.length > 0 ? `, and the walk of ${some(shortened)} was cut short` : '';
         whys.push(`${sofar}, and ${some(unwalked)} ${unwalked.length === 1 ? 'was' : 'were'} not walked${also}`);
       }
@@ -1599,7 +1605,13 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
         'Change a connection or the rule. A connection in `debt` exempts every route through it. Choose the narrowest applicable connection.',
       );
     }
-    if (ruling.state === 'nothing') model.fault('rule-looks-at-nothing', entry, undefined, `${capital(said)} looks at nothing: as written it cannot break.`, unseen.length ? `No matching operation reached ${list(unseen)}. Check the target, operation and payload.` : 'Mend what it chooses, or drop the rule.');
+    if (ruling.state === 'nothing') {
+      const targets = entry.fields.kind === 'state' ? strings(entry.fields.at) : [];
+      const fix = unseen.length ? `No matching operation reached ${list(unseen)}. Check the target, operation and payload.`
+        : targets.length ? `No matching state change at ${list(targets)}. Check the operation, assignment and selected tag.`
+        : 'Mend what it chooses, or drop the rule.';
+      model.fault('rule-looks-at-nothing', entry, undefined, `${capital(said)} looks at nothing: as written it cannot break.`, fix);
+    }
     for (const paid of ruling.paid) model.fault('rule-debt-paid', entry, 'debt', `${quote(paid)} is in \`debt\` of ${said}, and breaks it no more.`, 'Take it out of `debt`.');
   }
   // What the force would have run that was held back: the scenarios that wait for a record, the rules that wait for one, and the rules a walk that is not whole keeps back.

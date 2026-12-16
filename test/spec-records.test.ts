@@ -798,3 +798,11 @@ test('removing the only matched operation explains an idle place rule on both co
   expect(read(base).rulings?.['rule-written']?.state).toBe('holds');
   for (const result of [read(draft), current]) expect(result.problems.filter(p => p.rule === 'rule-looks-at-nothing').map(p => p.fix)).toContainEqual(expect.stringContaining('flow-save-order.create.connection-api-orders'));
 });
+
+test('state changes selected at a connection point to the matching lost write in a proposal and comparison', () => {
+  const base = { ...ORDERS, 'rule-written': { name: 'Save once', kind: 'state', at: 'connection-api-orders', change: { 'data-order': 'status' }, to: 'saved', must: { 'data-order': { status: 'unset' } } } };
+  const draft = { ...base, ...CHANGE({ update: { 'flows/flow-save-order': { create: null } } }) };
+  const { create, ...flow } = base['flow-save-order'];
+  const current = readModel(sources({ ...base, 'flow-save-order': flow }), { folder: 'before', files: sources(base) });
+  for (const result of [read(draft), current]) expect(result.problems.filter(p => p.rule === 'rule-looks-at-nothing').map(p => p.fix)).toContainEqual(expect.stringContaining('flow-save-order.create.connection-api-orders'));
+});

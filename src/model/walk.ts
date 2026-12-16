@@ -1,9 +1,9 @@
-import { deliveryKey, emptyDelivery, enterOperation } from './delivery.ts';
+import { deliveryKey, emptyDelivery, enterOperation, sameShelf } from './delivery.ts';
 import type { Delivery } from './delivery.ts';
 import type { Asked, Replay, CourseStep, Journey, Move, StepPath } from './answer.ts';
 import { EXHAUSTED, MOST_CONFIGURATIONS, OUTSIDE, applied, courseOf, endTests, factsAt, holds, into, isMet, keptAt, keptTo, leaveTests, noteChange, noteEnd, noteEntry, noteStored, optionsOf, owes, passed, placesAt, recall, routed, tested } from './course.ts';
 import type { Block, Course, Kept, Memory, Note, Onward, State, Step, Where } from './course.ts';
-import { pairs } from './judge.ts';
+import { goesOn, pairs, strings } from './judge.ts';
 import type { Noted, Records } from './judge.ts';
 
 /**
@@ -284,7 +284,7 @@ export function walkCourse(c: Course, query?: Query): Walked | Route | undefined
       const [connection, host] = pair.split(':');
       find('run-unanswered', `ends.${ending}`, `At ${quote(ending)}, ${quote(host)} still awaits a reply on ${quote(connection)}.`, () => {
         const opener = openedAt(pair);
-        return `${opener ? 'Opened by ' + quote(opener) + '. ' : ''}Model its delivery or loss. Omit \`reply: later\` for a one-way send.`;
+        return `${opener ? 'Opened by ' + quote(opener) + ' in the first example. ' : ''}Model its delivery or loss. Omit \`reply: later\` for a one-way send.`;
       });
     }
     noting = `end#${witness}`;
@@ -339,8 +339,7 @@ export function walkCourse(c: Course, query?: Query): Walked | Route | undefined
           ? `At step ${quote(step.own)}, outcome ${quote(response.outcome)} requires ${quote(response.part)} to reply with ${quote(data)}, but it is ${said}.`
           : `The step ${quote(step.own)} uses ${quote(data)} at ${quote(step.part)}, but it is ${said}.`,
         () => {
-          const act = step.acts.find(a => a.verb === 'read' && !a.data.includes(data));
-          if (act) return `The read on ${quote(act.connection)} lists [${act.data.join(', ')}]. Include ${quote(data)} if this read should deliver it.`;
+          if (response) return `Make ${quote(data)} available at ${quote(response.part)} before it replies to ${quote(step.part)}. Check the request and response payloads.`;
           if (step.acts.some(a => a.verb === 'reply' && a.data.includes(data)))
             return `The reply needs ${quote(data)} on entry. Produce it in an earlier step. Setting it on the reply is too late.`;
           const path = pathTo(key);
@@ -348,9 +347,22 @@ export function walkCourse(c: Course, query?: Query): Walked | Route | undefined
           if (missed) {
             const prior = steps[missed.edge.step]!;
             const op = prior.acts.find(a => a.verb === 'send' || a.data.includes(data));
+            const outcome = missed.edge.outcome!;
+            if (op?.verb === 'reply' && goesOn(outcome))
+              return `${quote(prior.id)} at ${quote(prior.part)} needs ${quote(data)} on entry to reply on ${quote(op.connection)} to ${quote(step.part)}. Produce it before the reply.`;
+            if (op?.verb === 'send' && goesOn(outcome)) {
+              const reply = prior.outcomes.find(([id]) => id === outcome)?.[1].reply;
+              return strings(reply).includes(data)
+                ? `Check that the responder on ${quote(op.connection)} has ${quote(data)} before replying to ${quote(step.part)} at ${quote(prior.id)}.`
+                : `${quote(prior.id)} declares no inline reply with ${quote(data)} on ${quote(outcome)}. Deliver it to ${quote(step.part)} before use or route this result away from the consumer.`;
+            }
             const example = op?.verb === 'read' ? 'a-lookup-that-finds-nothing' : 'telling-the-caller';
-            return `${quote(prior.id)} returned ${quote(missed.edge.outcome!)}${op ? ' on ' + quote(op.connection) : ''} without delivering ${quote(data)} to ${quote(step.part)}. Retry or route this result away from the consumer. See ${recipe(example)}.`;
+            return `${quote(prior.id)} returned ${quote(outcome)}${op ? ' on ' + quote(op.connection) : ''} without delivering ${quote(data)} to ${quote(step.part)}. Retry or route this result away from the consumer. See ${recipe(example)}.`;
           }
+          const act = step.acts.find(a => a.verb === 'read' && !a.data.includes(data)
+            && (a.fields.data === undefined || strings(a.fields.data).includes(data))
+            && places.some(place => sameShelf(c.records, String(a.fields.to), place)));
+          if (act) return `The read on ${quote(act.connection)} lists [${act.data.join(', ')}]. Include ${quote(data)} if this read should deliver it.`;
           for (const {edge} of path) {
             const producer = steps[edge.step]!;
             const result = producer.outcomes.find(([id]) => id === edge.outcome)?.[1];

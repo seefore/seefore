@@ -216,6 +216,8 @@ While drafting, use `seefore check --allow-review` to allow unfinished journeys.
 | `tooLarge[id]` | The walk exceeded the size limit. `truncated` is true and `journeys` is null. Zero configurations means the starting cases or expanded steps already exceeded the limit. |
 | `notWalked[id]` | The records whose errors blocked the walk. |
 
+If the model or reference cannot be read, `check --json` returns an `error` object with `file` and `message` and exits 1. The same applies to `trace --json` and `list --json` for model read failures.
+
 Plain text gives the size of every walk against the 10,000-configuration limit. `recordCounts` splits the records read into model records, changes and reviews. A selected preview counts projected records. `reviewPolicy` says whether unfinished journeys fail this check. The size notice alone leaves the exit status unchanged. Exceeding the limit is an error.
 
 Each open change is compared with the current model. To catch edits made directly to the model files, give the check an earlier model folder containing `seefore.yaml`. The path is relative to the directory you run the command from.
@@ -228,7 +230,7 @@ The comparison reports lost starts, guards, failure exits, ending checks, operat
 
 Check diagnostics from a walk include a replay command. In JSON, `problems[].examples` retains selectors by root and starting case. With `trace --ending` the chosen path is a sample. Its JSON `samples` lists the saved paths for this selection. Equivalent configurations are explored once and equal ending reasons and final facts count once. Extra examples can preserve a distinct rule break even if the ending count stays the same.
 
-Use `seefore check --scenario=scenario-pay --json` for observations from one visible root. Its `focus.rules` gives local counts, breaks and matched debt. `focus.complete` means this root was fully explored. A blocked or cut walk can still leave global rules waiting. Static rules and exit status always cover the whole model. A stray YAML file outside the known folders can withhold shape and way checks because it could be a misplaced connection.
+Use `seefore check --scenario=scenario-pay --json` for observations from one visible root. Its `focus.rules` gives local counts, breaks and matched debt. `focus.complete` means this root was fully explored. A blocked or cut walk can still leave global rules waiting. Static rules and exit status always cover the whole model. A misplaced YAML file, even inside a known folder such as `flows/old/`, can withhold shape, way and static place and state checks. The file might declare a connection or flow. Move it to the correct location or outside the model and check again.
 
 ### Migrating an earlier model to format 3
 

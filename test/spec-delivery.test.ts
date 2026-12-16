@@ -766,3 +766,93 @@ test('a sibling uses the host copy and identifies the declared owner without add
   expect(result.steps[1]).toMatchObject({ actor: save, host: api, handoffs: [{ data: file, from: receive }], taken: { operations: [{ owner: receive }] } });
   expect(traceLines(result).join(' ')).toContain('connection-table declared at component-receive');
 });
+
+test('an unrelated read never masks a producer at the wrong host or an undeliverable reply', () => {
+  const unrelated = { ...use, read: { [table]: ['data-url'] } };
+  const wrong = read(files(['flow-produce', done('flow-use')], {
+    'flow-produce': grant, 'flow-use': unrelated,
+    [table]: { from: app, to: store, access: 'read', data: ['data-url'] },
+  }));
+  expect(wrong.problems.find(p => p.rule === 'run-absent')?.fix).toMatch(/flow-produce.*app-api.*flow-use.*app-client/);
+  const late = read(files([call, { flow: 'flow-return', on: { 'ok-found': 'next' } }, done('flow-use')], {
+    'flow-get': get('later'), 'flow-use': unrelated,
+    'flow-return': { ...sendBack, outcomes: { 'ok-found': { name: 'Ready', set: stored } } },
+  }));
+  const mend = late.problems.find(p => p.rule === 'run-absent' && p.message.includes('flow-use'))?.fix;
+  expect(mend).toMatch(/flow-return.*app-api.*data-file.*on entry.*connection-get.*app-client/);
+  expect(mend).not.toMatch(/retry|connection-table/i);
+});
+
+test('one unanswered notice qualifies its opener and both examples retain their own call evidence', () => {
+  const steps = ['stored', 'saved'].map(status => ({ id: 'try-' + status, scenario: 'scenario-call', when: { [file]: { status } }, on: { asked: 'done' } }));
+  const model = read(files(steps, {
+    'flow-get': get('later'),
+    'scenario-call': { name: 'Call', hidden: true, steps: [{ flow: 'flow-get', on: { ok: 'asked', timeout: 'review' } }], ends: { asked: { name: 'Asked' } } },
+  }, { init: { [file]: { status: ['stored', 'saved'] } } }));
+  const notices = model.problems.filter(p => p.rule === 'run-unanswered');
+  expect(notices).toMatchObject([{ fix: expect.stringMatching(/try-stored.*first example/), examples: [{ case: 1 }, { case: 2 }] }]);
+  for (const [i, name] of ['try-stored', 'try-saved'].entries()) {
+    const path = trace(model, scenario, { case: i + 1, took: ['ok'] });
+    if (!('show' in path)) throw new Error(JSON.stringify(path));
+    expect(path.steps.find(step => step.kind === 'flow')).toMatchObject({ taken: { delivery: { opened: [{ opener: name + '/flow-get' }] } } });
+  }
+});
+
+test('an open-call error suppresses unanswered notices for the cut root alone', () => {
+  const model = read(files([call, { ...done('flow-get'), id: 'again' }], {
+    'flow-get': get('later'),
+    'scenario-clean': { name: 'Clean', feature: 'feature-files', steps: [done('flow-get')], ends: { done: { name: 'Done' } } },
+  }));
+  expect(errors(model)).toContain('run-open-call');
+  expect(model.problems.filter(p => p.rule === 'run-unanswered')).toMatchObject([{ record: 'scenario-clean' }]);
+  expect(replay(model, 'ok', 'ok').stops[0].taken?.delivery?.opened).toHaveLength(1);
+});
+
+test('a same-tag assignment is retained and a missed read points to the successful negative case', () => {
+  const model = read(files([done('flow-produce')], { 'flow-produce': grant }, { init: stored }));
+  const same = trace(model, scenario, { case: 1, took: ['ok'] });
+  const missed = trace(read(files([check, done('flow-none')], { 'flow-lookup': lookup, 'flow-none': noFile })), scenario, { case: 1, took: ['missing', 'ok'] });
+  if (!('show' in same && 'show' in missed)) throw new Error(JSON.stringify({ same, missed }));
+  expect(traceLines(same).join(' ')).not.toContain('stored → stored');
+  expect(traceLines(same).join(' ')).toContain('retained data-file.status=stored');
+  expect(traceLines(missed).join(' ')).toContain('ok-empty');
+});
+
+test('a trigger arriving at a component explains a later sibling use in the same host', () => {
+  const from = 'component-receive';
+  const save = 'component-save';
+  const model = read(files(['flow-receive', done('flow-save')], {
+    [from]: { name: 'Receive', in: api }, [save]: { name: 'Save', in: api },
+    [link]: { ...connection, to: from }, [table]: { from: from, to: store, access: 'write', data: file },
+    'flow-receive': { name: 'Receive', at: from },
+    'flow-save': { name: 'Save', at: save, create: { [table]: [file] } },
+  }, { trigger: { name: 'Upload', over: link, data: [file] } }));
+  const result = trace(model, scenario, { case: 1, took: ['ok','ok'] });
+  if (!('show' in result)) throw new Error(JSON.stringify(result));
+  expect(result.steps[1]).toMatchObject({ actor: save, host: api, handoffs: [{ data: file, from }] });
+  expect(traceLines(result).join(' ')).toContain('data-file reached component-receive and is shared in app-api');
+});
+
+test('a state rule points to a matching removed write only with comparison evidence', () => {
+  const rule = { kind: 'state', name: 'First save', at: store, change: { [file]: 'status' }, to: 'stored', must: { [file]: { status: 'unset' } } };
+  const before = files([done('flow-save')], { 'flow-save': { ...grant, at: app, create: { [table]: [file] } }, 'rule-save': rule });
+  const after = { ...before, 'flow-save': { ...grant, at: app } };
+  const getFix = (m: ModelRead) => m.problems.find(p => p.rule === 'rule-looks-at-nothing')?.fix;
+  expect(getFix(read(after))).toContain(store);
+  expect(getFix(read(after))).not.toContain('flow-save');
+  expect(getFix(readModel(sources(after), { folder: 'base', files: sources(before) }))).toContain('flow-save.create.connection-table');
+});
+
+test('a failed attempt and an absent person action have the same delivery labels in JSON and text', () => {
+  const who = 'person-user';
+  for (const [outcome, delivery] of [['never', 'nothing sent'], ['timeout', 'delivery unconfirmed']]) {
+    const model = read(files([{ flow: 'flow-get', on: { ok: 'done', [outcome]: 'done' } }], {
+      [who]: { name: 'User' }, [link]: { ...connection, from: who },
+      'flow-get': { name: 'Request', at: who, send: { [link]: [] }, outcomes: { ok: { name: 'Received' }, [outcome]: { name: 'Unavailable' } } },
+    }));
+    const result = trace(model, scenario, { case: 1, took: [outcome] });
+    if (!('show' in result)) throw new Error(JSON.stringify(result));
+    expect(result.steps[0]).toMatchObject({ taken: { request: { sent: false, delivery } } });
+    expect(traceLines(result).join(' ')).toContain(delivery);
+  }
+});

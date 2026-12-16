@@ -68,6 +68,11 @@ function rowsOf(course: Course, path: Path, events: Event[], model: ModelRead) {
   // A sibling can use a copy delivered to its host. Keep this explanation on the
   // selected path, separate from the graph of declared connections.
   const received = new Map<string, string>();
+  const first = course.steps[0];
+  const actor = first?.fields.at;
+  if (typeof actor === 'string' && actor.startsWith('component-')) {
+    for (const data of path.start?.trigger?.data ?? []) received.set(`${first.part}:${data}`, actor);
+  }
   const deleted = new Map<string, string>();
   return path.stops.map((stop, index) => {
     const step = course.steps[stop.step];
@@ -82,6 +87,10 @@ function rowsOf(course: Course, path: Path, events: Event[], model: ModelRead) {
     if (entry.kind !== 'entry') throw new Error('Missing flow entry on the replay.');
     const declared = staticRules(step);
     const { taken } = stop;
+    const request = taken?.request && {
+      ...taken.request,
+      delivery: taken.request.sent ? 'sent' : entry.actor.startsWith('person-') && taken.outcome === 'never' ? 'nothing sent' : 'delivery unconfirmed',
+    };
     const result = results[entry.at - 1];
     // An empty response and a deferred response are different even when
     // neither delivers a body at this position.
@@ -124,7 +133,7 @@ function rowsOf(course: Course, path: Path, events: Event[], model: ModelRead) {
       taken: taken && {
         outcome: taken.outcome, facts: taken.facts, where: taken.where, sets: result.sets, operations: operations!,
         ...(!goesOn(taken.outcome) && { retained: Object.fromEntries(Object.entries(stop.facts).filter(([fact, tag]) => tag !== 'unset' && taken.facts[fact] === tag)) }),
-        ...(afterDelete.length && { afterDelete }), ...(skipped.length && { skippedAssignments: skipped }), delivery: taken.delivery, reply, request: taken.request, checks: taken.checks ?? [], left: taken.left,
+        ...(afterDelete.length && { afterDelete }), ...(skipped.length && { skippedAssignments: skipped }), delivery: taken.delivery, reply, request, checks: taken.checks ?? [], left: taken.left,
       },
     };
   });

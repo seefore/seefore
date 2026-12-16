@@ -106,7 +106,7 @@ export function traceLines(result: TraceResult): string[] {
     for (const rule of row.staticRules ?? []) lines.push(`    ${rule.id} · static check · ${rule.state} across the model`);
     checks(row.checks);
     if (!taken) continue;
-    const noAction = row.actor.startsWith('person-') && taken.outcome === 'never';
+    const noAction = taken.request?.delivery === 'nothing sent';
     const transaction = taken.operations.length > 1 && taken.operations.every(op => op.verb !== 'send' && op.verb !== 'reply');
     if (transaction) lines.push('    One transaction, no order implied');
     for (const op of taken.operations) {
@@ -114,10 +114,12 @@ export function traceLines(result: TraceResult): string[] {
       const delivery = op.verb === 'send' || op.verb === 'reply';
       const partial = partialDelivery(op, row, taken);
       const suffix = partial ? ` · partially delivered · received ${list(partial.received)} · missing ${list(partial.missing)}`
-        : op.applied ? '' : op.verb === 'send' ? (noAction ? ' · nothing sent' : ' · delivery unconfirmed')
+        : op.applied ? '' : op.verb === 'send' ? ` · ${taken.request?.delivery ?? 'delivery unconfirmed'}`
         : delivery || op.verb === 'read' ? ' not delivered' : ' did not commit';
       lines.push(`${transaction ? '      ' : '    '}${op.verb} ${list(op.data)} over ${op.connection} ${delivery ? 'to' : 'at'} ${op.target}${suffix}`);
     }
+    if (taken.operations.some(op => op.verb === 'read' && !op.applied))
+      lines.push('    No read result delivered. Use ok-empty for a successful lookup that found nothing.');
     if (taken.request && !noAction) {
       const reply = taken.reply === undefined ? 'omitted' : taken.reply === 'later' ? 'later' : list(taken.reply);
       const { responder, missing, sent } = taken.request;
@@ -127,7 +129,10 @@ export function traceLines(result: TraceResult): string[] {
     for (const item of taken.afterDelete ?? [])
       lines.push(`    Read ${item.data} at ${item.target} after the delete in ${item.step}. Deletion alone does not reset facts.`);
     for (const fact of taken.skippedAssignments ?? []) lines.push(`    skipped assignment ${fact} · missing Data`);
-    for (const set of taken.sets) lines.push(`    ${set.fact}  ${set.from} → ${set.to}`);
+    for (const set of taken.sets) {
+      if (set.from !== set.to) lines.push(`    ${set.fact}  ${set.from} → ${set.to}`);
+      else if (taken.retained?.[set.fact] === undefined) lines.push(`    retained ${set.fact}=${set.to}`);
+    }
     for (const [fact, tag] of Object.entries(taken.retained ?? {})) lines.push(`    retained ${fact}=${tag}`);
     if (taken.delivery) {
       for (const action of ['opened', 'closed'] as const) for (const call of taken.delivery[action])

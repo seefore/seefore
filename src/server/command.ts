@@ -9,6 +9,7 @@ import { asItWouldBe } from '../model/diff.ts';
 import { applyChange } from '../model/apply.ts';
 import { ofModel } from '../model/folders.ts';
 import { quote, some } from '../model/problem.ts';
+import { seenInWholeWalk } from '../model/judge.ts';
 import { guideText } from '../model/guide.ts';
 import { listLines, listed, selectChange } from '../model/list.ts';
 import { trace } from '../model/trace.ts';
@@ -365,11 +366,14 @@ export async function run(given: readonly string[], directory: string | (() => s
   const path = (key: string) => args.find(a => a.startsWith(key + '='))?.slice(key.length + 1);
   const target = verb === 'init' ? args.find(a => !a.startsWith('--') && a !== 'init') : path('--workdir');
   let cwd: string;
-  if (typeof directory === 'string') cwd = directory;
-  else if (target && isAbsolute(target) && [path('--against'), path('--list')].every(p => !p || isAbsolute(p))) cwd = dirname(target);
-  else {
-    try { cwd = directory(); }
-    catch { return fail('The current folder is unavailable. Change to an existing folder or supply absolute paths with --workdir.'); }
+  try { cwd = typeof directory === 'string' ? directory : directory(); }
+  catch {
+    if (verb === 'init') return target && isAbsolute(target)
+      ? init(args, undefined, io, fail)
+      : fail('The current folder is unavailable. Change to an existing folder or give init an absolute target folder.');
+    if (!target || !isAbsolute(target) || [path('--against'), path('--list')].some(p => p && !isAbsolute(p)))
+      return fail('The current folder is unavailable. Change to an existing folder or supply absolute paths with --workdir.');
+    cwd = dirname(target);
   }
   if (verb === 'init') return init(args, cwd, io, fail);
   if (verb === 'rename') return rename(args, cwd, io, fail);
@@ -394,14 +398,14 @@ export async function run(given: readonly string[], directory: string | (() => s
     try {
       reference = { folder: options.against, files: await readTexts(options.against) };
     } catch (error) {
-      return fail(readFailure(error, options.against, true));
+      return readFailure(io, options.json, error, options.against, true);
     }
   }
   let model: ModelAnswer;
   try {
     model = await readFolder(options.workdir, reference);
   } catch (error) {
-    return fail(readFailure(error, options.workdir));
+    return readFailure(io, options.json, error, options.workdir);
   }
   if (!existsSync(join(options.workdir, 'seefore.yaml'))) return fail(`"${options.workdir}" is not a model: it has no seefore.yaml`);
   if (options.check) {
@@ -553,7 +557,7 @@ async function inspect(args: readonly string[], cwd: string, io: Io, fail: (mess
   try {
     model = await readFolder(folder);
   } catch (error) {
-    return fail(readFailure(error, folder));
+    return readFailure(io, options.has('--json'), error, folder);
   }
   if (!existsSync(join(folder, 'seefore.yaml'))) return fail(`"${folder}" is not a model: it has no seefore.yaml`);
   const result = trace(model, words[1], selectors, change);
@@ -591,7 +595,7 @@ async function list(args: readonly string[], cwd: string, io: Io, fail: (message
   try {
     model = await readFolder(folder);
   } catch (error) {
-    return fail(readFailure(error, folder));
+    return readFailure(io, json, error, folder);
   }
   if (!existsSync(join(folder, 'seefore.yaml'))) return fail(`"${folder}" is not a model: it has no seefore.yaml`);
   const marker = model.problems.find(p => p.file === 'seefore.yaml' && p.severity === 'error' && !model.walks);
@@ -632,12 +636,15 @@ async function list(args: readonly string[], cwd: string, io: Io, fail: (message
   return 0;
 }
 
-function readFailure(error: unknown, folder: string, reference = false): string {
+function readFailure(io: Io, json: boolean, error: unknown, folder: string, reference = false): number {
   const err = error as NodeJS.ErrnoException;
-  if (err.code !== 'ENOENT' || err.path !== folder) {
-    if (err.message) return `cannot read ${err.path ?? folder}: ${err.message}`;
-  }
-  return `cannot read the ${reference ? 'reference ' : ''}folder "${folder}"`;
+  const file = err.path ?? folder;
+  const message = err.message && (err.code !== 'ENOENT' || err.path !== folder)
+    ? `cannot read ${file}: ${err.message}`
+    : `cannot read the ${reference ? 'reference ' : ''}folder "${folder}"`;
+  if (json) io.out(JSON.stringify({ error: { file, message } }));
+  else io.err(`seefore: ${message}`);
+  return 1;
 }
 
 async function editModel(folder: string, preview: boolean, fail: (message: string) => number,
@@ -774,7 +781,7 @@ async function rename(args: readonly string[], cwd: string, io: Io, fail: (messa
     }
     if (blocked.length > 0) return refuse(blocked, io);
     if (!options.dryRun) await writeRenamed(options.workdir, done.files, done.account.files);
-    for (const line of renameLines(done.account)) io.out(line);
+    for (const line of renameLines(done.account, options.dryRun)) io.out(line);
     if (options.dryRun) {
       io.out('A dry run: nothing is written.');
       return 0;
@@ -791,7 +798,7 @@ function refuse(refusals: readonly string[], io: Io): number {
 }
 
 /** What a rename did, in short lines: each record, each file with how many places were rewritten in it, what was left, and the prose. */
-export function renameLines(account: RenameAccount): string[] {
+export function renameLines(account: RenameAccount, dryRun = false): string[] {
   const lines: string[] = [];
   const places = (n: number) => `${n} ${n === 1 ? 'place' : 'places'}`;
   for (const each of account.renamed) lines.push(`${each.old} -> ${each.new}${each.follows !== undefined ? `, with its end ${each.follows}` : ''}`);
@@ -801,7 +808,7 @@ export function renameLines(account: RenameAccount): string[] {
   for (const each of account.prose) lines.push(`${each.file}:${each.line}: in prose, left as it is: ${each.text}`);
   const rewritten = account.files.reduce((sum, file) => sum + file.places, 0);
   const records = account.renamed.length;
-  lines.push(`${records} ${records === 1 ? 'record' : 'records'} renamed, ${places(rewritten)} rewritten in ${account.files.length} ${account.files.length === 1 ? 'file' : 'files'}.`);
+  lines.push(`${records} ${records === 1 ? 'record' : 'records'} ${dryRun ? 'would be ' : ''}renamed, ${places(rewritten)} rewritten in ${account.files.length} ${account.files.length === 1 ? 'file' : 'files'}.`);
   return lines;
 }
 
@@ -850,7 +857,11 @@ function rulesLine(model: ModelRead): string | undefined {
   ];
   const said = words.filter(([n]) => n > 0).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
   // A rule that waits for a scenario was judged in the others: say how many found no break there, so that "not judged" is not read as "nothing is known".
-  const partly = Object.values(model.rulings ?? {}).filter((ruling) => ruling.state === 'not-judged' && ruling.looked !== undefined && (ruling.waits?.walked ?? 0) > 0);
+  const partly = model.records.filter(record => record.kind === 'rules').flatMap(({ id, fields }) => {
+    const ruling = model.rulings?.[id];
+    return ruling?.state === 'not-judged' && (ruling.waits?.walked ?? 0) > 0
+      && seenInWholeWalk(model.walks ?? {}, id, fields.never === true) ? [ruling] : [];
+  });
   // Only fully explored roots count toward a global pass.
   const cut = partly.some((ruling) => ruling.waits?.scenarios.some((id) => model.notWalked?.[id] === undefined));
   const sofar = partly.length === 0 ? '' : ` Of those not judged, ${partly.length} found no break in the scenarios that were walked${cut ? ' whole' : ''}.`;

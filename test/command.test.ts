@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -565,6 +565,10 @@ test('the last lines name the first three records a scenario waits for, and say 
     m['rule-card'] = { kind: 'state', name: 'The card is set once', change: { 'data-card': 'status' }, must: { 'data-card': { status: 'unset' } } };
   });
   const said = await lay(cut);
+  const both = await lay({ ...cut, 'rule-unseen': { name: 'Released on approval', kind: 'state', change: { 'data-voucher': 'status' }, to: 'burned', must: { 'data-card': { status: 'active' } } } });
+  expect(both.filter(line => line.includes('the rule found no break'))).toHaveLength(1);
+  expect(both.join(' ')).toMatch(/rule-unseen.*no matching observation/);
+  expect(both).toContain('2 rules: 2 not judged. Of those not judged, 1 found no break in the scenarios that were walked whole.');
   expect(said.filter((line) => line.includes(': error: ')).length).toBe(1);
   expect(said.slice(-3, -1)).toEqual(['1 of 2 scenarios walked. 1 cut short, 0 blocked.', '1 rule: 1 not judged. Of those not judged, 1 found no break in the scenarios that were walked whole.']);
 });
@@ -1344,6 +1348,17 @@ test('the executable needs the current folder only for relative paths', async ()
     const command = start(args);
     expect(command.status, command.stderr).toBe(0);
   }
+  const wrong = start(['init', 'there', '--name=Test']);
+  expect(wrong.stderr).toContain('absolute');
+  expect(wrong.stderr).not.toContain('--workdir');
+  const root = realpathSync(await mkdtemp(join(tmpdir(), 'seefore-absolute-')));
+  onTestFinished(() => rm(root, { recursive: true, force: true }));
+  const holder = join(root, 'holder');
+  await mkdir(holder);
+  const target = join(root, 'a', 'inner');
+  const absolute = spawnSync(process.execPath, [fileURLToPath(new URL('../bin/seefore.js', import.meta.url)), 'init', target, '--name=Test'], { cwd: holder, encoding: 'utf8' });
+  expect(absolute.stdout).toContain('Wrote ../a/inner/seefore.yaml');
+  expect(start(['init', join(root, 'other'), '--name=Test']).stdout).toContain(`Wrote ${join(root, 'other', 'seefore.yaml').split(sep).join('/')}`);
   const bad = start(['check', '--workdir=.']);
   expect(bad.status).toBe(1);
   expect(bad.stderr.trim().split('\n')).toEqual([expect.stringContaining('absolute paths')]);
@@ -1405,4 +1420,15 @@ test('a removed ID names additions of the same kind without guessing a rename', 
   delete now['scenario-pay'];
   const { result } = await checkExits(await modelFolder(now), 1, 1, `--against=${await modelFolder(base)}`, '--fail-on=warning');
   expect(result.problems).toContainEqual(expect.objectContaining({ rule: 'change-ending', message: expect.stringMatching(/scenario-pay.*scenario-charge.*by ID/) }));
+});
+
+test('model read failures have structured output in JSON mode for every reader and reference', async () => {
+  const folder = await modelFolder({});
+  for (const args of [['check', '--against=gone'], ['check', '--workdir=gone'], ['trace', 'scenario-pay', '--workdir=gone'], ['list', '--workdir=gone']]) {
+    const text = await runIn(folder, args);
+    expect(text.err[0]).toContain('cannot read');
+    const json = await runIn(folder, [...args, '--json']);
+    expect(json).toMatchObject({ code: 1, err: [] });
+    expect(JSON.parse(json.out[0])).toMatchObject({ error: { message: text.err[0].slice('seefore: '.length), file: expect.stringContaining('gone') } });
+  }
 });

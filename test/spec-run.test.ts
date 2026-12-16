@@ -323,14 +323,14 @@ test('the same, where the send has a `failed` result routed to `next`, or the pa
     m['flow-pass']['outcomes'] = { ok: { name: 'Passed', reply: 'later' }, failed: { name: 'Not passed' } };
     steps(m)[1] = { flow: 'flow-pass', on: { failed: 'next' } };
   });
-  expect(walkVerdict(failed)).toEqual(['ERROR: run-absent', 'ERROR: run-ending', 'ERROR: run-no-call', 'INFO: run-unanswered']);
+  expect(walkVerdict(failed)).toEqual(['ERROR: run-absent', 'ERROR: run-ending', 'ERROR: run-no-call']);
   const third = back((m) => {
     m['app-bank'] = { name: 'Bank', in: 'system-shop', kind: 'service' };
     m['connection-engine-bank'] = { from: 'app-engine', to: 'app-bank' };
     m['flow-pay'] = { ...m['flow-pay'], at: 'app-bank' };
     delete m['flow-pay']['send'];
   });
-  expect(walkVerdict(third)).toEqual(['ERROR: run-absent', 'INFO: run-unanswered']);
+  expect(walkVerdict(third)).toEqual(['ERROR: run-absent']);
 });
 
 test('a flow at a component in the gateway and the engine stores the voucher, run in the gateway; a step at the engine then tests the voucher without reading it: run-absent', () => {

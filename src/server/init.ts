@@ -42,7 +42,7 @@ export function markerText(name: string): string {
 }
 
 /** Starts a model by writing only `<dir>/seefore.yaml`. Refuses any target in an existing model. */
-export async function init(args: readonly string[], cwd: string, io: Io, fail: (message: string) => number): Promise<number> {
+export async function init(args: readonly string[], cwd: string | undefined, io: Io, fail: (message: string) => number): Promise<number> {
   const options = readInitOptions(args);
   if ('error' in options) return fail(options.error);
   if (options.name === undefined) return fail(NO_NAME);
@@ -57,9 +57,9 @@ export async function init(args: readonly string[], cwd: string, io: Io, fail: (
     return fail(`${why} Nothing is written.`);
   }
 
-  const folder = resolve(cwd, options.dir);
+  const folder = resolve(cwd ?? '', options.dir);
   // The folder as the person reads it: from the current folder, with `/` between its parts.
-  const shown = relative(cwd, folder).split(sep).join('/');
+  const shown = (cwd === undefined ? folder : relative(cwd, folder)).split(sep).join('/');
   const marker = shown === '' ? 'seefore.yaml' : `${shown}/seefore.yaml`;
   try {
     if (existsSync(join(folder, 'seefore.yaml'))) return fail(`"${options.dir}" is a model already: it has seefore.yaml. Nothing is written.`);

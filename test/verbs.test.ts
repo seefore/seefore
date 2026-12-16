@@ -128,7 +128,7 @@ test('guide prints the words of the format for a folder and for a skill, and the
   }
 });
 
-test('rename rewrites the folder, moves the files and prints a file a line; a dry run prints the same and writes nothing', async () => {
+test('rename rewrites the folder, moves the files and prints a file a line; a dry run lists proposed edits and writes nothing', async () => {
   const folder = await shop();
   const before = await listFiles(folder);
   const dry = await runIn(folder, 'rename', '--dry-run', 'store-orders', 'store-orderbook');
@@ -136,7 +136,9 @@ test('rename rewrites the folder, moves the files and prints a file a line; a dr
   expect(dry.out.at(-1)).toBe('A dry run: nothing is written.');
   expect(await listFiles(folder)).toEqual(before);
   const ran = await runIn(folder, 'rename', 'store-orders', 'store-orderbook');
-  expect(ran).toEqual({ code: 0, out: dry.out.slice(0, -1), err: [] });
+  expect(dry.out.at(-2)).toBe('1 record would be renamed, 1 place rewritten in 2 files.');
+  expect(ran).toMatchObject({ code: 0, err: [] });
+  expect(ran.out.slice(0, -1)).toEqual(dry.out.slice(0, -2));
   expect(ran.out).toEqual(['store-orders -> store-orderbook', 'resources/resource-order-table.yaml: 1 place', 'stores/store-orders.yaml -> stores/store-orderbook.yaml', '1 record renamed, 1 place rewritten in 2 files.']);
   expect(await readFile(join(folder, 'resources/resource-order-table.yaml'), 'utf8')).toContain('in: store-orderbook\n');
   // The model reads as it did: with no problem, its change laid with nothing new.

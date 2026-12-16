@@ -1,4 +1,4 @@
-import type { Replay } from './answer.ts';
+import type { Replay, Walk } from './answer.ts';
 import { componentHosts } from './containment.ts';
 import { VERBS } from './folders.ts';
 
@@ -8,6 +8,15 @@ import { VERBS } from './folders.ts';
  * scenario noted, and a rule of place or of state with `never` on every flow alone. Here too are
  * the helpers the walk asks: where a thing is, where a flow brings a Data, where a change happens.
  */
+
+/** Cut walks still supply local evidence. A waiting rule can claim a clean
+ * observation only in a whole walk. For a conditional ban, meeting after counts. */
+export function seenInWholeWalk(walks: Record<string, Walk>, id: string, ban: boolean): boolean {
+  return Object.values(walks).some(walk => {
+    const seen = walk.observations?.[id];
+    return !walk.cut && seen && (seen.looked > 0 || ban);
+  });
+}
 
 /** The records of the model, by id. */
 export type Records = ReadonlyMap<string, Readonly<Record<string, unknown>>>;
