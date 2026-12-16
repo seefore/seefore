@@ -309,9 +309,10 @@ test.skipIf(SKIPPED)(
             if (entry === '#/problems') {
               // Two findings share one place and rule. Keep both messages, in order.
               const endings = SAMPLE.problems.filter((p) => p.rule === 'change-ending');
-              expect(await page.value(`[...document.querySelectorAll('main .problem')]
-                .filter(row => row.querySelector('.problem-place').textContent.endsWith(' · change-ending'))
-                .map(row => row.querySelector('.problem-message').textContent)`)).toEqual(endings.map((p) => p.message.replaceAll('`', '')));
+              expect(await page.value(`[...document.querySelectorAll('main .finding')]
+                .filter(row => ['The proposal removes an ending', 'Scenario ending changed'].includes(row.querySelector('h3').textContent))
+                .map(row => (row.querySelector('.finding-original p') ?? row.querySelector('.finding-message')).textContent)`))
+                .toEqual(endings.map((p) => p.message.replaceAll('`', '')));
               expect(await page.value(`document.querySelector('.drawer-button .nav-dot')`)).toBeNull();
               expect(page.errors()).toEqual([]);
             }

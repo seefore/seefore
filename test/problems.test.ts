@@ -32,7 +32,7 @@ async function withProblems(files: SourceFile[], check: (page: Page, folder: str
     await withChrome(async (page) => {
       const reload = async () => {
         await page.open(`http://127.0.0.1:${(server.address() as AddressInfo).port}/problems`);
-        await page.until('document.querySelector(".problems-summary")');
+        await page.until('document.querySelector(".problems-page")');
         expect(page.errors()).toEqual([]);
       };
       await reload();
@@ -51,47 +51,79 @@ const DOTS = `['a[href="/rules"]', 'a[href="/problems"]', '.drawer-button'].map(
   document.querySelector(selector + ' .nav-dot')?.classList.contains('nav-dot-broken') ? 'red' :
   document.querySelector(selector + ' .nav-dot') ? 'amber' : null)`;
 
-async function press(page: Page, key: 'Enter' | 'Escape') {
-  const event = { key, code: key, windowsVirtualKeyCode: key === 'Enter' ? 13 : 27 };
-  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', ...event, ...(key === 'Enter' ? { text: '\r' } : {}) });
+async function press(page: Page, key: 'Enter' | 'Escape' | 'Space') {
+  const event = { key: key === 'Space' ? ' ' : key, code: key, windowsVirtualKeyCode: { Enter: 13, Escape: 27, Space: 32 }[key] };
+  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', ...event, ...(key === 'Escape' ? {} : { text: key === 'Enter' ? '\r' : ' ' }) });
   await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...event });
 }
 
-browser('Problems matches check on a faulted model, including open changes and the notes behind the disclosure', async () => {
+browser('Problems shows every check message and fix, including open changes and always-visible notes', async () => {
   const files = await readTexts(EXAMPLE);
   await withProblems(withFault(files), async (page, folder, reload) => {
     const out: string[] = [];
     expect(await run(['check', '--json'], folder, { out: (s) => out.push(s), err: (s) => { throw new Error(s); } })).toBe(1);
     const { problems, errors, warnings, review, infos } = JSON.parse(out[0]!) as { problems: Problem[]; errors: number; warnings: number; review: number; infos: number };
-    expect(await page.value('document.querySelector(".problems-summary").textContent')).toBe(`${errors} error · ${warnings} warnings · ${review} journeys awaiting review · ${infos} notes`);
-    expect(await page.value('document.querySelector("details").open')).toBe(false);
+    const text = await page.value<string>('document.querySelector(".problems-page").innerText');
+    expect(text).not.toContain(`${errors} error · ${warnings} warnings`);
+    expect(text).not.toMatch(/\.yaml:\d+:\d+/);
+    expect(await page.value(`[...document.querySelectorAll('.problems-page section h2')].map(el => el.textContent)`)).toEqual([
+      errors && 'Errors', warnings && 'Warnings', infos && 'Notes', review && `Awaiting review (${review})`,
+    ].filter(Boolean));
+    expect(await page.value('document.querySelector("details .finding, .finding details[open]")')).toBeNull();
     await page.send('Emulation.setDeviceMetricsOverride', NARROW);
     await page.until('document.querySelector(".drawer-button")');
-    await page.value('document.querySelector("summary").focus()');
-    await press(page, 'Enter');
-    await page.until('document.querySelector("details").open');
     expect(await page.value('document.documentElement.scrollWidth')).toBe(320);
-    const rows = await page.value(`[...document.querySelectorAll('main .problem')].map(row => [
-      row.querySelector('.severity').textContent, row.querySelector('.problem-message').textContent,
-      row.querySelector('.problem-fix')?.textContent ?? '', row.querySelector('.problem-place').textContent
-    ])`);
-    const words = { error: 'Error', warning: 'Warning', info: 'Note' };
+    const labels = await page.value(`[...document.querySelectorAll('.finding:first-of-type dt')].map(el => el.innerText)`);
+    expect(labels).toContain('Guidance');
+    expect(await page.value(`[...document.querySelector('.finding').querySelectorAll('dt')].map(el => el.innerText)`))
+      .toEqual(['What happened', 'Where', 'Rule', 'Next step']);
+    expect(await page.value(`document.querySelector('.finding-message').innerText`)).toBe('The ride is cancelled. Billing still shows the fare as held.');
+    expect(await page.value(`document.querySelector('.finding').innerText`)).not.toContain('rule-no-hold-left');
+    await page.value(`document.querySelector('.finding-original summary').focus()`);
+    await press(page, 'Enter');
+    await page.until(`document.querySelector('.finding-original[open]').innerText.includes('rule-no-hold-left')`);
+    const rows = await page.value(`[...document.querySelectorAll('main .finding')].filter(row => row.querySelector('.finding-guide').checkVisibility()).map(row => {
+      const original = row.querySelectorAll('.finding-original p');
+      return [row.closest('section').getAttribute('aria-label'),
+        (original[0] ?? row.querySelector('.finding-message')).textContent,
+        (original[1] ?? row.querySelector('.finding-fix'))?.textContent ?? ''];
+    })`);
+    const words = { error: 'Errors', warning: 'Warnings', info: 'Notes' };
     expect(rows).toEqual((['error', 'warning', 'info'] as const).flatMap((severity) => problems.filter((p) => p.severity === severity).map((p) => [
-      words[severity], p.message.replaceAll('`', ''), p.fix ? 'Mend · ' + p.fix.replaceAll('`', '') : '',
-      [`${p.file}:${p.line}:${p.column}`, p.field, p.rule].filter(Boolean).join(' · '),
+      words[severity], p.message.replaceAll('`', ''), p.fix.replaceAll('`', ''),
     ])));
-    expect(await page.value(`[...document.querySelectorAll('.problem:first-child a')].slice(0, 2).map(a => a.pathname)`)).toEqual(['/scenarios/scenario-cancel-a-ride', '/rules/rule-no-hold-left']);
+    expect(await page.value(`[...document.querySelector('.finding').querySelectorAll('a')].map(a => a.getAttribute('href'))`)).toEqual([
+      '/scenarios/scenario-cancel-a-ride', '/rules/rule-no-hold-left',
+      '/scenarios/scenario-cancel-a-ride?case=1&took=ok.ok.ok.ok.ok.ok.no-answer.exhausted',
+    ]);
+    await page.value(`document.querySelector('.finding-action').focus()`);
+    await press(page, 'Enter');
+    await page.until(`document.querySelector('.journey-bar-title')?.innerText.includes('Billing still shows the fare as held.')`);
+    expect(await page.value(`document.querySelector('.journey-line a').pathname`)).toBe('/rules/rule-no-hold-left');
+    expect(await page.value(`document.querySelector('.outcome-status').innerText`)).toBe('Rule broken');
+    expect(await page.value(`[...document.querySelectorAll('.outcome-values strong')].map(node => node.innerText)`)).toEqual(['held', 'cancelled']);
+    await page.value(`document.querySelector('.outcome-details summary').focus()`);
+    await press(page, 'Enter');
+    await page.until(`document.querySelectorAll('.outcome-details[open] .outcome-row[data-unmet=true]').length === 2`);
+    expect(await page.value(`document.querySelector('.outcome-details').innerText`)).toContain('matched or started');
+    await press(page, 'Space');
+    await page.until(`document.querySelector('.outcome-details:not([open])')`);
+    await page.value('history.back()');
+    await page.until('document.activeElement.matches(".finding-action") && document.querySelector(".finding-original[open]")');
+    await page.value(`document.querySelector('.finding-action[href*="/records#"]').click()`);
+    await page.until(`document.querySelector('#scenario-cancel-a-ride .written-toggle[aria-expanded=true]')`);
     const scenario = files.find((f) => f.path === 'scenarios/scenario-cancel-a-ride.yaml')!;
     await writeFile(join(folder, scenario.path), scenario.text);
     await reload();
     expect(await page.value('document.querySelector("main").innerText')).toContain('No errors or warnings.');
+    expect(await page.value('document.querySelector(".problems-page").innerText')).not.toContain('0 errors');
     expect(await page.value(DOTS)).toEqual([null, null, null]);
     await page.send('Emulation.setDeviceMetricsOverride', { ...NARROW, width: 1280 });
     await page.until('!document.querySelector(".drawer-button")');
     await page.value(`document.querySelector('a[href="/rules"]').click()`);
     await page.until('location.pathname === "/rules"');
     await page.value(`document.querySelector('a[href="/problems"]').click()`);
-    await page.until('document.querySelector(".problems-summary")');
+    await page.until('document.querySelector(".problems-page")');
     expect(await page.value(`performance.getEntriesByName(location.origin + '/api/model').length`)).toBe(1);
   });
 }, 60_000);
@@ -134,6 +166,24 @@ test('rule evidence uses the value at the check and opens the move that changed 
   expect(traces()).toEqual([]);
 });
 
+browser('Problems opens a broken step in the same model that produced the finding', async () => {
+  const rule = { name: 'Keep the voucher', kind: 'state', change: { 'data-voucher': 'status' }, to: 'burned', must: { 'data-card': { status: 'expired' } } };
+  for (const proposed of [false, true]) {
+    const files = sources({
+      ...goldenModel(),
+      ...(proposed ? { 'change-check': { name: 'Check the voucher', prompt: 'Check before charging.', add: { 'rules/rule-no-burn': rule } } } : { 'rule-no-burn': rule }),
+    });
+    await withProblems(files, async page => {
+      const path = (proposed ? '/changes/change-check' : '') + '/scenarios/scenario-pay?case=1&took=ok.ok.ok.ok.ok&at=5';
+      expect(await page.value(`document.querySelector('.finding-action')?.getAttribute('href')`)).toBe(path);
+      await page.value(`document.querySelector('.finding-action').click()`);
+      await page.until(`document.querySelector('.journey-bar-title')?.innerText.includes('Burn the voucher')`);
+      expect(await page.value(`document.querySelector('.journey-line')?.innerText`)).toContain('Keep the voucher');
+      expect(await page.value(`!!document.querySelector('.proposal-link')`)).toBe(proposed);
+    });
+  }
+}, 60_000);
+
 browser('Problems links misnamed records when their IDs still lead to the right page', async () => {
   const files = sources({
     'systems/shop.yaml': { name: 'Shop' },
@@ -143,7 +193,7 @@ browser('Problems links misnamed records when their IDs still lead to the right 
   });
   await withProblems(files, async (page) => {
     // A fragment would lead to Shop, and a dotted name would request a static file on reload.
-    const links = await page.value<string[]>(`[...document.querySelectorAll('main .problem-heading a')].map(a => a.href)`);
+    const links = await page.value<string[]>(`[...document.querySelectorAll('main .finding-record > a')].map(a => a.href)`);
     expect(links.map((link) => new URL(link).pathname)).toEqual(['/models/shop', '/models/system-Shop']);
     await page.value(`document.querySelector('a[href="/models/shop"]').click()`);
     await page.until(`document.querySelector('main .problem-place')?.textContent === 'systems/shop.yaml:1 · system-id'`);
@@ -162,22 +212,22 @@ browser('Problems resolves each side of an ID collision by file and opens a revi
     'review-name': review, 'review-missing': review, 'reviews/bad-review.yaml': review,
   });
   await withProblems(files, async (page, folder, reload) => {
-    const links = `[...document.querySelectorAll('main .problem')].map(row => ({
-      place: row.querySelector('.problem-place').textContent,
-      record: row.querySelector('.problem-heading a')?.pathname, related: row.querySelector('.problem-place a')?.pathname
+    const links = `[...document.querySelectorAll('main .finding')].map(row => ({
+      title: row.querySelector('h3').textContent, names: row.querySelector('.finding-record').textContent,
+      record: row.querySelector('.finding-record > a')?.pathname, related: row.querySelector('.finding-record span a')?.pathname
     }))`;
     for (const broken of [false, true]) {
       if (broken) {
         await writeFile(join(folder, 'stores/app-api.yaml'), 'name: Store\\nname: Twice\\n');
         await reload();
       }
-      const rows = await page.value<{ place: string; record?: string; related?: string }[]>(links);
-      expect(rows.filter((r) => r.place.endsWith('id-unique'))).toEqual([
-        { place: 'apps/app-api.yaml:1:1 · id-unique', record: '/models/app-api' },
-        { place: 'stores/app-api.yaml:1:1 · id-unique', related: '/models/app-api' },
+      const rows = await page.value<{ title: string; names: string; record?: string; related?: string }[]>(links);
+      expect(rows.filter((r) => r.title === 'Duplicate record ID')).toEqual([
+        { title: 'Duplicate record ID', names: 'API · Related stores/app-api.yaml', record: '/models/app-api' },
+        { title: 'Duplicate record ID', names: 'stores/app-api.yaml · Related API', related: '/models/app-api' },
       ]);
-      expect(rows.filter((r) => r.place.startsWith('stores/')).some((r) => r.record)).toBe(false);
-      expect(rows.filter((r) => r.place.startsWith('reviews/')).map((r) => r.record)).toEqual([undefined, undefined, '/changes/change-name/review']);
+      expect(rows.filter((r) => r.names.startsWith('stores/')).some((r) => r.record)).toBe(false);
+      expect(rows.filter((r) => r.title.startsWith('review-')).map((r) => r.record)).toEqual([undefined, undefined, '/changes/change-name/review']);
     }
     await page.value(`document.querySelector('a[href="/changes/change-name/review"]').click()`);
     await page.until(`document.querySelector('main').textContent.includes('review-behind')`);
@@ -194,7 +244,7 @@ browser('Unreadable files, skipped scenarios and both drawer indicators survive 
     expect(await page.value(DOTS)).toEqual(['amber', 'red', 'red']);
     expect(await page.value(`${blocked}.innerText`)).toContain('flow-ask-cancel');
     expect(await page.value(`[...${blocked}.querySelectorAll('a')].map(a => a.pathname)`)).toEqual(['/scenarios/scenario-cancel-a-ride']);
-    expect(await page.value(`[...document.querySelectorAll('details .problem-place')].filter(el => el.textContent.endsWith('scenario-not-walked')).length`)).toBe(1);
+    expect(await page.value(`[...document.querySelectorAll('section[aria-label=Notes] h3')].filter(el => el.innerText === 'Scenario not walked').length`)).toBe(1);
     const button = 'document.querySelector(".drawer-button")';
     expect(await page.value(`document.getElementById(${button}.getAttribute('aria-describedby')).firstElementChild.getAttribute('aria-label')`)).toMatch(/errors.*rule is not judged/);
     await page.value(`${button}.focus()`);
@@ -209,8 +259,8 @@ browser('Unreadable files, skipped scenarios and both drawer indicators survive 
     await writeFile(join(folder, 'seefore.yaml'), 'format: 2\\nname: Earlier\\n');
     await reload();
     expect(await page.value(DOTS)).toEqual([null, 'red', 'red']);
-    expect(await page.value('document.querySelector(".problem-heading").textContent')).toBe('Error');
-    expect(await page.value('document.querySelector("main").innerText')).toMatch(/Walk results unavailable[\s\S]*seefore.yaml.*marker-format/);
+    expect(await page.value('document.querySelector(".finding-group").textContent')).toBe('Errors');
+    expect(await page.value('document.querySelector("main").innerText')).toMatch(/Walk results unavailable[\s\S]*marker-format[\s\S]*seefore\.yaml/);
     expect(await page.value('document.documentElement.scrollWidth')).toBe(320);
   });
 }, 60_000);
@@ -220,7 +270,7 @@ browser('Shown in names both walks when a caller also exposes a fault, and omits
   delete model['scenario-roll-back']!.hidden;
   model['scenario-roll-back']!.feature = 'feature-refund';
   await withProblems(sources(model), async (page, folder, reload) => {
-    const fault = `[...document.querySelectorAll('main .problem')].find(row => row.textContent.includes('run-no-outcome'))`;
+    const fault = `[...document.querySelectorAll('main .finding')].find(row => row.querySelector('h3').textContent === 'run-no-outcome')`;
     expect(await page.value(`${fault}.textContent`)).not.toContain('Shown in');
     // On the second rollback, the caller has already released the order.
     const steps = model['scenario-refund']!.steps as unknown[];
@@ -228,7 +278,7 @@ browser('Shown in names both walks when a caller also exposes a fault, and omits
     const changed = sources(model).find((file) => file.path === 'scenarios/scenario-refund.yaml')!;
     await writeFile(join(folder, changed.path), changed.text);
     await reload();
-    expect(await page.value(`[...${fault}.querySelectorAll('.problem-place a')].map(a => a.pathname)`)).toEqual(['/scenarios/scenario-refund', '/scenarios/scenario-roll-back']);
+    expect(await page.value(`[...${fault}.querySelectorAll('.finding-record span a')].map(a => a.pathname)`)).toEqual(['/scenarios/scenario-refund', '/scenarios/scenario-roll-back']);
   });
 }, 60_000);
 
@@ -246,6 +296,6 @@ browser('Two unfinished journeys with one reason give Problems an amber dot inde
     expect(await page.value(`${section}.querySelector('a').pathname`)).toBe('/scenarios/scenario-refund');
     expect(await page.value(`${section}.querySelector('li').innerText`)).toBe('Refund an order · 2 journeys\nscenario-roll-back/flow-release.timeout');
     expect(await page.value('document.querySelector("main").innerText')).not.toContain('No errors or warnings.');
-    expect(await page.value(`[...document.querySelectorAll('details .problem-place a')].map(a => a.pathname)`)).toContain('/scenarios/scenario-refund');
+    expect(await page.value(`[...document.querySelectorAll('section[aria-label=Notes] a')].map(a => a.pathname)`)).toContain('/scenarios/scenario-refund');
   });
 }, 60_000);

@@ -32,35 +32,17 @@ export function SeverityWord({ severity, children }: { severity: Severity; child
   );
 }
 
-/** The full location and links on Problems. On a record's own page the row stays compact. */
-type Detail = { column: number; field?: string; record?: ReactNode; related?: ReactNode; shownIn?: ReactNode };
-type ProblemProps = { severity: Severity; rule: string; message: string; fix: string; file: string; line: number; detail?: Detail };
+/** Compact finding with its source on a record or change page. */
+type ProblemProps = { severity: Severity; rule: string; message: string; fix: string; file: string; line: number };
 
-export function ProblemText({ severity, rule, message, fix, file, line, detail }: ProblemProps) {
-  const word = <SeverityWord severity={severity} />;
+export function ProblemText({ severity, rule, message, fix, file, line }: ProblemProps) {
   return (
-    <div className={detail ? 'problem problem-detailed' : 'problem'}>
-      {detail ? (
-        <div className="problem-heading">
-          {word}
-          {detail.record && <> · {detail.record}</>}
-        </div>
-      ) : word}
+    <div className="problem">
+      <SeverityWord severity={severity} />
       <div>
-        <p className="problem-message">
-          <Ticks text={message} />
-        </p>
-        {fix !== '' && (
-          <p className="problem-fix">
-            {detail && <><strong>Mend</strong> · </>}
-            <Ticks text={fix} />
-          </p>
-        )}
-        <p className="problem-place mono">
-          {file}:{line}{detail && `:${detail.column}`}{detail?.field && ` · ${detail.field}`} · {rule}
-        </p>
-        {detail?.related && <p className="problem-place">Related · {detail.related}</p>}
-        {detail?.shownIn && <p className="problem-place">Shown in · {detail.shownIn}</p>}
+        <p className="problem-message"><Ticks text={message} /></p>
+        {fix && <p className="problem-fix"><Ticks text={fix} /></p>}
+        <p className="problem-place mono">{file}:{line} · {rule}</p>
       </div>
     </div>
   );

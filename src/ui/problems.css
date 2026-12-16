@@ -1,37 +1,138 @@
 .problems-page {
   max-width: var(--reading-width);
+  margin-inline: auto;
   overflow-wrap: anywhere;
+  container: findings / inline-size;
 }
 .problems-page .large-title {
-  margin-bottom: var(--space-3);
-}
-.problems-summary {
-  padding: 0 var(--space-2);
   margin-bottom: var(--space-8);
-  color: var(--text-quiet);
-  text-wrap: balance;
+}
+.problems-page .section-stack { gap: var(--space-8); }
+.problems-page .empty-state {
+  align-items: flex-start;
+  padding: var(--space-5) 0;
+}
+.problems-page .code {
+  color: var(--text-body);
+  background: none;
+  padding-inline: 0;
 }
 .problems-page .section-label {
   color: var(--text-strong);
   font-size: var(--fs-section);
 }
-.problems-page .problem-detailed + .problem-detailed {
-  padding-top: var(--space-6);
+
+/* Errors, warnings and notes all use the same reading column. */
+.finding-groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-9);
+}
+.finding-section {
+  padding-top: var(--space-7);
   border-top: var(--divider);
 }
-.problem-notes > summary {
-  cursor: pointer;
-  padding-block: var(--space-5);
-  border-radius: var(--radius-card);
-  background: var(--surface-panel);
+.finding-group {
+  display: flex;
+  margin-bottom: var(--space-5);
+  line-height: var(--lh-section);
 }
-.problem-notes > summary:hover {
-  background: var(--surface-hover);
+.finding-group .severity {
+  color: var(--text-strong);
+  gap: var(--space-4);
+  font-size: var(--fs-section);
+  letter-spacing: -0.01em;
 }
-.problem-notes > summary:focus-visible {
-  outline: 3px solid var(--focus-ring);
-  outline-offset: 2px;
+.finding-group svg { width: var(--row-icon); height: var(--row-icon); }
+.finding-group .severity-error svg { color: var(--danger); }
+.finding-group .severity-warning svg { color: var(--warning); }
+.finding-group .severity-info svg { color: var(--text-quiet); }
+.finding + .finding { margin-top: var(--space-8); }
+
+.finding {
+  --guide-label: 118px;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
 }
-.problem-notes[open] > summary {
-  margin-bottom: var(--space-6);
+.finding h3 {
+  color: var(--text-strong);
+  font-size: var(--fs-heading);
+  line-height: var(--lh-heading);
+  letter-spacing: -0.01em;
+}
+.finding-guide {
+  display: grid;
+  gap: var(--space-4);
+}
+.finding-guide > div {
+  display: grid;
+  grid-template-columns: var(--guide-label) minmax(0, 1fr);
+  gap: var(--space-2);
+}
+.finding-guide dt {
+  color: var(--text-quiet);
+  font-weight: var(--fw-medium);
+  font-size: var(--fs-compact);
+  line-height: var(--lh-body);
+}
+.finding :is(p, dd) { text-wrap: pretty; }
+
+.finding-tools {
+  padding-left: calc(var(--guide-label) + var(--space-2));
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: var(--space-3) var(--space-6);
+  font-size: var(--fs-compact);
+  line-height: var(--lh-compact);
+  :is(.finding-action, summary) {
+    display: inline-flex;
+    gap: var(--space-3);
+    align-items: center;
+    min-height: var(--space-8);
+    border-radius: var(--radius-small);
+    cursor: pointer;
+    &:hover { color: var(--text-strong); }
+    &:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+    svg { width: 14px; height: 14px; }
+  }
+  .finding-action {
+    color: var(--text-strong);
+    font-weight: var(--fw-medium);
+    &:hover { text-decoration: underline; text-underline-offset: var(--underline-offset); }
+  }
+}
+.finding-original {
+  min-width: 0;
+  flex: 1 1 9em;
+  color: var(--text-quiet);
+  summary::-webkit-details-marker { display: none; }
+  &[open] { flex-basis: 100%; }
+  &[open] summary { color: var(--text-strong); }
+  div {
+    margin-top: var(--space-2);
+    padding-left: var(--space-5);
+    border-left: 1px solid var(--border-strong);
+    p + p { margin-top: var(--space-3); }
+  }
+}
+
+@container findings (width < 510px) {
+  .finding-guide > div { grid-template-columns: minmax(0, 1fr); }
+  .finding-tools { padding-left: 0; }
+}
+
+@container findings (width >= 640px) {
+  .finding-section {
+    display: grid;
+    grid-template-columns: 134px minmax(0, 1fr);
+    gap: 0 var(--space-6);
+    align-items: start;
+  }
+  .finding-group { padding-top: var(--space-1); }
+  .finding { grid-column: 2; }
 }

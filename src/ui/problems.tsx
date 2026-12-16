@@ -1,11 +1,14 @@
 import type { ReactNode } from 'react';
+import { ChevronRight, FileCode2, GitCompare, Play } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import type { ModelRead, ModelRecord, Place, Problem } from '../model/answer.ts';
 import type { Catalogue } from '../model/catalogue.ts';
 import { idFits } from '../model/folders.ts';
 import { NameOf, useModel } from './common.tsx';
-import { Code, Joined, Mono, NameLink } from './parts/links.tsx';
-import { EmptyState, Section, SectionStack } from './parts/panels.tsx';
-import { ProblemList, ProblemText } from './parts/problems.tsx';
+import { describeFinding } from './finding.ts';
+import { Code, Joined, NameLink, Ticks } from './parts/links.tsx';
+import { EmptyState, Section, SectionStack, Text } from './parts/panels.tsx';
+import { SeverityWord, type Severity } from './parts/problems.tsx';
 import { SentenceList } from './parts/records.tsx';
 import { LargeTitle, useTitle } from './parts/titles.tsx';
 
@@ -33,13 +36,14 @@ function linksFor(catalogue: Catalogue, problems: readonly Problem[]) {
     return catalogue.record(change)?.kind === 'changes' ? `/changes/${change}/review` : undefined;
   }
 
-  function at(place: Place, label: 'name' | 'location') {
+  function at(place: Place) {
     const record = place.record && catalogue.record(place.record);
-    const match = record && record.file === place.file ? record : undefined;
-    const to = match && address(match);
-    const text = label === 'location' ? (
-      <Mono>{place.file}:{place.line}:{place.column}{place.field && ` · ${place.field}`}</Mono>
-    ) : match && <NameOf record={match} catalogue={catalogue} />;
+    if (!record || record.file !== place.file) {
+      return ambiguous.has(place.record) ? place.file : place.file.split('/').at(-1);
+    }
+    const to = address(record);
+    const context = record.kind === 'context' ? record.fields.must ?? record.fields.prefer : undefined;
+    const text = typeof context === 'string' ? context : <NameOf record={record} catalogue={catalogue} />;
     return to ? <NameLink to={to}>{text}</NameLink> : text;
   }
 
@@ -54,24 +58,94 @@ function linksFor(catalogue: Catalogue, problems: readonly Problem[]) {
   return { at, byId, list };
 }
 
+const headings = { error: 'Errors', warning: 'Warnings', info: 'Notes' };
+const labels: Record<string, string> = {
+  'context-about': 'Invalid context reference',
+  'repo-url': 'Invalid repository URL',
+  'change-behind': 'Proposal based on an older version',
+  'change-ending': 'Scenario ending changed',
+  'step-never-entered': 'Step never entered',
+  'scenario-assumes': 'Assumed starting values',
+  'ending-asks-nothing': 'Ending without conditions',
+  'scenario-not-walked': 'Scenario not walked',
+  'id-unique': 'Duplicate record ID',
+};
+
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return <div><dt>{label}</dt><dd>{children}</dd></div>;
+}
+
+function Finding({ problem, links, model, catalogue }: {
+  problem: Problem;
+  links: ReturnType<typeof linksFor>;
+  model: ModelRead;
+  catalogue: Catalogue;
+}) {
+  const { rule, second, shownIn, message, fix, severity } = problem;
+  const title = rule.startsWith('rules/') ? 'Broken rule' : labels[rule] ?? rule;
+  const guide = describeFinding(model, catalogue, problem, title);
+  const { replay, action } = guide;
+  const original = guide.what !== message || guide.next !== fix;
+  const ActionIcon = replay ? Play : problem.file.startsWith('changes/') ? GitCompare : ChevronRight;
+  return (
+    <article className="finding">
+      <h3>{guide.title}</h3>
+      <dl className="finding-guide">
+        <Row label="What happened"><p className="finding-message"><Ticks text={guide.what} /></p></Row>
+        <Row label="Where">
+          <div className="finding-record">
+            {links.at(problem)}
+            {second && !replay && <span> · Related {links.at(second)}</span>}
+            {shownIn?.some(id => id !== problem.record) && <span> · Shown in {links.list(shownIn, 'scenarios')}</span>}
+          </div>
+        </Row>
+        {replay && <Row label="Rule">{second ? links.at(second) : replay.rule}</Row>}
+        {guide.next && (
+          <Row label={severity === 'info' ? 'Guidance' : 'Next step'}>
+            <p className="finding-fix"><Ticks text={guide.next} /></p>
+          </Row>
+        )}
+      </dl>
+      {(action || original) && (
+        <div className="finding-tools">
+          {action && <Link to={action.to} className="finding-action"><ActionIcon aria-hidden="true" />{action.label}</Link>}
+          {original && (
+            <details className="finding-original">
+              <summary><FileCode2 aria-hidden="true" />Check details</summary>
+              <div>
+                <p><Ticks text={message} /></p>
+                {fix && <p><Ticks text={fix} /></p>}
+              </div>
+            </details>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}
+
 export function ProblemsPage() {
   useTitle('Problems');
   const { answer, catalogue, line } = useModel();
   if (!answer || !catalogue) return line;
-  const { error, warning, info, review } = problemCounts(answer);
+  const { error, warning, review } = problemCounts(answer);
   const links = linksFor(catalogue, answer.problems);
-  const groups: Record<Problem['severity'], ReactNode[]> = { error: [], warning: [], info: [] };
-  // Even the same rule at the same location can report several distinct findings.
-  answer.problems.forEach((problem, index) => {
-    const { column, field, second, shownIn } = problem;
-    const detail = {
-      column, field,
-      record: links.at(problem, 'name'),
-      related: second && links.at(second, 'location'),
-      shownIn: shownIn?.some((id) => id !== problem.record) && links.list(shownIn, 'scenarios'),
-    };
-    groups[problem.severity].push(<ProblemText key={index} {...problem} detail={detail} />);
-  });
+  const groups = Object.groupBy(answer.problems, problem => problem.severity);
+
+  const section = (severity: Severity) => {
+    const items = groups[severity];
+    if (!items) return null;
+    const title = headings[severity];
+    // The same rule at the same location can report several distinct findings.
+    return (
+      <section className="finding-section" aria-label={title}>
+        <h2 className="finding-group"><SeverityWord severity={severity}>{title}</SeverityWord></h2>
+        {items.map((problem, index) => (
+          <Finding key={index} problem={problem} links={links} model={answer} catalogue={catalogue} />
+        ))}
+      </section>
+    );
+  };
 
   const awaiting = Object.entries(answer.walks ?? {}).flatMap(([id, walk]) => {
     const count = walk.endings.review ?? 0;
@@ -95,30 +169,22 @@ export function ProblemsPage() {
     );
     return { key: id, node };
   });
-  const summary = [
-    many(error, 'error'),
-    many(warning, 'warning'),
-    review === undefined ? 'Walk results unavailable' : `${many(review, 'journey')} awaiting review`,
-    ...(skipped.length ? [`${many(skipped.length, 'scenario')} not walked`] : []),
-    many(info, 'note'),
-  ];
 
   return (
     <div className="problems-page">
       <LargeTitle>Problems</LargeTitle>
-      <p className="problems-summary">{summary.join(' · ')}</p>
       <SectionStack>
+        {review === undefined && <Text>Walk results unavailable</Text>}
         {error === 0 && warning === 0 && review === 0 && skipped.length === 0 && <EmptyState title="No errors or warnings." />}
-        {error > 0 && <Section large title={`Errors (${error})`}><ProblemList>{groups.error}</ProblemList></Section>}
-        {warning > 0 && <Section large title={`Warnings (${warning})`}><ProblemList>{groups.warning}</ProblemList></Section>}
+        {answer.problems.length > 0 && (
+          <div className="finding-groups">
+            {section('error')}
+            {section('warning')}
+            {section('info')}
+          </div>
+        )}
         {awaiting.length > 0 && <Section large title={`Awaiting review (${review})`}><SentenceList items={awaiting} /></Section>}
         {skipped.length > 0 && <Section large title={`Not walked (${skipped.length})`}><SentenceList items={skipped} /></Section>}
-        {info > 0 && (
-          <details className="problem-notes">
-            <summary className="section-label section-label-large">Notes ({info})</summary>
-            <ProblemList>{groups.info}</ProblemList>
-          </details>
-        )}
       </SectionStack>
     </div>
   );

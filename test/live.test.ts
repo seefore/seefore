@@ -79,8 +79,8 @@ test.skipIf(SKIPPED)(
           if (title === 'Problems') {
             expect(to).toBe('#/problems');
             expect(await page.value('document.querySelector("main").innerText')).toContain('No errors or warnings.');
-            expect(await page.value('document.querySelector("details").open')).toBe(false);
-            expect(await page.value('document.querySelector("summary").textContent')).toBe('Notes (3)');
+            expect(await page.value('document.querySelector(".finding-group").innerText')).toBe('Notes');
+            expect(await page.value('[...document.querySelectorAll("section[aria-label=Notes] article")].filter(el => el.checkVisibility()).length')).toBe(3);
           }
           expect(page.errors(), `${title} writes no error`).toEqual([]);
         }
