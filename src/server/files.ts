@@ -6,15 +6,16 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { FOLDER_NAMES, idFits } from '../model/folders.ts';
 import { START, info } from '../model/problem.ts';
 import type { ModelAnswer, Problem } from '../model/answer.ts';
-import { answerOf } from '../model/exported.ts';
+import { answerOf, exportedFiles, isRead } from '../model/exported.ts';
 import type { Reference, SourceFile } from '../model/read.ts';
 
 /**
  * The `.yaml` and `.yml` files under a folder, at any depth, relative to it with `/`, in
  * order. It skips `node_modules` and folders whose name starts with a dot. It fails as Node
- * does when the folder is not there or cannot be read.
+ * does when the folder is not there or cannot be read. A folder at the top that `left` names is
+ * not entered at all.
  */
-export async function listFiles(folder: string, skipped?: Problem[]): Promise<string[]> {
+export async function listFiles(folder: string, skipped?: Problem[], left: readonly string[] = []): Promise<string[]> {
   const found: string[] = [];
   const walk = async (dir: string, prefix: string): Promise<void> => {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -26,7 +27,7 @@ export async function listFiles(folder: string, skipped?: Problem[]): Promise<st
       } else if (record && entry.isFile() && !entry.name.includes('.') && idFits(kind, entry.name)) {
         skipped?.push(info(path, START, 'record-skipped', `Skipped ${path} because it has no extension.`, `Rename it to ${path}.yaml.`));
       } else if (entry.isDirectory()) {
-        if (entry.name !== 'node_modules' && !entry.name.startsWith('.')) {
+        if (entry.name !== 'node_modules' && !entry.name.startsWith('.') && !(prefix === '' && left.includes(entry.name))) {
           await walk(join(dir, entry.name), `${prefix}${entry.name}/`);
         }
       } else if (entry.isFile() && /\.ya?ml$/.test(entry.name)) {
@@ -41,6 +42,18 @@ export async function listFiles(folder: string, skipped?: Problem[]): Promise<st
 /** The path and text of each YAML file under a folder, as `listFiles` finds them. */
 export async function readTexts(folder: string, skipped?: Problem[]): Promise<SourceFile[]> {
   return Promise.all((await listFiles(folder, skipped)).map(async (path) => ({ path, text: await readFile(join(folder, path), 'utf8') })));
+}
+
+/**
+ * The files an export holds, read from a folder. Only what the export takes is opened: where the
+ * changes are left out, their folders are not entered, and a file that the reader reports by its
+ * path alone is listed and never read. So a file that is kept out of the page cannot stop the
+ * export, and its text is never in the command's hands.
+ */
+export async function readForExport(folder: string, withoutChanges: boolean, skipped?: Problem[]): Promise<SourceFile[]> {
+  const paths = await listFiles(folder, skipped, withoutChanges ? ['changes', 'reviews'] : []);
+  const texts = await Promise.all(paths.map(async (path) => ({ path, text: isRead(path) ? await readFile(join(folder, path), 'utf8') : '' })));
+  return exportedFiles(texts, withoutChanges);
 }
 
 /** Reads the folder anew: the text of each YAML file goes into the reader of `src/model/`. */

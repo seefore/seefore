@@ -7,10 +7,10 @@ import type { ModelAnswer, ModelRead, ModelRecord, Problem } from '../model/answ
 import { fileURLToPath } from 'node:url';
 import { asItWouldBe } from '../model/diff.ts';
 import { applyChange } from '../model/apply.ts';
-import { answerOf, exportedFiles, isTaken, notRecords } from '../model/exported.ts';
+import { answerOf, isTaken, notRecords } from '../model/exported.ts';
 import { ofModel } from '../model/folders.ts';
 import { markerFault } from '../model/read.ts';
-import { quote, some } from '../model/problem.ts';
+import { list as named, quote, some } from '../model/problem.ts';
 import { seenInWholeWalk } from '../model/judge.ts';
 import { guideText } from '../model/guide.ts';
 import { listLines, listed, selectChange } from '../model/list.ts';
@@ -19,7 +19,7 @@ import type { Selectors } from '../model/trace.ts';
 import { removeRecords } from '../model/remove.ts';
 import { readRenames, renameRecords } from '../model/rename.ts';
 import type { Rename, RenameAccount } from '../model/rename.ts';
-import { withModelLock, blockedWrites, newOfRename, readFolder, readTexts, removeFiles, writeApplied, writeRenamed } from './files.ts';
+import { withModelLock, blockedWrites, newOfRename, readFolder, readForExport, readTexts, removeFiles, writeApplied, writeRenamed } from './files.ts';
 import { TEMPLATE, fillTemplate, snapshotOf, writePage } from './export.ts';
 import { HOST, startServer } from './server.ts';
 import { focusOf, atReview, previewOf, scenarioEdits, walkLines, walkReport } from './report.ts';
@@ -695,25 +695,24 @@ async function exportPage(args: readonly string[], cwd: string, io: Io, fail: (m
   if (!force && (await lstat(target).then(() => true, () => false))) return fail(taken);
   if (!existsSync(TEMPLATE)) return fail('the page to export is not built; run "npm run build:export"');
 
+  // One list of files, made once: the page holds it, and the lines below are said of it. Only what the page holds is read.
   const skipped: Problem[] = [];
-  let texts: Awaited<ReturnType<typeof readTexts>>;
+  let files: Awaited<ReturnType<typeof readForExport>>;
   try {
-    texts = await readTexts(folder, skipped);
+    files = await readForExport(folder, withoutChanges, skipped);
   } catch (error) {
     return readFailure(io, false, error, folder);
   }
-  if (!texts.some((file) => file.path === 'seefore.yaml')) return fail(`"${folder}" is not a model: it has no seefore.yaml`);
-  const fault = markerFault(texts, 'nothing is exported');
+  if (!files.some((file) => file.path === 'seefore.yaml')) return fail(`"${folder}" is not a model: it has no seefore.yaml`);
+  const fault = markerFault(files, 'nothing is exported');
   if (fault !== undefined) return fail(fault);
 
-  // One list of files, made once: the page holds it, and the lines below are said of it.
-  const files = exportedFiles(texts, withoutChanges);
   const passed = skipped.filter((problem) => isTaken(problem.file, withoutChanges));
   const model = answerOf(basename(folder), files, passed);
   const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
   let page: string;
   try {
-    page = fillTemplate(await readFile(TEMPLATE, 'utf8'), { folder: model.folder, files, skipped: passed, snapshot: await snapshotOf(folder, version, withoutChanges) });
+    page = fillTemplate(await readFile(TEMPLATE, 'utf8'), { folder: model.folder, files, skipped: passed, snapshot: await snapshotOf(folder, version, withoutChanges, files.map((file) => file.path)) });
   } catch (error) {
     return fail(error instanceof Error ? error.message : 'cannot read the page to export');
   }
@@ -727,7 +726,7 @@ async function exportPage(args: readonly string[], cwd: string, io: Io, fail: (m
   const review = atReview(model);
   io.out(`seefore: ${summaryLine(model, review)}${review > 0 ? ` ${many(review, 'journey')} at review.` : ''}${withoutChanges ? ' Changes and reviews are left out.' : ''}`);
   const strangers = notRecords(files, model);
-  if (strangers.length > 0) io.err(`seefore: the page holds the whole text of ${some(strangers)}, though ${strangers.length === 1 ? 'it does' : 'they do'} not read as ${strangers.length === 1 ? 'a record' : 'records'}: a page shares every file in the folders of the model`);
+  if (strangers.length > 0) io.err(`seefore: the page holds the whole text of ${named(strangers)}, though ${strangers.length === 1 ? 'it does' : 'they do'} not read as ${strangers.length === 1 ? 'a record' : 'records'}: a page shares every file in the folders of the model`);
   io.out(`seefore: wrote ${shown(cwd, target)}, ${Buffer.byteLength(page).toLocaleString('en-US')} bytes`);
   return 0;
 }

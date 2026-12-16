@@ -2,7 +2,7 @@
 // into, what Git says of the model's folder, and the writing of the one file.
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { link, open, rename, rm } from 'node:fs/promises';
+import { link, lstat, open, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EMPTY_SLOT, filledSlot, isRead, isTaken } from '../model/exported.ts';
@@ -44,21 +44,27 @@ export function statusPaths(status: string): string[] {
 /**
  * When and from what an export is made. Where the model's folder lies in a Git repository with a
  * commit, it names the commit, and says whether a file the export takes differs from it: a file
- * the reader reads, changed, new or gone. What an export does not take does not count, so an
+ * the reader reads, changed or gone as Git's status says, or one of `paths`, the files the export
+ * holds, that Git does not track. That last is asked of the list of tracked files, since the
+ * status passes over a file that is ignored. What an export does not take does not count, so an
  * earlier export beside the model, a file that is no record, and a change where changes are left
  * out leave the model as the commit has it.
  */
-export async function snapshotOf(folder: string, version: string, withoutChanges: boolean, now = new Date()): Promise<Snapshot> {
+export async function snapshotOf(folder: string, version: string, withoutChanges: boolean, paths: readonly string[], now = new Date()): Promise<Snapshot> {
   const snapshot: Snapshot = { at: `${now.toISOString().slice(0, 19)}Z`, version, ...(withoutChanges ? { withoutChanges: true } : {}) };
   const commit = (await git(folder, ['rev-parse', '--short', 'HEAD']))?.trim();
   const prefix = (await git(folder, ['rev-parse', '--show-prefix']))?.replace(/\r?\n$/, '');
-  const status = await git(folder, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--', '.']);
-  if (!commit || prefix === undefined || status === undefined) return snapshot;
-  const edited = statusPaths(status).some((path) => {
+  const status = await git(folder, ['status', '--porcelain=v1', '-z', '--untracked-files=no', '--', '.']);
+  // The tracked files of the folder, each by its path from it.
+  const tracked = await git(folder, ['ls-files', '-z', '--', '.']);
+  if (!commit || prefix === undefined || status === undefined || tracked === undefined) return snapshot;
+  const known = new Set(tracked.split('\0'));
+  const changed = statusPaths(status).some((path) => {
     if (!path.startsWith(prefix)) return false;
     const inModel = path.slice(prefix.length);
     return isRead(inModel) && isTaken(inModel, withoutChanges);
   });
+  const edited = changed || paths.some((path) => isRead(path) && !known.has(path));
   return { ...snapshot, commit, ...(edited ? { edited: true } : {}) };
 }
 
@@ -70,15 +76,18 @@ const NO_LINKS = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EMLINK', 
  * target first. Without `force` that file is then linked to the target's name, which fails where
  * the name is taken, as `EEXIST`: so two exports at once cannot write over each other, and a file
  * that came after the command looked is kept. With `force` it is moved onto the name, and what was
- * there is replaced in one step. On a disk with no links the target is made as a new file, and
- * taken away again where the writing fails.
+ * there is replaced in one step: the new file may be read and written by whom the old one could,
+ * and is open to nobody else while it is written, so a page kept private stays so. On a disk with
+ * no links the target is made as a new file, and taken away again where the writing fails.
  */
 export async function writePage(target: string, page: string, force: boolean): Promise<void> {
   const staged = join(dirname(target), `.seefore-${randomUUID()}.tmp`);
+  const kept = force ? await lstat(target).then((there) => (there.isFile() ? there.mode & 0o777 : undefined), () => undefined) : undefined;
   try {
-    const file = await open(staged, 'wx', 0o666);
+    const file = await open(staged, 'wx', kept === undefined ? 0o666 : 0o600);
     try {
       await file.writeFile(page);
+      if (kept !== undefined) await file.chmod(kept);
     } finally {
       await file.close();
     }

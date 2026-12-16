@@ -5,7 +5,7 @@
 // it writes into is built first: `npm run check` builds it, and so does `npm run build:export`.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -192,6 +192,54 @@ test('export keeps a file that is there unless --force is given, and writes to n
   expect(readdirSync(work).sort()).toEqual(['notes.html', 'page.html', 'rides']);
 });
 
+// A file's mode says who may read it only where the system keeps one, and the one who may do all reads every file.
+const MODES = process.platform !== 'win32' && process.getuid?.() !== 0;
+
+test.skipIf(!MODES)('--force keeps a replaced file open to whom it was, and to nobody else', async () => {
+  expect(existsSync(TEMPLATE), BUILT).toBe(true);
+  const { work } = withExample();
+  const mode = (name: string): number => statSync(join(work, name)).mode & 0o777;
+  // A new file is open as any file the person makes.
+  writeFileSync(join(work, 'plain.txt'), '');
+  expect((await runIn(work, 'export', '--workdir=rides', '-o', 'page.html')).code).toBe(0);
+  expect(mode('page.html')).toBe(mode('plain.txt'));
+  // One kept private stays private when it is replaced, and one opened wider stays as wide.
+  chmodSync(join(work, 'page.html'), 0o600);
+  expect((await runIn(work, 'export', '--workdir=rides', '-o', 'page.html', '--force')).code).toBe(0);
+  expect(mode('page.html')).toBe(0o600);
+  chmodSync(join(work, 'page.html'), 0o664);
+  expect((await runIn(work, 'export', '--workdir=rides', '-o', 'page.html', '--force', '--no-changes')).code).toBe(0);
+  expect(mode('page.html')).toBe(0o664);
+  expect(slotOf(readFileSync(join(work, 'page.html'), 'utf8')).snapshot.withoutChanges).toBe(true);
+  expect(readdirSync(work).sort()).toEqual(['page.html', 'plain.txt', 'rides']);
+});
+
+test.skipIf(!MODES)('export opens only the files the page holds: one that is kept out cannot stop it', async () => {
+  expect(existsSync(TEMPLATE), BUILT).toBe(true);
+  const { work, model } = withExample();
+  const locked = [join(model, 'changes/change-late-cancel-fee.yaml'), join(model, 'docker-compose.yml'), join(model, 'reviews')];
+  writeFileSync(join(model, 'docker-compose.yml'), 'services: {}\n');
+  try {
+    // A YAML file that is no part of the model is listed and never opened.
+    chmodSync(locked[1] as string, 0o000);
+    expect((await runIn(work, 'export', '--workdir=rides', '-o', 'one.html')).code).toBe(0);
+    expect(slotOf(readFileSync(join(work, 'one.html'), 'utf8')).files.find((file) => file.path === 'docker-compose.yml')).toEqual({ path: 'docker-compose.yml', text: '' });
+    // A change that cannot be read stops an export that takes the changes, and not one that leaves them out.
+    chmodSync(locked[0] as string, 0o000);
+    const stopped = await runIn(work, 'export', '--workdir=rides', '-o', 'two.html');
+    expect(stopped.code).toBe(1);
+    expect(stopped.err[0]).toMatch(/^seefore: cannot read .*change-late-cancel-fee\.yaml: /);
+    expect(existsSync(join(work, 'two.html'))).toBe(false);
+    // Nor does a folder of reviews that cannot even be listed.
+    chmodSync(locked[2] as string, 0o000);
+    const without = await runIn(work, 'export', '--workdir=rides', '-o', 'two.html', '--no-changes');
+    expect(without).toEqual({ code: 0, out: [expect.stringMatching(/^seefore: 96 records read\. .* Changes and reviews are left out\.$/), expect.stringMatching(/^seefore: wrote two\.html, /)], err: [] });
+  } finally {
+    chmodSync(locked[2] as string, 0o755);
+    for (const file of locked.slice(0, 2)) chmodSync(file, 0o644);
+  }
+});
+
 test('export gives 1 and writes nothing where there is no model to read or no place to write', async () => {
   expect(existsSync(TEMPLATE), BUILT).toBe(true);
   const { work } = withExample();
@@ -315,6 +363,19 @@ test('a file holds no words of a comment and no text of a YAML file that is no p
   expect(command.problems.filter((problem) => problem.rule === 'unknown-folder').map((problem) => problem.file)).toEqual(['deploy/values.yaml', 'docker-compose.yml']);
 });
 
+test('the command names every file the page holds whole that is no record, however many', async () => {
+  expect(existsSync(TEMPLATE), BUILT).toBe(true);
+  const { work, model } = withExample();
+  const names = ['apps/credentials.yaml', 'apps/keys.yaml', 'data/dump.yaml', 'flows/notes.yaml', 'stores/secrets.yaml'];
+  for (const name of names) writeFileSync(join(model, name), 'password: hunter2\n');
+  const said = await runIn(work, 'export', '--workdir=rides', '-o', 'page.html');
+  expect(said.code).toBe(0);
+  expect(said.err).toEqual(['seefore: the page holds the whole text of `apps/credentials.yaml`, `apps/keys.yaml`, `data/dump.yaml`, `flows/notes.yaml` and `stores/secrets.yaml`, though they do not read as records: a page shares every file in the folders of the model']);
+  // One alone is said as one.
+  for (const name of names.slice(1)) rmSync(join(model, name));
+  expect((await runIn(work, 'export', '--workdir=rides', '-o', 'page.html', '--force')).err).toEqual(['seefore: the page holds the whole text of `apps/credentials.yaml`, though it does not read as a record: a page shares every file in the folders of the model']);
+});
+
 test('the paths Git names in its status are read with both ends of a rename', () => {
   expect(statusPaths(' M rides/apps/app-web.yaml\0?? rides/page.html\0R  rides/apps/app-new.yaml\0rides/apps/app-old.yaml\0 D rides/rules/rule-a.yaml\0')).toEqual([
     'rides/apps/app-web.yaml',
@@ -367,6 +428,20 @@ test('the file says when and from what it was made: the commit, and local edits 
   writeFileSync(change, `${readFileSync(change, 'utf8')}\n`);
   expect((await snapshot()).edited).toBe(true);
   expect(await snapshot('--no-changes')).toEqual({ ...outside, at: expect.any(String), commit, withoutChanges: true });
+  git(work, 'checkout', '-q', '--', 'rides');
+  // A record that Git is told to pass over is in the page all the same, and is no part of the commit: a local edit, though the status is clean.
+  writeFileSync(join(work, '.gitignore'), 'rides/people/person-ignored.yaml\n*.html\n');
+  git(work, 'add', '.gitignore');
+  git(work, 'commit', '-q', '-m', 'Pass over a record');
+  expect((await snapshot()).edited).toBeUndefined();
+  writeFileSync(join(model, 'people/person-ignored.yaml'), 'name: Passed over\n');
+  expect(git(work, 'status', '--porcelain', '--', 'rides/people')).toBe('');
+  expect((await snapshot()).edited).toBe(true);
+  rmSync(join(model, 'people/person-ignored.yaml'));
+  // One added to the index and not yet in a commit is an edit too.
+  writeFileSync(join(model, 'people/person-staged.yaml'), 'name: Staged\n');
+  git(work, 'add', 'rides/people/person-staged.yaml');
+  expect((await snapshot()).edited).toBe(true);
 });
 
 /** Whether the page shows a diagram that is drawn: its boxes and its lines are there, and it is neither still laid out nor failed. */
