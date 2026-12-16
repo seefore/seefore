@@ -87,25 +87,9 @@ export function removeRecords(files: readonly SourceFile[], asked: readonly stri
   const fresh = [...new Map(errors(problemsToCompare(files.filter((file) => !gone.has(file.path)))).filter((problem) => !before.has(key(problem))).map((problem) => [key(problem), problem])).values()];
   if (fresh.length === 0) return { files: [...gone].sort() };
 
-  // Said of the record that was to go, which is still there: who names it, and where.
-  const ids = [...gone].map((path) => bare(last(path)));
-  const namedIn = (problem: (typeof fresh)[number]): string[] => ids.filter((id) => problem.message.includes(quote(id)));
-  const stays = (problem: (typeof fresh)[number]): string => {
-    const named = namedIn(problem);
-    const where = `${problem.file}:${problem.line}:${problem.column}`;
-    return named.length > 0 ? `${named.map(quote).join(', ')} ${named.length === 1 ? 'stays' : 'stay'}: ${where} names it` : `${where}: ${problem.message}`;
-  };
-  // What to do next follows what keeps the record. A record that names it may go with it; a change is decided first, and is
-  // never removed here. A problem that names none of them, as a rule that breaks without one, says what it is and gets no hint.
-  const byRecord = fresh.some((problem) => removable(problem.file) && namedIn(problem).length > 0);
-  const byChange = fresh.some((problem) => ofChange(problem.file));
-  return {
-    refusals: [
-      ...fresh.map(stays),
-      ...(byRecord ? ['remove what names it in the same call, or change it first'] : []),
-      ...(byChange ? ['an open change or its review names it: decide the change first'] : []),
-    ],
-  };
+  // Direct references were handled above. A new validation error need not
+  // mention the removed record at all (for example a newly broken rule).
+  return { refusals: fresh.map(p => `After removal, ${p.file}:${p.line}:${p.column}: ${p.message}`) };
 }
 
 /** A recorded decision is history. Only live records and open edits can keep a record. */
@@ -131,5 +115,6 @@ function directReferences(files: readonly SourceFile[], gone: ReadonlySet<string
       if (isScalar(node)) record(node, String(node.value).split('#')[0]!);
     });
   }
-  return refs;
+  const unique = new Map(refs.map(ref => [JSON.stringify([ref.path, ref.line, ref.column]), ref]));
+  return [...unique.values()].sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line || a.column - b.column);
 }

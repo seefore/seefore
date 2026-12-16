@@ -132,7 +132,7 @@ test('a removal that would break a rule anew is refused; a break that was there,
   expect(removeRecords(sources(model), ['connection-api-orders'])).toEqual({ files: ['connections/connection-api-orders.yaml'] });
   // A rule that the API's connection alone keeps whole breaks without it: the removal is refused, and says why.
   const broken = { ...model, 'rules/rule-orders-written.yaml': 'kind: shape\nname: Every store is written by an app\neach: {kind: stores}\nmust: {connection: {from: {kind: apps}, access: [write, read-write]}}\n' };
-  expect(removeRecords(sources(broken), ['connection-api-orders'])).toEqual({ refusals: ['stores/store-orders.yaml:1:1: `store-orders` breaks the rule `rule-orders-written`, “Every store is written by an app”. It does not match `connection` of `must`.'] });
+  expect(removeRecords(sources(broken), ['connection-api-orders'])).toEqual({ refusals: ['After removal, stores/store-orders.yaml:1:1: `store-orders` breaks the rule `rule-orders-written`, “Every store is written by an app”. It does not match `connection` of `must`.'] });
   // While a step names no flow, no rule is judged; the break was there all the same, so it is not laid on removing the clerk.
   const hidden = { ...broken, 'connections/connection-api-orders.yaml': 'from: app-api\nto: store-orders\naccess: read\n', 'features/feature-x.yaml': 'name: X\n', 'scenarios/scenario-x.yaml': 'name: X\nfeature: feature-x\nsteps: [flow-no-such]\n' };
   expect(removeRecords(sources(hidden), ['connection-clerk-orders'])).toEqual({ files: ['connections/connection-clerk-orders.yaml'] });
@@ -311,4 +311,22 @@ test('staging fails before replacement and interrupted publication reports progr
   await expect(writeApplied(folder, [edit, late], gone, change, [late.path]))
     .rejects.toThrow(`Completed: ${edit.path}. Pending: ${late.path}, ${gone[0]}, ${change.path}`);
   expect(await everything(folder)).toEqual({ ...before, [edit.path]: edit.text });
+});
+
+test('direct removal locations agree with rename, including repeated lists and mapping keys', () => {
+  const model = {
+    ...SHOP, 'data/data-card.yaml': 'name: Card\nstates: {status: [active, expired]}\n',
+    'features/feature-test.yaml': 'name: Test\n',
+    'flows/flow-use.yaml': 'name: Use data-card\nat: app-api\n',
+    'scenarios/scenario-test.yaml': 'name: Test\nfeature: feature-test\nsteps: [{flow: flow-use, on: {ok: done}}]\nends:\n  done:\n    name: Done\n    require: [{data-card: {status: active}}, {data-card: {status: expired}}]\n    unchanged: data-card\n  other:\n    name: Other\n    unchanged: [data-card]\n',
+    'rules/rule-a.yaml': 'name: Protect data-card\nkind: shape\nnever: {data: data-card}\n',
+  };
+  const input = sources(model);
+  const rename = renameRecords(input, [{ old: 'data-card', new: 'data-visa' }]);
+  if ('refusals' in rename) throw new Error(rename.refusals.join());
+  const removal = removeRecords(input, ['data-card']);
+  if ('files' in removal) throw new Error('removal should be blocked');
+  const locations = removal.refusals.filter(line => line.endsWith('names it'));
+  expect(locations).toHaveLength(rename.account.files.reduce((sum, f) => sum + f.places, 0));
+  expect(locations.map(line => line.split(' ')[2])).toEqual(['rules/rule-a.yaml:3:15', 'scenarios/scenario-test.yaml:7:16', 'scenarios/scenario-test.yaml:7:47', 'scenarios/scenario-test.yaml:8:16', 'scenarios/scenario-test.yaml:11:17']);
 });
