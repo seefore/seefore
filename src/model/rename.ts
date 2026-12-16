@@ -145,6 +145,8 @@ export function renameRecords(files: readonly SourceFile[], renames: readonly Re
           FOLDER_NAMES.filter(ofModel).map((each) => `${PREFIX[each] as string}-`),
         )}, as ${quote(`${PREFIX[record.folder] ?? 'app'}-${rename.new}`)}.`,
       );
+    else if (newFolder !== record.folder)
+      refusals.push(`${at}${quote(id)} belongs to ${quote(record.folder)}, but ${quote(rename.new)} belongs to ${quote(newFolder)}. A rename must keep the record in its folder. Use an id starting with ${quote(PREFIX[record.folder] + '-')}.`);
     else if (rename.new === id) refusals.push(`${at}${quote(id)} is its id already, so there is nothing to rename.`);
     else targets.push({ old: id, new: rename.new, folder: record.folder, newFolder, ...(record.file !== undefined ? { file: record.file } : {}) });
   }

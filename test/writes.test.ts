@@ -236,3 +236,16 @@ test('remove refuses a scenario that another enters, and says which step names i
   expect(removeRecords(files, ['scenario-roll-back'])).toEqual({ refusals: [expect.stringMatching(/^`scenario-roll-back` stays: scenarios\/scenario-refund\.yaml:\d+:\d+ names it$/), 'remove what names it in the same call, or change it first'] });
   expect(removeRecords(files, ['scenario-roll-back', 'scenario-refund'])).toEqual({ files: ['scenarios/scenario-refund.yaml', 'scenarios/scenario-roll-back.yaml'] });
 });
+
+test('cross-kind renames leave every file untouched in single and batch mode', async () => {
+  const folder = await folderOf({ ...SHOP, 'pairs.txt': 'app-api app-main\nstore-orders app-orders\n' });
+  const before = await everything(folder);
+  for (const names of [['store-orders', 'app-orders'], [`--list=${join(folder, 'pairs.txt')}`]]) {
+    for (const flags of [['--dry-run'], []]) {
+      const result = await runIn(folder, 'rename', ...names, ...flags);
+      expect(result.code).toBe(1);
+      expect(result.err.join(' ')).toMatch(/stores.*apps/);
+      expect(await everything(folder)).toEqual(before);
+    }
+  }
+});

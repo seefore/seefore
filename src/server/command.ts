@@ -152,7 +152,7 @@ const VERBS: readonly Verb[] = [
   {
     verb: 'rename',
     call: 'seefore rename <old> <new> [--workdir=<dir>] [--dry-run]',
-    what: 'Renames records and rewrites every place that names them',
+    what: 'Renames records within their existing folder and rewrites references to them',
     options: [
       ['<old> <new>', 'The id a record has and the id it gets'],
       ['--list=<file>', 'A file of such pairs, a pair a line, in place of <old> <new>'],

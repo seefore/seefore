@@ -363,10 +363,11 @@ test('a model whose marker does not say format 3 is not renamed: what names a re
   expect(refused(SHOP.slice(1), 'app-api app-backend')).toEqual(['There is no `seefore.yaml`, so this is no model.']);
 });
 
-test('a new word moves the file to its folder, its text as it was', () => {
-  const done = renamed(SHOP, 'store-db app-db');
-  expect(textAt(done.files, 'apps/app-db.yaml')).toBe('name: Database\nin: system-shop\nkind: database\ntechnology: tech-go\n');
-  expect(done.files.some((each) => each.path === 'stores/store-db.yaml')).toBe(false);
+test('a new id must fit the current folder, including in a batch', () => {
+  expect(refused(SHOP, 'store-db app-db')).toMatchObject([expect.stringMatching(/stores.*apps.*store-/)]);
+  expect(refused(SHOP, 'app-api app-main\nstore-db app-db')).toHaveLength(1);
+  const fixed = renamed([...SHOP, file('apps/store-worker', 'name: Worker\nin: system-shop\nkind: worker\n')], 'store-worker app-worker');
+  expect(textAt(fixed.files, 'apps/app-worker.yaml')).toContain('name: Worker');
 });
 
 test('a connection follows its end, unless the list renames it, its new id is taken or it is too long', () => {
