@@ -2,7 +2,7 @@ import type { ELK, ElkExtendedEdge, ElkNode, ElkPoint, LayoutOptions } from 'elk
 import type { Box, Depth, View, Zone } from '../model/view.ts';
 
 /** A box where ELK put it: relative to the frame it is in, or to the diagram. */
-export type Placed = { box: Box; x: number; y: number; width: number; height: number };
+export type Placed = { box: Box; headingInset?: number; x: number; y: number; width: number; height: number };
 
 /** A zone's band at the Systems depth: painted behind its boxes, with its title. */
 export type Band = { zone: Zone; title: string; x: number; y: number; width: number; height: number };
@@ -13,8 +13,15 @@ export type Layout = { placed: Placed[]; routes: Map<string, ElkPoint[]>; bands:
 /** What lays a graph out: ELK in a worker on the page, or ELK in Node for a test. */
 export type Engine = Pick<ELK, 'layout'>;
 
-/** The size of a box of each kind, at the least. A box with many lines grows taller; a frame is as large as ELK makes it. */
+/** Minimum box sizes. The Systems bands give people and systems more room. */
 export const SIZES: Record<string, { width: number; height: number }> = {
+  people: { width: 128, height: 56 },
+  systems: { width: 156, height: 60 },
+  apps: { width: 152, height: 58 },
+  stores: { width: 152, height: 58 },
+  components: { width: 166, height: 60 },
+};
+const BAND_SIZES: typeof SIZES = {
   people: { width: 200, height: 84 },
   systems: { width: 240, height: 92 },
   apps: { width: 220, height: 84 },
@@ -48,6 +55,20 @@ const COMMON: LayoutOptions = {
   // The ends of a box's lines stand 12 pixels apart.
   'elk.spacing.portPort': '12',
 };
+
+/** Below Systems, keep the same routing rules with shorter gaps between layers. */
+const COMPACT: LayoutOptions = {
+  ...COMMON,
+  'elk.spacing.nodeNode': '14',
+  'elk.layered.spacing.nodeNodeBetweenLayers': '60',
+  'elk.spacing.edgeEdge': '8',
+  'elk.layered.spacing.edgeEdgeBetweenLayers': '12',
+  'elk.spacing.edgeNode': '10',
+  'elk.layered.spacing.edgeNodeBetweenLayers': '14',
+};
+
+type Arrangement = 'bands' | 'across' | 'down';
+type Orientation = 'auto' | 'portrait';
 
 /** The diagram as one graph. Its id has a character no id of a record has. */
 const ROOT = '#diagram';
@@ -93,7 +114,11 @@ function turnedOf(view: View, partition: Partition): Set<string> {
  * The ELK graph of a view: frames inside frames, each box at least its size and a store as tall as
  * its rows, one edge per arrow, those of `turned` from their end to their start.
  */
-function graphOf(view: View, partition: Partition, turned: Set<string>): ElkNode {
+function graphOf(view: View, partition: Partition, turned: Set<string>, arrangement: Arrangement): ElkNode {
+  const bands = arrangement === 'bands';
+  const spacing = bands ? COMMON : COMPACT;
+  const sizes = bands ? BAND_SIZES : SIZES;
+  const { top, side, bottom } = bands ? { top: 56, side: 60, bottom: 20 } : { top: 42, side: 20, bottom: 16 };
   const inside = new Map<string | undefined, Box[]>();
   for (const box of view.boxes) inside.set(box.in, [...(inside.get(box.in) ?? []), box]);
   const node = (box: Box): ElkNode => {
@@ -102,11 +127,11 @@ function graphOf(view: View, partition: Partition, turned: Set<string>): ElkNode
       return {
         id: box.id,
         // Room at the top for the frame's name.
-        layoutOptions: { ...COMMON, 'elk.padding': `[top=${56 + (box.badge ? BADGE_HEIGHT : 0)},left=60,bottom=20,right=60]`, ...column },
+        layoutOptions: { ...spacing, 'elk.padding': `[top=${top + (box.badge ? BADGE_HEIGHT : 0)},left=${side},bottom=${bottom},right=${side}]`, ...column },
         children: (inside.get(box.id) ?? []).map(node),
       };
     }
-    const least = SIZES[box.kind] ?? { width: 200, height: 84 };
+    const least = sizes[box.kind] ?? { width: 200, height: 84 };
     const size = { width: least.width, height: heightFor(least.height, box.rows) + (box.badge ? BADGE_HEIGHT : 0) };
     return {
       id: box.id,
@@ -123,10 +148,10 @@ function graphOf(view: View, partition: Partition, turned: Set<string>): ElkNode
     id: ROOT,
     layoutOptions: {
       'elk.algorithm': 'layered',
-      'elk.direction': 'RIGHT',
+      'elk.direction': arrangement === 'down' ? 'DOWN' : 'RIGHT',
       'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
       'elk.padding': '[top=40,left=40,bottom=40,right=40]',
-      ...COMMON,
+      ...spacing,
       'elk.partitioning.activate': 'true',
       'elk.separateConnectedComponents': 'false',
     },
@@ -136,9 +161,9 @@ function graphOf(view: View, partition: Partition, turned: Set<string>): ElkNode
 }
 
 /** Lays the graph out, and reads ELK's answer: a box relative to its frame, an arrow relative to the box it names as its container. */
-async function place(view: View, partition: Partition, elk: Engine): Promise<Picture> {
+async function place(view: View, partition: Partition, elk: Engine, arrangement: Arrangement): Promise<Picture> {
   const turned = turnedOf(view, partition);
-  const done = await elk.layout(graphOf(view, partition, turned));
+  const done = await elk.layout(graphOf(view, partition, turned, arrangement));
   const boxes = new Map(view.boxes.map((box) => [box.id, box]));
   const corners = new Map<string, ElkPoint>([[ROOT, { x: 0, y: 0 }]]);
   const placed: Placed[] = [];
@@ -256,7 +281,7 @@ function columnsOf(rects: (Rect & { id: string })[]): (Rect & { id: string })[][
 async function inZones(view: View, elk: Engine): Promise<Picture> {
   const rank = new Map(view.boxes.filter((box) => box.in === undefined).map((box) => [box.id, ZONES.indexOf(box.zone ?? 'ours')]));
   const lay = async (partition: Partition) => {
-    const picture = withBands(await place(view, partition, elk));
+    const picture = withBands(await place(view, partition, elk, 'bands'));
     return { picture, ...fitOf(picture), crossings: crossings(picture) };
   };
   const first = await lay(new Map([...rank].map(([id, zone]) => [id, zone * 1000])));
@@ -278,15 +303,53 @@ async function inZones(view: View, elk: Engine): Promise<Picture> {
   return best.picture;
 }
 
-/**
- * Lays a view out with ELK's layered layout, frames inside frames included: in zones at the Systems
- * depth, the people first below it.
- */
-export async function layOut(view: View, depth: Depth, elk: Engine): Promise<Layout> {
-  const picture =
-    depth === 'systems'
-      ? await inZones(view, elk)
-      : await place(view, new Map(view.boxes.filter((box) => box.in === undefined).map((box) => [box.id, box.zone === 'people' && !box.caller ? 0 : 1])), elk);
+/** Compare both directions in the same reference field, so small resizes cannot flip the diagram. */
+function fitOfDetails({ placed }: Picture) {
+  const boxes = placed.filter(item => !item.box.in);
+  const width = Math.max(...boxes.map(b => b.x + b.width)) - Math.min(...boxes.map(b => b.x));
+  const height = Math.max(...boxes.map(b => b.y + b.height)) - Math.min(...boxes.map(b => b.y));
+  return { aspect: width / height, fit: Math.min(1, 1244 / width, 676 / height) };
+}
+
+/** On phones start at the top. On larger screens try a second direction only for a wide, dense view. */
+async function details(view: View, elk: Engine, orientation: Orientation): Promise<Picture> {
+  const partition = new Map(view.boxes.filter(box => !box.in).map(box => [box.id, box.zone === 'people' && !box.caller ? 0 : 1]));
+  if (orientation === 'portrait') return place(view, partition, elk, 'down');
+  const across = await place(view, partition, elk, 'across');
+  if (view.boxes.length >= 16) {
+    const first = fitOfDetails(across);
+    if (first.aspect > 2.6) {
+      const down = await place(view, partition, elk, 'down');
+      if (fitOfDetails(down).fit >= first.fit + 0.05) return down;
+    }
+  }
+  return across;
+}
+
+/** Find space for a frame title between the vertical lines entering from above. */
+function positionHeading(picture: Picture, frame: Placed) {
+  const { x, y, width } = rectOf(picture, frame);
+  const cuts: number[] = [];
+  for (const route of picture.routes.values()) {
+    for (let i = 1; i < route.length; i++) {
+      const a = route[i - 1], b = route[i];
+      if (a.x === b.x && a.x > x && a.x < x + width &&
+        Math.min(a.y, b.y) <= y + 36 && Math.max(a.y, b.y) >= y + 6) cuts.push(a.x - x);
+    }
+  }
+  const required = 58 + 8 * frame.box.name.length;
+  let offset = 0;
+  for (const cut of cuts.sort((a, b) => a - b)) {
+    if (cut - offset > required) break;
+    offset = cut;
+  }
+  if (offset > 0 && width - offset > required) frame.headingInset = offset;
+}
+
+/** Lay out the Systems bands or the more compact arrangement below that depth. */
+export async function layOut(view: View, depth: Depth, elk: Engine, orientation: Orientation = 'auto'): Promise<Layout> {
+  const picture = depth === 'systems' ? await inZones(view, elk) : await details(view, elk, orientation);
+  for (const frame of picture.placed) if (frame.box.frame) positionHeading(picture, frame);
   // A frame comes before what it holds, as React Flow asks.
   const order = new Map(view.boxes.map((box, index) => [box.id, index]));
   const placed = [...picture.placed].sort((a, b) => (order.get(a.box.id) ?? 0) - (order.get(b.box.id) ?? 0));
@@ -294,14 +357,13 @@ export async function layOut(view: View, depth: Depth, elk: Engine): Promise<Lay
 }
 
 /**
- * A layout is kept by what it was made from, so that a view seen before is not laid out again: its
- * view and its depth, which is all a layout is made from, ELK's answer being the same each time.
+ * Each orientation keeps its layouts by view and depth so that a view seen before is not laid out again.
  * How many rows a store's box holds is in the view, so it is in the key too; how each row looks is
  * not, and a click on the page of a scenario finds the layout kept.
  * `get` gives a layout that is ready, at once; `lay` gives it when it is, and starts the work once
  * however often it is asked. The last `most` are kept, and one that failed is not.
  */
-export function keeper(most = 24): {
+export function keeper(most = 24, orientation: Orientation = 'auto'): {
   get: (view: View, depth: Depth) => Layout | undefined;
   lay: (view: View, depth: Depth, elk: Engine) => Promise<Layout>;
 } {
@@ -319,7 +381,7 @@ export function keeper(most = 24): {
         return found.coming;
       }
       const entry: { layout?: Layout; coming: Promise<Layout> } = {
-        coming: layOut(view, depth, elk).then(
+        coming: layOut(view, depth, elk, orientation).then(
           (layout) => {
             entry.layout = layout;
             return layout;

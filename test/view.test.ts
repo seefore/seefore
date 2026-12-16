@@ -339,7 +339,7 @@ test('a component in two apps is drawn once in each, a box of its record in each
     'component-locks@app-api in app-api',
     'component-locks@app-web in app-web',
   ]);
-  expect(view('components', ...files).boxes.find((box) => box.id === 'component-locks@app-web')).toEqual({ id: 'component-locks@app-web', record: 'component-locks', kind: 'components', name: 'Locks', in: 'app-web', frame: false });
+  expect(view('components', ...files).boxes.find((box) => box.id === 'component-locks@app-web')).toEqual({ id: 'component-locks@app-web', record: 'component-locks', host: 'app-web', kind: 'components', name: 'Locks', in: 'app-web', frame: false });
   expect(arrowsOf('components', ...files)).toEqual(['component-locks@app-api > store-orders: connection-locks', 'component-locks@app-web > store-orders: connection-locks']);
   // Lifted to each app that holds it; inside one system, no arrow at Systems.
   expect(arrowsOf('containers', ...files)).toEqual(['app-api > store-orders: connection-locks', 'app-web > store-orders: connection-locks']);
@@ -412,8 +412,8 @@ test('depth and focus skip boundaries, and a collapsed boundary leaves a badge i
   expect(containers.join()).not.toMatch(/private|store-db|crypto|empty/);
   const all = viewOf(model, 'components');
   expect(all.boxes.find((b) => b.id === 'store-db')).toMatchObject({ in: 'app-person', badge: { id: 'group-private', name: 'Private' } });
-  expect(all.boxes.filter((b) => b.record === 'component-kms').map((b) => [b.id, b.in])).toEqual([
-    ['component-kms@app-person', 'group-person-crypto'], ['component-kms@app-corporate', 'group-corporate-crypto'],
+  expect(all.boxes.filter((b) => b.record === 'component-kms').map((b) => [b.id, b.in, b.host])).toEqual([
+    ['component-kms@app-person', 'group-person-crypto', 'app-person'], ['component-kms@app-corporate', 'group-corporate-crypto', 'app-corporate'],
   ]);
   expect(focusesOf(model, 'components').map((f) => f.id)).toEqual(['system-signing', 'app-corporate', 'app-person']);
   expect(focusFor(model, 'containers', 'app-person')).toBe('system-signing');
