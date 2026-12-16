@@ -24,7 +24,7 @@ type Mark = 'add' | 'update' | 'remove';
 export type ListedRecord = ModelRecord & { change?: Mark };
 
 /** An open change keeps its saved marks in fields.base. currentBase is the complete set as of today. */
-export type ListedChange = ModelRecord & { next?: string; mark?: string; currentBase?: ChangeBase };
+export type ListedChange = ModelRecord & { next?: string; notes?: number; mark?: string; currentBase?: ChangeBase };
 
 /**
  * What `seefore list --json` gives, beside the folder and the name of the model: the records
@@ -96,7 +96,7 @@ function recordLine(record: ModelRecord): string {
  */
 function changeLine(change: ListedChange): string {
   const status = text(change.fields.status);
-  return [`changes/${change.id}`, text(change.fields.name) ?? change.id, ...(status !== undefined ? [status] : [change.next ?? '', change.mark ?? ''])].join('  ');
+  return [`changes/${change.id}`, text(change.fields.name) ?? change.id, ...(status !== undefined ? [status] : [change.next ?? '', ...(change.notes ? [`${change.notes} advisory note${change.notes === 1 ? '' : 's'}`] : []), change.mark ?? ''])].join('  ');
 }
 
 /** A candidate must cover every edit, including keys just added to a draft. */
@@ -117,11 +117,11 @@ function changesOf(model: ModelRead): ListedChange[] {
   const records = new Map(model.records.filter((r) => !twice.has(r.id)).map((r) => [`${r.kind}/${r.id}`, r]));
   return model.records.filter((record) => record.kind === 'changes').sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map((change) => {
     if (text(change.fields.status) !== undefined) return change;
-    const { next, mark } = reviewProgress(model, change);
+    const { next, notes, mark } = reviewProgress(model, change);
     const candidate = currentBase(change, records);
     const blocked = applyBlockers(model, change);
     const action = blocked.length ? `apply blocked: ${blocked.map((p) => p.message).join(' ')}${next === 'nothing open' ? '' : ' · ' + next}` : next;
-    return { ...change, next: action, mark, ...(candidate && { currentBase: candidate }) };
+    return { ...change, next: action === 'nothing open' && notes ? 'no action required' : action, notes, mark, ...(candidate && { currentBase: candidate }) };
   });
 }
 

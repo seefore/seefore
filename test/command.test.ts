@@ -373,12 +373,12 @@ test('a selected change reports projected errors once, sorted with its own warni
   const problems = selected.result.problems.filter((p: Problem) => p.severity !== 'info');
   expect(problems).toEqual([
     base.problems.find((p) => p.rule === 'change-behind'),
+    expect.objectContaining({ file: 'changes/change-bad.yaml', field: 'add', rule: 'scenario-steps', projected: expect.objectContaining({ file: 'scenarios/scenario-broken.yaml' }) }),
     base.laid![0].problems.find((p) => p.rule === 'rules/rule-shipped'),
-    base.laid![0].problems.find((p) => p.rule === 'scenario-steps'),
   ]);
   expect(selected.lines).toContain('rule-shipped  broken');
   expect(selected.lines.filter((line) => /: (warning|error): /.test(line))).toEqual([
-    expect.stringMatching(/^changes\/change-bad.yaml:/), expect.stringMatching(/^Preview: flows\/flow-release.yaml:/), expect.stringMatching(/^Preview: scenarios\/scenario-broken.yaml:/),
+    expect.stringMatching(/^changes\/change-bad.yaml:/), expect.stringMatching(/^changes\/change-bad.yaml:/), expect.stringMatching(/^Preview: flows\/flow-release.yaml:/),
   ]);
 });
 
@@ -1276,4 +1276,27 @@ test('scenario focus preserves errors and global waits while reporting one root 
   expect(focus).toEqual({ scenario: 'scenario-refund', complete: true, rules: { 'rule-hold': { looked: 1, debt: [], breaks: [] } } });
   for (const id of ['scenario-missing', 'scenario-roll-back'])
     expect((await runIn(folder, ['check', '--scenario=' + id])).err.join()).toContain('visible');
+});
+
+test('a forced comparison cannot supply coverage or replay evidence in a blocked preview', async () => {
+  const folder = await modelFolder({
+    'feature-ordering': { name: 'Ordering' },
+    'system-shop': { name: 'Shop' },
+    'app-api': { name: 'API', in: 'system-shop', kind: 'service' },
+    'flow-take': { name: 'Take', at: 'app-api' },
+    'scenario-order': { name: 'Order', feature: 'feature-ordering', steps: [{ flow: 'flow-take', on: { ok: 'taken' } }], ends: { taken: { name: 'Taken.' } } },
+    'change-confirm': {
+      name: 'Confirm', prompt: 'Confirm the order.',
+      add: { 'flows/flow-confirm': { name: 'Confirm', at: 'app-nowhere' } },
+      update: { 'scenarios/scenario-order': { steps: ['flow-take', { flow: 'flow-confirm', on: { lost: 'taken' } }] } },
+    },
+  });
+  const base = await readFolder(folder);
+  expect(base.problems.filter(p => p.comparisonOnly)).toEqual(expect.arrayContaining([
+    expect.objectContaining({ message: expect.stringMatching(/^Comparison only .*review/) }),
+  ]));
+  const preview = await checkExits(folder, 1, 1, '--change=change-confirm');
+  expect(preview.result.notWalked['scenario-order']).toBeDefined();
+  expect(preview.result.walks['scenario-order']).toBeUndefined();
+  expect(preview.result.problems.some((p: Problem) => p.comparisonOnly)).toBe(false);
 });

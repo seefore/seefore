@@ -18,7 +18,11 @@ export function previewOf(base: ModelAnswer, change: ModelRecord): ModelAnswer {
   return {
     ...after,
     records: after.records.filter((record) => ofModel(record.kind)),
-    problems: [...after.problems, ...own].sort(compareProblems),
+    problems: [...after.problems.map(p => {
+      if (!p.proposal) return p;
+      const { proposal, file, line, column, field, record, ...issue } = p;
+      return { ...issue, ...proposal, projected: { file, line, column, field, record } };
+    }), ...own].sort(compareProblems),
   };
 }
 

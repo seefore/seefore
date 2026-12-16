@@ -509,6 +509,20 @@ function layChanges(files: readonly SourceFile[], entries: readonly Entry[], bef
         if (site.example) site.example = { ...site.example, model: 'after', change: change.id };
       }
     }
+    const ordinary = new Set(read.problems.map(sameAs));
+    for (const p of read.problems) {
+      const edit = kept.find(item => p.file === item.path + '.yaml');
+      if (!edit) continue;
+      const key = `${edit.verb}.${edit.path}`;
+      const exact = p.field && change.keys.get(`${key}.${p.field}`);
+      // Leave faults on untouched fields of an existing record at their source.
+      if (edit.verb === 'update' && p.field && !exact) {
+        const original = entries.find(entry => entry.file === p.file);
+        Object.assign(p, original?.keys.get(p.field) ?? original?.at.get(p.field));
+        continue;
+      }
+      p.proposal = { file: change.file, ...(exact || change.keys.get(key) || START), field: edit.verb, record: change.id };
+    }
     for (const found of read.compared) {
       if (found.rule === 'rule-not-judged' || found.rule === 'scenario-not-walked' || said.has(sameAs(found))) continue;
       // At the key at fault where the change writes it, else at the line that names the record in the change; what the change does not write is told at what it takes away, or at its body.
@@ -517,7 +531,8 @@ function layChanges(files: readonly SourceFile[], entries: readonly Entry[], bef
       const place = key !== undefined ? ((found.field !== undefined ? change.keys.get(`${key}.${found.field}`) : undefined) ?? change.keys.get(key)) : ['remove', 'update', 'add'].map((verb) => change.keys.get(verb)).find((at) => at !== undefined);
       const make = found.severity === 'error' ? error : found.severity === 'warning' ? warning : info;
       const field = record?.verb ?? ['remove', 'update', 'add'].find((verb) => change.fields[verb] !== undefined);
-      told.push({ ...make(change.file, place ?? START, found.rule, `With this change, ${quote(found.file.replace(/\.yaml$/, ''))}: ${found.message}`, found.fix), ...(found.examples && { examples: found.examples }), record: change.id, ...(field !== undefined ? { field } : {}) });
+      const forced = !ordinary.has(sameAs(found));
+      told.push({ ...make(change.file, place ?? START, found.rule, `${forced ? 'Comparison only (forced walk). ' : ''}With this change, ${quote(found.file.replace(/\.yaml$/, ''))}: ${found.message}`, found.fix), ...(forced ? { comparisonOnly: true as const } : found.examples && { examples: found.examples }), record: change.id, ...(field !== undefined ? { field } : {}) });
     }
     // What the change writes, as the check read it there, and what the check says of the model as it would be, for the pages under the change.
     const writes = new Set(kept.map((each) => `${each.path}.yaml`));

@@ -764,6 +764,7 @@ export function renameLines(account: RenameAccount): string[] {
 /** A problem as the check prints it: where it is and what, then how to mend it. */
 function problemLines(problem: Problem): string[] {
   const lines = [`${problem.file}:${problem.line}:${problem.column}: ${problem.severity}: ${problem.message}`, `  Mend: ${problem.fix}`];
+  if (problem.projected) lines.splice(1, 0, `  Projected record: ${problem.projected.file}${problem.projected.field ? ' · ' + problem.projected.field : ''}`);
   const [first, ...others] = problem.examples ?? [];
   if (first) {
     const change = first.change ? ` --change=${first.change}` : '';

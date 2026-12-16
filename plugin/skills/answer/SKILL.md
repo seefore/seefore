@@ -36,7 +36,7 @@ Its review is `reviews/review-<name>.yaml`.
 
 ## Where the change stands
 
-Run `seefore list changes --workdir=<target>`. Stop on `applied` or `rejected`. An open change ends with its mark.
+Run `seefore list changes --workdir=<target>`. Stop on `applied` or `rejected`. An open change ends with its mark. Inspect `next` and `notes` in `--json` separately. Report open advisory notes even if no action is required.
 Several actions can appear together. A yes on a review question never authorizes applying the proposal.
 
 With `yes` or `no <why>` go straight to the decision below. The review is advisory. Missing or stale marks and new unfinished paths block apply. Name
@@ -51,7 +51,7 @@ With the id alone, run `seefore check --workdir=<target> --json` and handle each
 - Take open questions and disputed blocks or questions to the person. Correct open blocks.
 - For `the second reading`, including `review behind` with zero fixes, direct the person
   to `/seefore:review <id> --workdir=<target>` after answering. Never update `read`.
-- With `nothing open` and no stale or missing marks, leave the files alone and invite a decision.
+- With `nothing open` or `no action required` and no stale or missing marks, leave the files alone and invite a decision.
 
 ## The rules that matter most
 

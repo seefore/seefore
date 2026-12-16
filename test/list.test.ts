@@ -211,7 +211,7 @@ test('a line a change, with who is next from its review: the corrector, the seco
     expect.stringMatching(/changes\/change-broken .*apply blocked: .*app-apy.*no review/),
     `changes/change-done  Done  nothing open  ${markOf('change-done')}`,
     `changes/change-fixing  Fixing  the second reading: 1 fixed  ${markOf('change-fixing')}`,
-    `changes/change-ledger  A ledger  the corrector: 2 open  ${markOf('change-ledger')}`,
+    `changes/change-ledger  A ledger  the corrector: 2 open  1 advisory note  ${markOf('change-ledger')}`,
     `changes/change-waiting  Waiting  the person: 1 declined, 1 reopened  ${markOf('change-waiting')}`,
   ]);
   expect(error({ folders: ['changes'], near: 'app-api' })).toBe('The changes are listed alone, with no record near and no change laid over the model.');

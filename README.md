@@ -277,7 +277,7 @@ seefore check --workdir=examples/city-rides --change=change-late-cancel-fee
 
 The cancellation scenario now has 17 journeys, including one ending at `cancelled-with-fee`. The new `rule-fee-only-when-late` holds. Text shows every walk size, each scenario’s endings or blockers, and every rule’s verdict.
 
-Use the bare change ID from `seefore list changes`. Add `--json` to get the selected preview at the top level, even when the projected model fails. Its diagnostics and exit status cover the proposed model and the selected change’s own checks. Projected file locations may refer to records that exist only in the preview. The selected `records` count excludes changes and reviews. The base count includes both. Use `--against` separately to compare base folders.
+Use the bare change ID from `seefore list changes`. Add `--json` to get the selected preview at the top level, even when the projected model fails. Its diagnostics and exit status cover the proposed model and the selected change’s own checks. For proposed edits the diagnostic points to the change file and gives the projected record separately. Comparison-only evidence from a forced walk is labeled in the base report and adds no coverage to the selected preview. The selected `records` count excludes changes and reviews. The base count includes both. Use `--against` separately to compare base folders.
 
 An update replaces a whole key. To detect newer work that a proposal could overwrite, run `seefore list changes --json` after drafting it. Check the original records and copy the proposal's `currentBase` into its [`base` map](spec/types/change.md), quoting the marks. Each updated key gets one mark and each removed record gets one. Additions need none.
 

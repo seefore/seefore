@@ -38,6 +38,9 @@ export type Found = Place & {
    */
   shownIn?: string[];
   examples?: Replay[];
+  proposal?: Place;
+  projected?: Place;
+  comparisonOnly?: true;
 };
 
 /** One record: its kind (the folder it is in), its id (its file's name), its file and its fields. */

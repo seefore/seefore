@@ -241,7 +241,7 @@ test('it says what waits and what is wrong elsewhere, and applies all the same',
   const done = applied(withChange(body, model));
   expect(done.warnings.map((problem) => problem.rule)).toEqual(['change-same-key']);
   expect(done.said).toEqual([
-    'Review: 1 block open, 1 fixed and not read again, 2 wait for the person.',
+    'Review: 1 block open, 1 fixed and not read again, 2 wait for the person. 1 advisory note open.',
     'The model has 1 error of its own: `seefore check` lists it.',
     'With them, the rules of `rules/` are not all judged with this change.',
     'The check now faults `changes/change-other`: 1 error.',
@@ -249,7 +249,7 @@ test('it says what waits and what is wrong elsewhere, and applies all the same',
   expect(written(done, 'systems/system-shop.yaml')).toBe('name: Shop\ndescription: Sells things online and by post.\n');
   // With no review, and nothing wrong elsewhere, it says that there is no review and no more.
   expect(applied(withChange(body)).said).toEqual(['Review: none.']);
-  expect(applied(withChange(body, [...SHOP, file('reviews/review-a', `read: "${markOf(body)}"`, 'points:', '  point-note:', '    name: A note', ...point('open', 'note'))])).said).toEqual(['Review: nothing open.']);
+  expect(applied(withChange(body, [...SHOP, file('reviews/review-a', `read: "${markOf(body)}"`, 'points:', '  point-note:', '    name: A note', ...point('open', 'note'))])).said).toEqual(['Review: no action required. 1 advisory note open.']);
 });
 
 test('a fixed note is fixed and not read again, as a fixed block is; the word "block" goes with the first count of blocks, and a note that is open or declined waits for nobody', () => {
@@ -260,7 +260,7 @@ test('a fixed note is fixed and not read again, as a fixed block is; the word "b
   expect(said(['fixed', 'note'])).toEqual(['Review: 1 fixed and not read again.']);
   expect(said(['fixed', 'note'], ['fixed', 'block'], ['declined', 'block'])).toEqual(['Review: 2 fixed and not read again, 1 block waits for the person.']);
   expect(said(['open', 'block'], ['fixed', 'note'])).toEqual(['Review: 1 block open, 1 fixed and not read again.']);
-  expect(said(['open', 'note'], ['declined', 'note'], ['closed', 'block'])).toEqual(['Review: nothing open.']);
+  expect(said(['open', 'note'], ['declined', 'note'], ['closed', 'block'])).toEqual(['Review: no action required. 1 advisory note open.']);
 });
 
 test('it says when the review read the change before it moved, after its line of the review', () => {

@@ -182,7 +182,7 @@ const many = (n: number, one: string): string => `${n} ${one}${n === 1 ? '' : 's
 
 /** Inform the person even when a review could not be read. Review progress never gates apply. */
 function reviewLine(progress: ReturnType<typeof reviewProgress>): string {
-  const { review, invalid, open, questions, fixed, declined, reopened, behind } = progress;
+  const { review, invalid, open, questions, fixed, declined, reopened, behind, notes } = progress;
   if (invalid) return 'Review: invalid. Advisory only. See the problems on the review file.';
   if (!review) return 'Review: none.';
   const disputes = declined + reopened;
@@ -192,7 +192,8 @@ function reviewLine(progress: ReturnType<typeof reviewProgress>): string {
     fixed && `${fixed} fixed and not read again`,
     disputes && `${disputes}${open ? '' : disputes === 1 ? ' block' : ' blocks'} ${disputes === 1 ? 'waits' : 'wait'} for the person`,
   ].filter(Boolean);
-  return `Review: ${parts.join(', ') || (behind ? 'another reading needed' : 'nothing open')}.`;
+  const action = parts.join(', ') || (behind ? 'another reading needed' : notes ? 'no action required' : 'nothing open');
+  return `Review: ${action}.${notes ? ' ' + many(notes, 'advisory note') + ' open.' : ''}`;
 }
 
 /**
