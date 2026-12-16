@@ -1,18 +1,20 @@
 // What the commands that write may touch: `remove` takes records alone, never a change or a
 // review, and nothing while the marker does not read; and no command writes through a link, where
 // a name differs only by case, or where a file came after the look.
+import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
+import { chmod, stat, mkdir, mkdtemp, readFile, readdir, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, test } from 'vitest';
 import { parse } from 'yaml';
+import { baseMark } from '../src/model/change.ts';
 import { changeMark } from '../src/model/mark.ts';
 import type { SourceFile } from '../src/model/read.ts';
 import { removeRecords } from '../src/model/remove.ts';
 import { renameRecords } from '../src/model/rename.ts';
 import { run } from '../src/server/command.ts';
-import { blockedWrites, writeApplied, writeRenamed } from '../src/server/files.ts';
+import { withModelLock, blockedWrites, writeApplied, writeRenamed } from '../src/server/files.ts';
 import { enteringModel, sources as recordFiles } from './golden.ts';
 
 /** A small shop: the API writes the orders, and a clerk whom nothing names. */
@@ -132,7 +134,7 @@ test('a removal that would break a rule anew is refused; a break that was there,
   expect(removeRecords(sources(model), ['connection-api-orders'])).toEqual({ files: ['connections/connection-api-orders.yaml'] });
   // A rule that the API's connection alone keeps whole breaks without it: the removal is refused, and says why.
   const broken = { ...model, 'rules/rule-orders-written.yaml': 'kind: shape\nname: Every store is written by an app\neach: {kind: stores}\nmust: {connection: {from: {kind: apps}, access: [write, read-write]}}\n' };
-  expect(removeRecords(sources(broken), ['connection-api-orders'])).toEqual({ refusals: ['stores/store-orders.yaml:1:1: `store-orders` breaks the rule `rule-orders-written`, “Every store is written by an app”. It does not match `connection` of `must`.'] });
+  expect(removeRecords(sources(broken), ['connection-api-orders'])).toEqual({ refusals: ['After removal, stores/store-orders.yaml:1:1: `store-orders` breaks the rule `rule-orders-written`, “Every store is written by an app”. It does not match `connection` of `must`.'] });
   // While a step names no flow, no rule is judged; the break was there all the same, so it is not laid on removing the clerk.
   const hidden = { ...broken, 'connections/connection-api-orders.yaml': 'from: app-api\nto: store-orders\naccess: read\n', 'features/feature-x.yaml': 'name: X\n', 'scenarios/scenario-x.yaml': 'name: X\nfeature: feature-x\nsteps: [flow-no-such]\n' };
   expect(removeRecords(sources(hidden), ['connection-clerk-orders'])).toEqual({ files: ['connections/connection-clerk-orders.yaml'] });
@@ -235,4 +237,285 @@ test('remove refuses a scenario that another enters, and says which step names i
   const files = recordFiles(enteringModel());
   expect(removeRecords(files, ['scenario-roll-back'])).toEqual({ refusals: [expect.stringMatching(/^`scenario-roll-back` stays: scenarios\/scenario-refund\.yaml:\d+:\d+ names it$/), 'remove what names it in the same call, or change it first'] });
   expect(removeRecords(files, ['scenario-roll-back', 'scenario-refund'])).toEqual({ files: ['scenarios/scenario-refund.yaml', 'scenarios/scenario-roll-back.yaml'] });
+});
+
+test('cross-kind renames leave every file untouched in single and batch mode', async () => {
+  const folder = await folderOf({ ...SHOP, 'pairs.txt': 'app-api app-main\nstore-orders app-orders\n' });
+  const before = await everything(folder);
+  for (const names of [['store-orders', 'app-orders'], [`--list=${join(folder, 'pairs.txt')}`]]) {
+    for (const flags of [['--dry-run'], []]) {
+      const result = await runIn(folder, 'rename', ...names, ...flags);
+      expect(result.code).toBe(1);
+      expect(result.err.join(' ')).toMatch(/stores.*apps/);
+      expect(await everything(folder)).toEqual(before);
+    }
+  }
+});
+
+test('removal protects the step host even when the host was already invalid', async () => {
+  const folder = await folderOf({
+    ...SHOP,
+    'features/feature-job.yaml': 'name: Job',
+    'apps/app-worker.yaml': 'name: Worker\nin: system-shop\nkind: worker',
+    'components/component-lib.yaml': 'name: Library\nin: [app-api, app-worker]',
+    'flows/flow-tidy.yaml': 'name: Tidy\nat: component-lib',
+    'scenarios/scenario-tidy.yaml': 'name: Tidy\nfeature: feature-job\nsteps: [{flow: flow-tidy, in: app-worker, on: {ok: done}}]\nends: {done: {name: Done}}',
+  });
+  const first = await runIn(folder, 'remove', 'app-worker', '--dry-run');
+  expect(first.err.join('\n')).toMatch(/component-lib.yaml[\s\S]*scenario-tidy.yaml/);
+  await writeFile(join(folder, 'components/component-lib.yaml'), 'name: Library\nin: app-api');
+  const before = await everything(folder);
+  for (const args of [['--dry-run'], []]) {
+    const result = await runIn(folder, 'remove', 'app-worker', ...args);
+    expect(result.code).toBe(1);
+    expect(result.err[0]).toContain('scenario-tidy.yaml:3:');
+    expect(await everything(folder)).toEqual(before);
+  }
+  expect((await runIn(folder, 'remove', 'app-worker', 'scenario-tidy')).code).toBe(0);
+});
+
+test('all writers contend on the resolved model before reading and release even on failure', async () => {
+  const folder = await folderOf(CHANGED);
+  const other = await folderOf(SHOP);
+  const link = join(other, 'same');
+  await symlink(folder, link);
+  const before = await everything(folder);
+  await expect(withModelLock(folder, false, async () => {
+    for (const args of [['remove', 'person-clerk'], ['rename', 'app-api', 'app-new'], ['apply', 'change-by-clerk']]) {
+      const result = await runIn(link, ...args);
+      expect(result.code).toBe(1);
+      expect(result.out).toEqual([]);
+      expect(result.err.join()).toContain(`pid ${process.pid}`);
+    }
+    expect((await runIn(other, 'remove', 'person-clerk')).code).toBe(0);
+    throw new Error('interrupted');
+  })).rejects.toThrow('interrupted');
+  expect(await everything(folder)).toEqual(before);
+  expect((await runIn(folder, 'rename', 'app-api', 'app-next')).code).toBe(0);
+  expect((await runIn(folder, 'apply', 'change-by-clerk')).code).toBe(0);
+  expect(Object.entries(await everything(folder)).some(([path, text]) => path.startsWith('connections/') && text.includes('person-clerk') && text.includes('app-next'))).toBe(true);
+  const lock = join(folder, '.seefore-write.lock');
+  await writeFile(lock, 'dead-host pid 999999');
+  expect((await runIn(folder, 'remove', 'person-clerk')).err.join()).toContain('dead-host pid 999999');
+  expect(await readFile(lock, 'utf8')).toBe('dead-host pid 999999');
+});
+
+test('staging fails before replacement and interrupted publication reports progress with the decision still open', async () => {
+  const folder = await folderOf(CHANGED);
+  const change = { path: 'changes/change-by-clerk.yaml', text: 'status: applied\n' };
+  const edit = { path: 'apps/app-api.yaml', text: 'name: Another API\n' };
+  const gone = ['stores/store-orders.yaml'];
+  const before = await everything(folder);
+  await expect(writeApplied(folder, [edit, { ...edit, path: 'apps/missing.yaml' }], gone, change, []))
+    .rejects.toThrow('Completed: none. Pending: apps/app-api.yaml, apps/missing.yaml');
+  expect(await everything(folder)).toEqual(before);
+  const late = { ...edit, path: 'people/person-clerk.yaml' };
+  await expect(writeApplied(folder, [edit, late], gone, change, [late.path]))
+    .rejects.toThrow(`Completed: ${edit.path}. Pending: ${late.path}, ${gone[0]}, ${change.path}`);
+  expect(await everything(folder)).toEqual({ ...before, [edit.path]: edit.text });
+});
+
+test('direct removal locations agree with rename, including repeated lists and mapping keys', () => {
+  const model = {
+    ...SHOP, 'data/data-card.yaml': 'name: Card\nstates: {status: [active, expired]}\n',
+    'features/feature-test.yaml': 'name: Test\n',
+    'flows/flow-use.yaml': 'name: Use data-card\nat: app-api\n',
+    'scenarios/scenario-test.yaml': 'name: Test\nfeature: feature-test\nsteps: [{flow: flow-use, on: {ok: done}}]\nends:\n  done:\n    name: Done\n    require: [{data-card: {status: active}}, {data-card: {status: expired}}]\n    unchanged: data-card\n  other:\n    name: Other\n    unchanged: [data-card]\n',
+    'rules/rule-a.yaml': 'name: Protect data-card\nkind: shape\nnever: {data: data-card}\n',
+  };
+  const input = sources(model);
+  const rename = renameRecords(input, [{ old: 'data-card', new: 'data-visa' }]);
+  if ('refusals' in rename) throw new Error(rename.refusals.join());
+  const removal = removeRecords(input, ['data-card']);
+  if ('files' in removal) throw new Error('removal should be blocked');
+  const locations = removal.refusals.filter(line => line.endsWith('names it'));
+  expect(locations).toHaveLength(rename.account.files.reduce((sum, f) => sum + f.places, 0));
+  expect(locations.map(line => line.split(' ')[2])).toEqual(['rules/rule-a.yaml:3:15', 'scenarios/scenario-test.yaml:7:16', 'scenarios/scenario-test.yaml:7:47', 'scenarios/scenario-test.yaml:8:16', 'scenarios/scenario-test.yaml:11:17']);
+});
+
+test.each(['before', 'after'])('a killed writer leaves complete files and a recoverable lock %s publishing a new ID', async phase => {
+  const { 'connections/connection-api-orders.yaml': edge, ...rest } = SHOP;
+  const connection = 'connections/connection-saves.yaml';
+  const folder = await folderOf({ ...rest, [connection]: edge });
+  const main = new URL('../src/server/main.ts', import.meta.url).href;
+  // Interrupt a real CLI process at the no-overwrite publication boundary.
+  // Limit the hook to this test child, keeping fault injection out of the writer.
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import fs from 'node:fs/promises';
+    import { syncBuiltinESMExports } from 'node:module';
+    const link = fs.link;
+    fs.link = async (...args) => {
+      if ('${phase}' === 'after') await link(...args);
+      process.kill(process.pid, 'SIGKILL');
+    };
+    syncBuiltinESMExports();
+    process.argv = ['node', 'seefore', 'rename', 'app-api', 'app-web'];
+    await import('${main}');
+  `], { cwd: folder, encoding: 'utf8' });
+  expect(child.signal, child.stderr).toBe('SIGKILL');
+  expect(child.stdout).toBe('');
+  const lock = join(folder, '.seefore-write.lock');
+  const retry = () => runIn(folder, 'rename', 'app-api', 'app-web');
+  expect((await retry()).err.join()).toContain(`pid ${child.pid}) is no longer running`);
+  expect(await readFile(join(folder, connection), 'utf8')).toBe(edge.replace('app-api', 'app-web'));
+  const original = join(folder, 'apps/app-api.yaml');
+  const target = join(folder, 'apps/app-web.yaml');
+  expect(await readFile(original, 'utf8')).toBe(SHOP['apps/app-api.yaml']);
+  expect(existsSync(target)).toBe(phase === 'after');
+  // The child has exited. The user can now remove its lock and inspect both paths.
+  await unlink(lock);
+  if (phase === 'before') {
+    expect((await retry()).code).toBe(0);
+    expect(existsSync(original)).toBe(false);
+    expect((await runIn(folder, 'check')).code).toBe(0);
+  } else {
+    const both = await everything(folder);
+    expect((await retry()).code).toBe(1);
+    expect(await everything(folder)).toEqual(both);
+  }
+  expect(await readFile(target, 'utf8')).toBe(SHOP['apps/app-api.yaml']);
+});
+
+test('publish a rename chain from the free end, preserving the middle on collision', async () => {
+  const b = 'systems/system-b.yaml', z = 'systems/system-z.yaml', a = 'systems/system-a.yaml';
+  const original = { 'seefore.yaml': SHOP['seefore.yaml']!, [b]: 'name: B\n', [z]: 'name: Z\n' };
+  const batch = renameRecords(sources(original), [{ old: 'system-z', new: 'system-b' }, { old: 'system-b', new: 'system-a' }]);
+  if ('refusals' in batch) throw new Error(batch.refusals.join());
+  const collision = { ...original, [a]: 'name: Late arrival\n' };
+  const folder = await folderOf(collision);
+  await expect(writeRenamed(folder, batch.files, batch.account.files)).rejects.toMatchObject({ code: 'EEXIST' });
+  expect(await everything(folder)).toEqual(collision);
+  const clear = await folderOf(original);
+  await writeRenamed(clear, batch.files, batch.account.files);
+  expect(await everything(clear)).toEqual({ 'seefore.yaml': original['seefore.yaml'], [a]: original[b], [b]: original[z] });
+});
+
+test('a failed swap keeps the displaced record in a named recovery file', async () => {
+  const original = { 'seefore.yaml': SHOP['seefore.yaml']!, 'systems/system-a.yaml': 'name: A\n', 'systems/system-b.yaml': 'name: B\n' };
+  const folder = await folderOf(original);
+  const main = new URL('../src/server/main.ts', import.meta.url).href;
+  await writeFile(join(folder, 'swap.txt'), 'system-a system-b\nsystem-b system-a\n');
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import fs from 'node:fs/promises';
+    import { syncBuiltinESMExports } from 'node:module';
+    const rename = fs.rename;
+    let count = 0;
+    fs.rename = async (...args) => {
+      if (++count === 2) throw new Error('injected stop');
+      return rename(...args);
+    };
+    syncBuiltinESMExports();
+    process.argv = ['node', 'seefore', 'rename', '--list=swap.txt'];
+    await import('${main}');
+  `], { cwd: folder, encoding: 'utf8' });
+  expect(child.status).toBe(1);
+  expect(child.stderr).toContain('injected stop');
+  const files = await everything(folder);
+  for (const id of ['a','b']) {
+    const backup = Object.keys(files).find(key => key.endsWith(`-system-${id}.yaml.bak`));
+    expect(backup).toBeDefined();
+    expect(child.stderr).toContain(backup);
+    expect(files[backup!]).toBe(`name: ${id.toUpperCase()}\n`);
+  }
+  const clean = await folderOf({ ...original, 'swap.txt': 'system-a system-b\nsystem-b system-a\n' });
+  expect((await runIn(clean, 'rename', '--list=' + join(clean, 'swap.txt'))).code).toBe(0);
+  expect(Object.keys(await everything(clean)).filter(f => f.endsWith('.bak'))).toEqual([]);
+});
+
+test.each(['SIGINT', 'SIGTERM', 'SIGHUP'])('defer %s while writing and release the lock before exiting', async signal => {
+  const folder = await folderOf(SHOP);
+  const api = new URL('../src/server/files.ts', import.meta.url).href;
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import { withModelLock } from '${api}';
+    import { writeFile } from 'node:fs/promises';
+    await withModelLock('.', false, async () => {
+      process.kill(process.pid, '${signal}');
+      await new Promise(resolve => setTimeout(resolve, 40));
+      await writeFile('finished', 'yes');
+    });
+  `], { cwd: folder, encoding: 'utf8' });
+  expect(child.signal, child.stderr).toBe(signal);
+  expect(existsSync(join(folder, '.seefore-write.lock'))).toBe(false);
+  expect(await readFile(join(folder, 'finished'), 'utf8')).toBe('yes');
+});
+
+test.each([true, false])('apply needs a verifiable original, even with a saved mark: %s', async saved => {
+  const path = 'systems/system-shop';
+  const original = 'Original';
+  for (const [text, duplicate, removing] of [
+    ['name: Newer\nname: Typo\n', false, true],
+    ['name: [Newer]\n', false, false],
+    ['name: Newer\n', true, true],
+  ] as const) {
+    const draft = { name: 'Change shop', prompt: 'Change shop',
+      ...(removing ? { remove: [path] } : { update: { [path]: { name: 'Proposal' } } }),
+      ...(saved && { base: { [path]: removing ? baseMark({ name: original }) : { name: baseMark(original) } } }),
+    };
+    const folder = await folderOf({
+      'seefore.yaml': SHOP['seefore.yaml']!, [path + '.yaml']: text, 'changes/change-shop.yaml': JSON.stringify(draft),
+      ...(duplicate && { 'apps/system-shop.yaml': 'name: Another\n' }),
+    });
+    const before = await everything(folder);
+    const listed = JSON.parse((await runIn(folder, 'list', 'changes', '--json')).out[0]!);
+    expect(listed.changes[0].next).toMatch(/apply blocked.*verify.*systems\/system-shop/);
+    expect(listed.changes[0].currentBase).toBeUndefined();
+    const report = JSON.parse((await runIn(folder, 'check', '--json')).out[0]!);
+    expect(report.problems).toContainEqual(expect.objectContaining({ rule: 'change-unmarked', record: 'change-shop' }));
+    for (const flags of [['--dry-run'], []]) {
+      const result = await runIn(folder, 'apply', 'change-shop', ...flags);
+      expect(result.code).toBe(1);
+      expect(result.err.join()).toContain('Cannot verify the original');
+      expect(await everything(folder)).toEqual(before);
+    }
+  }
+});
+
+test.skipIf(process.platform === 'win32')('preflight every replacement including the decision and preserve group-write mode', async () => {
+  const folder = await folderOf(CHANGED);
+  const api = 'apps/app-api.yaml', system = 'systems/system-shop.yaml';
+  const edits = [{ path: api, text: 'name: Edited\n' }, { path: system, text: 'name: Edited too\n' }];
+  const change = { path: 'changes/change-by-clerk.yaml', text: 'status: applied\n' };
+  const publish = () => writeApplied(folder, edits, [], change, []);
+  for (const target of [system, change.path]) {
+    await chmod(join(folder, target), 0o444);
+    await expect(publish()).rejects.toThrow(target);
+    expect(await everything(folder)).toEqual(CHANGED);
+    await chmod(join(folder, target), 0o664);
+  }
+  await publish();
+  for (const target of [system, change.path]) expect((await stat(join(folder, target))).mode & 0o777).toBe(0o664);
+});
+
+test.skipIf(process.platform === 'win32')('a rename carries a private source mode to a fresh name', async () => {
+  const folder = await folderOf(SHOP);
+  await chmod(join(folder, 'people/person-clerk.yaml'), 0o600);
+  expect((await runIn(folder, 'rename', 'person-clerk', 'person-admin')).code).toBe(0);
+  expect((await stat(join(folder, 'people/person-admin.yaml'))).mode & 0o777).toBe(0o600);
+});
+
+test('a proposal must remove the surviving reference, even if step-host already failed', async () => {
+  const worker = 'apps/app-worker', scenario = 'scenarios/scenario-tidy';
+  const original = { name: 'Worker', in: 'system-shop', kind: 'service' };
+  const tidy = { flow: 'flow-tidy', in: 'app-worker', on: { ok: 'done' } };
+  const proposal = { name: 'Cleanup', prompt: 'Remove worker', remove: [worker], base: { [worker]: baseMark(original) } };
+  const path = 'changes/change-cleanup.yaml';
+  const folder = await folderOf({
+    ...SHOP, [worker + '.yaml']: JSON.stringify(original), [path]: JSON.stringify(proposal),
+    'features/feature-job.yaml': 'name: Job', 'flows/flow-tidy.yaml': 'name: Tidy\nat: app-api',
+    [scenario + '.yaml']: JSON.stringify({ name: 'Tidy', feature: 'feature-job', steps: [tidy], ends: { done: { name: 'Done' } } }),
+  });
+  const before = await everything(folder);
+  for (const flags of [['--dry-run'], []]) {
+    const result = await runIn(folder, 'apply', 'change-cleanup', ...flags);
+    expect(result.code).toBe(1);
+    expect(result.err.join()).toContain('scenario-tidy.yaml');
+    expect(await everything(folder)).toEqual(before);
+  }
+  expect((await runIn(folder, 'list', 'changes')).out.join()).toContain('apply blocked');
+  await writeFile(join(folder, path), JSON.stringify({ ...proposal,
+    update: { [scenario]: { steps: [{ flow: tidy.flow, on: tidy.on }] } },
+    base: { ...proposal.base, [scenario]: { steps: baseMark([tidy]) } },
+  }));
+  expect((await runIn(folder, 'apply', 'change-cleanup')).code).toBe(0);
+  expect((await runIn(folder, 'check')).code).toBe(0);
 });

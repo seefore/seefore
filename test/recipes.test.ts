@@ -3,9 +3,11 @@
 // and what the walk finds, a rule a journey breaks as `rules/<id>`; and the state of each rule.
 import { readFileSync, readdirSync } from 'node:fs';
 import { expect, test } from 'vitest';
+import { parse } from 'yaml';
 import { PREFIX } from '../src/model/folders.ts';
 import { courseIn, follow } from '../src/model/follow.ts';
 import { RECIPES_OF, guideText } from '../src/model/guide.ts';
+import { trace } from '../src/model/trace.ts';
 import { readModel } from '../src/model/read.ts';
 import { RECIPES, WALK_RULES, judged, read, recipe, sources } from './golden.ts';
 
@@ -296,7 +298,9 @@ test.each([
   if (fact === 'put') {
     // A confirmed put also skips cleanup. The put result alone must still catch both wrong routes.
     delete ends['stored-though-failed'].require['data-upload']['cleanup'];
-    expect(read(records).problems).toEqual(problems);
+    const remaining = read(records).problems;
+    expect(remaining.map(p => p.examples)).toEqual(problems.map(p => p.examples));
+    expect(remaining.map(p => p.message)).toEqual([expect.stringContaining('data-upload.put'), expect.stringContaining('data-upload.put')]);
   }
   for (const ending of [left[first], right[second]]) {
     expect(problems).toContainEqual(expect.objectContaining({ rule: 'run-ending', record: 'scenario-upload', message: expect.stringContaining(`\`${ending}\``) }));
@@ -728,7 +732,7 @@ test('the rule of state that the recipe start-three-then-wait names holds in a r
   const { records } = recipe('start-three-then-wait.md');
   const rule = { kind: 'state', name: 'A card is charged only once the stock is reserved', change: { 'data-order': 'payment' }, to: 'charged', must: { 'data-order': { stock: 'reserved' } } };
   const model = read({ ...records, 'rule-charge-only-reserved': rule });
-  expect(model.walks?.['scenario-in-a-row-with-a-stop']?.broken).toEqual([]);
+  expect(model.walks?.['scenario-in-a-row-with-a-stop']?.broken).toEqual(['rule-all-three-tried-when-one-fails']);
   expect(model.walks?.['scenario-place-order']?.broken).toEqual(['rule-charge-only-reserved']);
 });
 
@@ -770,4 +774,228 @@ test.each(recipes)('the rules of the recipe %s come to the states it expects', (
   const want = Object.fromEntries(Object.entries(expected).filter(([key]) => key.startsWith('rule-')).map(([id, state]) => [id, sorted(String(state))]));
   const got = Object.fromEntries(Object.keys(model.rulings ?? {}).map((id) => [id, stateOf(model, id)]));
   expect(got).toEqual(want);
+});
+
+test('lookup distinguishes an empty answer from a timeout and keeps the earlier result on a failed refresh', () => {
+  const { records } = recipe('a-lookup-that-finds-nothing.md');
+  const model = read(records);
+  for (const [id, paths] of [
+    ['scenario-choose-name', ['ok-found.ok-taken', 'ok-empty.ok-free', 'timeout']],
+    ['scenario-refresh-name', ['timeout', 'ok-found.timeout', 'ok-empty.timeout', 'ok-found.ok-empty', 'ok-empty.ok-found', 'ok-found.ok-found', 'ok-empty.ok-empty']],
+  ] as const) {
+    for (const path of paths) {
+      const run = follow(courseIn(model, id), 0, path.split('.'));
+      expect(run.end?.require.every(test => test.holds), path).toBe(true);
+      const stop = run.stops.at(-1)!;
+      if (!('taken' in stop) || !stop.taken) throw new Error(path);
+      expect(Boolean(stop.taken.where['data-lookup'])).toBe(path !== 'timeout');
+      if (path.endsWith('.timeout')) {
+        expect(run.end?.ending).toBe('stale');
+        expect(stop.taken.facts).toMatchObject({ 'data-lookup.match': path.split('.')[0].slice(3), 'data-attempt.status': 'failed' });
+      }
+    }
+  }
+});
+
+test.each(['rename', 'timeout', 'unchosen'])('lookup fails at the consumer after %s', edit => {
+  const { records } = recipe('a-lookup-that-finds-nothing.md');
+  delete records['scenario-refresh-name'];
+  const steps = records['scenario-choose-name'].steps as { on: Record<string, string> }[];
+  const on = steps[0].on;
+  if (edit === 'rename') {
+    for (const map of [on, records['flow-look-up-name'].outcomes as Record<string, unknown>]) {
+      map.empty = map['ok-empty'];
+      delete map['ok-empty'];
+    }
+  } else {
+    on.timeout = 'next';
+    if (edit === 'unchosen') {
+      (records['flow-use-answer'].outcomes as Record<string, unknown>)['ok-error'] = { name: 'Report the timeout', when: { 'data-attempt': { status: 'failed' } } };
+      steps[1].on['ok-error'] = 'unavailable';
+    }
+  }
+  expect(read(records).problems).toContainEqual(expect.objectContaining({ rule: 'run-absent', message: expect.stringContaining('flow-use-answer') }));
+});
+
+test('only an unreplaced committed delete on this shelf is reported by the selected read', () => {
+  const { records } = recipe('starting-in-the-middle.md');
+  const model = read(records);
+  const observed = trace(model, 'scenario-forget', { ending: 'forgotten' });
+  if (!('show' in observed)) throw new Error(JSON.stringify(observed));
+  expect(observed.steps.at(-1)).toMatchObject({ taken: { afterDelete: [{ data: 'data-mark', target: 'store-db', step: 'flow-remove-mark' }] } });
+  for (const edit of ['first', 'rolled-back', 'rewrite', 'replace', 'other']) {
+    const copy = structuredClone(records);
+    const remove = copy['flow-remove-mark'];
+    const steps = ['flow-put-mark', 'flow-remove-mark', 'flow-read-mark'];
+    if (edit === 'first') steps.splice(0, 2);
+    if (edit === 'rolled-back') remove.outcomes = { failed: { name: 'Failed' } };
+    if (edit === 'replace') remove.create = remove.delete;
+    if (edit === 'rewrite') {
+      copy['flow-rewrite'] = { ...copy['flow-put-mark'], name: 'Restore' };
+      steps.splice(2, 0, 'flow-rewrite');
+    }
+    if (edit === 'other') {
+      copy['resource-history'] = { name: 'History', kind: 'table', in: 'store-db' };
+      copy['connection-history'] = { ...copy['connection-marks'], to: 'resource-history' };
+      copy['flow-read-mark'].read = { 'connection-history': ['data-mark'] };
+    }
+    delete copy['flow-read-mark'].outcomes;
+    copy['scenario-forget'].steps = steps.map(flow => ({ flow, on: flow === 'flow-read-mark' ? { ok: 'forgotten' } : flow === 'flow-remove-mark' && edit === 'rolled-back' ? { failed: 'next' } : undefined }));
+    const result = trace(read(copy), 'scenario-forget', { ending: 'forgotten' });
+    if (!('show' in result)) throw new Error(edit + JSON.stringify(result));
+    expect(result.steps.at(-1), edit).toMatchObject({ taken: { outcome: 'ok' } });
+    expect(result.steps.at(-1), edit).not.toHaveProperty('taken.afterDelete');
+  }
+});
+
+test('unchanged compares final facts even after a committed update', () => {
+  const { records } = recipe('starting-in-the-middle.md');
+  records['flow-put-mark'].update = records['flow-put-mark'].create;
+  delete records['flow-put-mark'].create;
+  const root = records['scenario-forget'];
+  root.steps = [{ flow: 'flow-put-mark', on: { ok: 'checked' } }];
+  root.ends = { checked: { name: 'Checked', unchanged: 'data-mark' } };
+  for (const age of ['fresh', 'removed']) {
+    root.init = { 'data-mark': { age } };
+    const model = read(records);
+    const result = trace(model, 'scenario-forget', { ending: 'checked' });
+    if (!('show' in result)) throw new Error(JSON.stringify(result));
+    expect(result.steps[0]).toMatchObject({ taken: { operations: [{ verb: 'update', applied: true }] } });
+    expect(model.problems.some(p => p.rule === 'run-changed')).toBe(age === 'removed');
+  }
+});
+
+test('operation controls distinguish deletion, a missing write and a second destination', () => {
+  const { records } = recipe('only-one-part-may-change-a-fact.md');
+  const capture = records['flow-capture'];
+  const altered = read({ ...records, 'flow-capture': { ...capture, create: undefined, delete: capture.create } });
+  expect(altered.rulings?.['rule-keep-captures'].breaks).toEqual(['flow-capture']);
+  const { delete: removed, ...local } = records['flow-remove-batch'];
+  expect(read({ ...records, 'flow-remove-batch': local }).rulings?.['rule-remove-from-stream'].breaks).toEqual(['flow-remove-batch']);
+  const extra = read({ ...records, 'resource-audit': { name: 'Audit', kind: 'table', in: 'store-db' },
+    'connection-audit': { ...records['connection-engine-orders'], to: 'resource-audit' },
+    'flow-save-order': { ...records['flow-save-order'], create: { 'connection-engine-orders': ['data-order'], 'connection-audit': ['data-order'] } } });
+  expect(extra.rulings?.['rule-order-changes-only-in-its-table'].state).toBe('holds');
+  expect(extra.rulings?.['rule-no-order-copy'].breaks).toContain('flow-save-order');
+});
+
+test('shared lock flows take their host from each flow step, never a scenario call', () => {
+  const { records } = recipe('one-module-in-two-apps.md');
+  const model = read(records);
+  for (const [id, host] of [['scenario-check-out', 'app-server'], ['scenario-handle-payment-event', 'app-worker']]) {
+    const t = trace(model, id, { ending: 'done' });
+    if (!('show' in t)) throw new Error(JSON.stringify(t));
+    expect(t.steps.flatMap(s => s.kind === 'flow' && s.actor === 'component-locks' ? [s.host] : [])).toEqual([host, host]);
+  }
+  records['scenario-lock'] = { name: 'Lock', hidden: true, steps: [{ flow: 'flow-take-cart-lock', in: 'app-worker', on: { ok: 'held', busy: 'busy' } }], ends: { held: { name: 'Held.' }, busy: { name: 'Busy.' } } };
+  (records['scenario-check-out'].steps as unknown[])[0] = { scenario: 'scenario-lock', in: 'app-server', on: { held: 'next', busy: 'refused' } };
+  expect(read(records).problems.some(p => p.rule === 'step-form' && p.message.includes('enters a scenario'))).toBe(true);
+});
+
+test('moving the same cancellation between the two shared steps changes the outcome', () => {
+  const model = read(recipe('a-rollback-that-two-journeys-run.md').records);
+  for (const [when, ending, state] of [['after', 'too-late', 'placed'], ['before', 'cancelled', 'cancelled']]) {
+    const t = trace(model, `scenario-cancel-${when}-release`, { ending });
+    if (!('show' in t)) throw new Error(JSON.stringify(t));
+    expect(t.steps.flatMap(s => s.kind === 'call' && 'scenario' in s ? [s.scenario] : [])).toEqual(['scenario-open-return', 'scenario-give-back-stock']);
+    expect(t.steps.at(-1)).toMatchObject({ taken: { facts: { 'data-order.status': state, 'data-stock.status': 'free' } } });
+    expect(t.steps.findIndex(s => s.id === 'flow-take-late-cancel')).toBe(when === 'before' ? 2 : 4);
+  }
+});
+
+test('retrying a check keeps one submission while a fresh send/check pair records two', () => {
+  const model = read(recipe('a-code-sent-back.md').records);
+  for (const [id, path, sends, ending] of [
+    ['scenario-sign-in-with-a-code', 'ok.ok.ok.wrong.ok', 1, 'signed-in'],
+    ['scenario-submit-again', 'ok.ok.ok.wrong.ok.ok', 2, 'signed-in'],
+    ['scenario-submit-again', 'ok.ok.ok.wrong.ok.wrong', 2, 'refused'],
+  ] as const) {
+    const t = trace(model, id, { case: 1, took: path.split('.') });
+    if (!('show' in t)) throw new Error(JSON.stringify(t));
+    expect(t.steps.filter(s => 'flow' in s && s.flow === 'flow-send-code')).toHaveLength(sends);
+    expect(t.show.ending).toBe(ending);
+  }
+});
+
+test('warehouse exhaustion is offered on every retry, while two explicit calls give a fixed bound', () => {
+  const name = 'a-retry-that-runs-out.md';
+  const { records } = recipe(name);
+  const id = 'scenario-ship-a-paid-order';
+  const model = read(records);
+  const run = (took: string[]) => trace(model, id, { case: 1, took });
+  expect(run(['ok', 'exhausted'])).toHaveProperty('error');
+  for (const failed of [['failed'], ['failed', 'failed']]) {
+    const t = run(['ok', ...failed]);
+    if (!('show' in t)) throw new Error(JSON.stringify(t));
+    expect(t.steps.at(-1)).toMatchObject({ facts: { 'data-order.status': 'paid' }, choices: expect.arrayContaining([expect.objectContaining({ id: 'exhausted', offered: true })]) });
+    expect(run(['ok', ...failed, 'exhausted', 'ok'])).toMatchObject({ show: { ending: 'given-up' } });
+  }
+  const snippet = readFileSync(RECIPES + name, 'utf8').split('```text\n')[1].split('```')[0];
+  (records[id].steps as unknown[]).splice(1, 1, ...parse(snippet));
+  const two = read(records);
+  for (const [took, ending] of [['ok.ok.ok', 'shipping'], ['ok.failed.ok.ok', 'shipping'], ['ok.failed.failed.ok', 'given-up']])
+    expect(trace(two, id, { case: 1, took: took.split('.') })).toMatchObject({ show: { ending } });
+  expect(trace(two, id, { case: 1, took: ['ok', 'failed', 'failed', 'failed'] })).toHaveProperty('error');
+});
+
+test('both booking and release can observe expiry without a clock', () => {
+  const model = read(recipe('a-thing-that-expires.md').records);
+  for (const [took, ending] of [['expired', 'too-late'], ['no-answer.exhausted.expired', 'not-booked']])
+    expect(trace(model, 'scenario-book-a-held-seat', { case: 1, took: took.split('.') })).toMatchObject({ show: { ending } });
+});
+
+test('a refusal with an untried sibling breaks the end rule in both early-stop scenarios', () => {
+  const { model } = readRecipe('start-three-then-wait.md');
+  const id = 'rule-all-three-tried-when-one-fails';
+  expect(model.rulings?.[id]).toMatchObject({ state: 'broken', looked: 16, breaks: [
+    'scenario-in-a-row-with-a-stop at undone', 'scenario-stop-at-the-first-failure at undone',
+  ] });
+  expect(model.walks?.['scenario-place-order']?.broken).toEqual([]);
+});
+
+test('the batch records the current failed post even when the previous delivery was successful', () => {
+  const { records } = recipe('a-batch-tried-again-whole.md');
+  const id = 'scenario-task-handed-out-again';
+  const attempt = () => follow(courseIn(read(records), id), 0, ['failed', 'ok']);
+  expect(attempt().end?.ending).toBe('failed');
+  expect(attempt().stops[0]).toMatchObject({ taken: { facts: { 'data-message.followed': 'delivered', 'data-attempt.post': 'failed' } } });
+  const steps = records[id].steps as { when: unknown }[];
+  steps[1].when = { 'data-message': { followed: 'delivered' } };
+  expect(attempt().end?.ending).toBe('delivered');
+  expect(attempt().end?.require.some(test => !test.holds)).toBe(true);
+});
+
+test('a stale cache hit and an expired read both refuse a quote, removing the gate exposes the stale write', () => {
+  const { records } = recipe('a-store-and-its-cache.md');
+  const id = 'scenario-quote-price';
+  const reader = courseIn(read(records), id);
+  expect(follow(reader, 0, ['ok', 'ok']).end?.ending).toBe('refused');
+  expect(follow(reader, 0, ['expired']).end?.ending).toBe('refused');
+  expect(follow(reader, 1, ['ok', 'ok']).end?.ending).toBe('quoted');
+  delete (records[id].steps as { when?: unknown }[])[1].when;
+  expect(read(records).rulings?.['rule-quote-current-price']?.state).toBe('broken');
+});
+
+test('the charge status can change on an empty send, and a failed put changes no stored fact', () => {
+  const { records } = recipe(LOST_REPLY);
+  records['flow-charge-card'].send = { 'connection-orders-charge': [] };
+  const draft = read(records);
+  const charge = follow(courseIn(draft, 'scenario-charge-for-an-order'), 0, ['unanswered', 'silent', 'exhausted']);
+  expect(charge.stops[0]).toMatchObject({ taken: { request: { sent: false }, facts: { 'data-payment.charge': 'made' } } });
+  expect(draft.rulings?.['rule-charge-observed']?.state).toBe('holds');
+  const rule = 'rule-empty-after-failure';
+  expect(draft.rulings?.[rule]?.state).toBe('holds');
+  records[rule].at = 'connection-api-bucket';
+  expect(read(records).rulings?.[rule]).toMatchObject({ state: 'broken', breaks: ['flow-put-object'] });
+});
+
+test('an update can commit without changing the ending tag', () => {
+  const { records } = recipe('starting-in-the-middle.md');
+  const id = 'scenario-refresh-mark';
+  const path = trace(read(records), id, { case: 1, took: ['ok'] });
+  if (!('show' in path)) throw new Error(JSON.stringify(path));
+  expect(path.steps[0]).toMatchObject({ taken: { operations: [{ verb: 'update', applied: true }] } });
+  const outcomes = records['flow-refresh-mark'].outcomes as Record<string, { set: unknown }>;
+  outcomes.ok.set = { 'data-mark': { age: 'removed' } };
+  expect(read(records).problems).toContainEqual(expect.objectContaining({ rule: 'run-changed', record: id }));
 });

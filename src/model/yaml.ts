@@ -75,6 +75,9 @@ export function readYaml(file: string, text: string, what: string, options: Read
   const faults: YAMLError[] = [];
   for (const fault of doc.errors) {
     if (fault.code === 'DUPLICATE_KEY') {
+      // After an indentation fault the parser may attach the next key to
+      // the wrong mapping and invent a duplicate.
+      if (faults.length) continue;
       const key = keyStartingAt(doc, fault.pos[0]);
       const named = key === undefined ? 'A key' : `The key ${quote(key)}`;
       problems.push(error(file, atOffset(fault.pos[0]), 'yaml-key-twice', `${named} is written twice in one mapping. Keep one.`));

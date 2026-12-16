@@ -3,6 +3,10 @@ import { EXHAUSTED, assignments, sameShelf } from './course.ts';
 import type { Course, Step } from './course.ts';
 import { factOf, goesOn, repliesOf, targetOf } from './judge.ts';
 
+export const ruleMoment = {
+  change: 'Before changing', entry: 'On entry', ok: 'On success', before: 'Before the operation', end: 'At the ending',
+};
+
 /** Evidence on one replay. A position counts choices, not steps in the file. A skip or
  * call belongs to the position it leads to. Entry and a result chosen there stay separate. */
 export type Comparison =

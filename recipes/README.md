@@ -8,6 +8,8 @@ Each recipe is one file with four parts:
 3. **What it must give**: an `expect` block. For each scenario: `ends`, how many different journeys reach each ending (different in their last result or in the facts at the end); `review`, the results that end at `review`; and `issues`, the checks raised, where a rule that the scenario breaks stands as `rules/<its id>`. For each rule: its state, and what breaks it. `static` holds the problems of the records themselves.
 4. **What it cannot show.**
 
+In recipe tests, `static` lists distinct record errors and warnings. It excludes information, walk findings and judged rules. Scenario `issues` includes the walk IDs selected by the test and broken `rules/<id>`. The informational `part-alone` in `only-one-part-may-change-a-fact` and `ending-asks-nothing` in `hold-across-an-outside-call` belong to neither list.
+
 A recipe is run: its records are read as a model, walked as `02-run.md` says, and compared with its `expect` block. The test `test/recipes.test.ts` does it for every recipe: `npm test` runs it. A recipe whose `expect` no longer matches is wrong, or the spec has changed.
 
 Match each claim in an ending to a `require`, an `unchanged` comparison or a rule that judges that path. A fact can be set even when an operation failed. For a claim about a send, write or read, check the actor, verb, connection, payload and chosen result too.
@@ -16,6 +18,7 @@ Some recipes hold a second scenario that makes the mistake the recipe guards aga
 
 | Recipe | Shows |
 | :--- | :--- |
+| [a-lookup-that-finds-nothing.md](a-lookup-that-finds-nothing.md) | Distinguish an empty result, a timeout and an earlier answer after a failed refresh |
 | [follow-a-download.md](follow-a-download.md) | Explicit requests, replies and a download that can break before the client saves it |
 | [start-three-then-wait.md](start-three-then-wait.md) | Work that is started side by side and joined, and what is undone when part of it fails |
 | [work-that-nobody-waits-for.md](work-that-nobody-waits-for.md) | Work that is started and not waited for, and what may lean on it |
@@ -144,3 +147,22 @@ What stays unsaid:
 - **How long, and how often.** A wait, a deadline and the number of tries are words.
 - **That a part acts on an old value.** A fact has one value for every part that has its Data. Only a fact of the part's own keeps what it learned apart.
 - **A journey that returns to an earlier step** other than by trying one step again.
+
+### Test concurrent work in the owning system
+
+A walk follows one order of events. Separate starts have independent facts. A rule about doing something once covers only that walk.
+
+- In the job runner, pause and restart workers, then verify every requested copy eventually appears. Reassign work and reject a stale report from its previous owner. Naming two roles cannot identify worker instances.
+- Give two workers the same queued delivery and check for duplicate effects. After a partial failure, count posts to every recipient across the retry, including recipients that succeeded earlier.
+- In the persistence layer, race two claims on one callback marker. Only one should succeed. Submit the same cart concurrently and verify that the transaction creates just one order.
+
+### Test quantities, time and identity in the application
+
+A branch can record a decision such as a refusal. Test the calculation that made it where it runs.
+
+- **Quotas.** For two owners, admit the last allowed live item, reject the next one and try again after expiry. Each owner's count should be independent.
+- **Rate limits.** With a controlled clock and multiple senders, cross both individual and global limits. Check rollover and the first allowed send after a block. For a failure policy, test just before, at and after the 120-hour disable and 240-hour reset boundaries.
+- **Money.** Sum nonfailed refunds against the captured amount. Race two requests for the remaining balance and verify that the total stays within it.
+- **Ordering.** Two named entries can illustrate an ordering. In the indexer check monotonic sequence numbers across batches and restarts.
+- **Keys.** Deriving a key earlier in the walk cannot prove its value. Present two distinct identities and verify the merge key for each against that input.
+- **Aggregate status.** In the reducer vary the order and number of successful, failed and running jobs. Assert the priority of each combination and prevent finalization while any job runs.

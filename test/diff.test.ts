@@ -69,7 +69,7 @@ test('operations compare the Data that pass on each connection, including action
   expect(compareModels(sent, model(send, ['data-order'], 'app-archive'))).toMatchObject([
     { rule: 'change-operation', field: 'to', connection: 'connection-orders', message: expect.stringMatching(/app-orders.*app-archive/) },
   ]);
-  expect(compareModels(model({ read: { 'connection-orders': [] } }), new Map())).toEqual([]);
+  expect(compareModels(model({ read: { 'connection-orders': [] } }), new Map())).toMatchObject([{ rule: 'change-operation' }]);
 });
 
 test('debt is compared as declared IDs even if the number of exceptions stays the same', () => {
@@ -299,11 +299,13 @@ test('the scenarios a change touches: those it writes, in the order of its body,
   expect(touched(SAMPLE_FILES, 'change-cache-sessions')).toEqual([]);
   // A change that updates a flow alone changes each scenario that runs it, by name; one that removes a scenario removes it.
   const small = 'changes/change-cache-sessions.yaml';
-  expect(touched(sample(small, (text) => `${text}  flows/flow-free-driver:\n    name: Free the driver\n`), 'change-cache-sessions')).toEqual([
+  // These preview edits intentionally change the set of fields the original base covers.
+  const unmarked = (text: string) => text.replace(/base:[\s\S]*?update:/, 'update:');
+  expect(touched(sample(small, (text) => `${unmarked(text)}  flows/flow-free-driver:\n    name: Free the driver\n`), 'change-cache-sessions')).toEqual([
     { id: 'scenario-cancel-a-ride', verb: 'update' },
     { id: 'scenario-finish-and-pay', verb: 'update' },
   ]);
-  expect(touched(sample(small, (text) => `${text}remove:\n  - scenarios/scenario-ask-for-a-ride\n`), 'change-cache-sessions')).toEqual([{ id: 'scenario-ask-for-a-ride', verb: 'remove' }]);
+  expect(touched(sample(small, (text) => `${unmarked(text)}remove:\n  - scenarios/scenario-ask-for-a-ride\n`), 'change-cache-sessions')).toEqual([{ id: 'scenario-ask-for-a-ride', verb: 'remove' }]);
 });
 
 test('the outcomes of a flow as a change would make it: each with what the change does to it, against the flow as it is, and those it takes out last; a flow with none has its one `ok`', () => {
@@ -363,4 +365,80 @@ test('removing a stage keeps a single unchanged step and its heading visible on 
     { same: '- stage: S1' }, { same: '- flow-1' }, { gone: '- stage: S2' },
     { same: '- flow-2' }, { same: '- stage: S3' }, { same: '- flow-3' },
   ]);
+});
+
+test('declaration comparison reports losses by effective step and ignores headings, stronger checks and map order', () => {
+  const fact = { 'data-order': { status: 'paid' } };
+  const flow = 'flow-save';
+  const trigger = { name: 'Buy', data: ['data-order'] };
+  const old = new Map([['scenario-pay', { trigger, init: fact, steps: [{ flow, when: fact, on: { failed: 'stop' } }] }]]);
+  const now = new Map([['scenario-pay', { trigger: { name: 'Buy' }, steps: [{ stage: 'Pay' }, { flow, on: { failed: 'next' } }] }]]);
+  const diffs = compareModels(old, now);
+  expect(diffs.map(d => d.rule)).toEqual(Array(4).fill('change-journey'));
+  expect(diffs.map(d => d.message)).toMatchObject([expect.stringContaining('data-order.status: paid'), expect.stringContaining('data-order'), expect.stringMatching(/flow-save.*paid/), expect.stringMatching(/failed.*stop.*next/)]);
+  expect(compareModels(now, old)).toEqual([]);
+  const rule = (outside: string[]) => new Map([['rule-a', { outside }]]);
+  expect(compareModels(rule(['app-a', 'app-b']), rule(['app-b', 'app-a']))).toEqual([]);
+  expect(compareModels(rule(['app-a']), rule(['app-b']))).toMatchObject([{ rule: 'change-rule', message: expect.stringMatching(/outside.*app-a.*app-b/) }]);
+});
+
+test('lost assignments, reads, result classes and added outbound Data have distinct evidence', () => {
+  const model = (flow: Record<string, unknown>) => new Map([['flow-f', flow], ['connection-a', { to: 'app-a' }]]);
+  const before = model({ send: { 'connection-a': [] }, outcomes: { ok: { set: { 'data-card': { status: 'paid' } } }, lost: {} } });
+  const after = model({ send: { 'connection-a': ['data-card'] }, outcomes: { ok: {}, 'ok-lost': {} } });
+  expect(compareModels(before, after).map(d => d.message)).toMatchObject([expect.stringContaining('data-card'), expect.stringContaining('data-card.status'), expect.stringMatching(/lost.*ok-lost.*success class/)]);
+  expect(compareModels(model({ read: { 'connection-a': ['data-id'] } }), model({ read: { 'connection-a': [] } }))).toMatchObject([{ message: expect.stringMatching(/read.*data-id/) }]);
+});
+
+test('two arrivals with identical inputs still count as two starts, independent of captions and order', () => {
+  const arrive = (name: string, data = ['data-order']) => ({ name, by: 'app-shop', data });
+  const scenario = (...trigger: ReturnType<typeof arrive>[]) => new Map([['scenario-pay', { trigger }]]);
+  const a = arrive('A counter sale');
+  const b = arrive('A phone sale');
+  const more = arrive('A delivery', ['data-order', 'data-address']);
+  expect(compareModels(scenario(a, b), scenario(a))).toMatchObject([{ rule: 'change-journey', message: expect.stringContaining(b.name) }]);
+  expect(compareModels(scenario(a, b), scenario(b))).toMatchObject([{ rule: 'change-journey', message: expect.stringContaining(a.name) }]);
+  expect(compareModels(scenario(a, b), scenario(b, arrive('New caption')))).toEqual([]);
+  expect(compareModels(scenario(a, more), scenario(more, a, b))).toEqual([]);
+});
+
+test('split, combined and reordered starting cases compare by concrete fact combinations', () => {
+  const given = (status: string | string[]) => ({ 'data-card': { status, region: ['local', 'abroad'] } });
+  const scenario = (init: unknown) => new Map([['scenario-pay', { init }]]);
+  const combined = scenario(given(['active', 'expired']));
+  const split = scenario([given('expired'), given('active')]);
+  expect(compareModels(combined, split)).toEqual([]);
+  expect(compareModels(split, combined)).toEqual([]);
+  const lost = compareModels(combined, scenario(given('active')));
+  expect(lost.length).toBeGreaterThan(0);
+  for (const diff of lost) {
+    expect(diff.message).toContain('expired');
+    expect(diff.message).not.toContain('active');
+  }
+});
+
+test('enlarged arrivals can trade matches, and losing a payload differs from losing an arrival', () => {
+  const arrived = (name: string, ...data: string[]) => ({ name, data: ['data-card', ...data] });
+  const scenario = (...trigger: ReturnType<typeof arrived>[]) => new Map([['scenario-pay', { trigger }]]);
+  const a = arrived('A', 'data-voucher');
+  const b = arrived('B', 'data-payment');
+  const both = arrived('Both', 'data-payment', 'data-voucher');
+  const extra = arrived('Extra', 'data-other', 'data-voucher');
+  for (const old of [scenario(a, b), scenario(b, a)]) {
+    for (const now of [scenario(both, extra), scenario(extra, both)]) expect(compareModels(old, now)).toEqual([]);
+  }
+  expect(compareModels(scenario(a), scenario(arrived('A')))).toMatchObject([{ message: expect.stringMatching(/trigger .*A.*lost .*data-voucher/) }]);
+});
+
+test('compare removed safeguards by effective id, leave ordinary steps quiet and distinguish unrelated guards', () => {
+  const steps = (...steps: unknown[]) => new Map([['scenario-pay', { steps }]]);
+  const guarded = (status: string) => ({ flow: 'flow-check', id: 'check', when: { 'data-card': { status } } });
+  const reject = { flow: 'flow-authorize', on: { ok: 'next', denied: 'stopped' } };
+  const old = steps(guarded('paid'), reject, 'flow-log', 'flow-save');
+  expect(compareModels(old, steps('flow-save'))).toMatchObject([
+    { rule: 'change-journey', message: expect.stringMatching(/check.*guard.*paid/) },
+    { rule: 'change-journey', message: expect.stringMatching(/flow-authorize.*denied.*stopped/) },
+  ]);
+  expect(compareModels(old, steps(reject, guarded('unpaid'), 'flow-save'))).toMatchObject([{ message: expect.stringContaining('changed the guard') }]);
+  expect(compareModels(old, steps(reject, guarded('paid')))).toEqual([]);
 });

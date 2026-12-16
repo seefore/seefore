@@ -4,21 +4,20 @@ description: Run ONLY when the user explicitly asks Seefore to interview them ab
 disable-model-invocation: true
 ---
 
-Only act on an explicit request for this Seefore skill. On unrelated prompts leave every model untouched, including root `seefore.yaml`, `architecture/` and custom folders like `models/shop/`.
+Only act on an explicit request for this Seefore skill. Otherwise leave root `seefore.yaml`, `architecture/` and custom models like `models/shop/` untouched.
 
-## Before any edits
-
-1. Run `seefore --help`. If the shell finds no `seefore`, tell the person to run `npm install -g seefore`, and stop. Look for `trace` there and `--change=` in `seefore check --help`.
-   If either is absent, the CLI is too old. Recommend `npm install -g seefore@latest` or linking a current checkout. Stop without editing.
-2. Resolve `<target>` once. Honor explicit `--workdir` or an explicit model directory even if its marker is missing. Otherwise start at cwd and look for
-   `seefore.yaml` then `architecture/seefore.yaml` at each level up through the repository root. Use the first match's folder, else cwd.
-   Keep source scope separate. Exclude only the model location from the request. Keep the same working directory and quote paths.
-3. Run `seefore check --workdir=<target> --json`. Inspect `problems` on exit 0 or 1. Never infer emptiness from a list alone.
-   - On stderr `is not a model: it has no seefore.yaml`, recommend `seefore init --name=<name>` for `architecture/` by default.
-     Recommend `seefore init <target> --name=<name>` only for an explicit model path. Stop without writing.
-   - On any other non-JSON failure, relay stderr and stop without writing.
-   - For any `error` on `seefore.yaml` (including `marker-missing`, `unknown-key` and `marker-format`), relay its `message` and `fix` verbatim and stop without writing.
-     Older models (1 or 2) need migration to Format 3. Newer models (4+) need a CLI upgrade. Leave a malformed marker unchanged.
+1. Run `seefore --help`. If the shell finds no `seefore`, tell the person to run `npm install -g seefore`, and stop.
+   Look for `trace` there and `--change=` in `seefore check --help`. If missing, suggest `npm install -g seefore@latest`. Stop without editing.
+2. Resolve `<target>` once. Honor explicit `--workdir` or model paths even when absent. Otherwise from cwd check
+   `seefore.yaml` then `architecture/seefore.yaml` up to the repository root. Use the first match's folder, else cwd.
+   Keep source scope separate. Exclude only the model location. Stay in the same directory and quote paths.
+3. Run `seefore check --workdir=<target> --json`. Inspect `problems` on exit 0 or 1. A list alone cannot prove emptiness.
+   - For a folder confirmed absent from its parent or `is not a model: it has no seefore.yaml`,
+     suggest `seefore init --name=<name>` for `architecture/` by default.
+     Suggest `seefore init <target> --name=<name>` only for an explicit model path. Stop without writing. Never initialize automatically.
+   - For other read failures including permission errors, relay stderr or the JSON `error.message` and stop without writing.
+   - For any `error` on `seefore.yaml` (`marker-missing`, `unknown-key`, `marker-format`), relay `message` and `fix` verbatim and stop without writing.
+     Older models need migration to Format 3 (`seefore guide flows`), newer ones a CLI upgrade. Leave a malformed marker unchanged.
 
 Use file search and read tools or read-only shell commands for inspection. Never run project builds, test suites or unrelated commands.
 Edit YAML directly only in the folders specified below inside `<target>/`. All record paths are relative to that folder.
@@ -26,6 +25,7 @@ Run Seefore commands one at a time (check, list, guide). Use `seefore guide` wit
 Run no mutating CLI command.
 
 Record the person's constraints, reasons and enforceable rules only in `context/` and `rules/`.
+If your edit leaves a stale rule ID, flag it for an authorized coordinated rename by `seefore-model`.
 Use any arguments or request passed by the user. Ask what bears on the named change. With nothing typed, ask first which decision is
 coming that they have a part in.
 

@@ -1,4 +1,4 @@
-import { emptyDelivery, enterOperation } from './delivery.ts';
+import { deliveryChanges, emptyDelivery, enterOperation } from './delivery.ts';
 import type { Arrival } from './delivery.ts';
 import type { Asked, DataFacts, Entered, Into, Item, Lead, Left, Look, ModelRead, Path, PathEnd, RuleTest, Ruling, Skipped } from './answer.ts';
 import { applied, askedOf, courseOf, endTests, factsAt, into, keptAt, keptTo, leaveTests, noteChange, noteEnd, noteEntry, noteStored, optionsOf, owes, passed, placesAt, recall, routed, sameShelf, storeOf, tested } from './course.ts';
@@ -98,6 +98,7 @@ export function follow(c: Course, start: number, taken: readonly string[]): Path
   let state: State = begin.facts;
   let where: Where = begin.where;
   let delivery = emptyDelivery();
+  const openers = new Map<string, string>();
   const met = new Map<string, Asked[]>();
   const remember = (id: string, asks: Asked[]) => met.set(id, asks);
   let mem = recall(c, state, undefined, remember);
@@ -145,12 +146,14 @@ export function follow(c: Course, start: number, taken: readonly string[]): Path
       noteChange(c, index, outcome, option.outcome, state, after.state, mem, moved.note);
       if (after.fault) stop.callFault = after.fault;
       if (after.absent) stop.absent = [...new Set([...stop.absent, ...after.absent])];
+      const changes = deliveryChanges(delivery, after.delivery, step.id, openers);
       delivery = after.delivery;
       noteStored(c, index, outcome, state, after.state, moved.note, after.reply);
       onward = routed(c, index, outcome);
       // Each scenario entered that the outcome leaves: what its ending asks, against where the path entered it.
       const left = (onward.left ?? []).map((leave): Left => ({ step: (c.blocks[leave.block] as Block).enter, ending: leave.ending, ...leaveTests(c, index, leave, after.state, kept) }));
       stop.taken = {
+        ...(Object.values(changes).some(items => items.length) && { delivery: changes }),
         outcome, ...(after.request && { request: after.request }),
         ...(after.delivered && { delivered: after.delivered }),
         facts: factsAt(c, after.state), where: placesAt(after.where), ...moved.result(), ...(left.length > 0 ? { left } : {}),

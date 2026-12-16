@@ -6,19 +6,19 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 300,
-      "description": "A line that binds a design."
+      "description": "One line of 1 to 300 characters that binds a design."
     },
     "prefer": {
       "type": "string",
       "minLength": 1,
       "maxLength": 300,
-      "description": "A line that decides between designs that are allowed."
+      "description": "One line of 1 to 300 characters that decides between permitted designs."
     },
     "why": {
       "type": "string",
       "minLength": 1,
       "maxLength": 300,
-      "description": "Its reason and its source; for `prefer`, also when it yields."
+      "description": "Reason and source, one line of 1 to 300 characters. For prefer, say when it yields."
     },
     "about": {
       "anyOf": [
@@ -26,7 +26,7 @@
           "type": "string",
           "maxLength": 80,
           "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-          "description": "The ids of the records it concerns, including groups."
+          "description": "IDs from these folders only: groups, people, systems, apps, components, stores, resources, connections, technologies, data."
         },
         {
           "minItems": 1,
@@ -35,11 +35,11 @@
             "type": "string",
             "maxLength": 80,
             "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$",
-            "description": "The ids of the records it concerns, including groups."
+            "description": "IDs from these folders only: groups, people, systems, apps, components, stores, resources, connections, technologies, data."
           }
         }
       ],
-      "description": "The ids of the records it concerns, including groups."
+      "description": "IDs from these folders only: groups, people, systems, apps, components, stores, resources, connections, technologies, data."
     }
   },
   "required": [

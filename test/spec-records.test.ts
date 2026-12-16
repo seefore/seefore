@@ -5,7 +5,7 @@ import { expect, test } from 'vitest';
 import { baseMark, layOver } from '../src/model/change.ts';
 import { changeMark } from '../src/model/mark.ts';
 import { readModel } from '../src/model/read.ts';
-import { enteringModel, goldenModel, read, sources, told, verdict, verdictBut } from './golden.ts';
+import { enteringModel, goldenModel, marked, read, sources, told, verdict, verdictBut } from './golden.ts';
 import type { Files } from './golden.ts';
 
 const each = (expected: string[], ...models: Files[]) => {
@@ -65,11 +65,19 @@ const ORDERS = {
   'rule-refund-needs-a-saved-order': { kind: 'state', name: 'An order is refunded only once it is saved', change: { 'data-order': 'status' }, to: 'refunded', must: { 'data-order': { status: 'saved' } } },
 };
 const INPUT = { name: 'Refund an order', prompt: 'Let a customer get their money back for a saved order.' };
-const CHANGE = (body: Record<string, unknown>, id = 'change-refund') => ({ ...ORDERS, [id]: { ...INPUT, ...body } });
+const CHANGE = (body: Record<string, unknown>, id = 'change-refund') => ({ ...ORDERS, [id]: marked(ORDERS, { ...INPUT, ...body }) });
 
 test('change: an input alone, with what was given and assumed: PASS; an update of a name, and a key taken out: PASS', () => {
   each(['PASS'], CHANGE({ given: ['Only whole orders are refunded.'], assumed: ['No refund window, as nobody gave one.'] }));
   each(['PASS'], CHANGE({ update: { 'apps/app-api': { name: 'Orders API', description: null } } }));
+});
+
+test('change: unmarked drafts warn once per effective key or removal and skip no-ops', () => {
+  const update = { 'apps/app-api': { name: 'Checkout', description: null, kind: 'service' } };
+  const draft = { ...INPUT, update, remove: ['rules/rule-refund-needs-a-saved-order'] };
+  const issues = read({ ...ORDERS, 'change-edit': draft }).problems.filter(p => p.rule === 'change-unmarked');
+  expect(issues.map(p => p.field)).toEqual(['update', 'update', 'remove']);
+  expect(issues.every(p => p.severity === 'warning')).toBe(true);
 });
 
 test('change: no `name`, or no `prompt`: change-input', () => {
@@ -87,7 +95,7 @@ test('change: `add` of a record that is there: change-add-exists; `update` or `r
 });
 
 test('change: `update` and `remove` of one record: change-twice', () => {
-  each(['ERROR: change-twice'], CHANGE({ update: { 'apps/app-api': { name: 'X' } }, remove: ['apps/app-api'] }));
+  each(['ERROR: change-base', 'ERROR: change-twice'], CHANGE({ update: { 'apps/app-api': { name: 'X' } }, remove: ['apps/app-api'] }));
 });
 
 test('change: `update` of `name` to what it is, and `null` for a key the record has not: change-no-effect', () => {
@@ -162,7 +170,7 @@ test('change: an applied change that adds a record that is there, or one with a 
 });
 
 test('change: two open changes that update `name` of `apps/app-api` to two names: change-same-key, on both; to one name: nothing', () => {
-  const two = (second: string) => ({ ...CHANGE({ update: { 'apps/app-api': { name: 'Orders API' } } }), 'change-rename': { name: 'Rename', prompt: 'Call it otherwise.', update: { 'apps/app-api': { name: second } } } });
+  const two = (second: string) => ({ ...CHANGE({ update: { 'apps/app-api': { name: 'Orders API' } } }), 'change-rename': marked(ORDERS, { name: 'Rename', prompt: 'Call it otherwise.', update: { 'apps/app-api': { name: second } } }) });
   expect(told(two('Shop API')).sort()).toEqual(['change-same-key changes/change-refund.yaml', 'change-same-key changes/change-rename.yaml']);
   each(['PASS'], two('Orders API'));
 });
@@ -175,7 +183,7 @@ test('change: `update` of a mapping to what it is, its keys in another order: ch
   const both = { ok: { name: 'Stored', set: { 'data-order': { status: 'saved' } } } };
   const bothTurned = { ok: { set: { 'data-order': { status: 'saved' } }, name: 'Stored' } };
   expect(OUTCOMES).toEqual(ORDERS['flow-save-order'].outcomes);
-  each(['PASS'], { ...CHANGE({ update: { 'flows/flow-save-order': { outcomes: both } } }), 'change-rename': { name: 'Rename', prompt: 'Call it otherwise.', update: { 'flows/flow-save-order': { outcomes: bothTurned } } } });
+  each(['PASS'], { ...CHANGE({ update: { 'flows/flow-save-order': { outcomes: both } } }), 'change-rename': marked(ORDERS, { name: 'Rename', prompt: 'Call it otherwise.', update: { 'flows/flow-save-order': { outcomes: bothTurned } } }) });
 });
 
 test('change: an update of a rule, or its removal: change-rule; the add of a rule: no change-rule', () => {
@@ -205,7 +213,7 @@ const REFUNDING = (steps: unknown[]) => ({ name: 'Refund an order', feature: 'fe
 const withChanges = (changes: Record<string, Record<string, unknown>>, change?: (m: Record<string, Record<string, unknown>>) => void) => {
   const m: Record<string, Record<string, unknown>> = structuredClone(ORDERS);
   change?.(m);
-  return { ...m, ...Object.fromEntries(Object.entries(changes).map(([id, body]) => [id, { ...INPUT, ...body }])) };
+  return { ...m, ...Object.fromEntries(Object.entries(changes).map(([id, body]) => [id, marked(m, { ...INPUT, ...body })])) };
 };
 
 test('change, laid: an input alone: PASS, laid with nothing new', () => {
@@ -325,7 +333,7 @@ test('change, laid: an unavailable connection only blocks its own write and is r
 
 test('change, laid: malformed flow data only affect comparisons on the connections the flow names', () => {
   const model = (connection: string) => ({
-    ...CHANGE({ update: { [`connections/${connection}`]: { data: null } } }),
+    ...CHANGE({ update: { [`connections/${connection}`]: { data: null } }, base: { [`connections/${connection}`]: { data: baseMark('data-order') } } }),
     'resource-archive': { name: 'Archive', in: 'store-db', kind: 'table' },
     'connection-api-archive': { ...ORDERS['connection-api-orders'], to: 'resource-archive' },
     'flow-save-order': { ...ORDERS['flow-save-order'], data: 3 },
@@ -383,7 +391,8 @@ test('change, laid: a delete can still pass a rule about the store that performe
 
 test('change, laid: removal needs just the rule ID even when its debt names a missing scenario', () => {
   const id = 'rule-refund-needs-a-saved-order';
-  const m = { ...CHANGE({ remove: [`rules/${id}`] }), [id]: { ...ORDERS[id], debt: 'scenario-no-such' } };
+  const broken = { ...ORDERS, [id]: { ...ORDERS[id], debt: 'scenario-no-such' } };
+  const m = { ...broken, 'change-refund': marked(broken, { ...INPUT, remove: [`rules/${id}`] }) };
   expect(read(m).problems.map((p) => p.rule)).toContain('rule-ref');
   expect(atChange(m)).toEqual(['WARN: change-rule']);
   const ambiguous = sources({ ...ORDERS, [`apps/${id}.yaml`]: ORDERS['app-api'] });
@@ -778,5 +787,22 @@ test('a change can add a heading without changing a walk, and a malformed headin
   const model = read(change({ stage: 'Place an order' }));
   expect(model.laid?.[0]?.walks['scenario-order']).toEqual(model.walks?.['scenario-order']);
   expect(model.problems.filter((p) => p.file === 'changes/change-refund.yaml')).toEqual([]);
-  expect(atChange(change({ stage: 'Place an order', flow: 'flow-save-order' }))).toEqual(['ERROR: stage-form']);
+  expect(atChange(change({ stage: 'Place an order', flow: 'flow-save-order' }))).toEqual(['ERROR: stage-form', 'INFO: change-incomplete']);
+});
+
+test('removing the only matched operation explains an idle place rule on both comparisons', () => {
+  const base = { ...ORDERS, 'rule-written': { name: 'Write saved orders', kind: 'place', at: 'resource-orders', data: 'data-order', must: { 'data-order': { status: 'saved' } } } };
+  const draft = { ...base, ...CHANGE({ update: { 'flows/flow-save-order': { create: null } } }) };
+  const { create, ...flow } = base['flow-save-order'];
+  const current = readModel(sources({ ...base, 'flow-save-order': flow }), { folder: 'before', files: sources(base) });
+  expect(read(base).rulings?.['rule-written']?.state).toBe('holds');
+  for (const result of [read(draft), current]) expect(result.problems.filter(p => p.rule === 'rule-looks-at-nothing').map(p => p.fix)).toContainEqual(expect.stringContaining('flow-save-order.create.connection-api-orders'));
+});
+
+test('state changes selected at a connection point to the matching lost write in a proposal and comparison', () => {
+  const base = { ...ORDERS, 'rule-written': { name: 'Save once', kind: 'state', at: 'connection-api-orders', change: { 'data-order': 'status' }, to: 'saved', must: { 'data-order': { status: 'unset' } } } };
+  const draft = { ...base, ...CHANGE({ update: { 'flows/flow-save-order': { create: null } } }) };
+  const { create, ...flow } = base['flow-save-order'];
+  const current = readModel(sources({ ...base, 'flow-save-order': flow }), { folder: 'before', files: sources(base) });
+  for (const result of [read(draft), current]) expect(result.problems.filter(p => p.rule === 'rule-looks-at-nothing').map(p => p.fix)).toContainEqual(expect.stringContaining('flow-save-order.create.connection-api-orders'));
 });

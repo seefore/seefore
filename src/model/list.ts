@@ -1,8 +1,8 @@
 import type { Laid, ModelRead, ModelRecord } from './answer.ts';
 import { decidesOn } from './catalogue.ts';
-import { baseMark, baseTargets, baseValue, pathOf, writtenBy } from './change.ts';
-import { FOLDER_NAMES, VERBS, ofModel } from './folders.ts';
-import { isMap, outcomesOf, strings } from './judge.ts';
+import { applyBlockers, baseMark, baseTargets, baseValue, pathOf, writtenBy } from './change.ts';
+import { FOLDER_NAMES, VERBS, folderOfId, ofModel } from './folders.ts';
+import { isMap, outcomesOf, pairs, strings } from './judge.ts';
 import { reviewProgress } from './review.ts';
 import type { ChangeBase } from './records.ts';
 import { list, nearest, quote } from './problem.ts';
@@ -24,7 +24,7 @@ type Mark = 'add' | 'update' | 'remove';
 export type ListedRecord = ModelRecord & { change?: Mark };
 
 /** An open change keeps its saved marks in fields.base. currentBase is the complete set as of today. */
-export type ListedChange = ModelRecord & { next?: string; mark?: string; currentBase?: ChangeBase };
+export type ListedChange = ModelRecord & { next?: string; notes?: number; mark?: string; currentBase?: ChangeBase };
 
 /**
  * What `seefore list --json` gives, beside the folder and the name of the model: the records
@@ -57,6 +57,7 @@ function byPlace(a: ModelRecord, b: ModelRecord): number {
 function recordLine(record: ModelRecord): string {
   const fields = record.fields;
   const parts = [`${record.kind}/${record.id}`, text(fields.name) ?? text(fields.must) ?? text(fields.prefer) ?? (record.kind === 'connections' ? 'No name' : record.id)];
+  if (record.kind === 'context') parts[1] = `${fields.must !== undefined ? 'must' : 'prefer'} ${parts[1]}`;
   const within = ids(fields.in);
   if (within.length > 0) parts.push(`in ${within.join(', ')}`);
   if (record.kind === 'connections') {
@@ -66,16 +67,23 @@ function recordLine(record: ModelRecord): string {
   }
   if (record.kind === 'flows') {
     parts.push(`at ${String(fields.at)}`);
+    const acts: string[] = [];
     for (const verb of VERBS) {
       const operation = fields[verb];
       if (!isMap(operation)) continue;
       const lines = Object.entries(operation).map(([id, data]) => `${id} [${strings(data).join(', ')}]`);
-      parts.push(`${verb} ${lines.join(', ')}`);
+      acts.push(`${verb} ${lines.join(', ')}`);
     }
+    if (acts.length > 1) parts.push(`one transaction [${acts.join(' + ')}]`);
+    else parts.push(...acts);
     for (const [outcome, result] of outcomesOf(fields)) if (result.reply !== undefined)
       parts.push(`${outcome} reply ${result.reply === 'later' ? 'later' : `[${strings(result.reply).join(', ')}]`}`);
     // A local decision names the Data it tests or sets in its results.
     const decides = decidesOn(fields);
+    if (!decides) for (const [outcome, result] of outcomesOf(fields)) {
+      const sets = pairs(result.set).map(([fact, tags]) => `${fact}=${tags.join('|')}`);
+      if (sets.length) parts.push(`${outcome} sets ${sets.join(', ')}`);
+    }
     if (decides !== undefined && decides.tests.length > 0) parts.push(`tests ${decides.tests.join(', ')}`);
     if (decides !== undefined && decides.sets.length > 0) parts.push(`sets ${decides.sets.join(', ')}`);
   }
@@ -96,7 +104,7 @@ function recordLine(record: ModelRecord): string {
  */
 function changeLine(change: ListedChange): string {
   const status = text(change.fields.status);
-  return [`changes/${change.id}`, text(change.fields.name) ?? change.id, ...(status !== undefined ? [status] : [change.next ?? '', change.mark ?? ''])].join('  ');
+  return [`changes/${change.id}`, text(change.fields.name) ?? change.id, ...(status !== undefined ? [status] : [change.next ?? '', ...(change.notes ? [`${change.notes} advisory note${change.notes === 1 ? '' : 's'}`] : []), change.mark ?? ''])].join('  ');
 }
 
 /** A candidate must cover every edit, including keys just added to a draft. */
@@ -117,9 +125,11 @@ function changesOf(model: ModelRead): ListedChange[] {
   const records = new Map(model.records.filter((r) => !twice.has(r.id)).map((r) => [`${r.kind}/${r.id}`, r]));
   return model.records.filter((record) => record.kind === 'changes').sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).map((change) => {
     if (text(change.fields.status) !== undefined) return change;
-    const { next, mark } = reviewProgress(model, change);
+    const { next, notes, mark } = reviewProgress(model, change);
     const candidate = currentBase(change, records);
-    return { ...change, next, mark, ...(candidate && { currentBase: candidate }) };
+    const blocked = applyBlockers(model, change);
+    const action = blocked.length ? `apply blocked: ${blocked.map((p) => p.message).join(' ')}${next === 'nothing open' ? '' : ' · ' + next}` : next;
+    return { ...change, next: action === 'nothing open' && notes ? 'no action required' : action, notes, mark, ...(candidate && { currentBase: candidate }) };
   });
 }
 
@@ -167,11 +177,13 @@ function find(model: ModelRead, asked: ListAsked): Found | { error: string } {
   // The records to list: those of today, or those the change would leave, with each it removes still there.
   const today = model.records.filter((record) => ofModel(record.kind));
   let shown = today;
+  let problems = model.problems;
   const marks = new Map<string, Mark>();
   if (asked.change !== undefined) {
     const selected = selectChange(model, asked.change);
     if ('error' in selected) return selected;
     const { change, laid } = selected;
+    problems = laid.problems;
     for (const each of writtenBy(change.fields)) marks.set(each.path, each.verb);
     const touched = (record: ModelRecord) => marks.get(`${record.kind}/${record.id}`);
     shown = [...today.filter((record) => touched(record) !== 'update'), ...laid.records.filter((record) => touched(record) !== undefined)];
@@ -186,7 +198,10 @@ function find(model: ModelRead, asked: ListAsked): Found | { error: string } {
   const record = shown.find((each) => each.id === near || `${each.kind}/${each.id}` === near);
   if (record === undefined) {
     const id = near.includes('/') ? near.slice(near.indexOf('/') + 1) : near;
-    const close = nearest(id, shown.map((each) => each.id));
+    const broken = problems.find(p => p.severity === 'error' && (near.includes('/') ? p.file === `${near}.yaml` : p.file.endsWith(`/${id}.yaml`)));
+    if (broken) return { error: `Cannot list ${quote(broken.file)}. ${broken.message} ${broken.fix}` };
+    const kind = near.includes('/') ? near.split('/')[0] : folderOfId(id);
+    const close = nearest(id, shown.filter(each => !kind || each.kind === kind).map(each => each.id));
     return { error: `No record has the id ${quote(id)}.${close !== undefined ? ` The nearest id is ${quote(close)}.` : ''}` };
   }
   const names = namesOf(record.kind, record.fields);

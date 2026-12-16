@@ -11,7 +11,7 @@ import { removeRecords } from '../src/model/remove.ts';
 import { renameRecords } from '../src/model/rename.ts';
 import { trace } from '../src/model/trace.ts';
 import { traceLines } from '../src/server/trace.ts';
-import { read, sources } from './golden.ts';
+import { marked, read, sources } from './golden.ts';
 import type { Files } from './golden.ts';
 
 const app = 'app-client';
@@ -391,7 +391,7 @@ test.each([
   const flow = 'flow-operation';
   const records = files([done('flow-idle')], { 'flow-idle': { name: 'Idle', at: app }, [flow]: before });
   const update = { [`flows/${flow}`]: after };
-  const input = sources({ ...records, 'change-edit': { name: 'Edit', prompt: 'Edit the flow.', update } });
+  const input = sources({ ...records, 'change-edit': marked(records, { name: 'Edit', prompt: 'Edit the flow.', update }) });
   const applied = applyChange(input, 'change-edit');
   if ('refusals' in applied) throw Error(applied.refusals.join(' ') + JSON.stringify(applied.faults));
   expect(applied.warnings.filter((p) => p.rule === 'change-operation')).toHaveLength(1);
@@ -553,8 +553,9 @@ test('a read still supplies its Data when an unrelated assignment prevents a wri
       { verb: 'update', connection: table, data: [file], applied: false },
     ] },
   });
-  expect(traceLines(result)).toContain(`    read [${file}] over ${table} at ${store}`);
-  expect(traceLines(result)).toContain(`    update [${file}] over ${table} at ${store} did not commit`);
+  expect(traceLines(result)).toContain('    One transaction, no order implied');
+  expect(traceLines(result)).toContain(`      read [${file}] over ${table} at ${store}`);
+  expect(traceLines(result)).toContain(`      update [${file}] over ${table} at ${store} did not commit`);
   const { c, path } = replay(model, ...took);
   const stand = standOf(path, { start: 0, taken: took });
   const moments = momentsOf(c, path, stand, path.start);
@@ -722,4 +723,149 @@ test('even an unused reply requires a caller that can actually send', () => {
   expect(run(false).problems.filter((p) => p.severity === 'error')).toMatchObject([
     { rule: 'flow-verb', record: 'flow-return', field: 'reply' },
   ]);
+});
+
+test('only an open pair at a declared root ending gets a replayable unanswered notice', () => {
+  const request = get('later');
+  const model = read(files([done('flow-get')], { 'flow-get': request }));
+  const notices = model.problems.filter(p => p.rule === 'run-unanswered');
+  expect(notices).toMatchObject([{ severity: 'info', message: expect.stringMatching(/done.*app-client.*connection-get/), fix: expect.stringContaining('flow-get'), examples: [{ took: ['ok'], ending: 'done' }] }]);
+  const opened = { connection: link, host: app, opener: 'flow-get' };
+  const path = read(files([call, 'flow-produce', answer], { 'flow-get': request, 'flow-produce': grant, 'flow-return': sendBack }));
+  expect(path.problems.some(p => p.rule === 'run-unanswered')).toBe(false);
+  const { stops } = replay(path, 'ok', 'ok', 'truncated');
+  expect(stops[0].taken?.delivery?.opened).toEqual([opened]);
+  expect(stops[2].taken?.delivery).toMatchObject({ closed: [opened], missed: [{ host: app, data: file }] });
+  for (const step of ['flow-get', done('flow-get')]) {
+    const control = read(files([step], { 'flow-get': typeof step === 'string' ? request : get([]) }));
+    expect(control.problems.some(p => p.rule === 'run-unanswered')).toBe(false);
+  }
+});
+
+test('an absent input distinguishes an empty read, a failed read and a reply body created too late', () => {
+  const miss = read(files([{ flow: 'flow-lookup', on: { missing: 'next', ok: 'done' } }, done('flow-use')], { 'flow-lookup': lookup, 'flow-use': use }));
+  expect(miss.problems.find(p => p.rule === 'run-absent')?.fix).toMatch(/flow-lookup.*missing.*connection-table.*data-file.*app-client/);
+  const absent = read(files([call, answer], { 'flow-get': get('later'), 'flow-return': { ...sendBack, outcomes: { ok: { name: 'Ready', set: stored }, truncated: { name: 'Interrupted' } } } }));
+  expect(absent.problems.find(p => p.rule === 'run-absent')?.fix).toContain('on entry');
+  const result = trace(absent, scenario, { case: 1, took: ['ok', 'ok'] });
+  if (!('show' in result)) throw new Error(JSON.stringify(result));
+  expect(traceLines(result).join(' ')).toContain('skipped assignment data-file.status');
+});
+
+test('a sibling uses the host copy and identifies the declared owner without adding a graph edge', () => {
+  const receive = 'component-receive';
+  const save = 'component-save';
+  const body = files([call, done('flow-save')], {
+    [receive]: { name: 'Receive', in: api }, [save]: { name: 'Save', in: api },
+    [link]: { ...connection, to: receive }, [table]: { from: receive, to: store, access: 'write', data: file },
+    'flow-get': { ...get(undefined), send: { [link]: [file] } },
+    'flow-save': { name: 'Save', at: save, create: { [table]: [file] } },
+  });
+  const result = trace(read(body), scenario, { case: 1, took: ['ok','ok'] });
+  if (!('show' in result)) throw new Error(JSON.stringify(result));
+  expect(result.steps[1]).toMatchObject({ actor: save, host: api, handoffs: [{ data: file, from: receive }], taken: { operations: [{ owner: receive }] } });
+  expect(traceLines(result).join(' ')).toContain('connection-table declared at component-receive');
+});
+
+test('an unrelated read never masks a producer at the wrong host or an undeliverable reply', () => {
+  const unrelated = { ...use, read: { [table]: ['data-url'] } };
+  const wrong = read(files(['flow-produce', done('flow-use')], {
+    'flow-produce': grant, 'flow-use': unrelated,
+    [table]: { from: app, to: store, access: 'read', data: ['data-url'] },
+  }));
+  expect(wrong.problems.find(p => p.rule === 'run-absent')?.fix).toMatch(/flow-produce.*app-api.*flow-use.*app-client/);
+  const late = read(files([call, { flow: 'flow-return', on: { 'ok-found': 'next' } }, done('flow-use')], {
+    'flow-get': get('later'), 'flow-use': unrelated,
+    'flow-return': { ...sendBack, outcomes: { 'ok-found': { name: 'Ready', set: stored } } },
+  }));
+  const mend = late.problems.find(p => p.rule === 'run-absent' && p.message.includes('flow-use'))?.fix;
+  expect(mend).toMatch(/flow-return.*app-api.*data-file.*on entry.*connection-get.*app-client/);
+  expect(mend).not.toMatch(/retry|connection-table/i);
+});
+
+test('one unanswered notice qualifies its opener and both examples retain their own call evidence', () => {
+  const steps = ['stored', 'saved'].map(status => ({ id: 'try-' + status, scenario: 'scenario-call', when: { [file]: { status } }, on: { asked: 'done' } }));
+  const model = read(files(steps, {
+    'flow-get': get('later'),
+    'scenario-call': { name: 'Call', hidden: true, steps: [{ flow: 'flow-get', on: { ok: 'asked', timeout: 'review' } }], ends: { asked: { name: 'Asked' } } },
+  }, { init: { [file]: { status: ['stored', 'saved'] } } }));
+  const notices = model.problems.filter(p => p.rule === 'run-unanswered');
+  expect(notices).toMatchObject([{ fix: expect.stringMatching(/try-stored.*first example/), examples: [{ case: 1 }, { case: 2 }] }]);
+  for (const [i, name] of ['try-stored', 'try-saved'].entries()) {
+    const path = trace(model, scenario, { case: i + 1, took: ['ok'] });
+    if (!('show' in path)) throw new Error(JSON.stringify(path));
+    expect(path.steps.find(step => step.kind === 'flow')).toMatchObject({ taken: { delivery: { opened: [{ opener: name + '/flow-get' }] } } });
+  }
+});
+
+test('an open-call error suppresses unanswered notices for the cut root alone', () => {
+  const model = read(files([call, { ...done('flow-get'), id: 'again' }], {
+    'flow-get': get('later'),
+    'scenario-clean': { name: 'Clean', feature: 'feature-files', steps: [done('flow-get')], ends: { done: { name: 'Done' } } },
+  }));
+  expect(errors(model)).toContain('run-open-call');
+  expect(model.problems.filter(p => p.rule === 'run-unanswered')).toMatchObject([{ record: 'scenario-clean' }]);
+  expect(replay(model, 'ok', 'ok').stops[0].taken?.delivery?.opened).toHaveLength(1);
+});
+
+test('a same-tag assignment is retained and a missed read points to the successful negative case', () => {
+  const model = read(files([done('flow-produce')], { 'flow-produce': grant }, { init: stored }));
+  const same = trace(model, scenario, { case: 1, took: ['ok'] });
+  const missed = trace(read(files([check, done('flow-none')], { 'flow-lookup': lookup, 'flow-none': noFile })), scenario, { case: 1, took: ['missing', 'ok'] });
+  if (!('show' in same && 'show' in missed)) throw new Error(JSON.stringify({ same, missed }));
+  expect(traceLines(same).join(' ')).not.toContain('stored → stored');
+  expect(traceLines(same).join(' ')).toContain('retained data-file.status=stored');
+  expect(traceLines(missed).join(' ')).toContain('ok-empty');
+});
+
+test('a trigger arriving at a component explains a later sibling use in the same host', () => {
+  const from = 'component-receive';
+  const save = 'component-save';
+  const model = read(files(['flow-receive', done('flow-save')], {
+    [from]: { name: 'Receive', in: api }, [save]: { name: 'Save', in: api },
+    [link]: { ...connection, to: from }, [table]: { from: from, to: store, access: 'write', data: file },
+    'flow-receive': { name: 'Receive', at: from },
+    'flow-save': { name: 'Save', at: save, create: { [table]: [file] } },
+  }, { trigger: { name: 'Upload', over: link, data: [file] } }));
+  const result = trace(model, scenario, { case: 1, took: ['ok','ok'] });
+  if (!('show' in result)) throw new Error(JSON.stringify(result));
+  expect(result.steps[1]).toMatchObject({ actor: save, host: api, handoffs: [{ data: file, from }] });
+  expect(traceLines(result).join(' ')).toContain('data-file reached component-receive and is shared in app-api');
+});
+
+test('a state rule points to a matching removed write only with comparison evidence', () => {
+  const rule = { kind: 'state', name: 'First save', at: store, change: { [file]: 'status' }, to: 'stored', must: { [file]: { status: 'unset' } } };
+  const before = files([done('flow-save')], { 'flow-save': { ...grant, at: app, create: { [table]: [file] } }, 'rule-save': rule });
+  const after = { ...before, 'flow-save': { ...grant, at: app } };
+  const getFix = (m: ModelRead) => m.problems.find(p => p.rule === 'rule-looks-at-nothing')?.fix;
+  expect(getFix(read(after))).toContain(store);
+  expect(getFix(read(after))).not.toContain('flow-save');
+  expect(getFix(readModel(sources(after), { folder: 'base', files: sources(before) }))).toContain('flow-save.create.connection-table');
+});
+
+test('a failed attempt and an absent person action have the same delivery labels in JSON and text', () => {
+  const who = 'person-user';
+  for (const [outcome, delivery] of [['never', 'nothing sent'], ['timeout', 'delivery unconfirmed']]) {
+    const model = read(files([{ flow: 'flow-get', on: { ok: 'done', [outcome]: 'done' } }], {
+      [who]: { name: 'User' }, [link]: { ...connection, from: who },
+      'flow-get': { name: 'Request', at: who, send: { [link]: [] }, outcomes: { ok: { name: 'Received' }, [outcome]: { name: 'Unavailable' } } },
+    }));
+    const result = trace(model, scenario, { case: 1, took: [outcome] });
+    if (!('show' in result)) throw new Error(JSON.stringify(result));
+    expect(result.steps[0]).toMatchObject({ taken: { request: { sent: false, delivery } } });
+    expect(traceLines(result).join(' ')).toContain(delivery);
+  }
+});
+
+test('outside an app checks both ends for a static permission and needs a store selector to observe the write', () => {
+  const selector = { kind: 'place', outside: app, name: 'Files remain in the client', data: file };
+  const make = (rule: object) => read(files([done('flow-save')], {
+    'flow-save': { ...grant, at: app, create: { [table]: [file] } },
+    'rule-stay': { ...selector, ...rule },
+  }));
+  expect(make({ never: true }).rulings?.['rule-stay']?.breaks).toContain(table);
+  const walked = make({ must: stored });
+  expect(walked.rulings?.['rule-stay']?.state).toBe('nothing');
+  expect(walked.problems.find(p => p.rule === 'rule-looks-at-nothing')?.fix).toMatch(/outside.*app-client.*store or resource/);
+  expect(make({ outside: undefined, at: store, must: stored }).rulings?.['rule-stay']?.state).toBe('holds');
 });

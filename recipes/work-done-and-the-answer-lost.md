@@ -239,6 +239,29 @@ rule-stored-in-bucket:
   never: true
 ```
 
+## Check the operation separately
+
+```yaml
+rule-charge-observed:
+  kind: state
+  name: Record a charge only while its answer is unknown
+  at: connection-orders-charge
+  change: {data-payment: charge}
+  to: made
+  must: {data-payment: {known: unset}}
+
+rule-empty-after-failure:
+  kind: state
+  name: Clear a stored object only after a reported upload failure
+  at: store-bucket
+  change: {data-object: status}
+  to: absent
+  must: {data-upload: {put: failed}}
+```
+
+- In `flow-charge-card` replace the request with `send: {connection-orders-charge: []}`. Trace `scenario-charge-for-an-order --case=1 --took=unanswered.silent.exhausted`. The charge rule still sees the local assignment to `made` even though the request carries no card. Check the payload and delivery result directly.
+- Trace `scenario-upload --case=1 --took=failed.failed-empty`. The failed put sets `status: absent` locally and commits no row. Now change only the second rule to `at: connection-api-bucket`. The same failed put breaks it because `put` is still `unset` before that outcome sets both facts. Restore `at: store-bucket` and it holds. The successful cleanup after a lost answer changes the stored status after the API has recorded the failure.
+
 ## What it must give
 
 ```yaml
@@ -258,6 +281,8 @@ expect:
     issues: []
   rule-charge-a-card-once: "broken: flow-charge-card"
   rule-stored-in-bucket: holds
+  rule-charge-observed: holds
+  rule-empty-after-failure: holds
 ```
 
 - **Asking after silence** can settle the charge. Try `unanswered.silent.exhausted` and `unheard.silent.exhausted`. Both end at `by-hand` with `known: unset`. Only the first has `charge: made`.
@@ -277,6 +302,8 @@ Start with the upload records alone so the deliberate second charge stays out of
 For the first swap, remove only `cleanup: failed` from `stored-though-failed`. Both errors remain because each ending checks the API's `put` result. Leave just `require: {data-object: {status: stored}}` on both endings and the mistake passes.
 
 In a fresh copy, route `ok-answer-lost` straight to `stored-though-failed`. The ending fails its check because skipping cleanup leaves its result `unset`. Remove `cleanup: failed` from that ending and the shortcut passes. In both cases `outcome-never-offered` points to `failed-stored`. The only path where the file reached the bucket now skips the delete.
+
+A `must` on a transition uses the facts before the assignment. A check set alongside the new status cannot satisfy that prerequisite. Model a separate earlier check only when it actually exists. Verify atomic check-and-write behavior in the implementation. See [the capture and cleanup example](only-one-part-may-change-a-fact.md).
 
 ## What it cannot show
 

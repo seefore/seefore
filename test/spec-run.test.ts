@@ -71,10 +71,11 @@ test('no route for `duplicate`: scenario-incomplete, `lock.duplicate` ends at re
   expect(walked(m)?.review).toEqual(['flow-lock.duplicate']);
 });
 
-test("no route for burn's `ok`: scenario-incomplete past the last step; ending-unreached and ending-unused of `paid`", () => {
+test("no route for burn's `ok`: scenario-incomplete past the last step; ending-unused of `paid`", () => {
   const m = changed((m) => unroute(st(m, 'flow-burn'), 'ok'));
-  expect(walkVerdict(m)).toEqual(['INFO: scenario-incomplete', 'WARN: ending-unreached', 'WARN: ending-unused']);
+  expect(walkVerdict(m)).toEqual(['INFO: scenario-incomplete', 'WARN: ending-unused']);
   expect(walked(m)?.review).toEqual(['after skipping flow-restore, past the last step']);
+  expect(read(m).problems.find(p => p.rule === 'scenario-incomplete')?.fix).toContain('fallback step');
 });
 
 test('no route for `declined`: scenario-incomplete; step-never-entered of `restore`', () => {
@@ -134,12 +135,12 @@ const tellUnder = (when: unknown, inStep: boolean, returned = false) =>
 const tell = (inStep: boolean, returned: boolean) => tellUnder({ 'data-payment': { status: 'approved' } }, inStep, returned);
 
 test("a last step at the gateway tests the payment in an outcome's `when`: PASS after the reply, run-absent with permission alone", () => {
-  expect(walkVerdict(tell(false, true))).toEqual(['PASS']);
+  expect(walkVerdict(tell(false, true))).toEqual(['INFO: run-unanswered']);
   expect(walkVerdict(tell(false, false))).toEqual(['ERROR: run-absent']);
 });
 
 test("the same test in the step's `when`: the same", () => {
-  expect(walkVerdict(tell(true, true))).toEqual(['PASS']);
+  expect(walkVerdict(tell(true, true))).toEqual(['INFO: run-unanswered']);
   expect(walkVerdict(tell(true, false))).toEqual(['ERROR: run-absent']);
 });
 
@@ -147,7 +148,7 @@ test.each(['flow', 'scenario'])('only an entered %s step needs the payment at th
   const call = kind === 'scenario';
   for (const returned of [false, true]) {
     const skipped = displayPayment({ 'data-payment': { status: 'declined' } }, returned, call);
-    expect(walkVerdict(skipped)).toEqual(call ? ['WARN: ending-unreached', 'WARN: step-never-entered'] : ['WARN: step-never-entered']);
+    expect(walkVerdict(skipped)).toEqual([...(returned ? ['INFO: run-unanswered'] : []), ...(call ? ['WARN: ending-unreached'] : []), 'WARN: step-never-entered']);
     const paid = walked(skipped)?.journeys.find((journey) => journey.ending === 'paid');
     const display = returned ? 6 : 5;
     const before = paid?.moves[display - 1];
@@ -157,7 +158,7 @@ test.each(['flow', 'scenario'])('only an entered %s step needs the payment at th
     expect(paid?.moves[display + 1]).toMatchObject({ outcome: 'ok', facts: { 'data-receipt.status': 'unset', 'data-voucher.status': 'burned' } });
 
     const entered = displayPayment({ 'data-payment': { status: 'approved' } }, returned, call);
-    expect(walkVerdict(entered)).toEqual(returned ? ['PASS'] : ['ERROR: run-absent']);
+    expect(walkVerdict(entered)).toEqual(returned ? ['INFO: run-unanswered'] : ['ERROR: run-absent']);
     const model = read(entered);
     if (call && !returned) {
       expect(model.problems.filter((problem) => problem.rule === 'run-absent')).toMatchObject([
@@ -222,7 +223,7 @@ test('a last step at the gateway under `when` a list, the card active or the pay
     expect(walkVerdict(tellUnder([card, payment], inStep)), String(inStep)).toEqual(['ERROR: run-absent']);
     expect(walkVerdict(tellUnder([card, { 'data-payment': { status: 'declined' } }], inStep)), String(inStep)).toEqual(['ERROR: run-absent']);
     expect(walkVerdict(tellUnder([payment, card], inStep)), String(inStep)).toEqual(['ERROR: run-absent']);
-    expect(walkVerdict(tellUnder([card, payment], inStep, true)), String(inStep)).toEqual(['PASS']);
+    expect(walkVerdict(tellUnder([card, payment], inStep, true)), String(inStep)).toEqual(['INFO: run-unanswered']);
   }
   // A Data that two maps name is told once.
   const twice = read(tellUnder([payment, { 'data-payment': { status: 'declined' }, 'data-card': { status: 'active' } }], true)).problems.filter((problem) => problem.rule === 'run-absent');
@@ -314,7 +315,7 @@ const back = (change: (m: Model) => void = () => {}) =>
   });
 
 test('a send on a connection that lists no `data`, a payment returned by the engine, and a last step at the gateway that tests it: PASS', () => {
-  expect(walkVerdict(back())).toEqual(['PASS']);
+  expect(walkVerdict(back())).toEqual(['INFO: run-unanswered']);
 });
 
 test('the same, where the send has a `failed` result routed to `next`, or the payment is set at a third app: run-absent', () => {
@@ -395,7 +396,7 @@ test('the same, with `never` routed to `next`: run-absent, on that way the gatew
   });
   expect(walkVerdict(next)).toEqual(['ERROR: run-absent', 'ERROR: run-ending']);
   expect(read(next).problems.find((problem) => problem.rule === 'run-absent')?.message).toBe(
-    'The step `flow-verify` uses `data-card` at `app-gateway`, and it is only with someone outside, who has not sent it here: not at that part, nor in the store of its verb.',
+    'The step `flow-verify` uses `data-card` at `app-gateway`, but it is only with someone outside, who has not sent it here.',
   );
   expect(walkVerdict(sent())).toEqual(['PASS']);
 });
@@ -433,7 +434,7 @@ const calledBack = (unheard: string, ask?: string[]) =>
 test('`pay` only asks, and the payment service calls the engine back with the payment, a lost call back `unheard` routed to `next`: run-absent, on that way the payment is at the service, and the engine has no connection that brings it back; with `unheard` routed to `stopped`: PASS', () => {
   expect(walkVerdict(calledBack('next'))).toEqual(['ERROR: run-absent']);
   expect(read(calledBack('next')).problems.filter((problem) => problem.rule === 'run-absent').map((problem) => problem.message)).toEqual([
-    'The step `flow-burn` uses `data-payment` at `app-engine`, and it is at `system-payment`: not at that part, nor in the store of its verb.',
+    'The step `flow-burn` uses `data-payment` at `app-engine`, but it is at `system-payment`.',
   ]);
   expect(walkVerdict(calledBack('stopped'))).toEqual(['PASS']);
   // On the way of `ok` the payment is at the service, where it began, and at the engine; on the lost way, at the service alone.
@@ -674,12 +675,12 @@ test('the same with `exhausted → stopped`: step-never-entered and ending-unrea
   expect(walkVerdict(onlyRetried())).toEqual(['WARN: ending-unreached', 'WARN: step-never-entered']);
 });
 
-test("burn's `ok` routed to `stopped`, where `stopped` requires the voucher unset, locked or released: run-ending; ending-unreached and ending-unused of `paid`", () => {
+test("burn's `ok` routed to `stopped`, where `stopped` requires the voucher unset, locked or released: run-ending; ending-unused of `paid`", () => {
   const m = changed((m) => {
     st(m, 'flow-burn').on = { ok: 'stopped' };
     (ends(m)['stopped'] as Record<string, unknown>)['require'] = { 'data-voucher': { status: ['unset', 'locked', 'released'] } };
   });
-  expect(walkVerdict(m)).toEqual(['ERROR: run-ending', 'WARN: ending-unreached', 'WARN: ending-unused']);
+  expect(walkVerdict(m)).toEqual(['ERROR: run-ending', 'WARN: ending-unused']);
 });
 
 test('`stopped` with `require` a list, the voucher unset or released: PASS, each way there holds one of the two; with one map of the two: run-ending, after `restore`', () => {
@@ -689,7 +690,7 @@ test('`stopped` with `require` a list, the voucher unset or released: PASS, each
   expect(walkVerdict(either)).toEqual(['PASS']);
   expect(read(either).walks?.['scenario-pay']?.endings).toEqual(read(goldenModel()).walks?.['scenario-pay']?.endings);
   expect(walkVerdict(stopped([unset]))).toEqual(['ERROR: run-ending']);
-  expect(toldOf(stopped([unset]), 'run-ending')).toEqual(['scenarios/scenario-pay.yaml ends: A journey reaches the ending `stopped` after `flow-restore.ok`, and its `require` does not hold there.']);
+  expect(toldOf(stopped([unset]), 'run-ending')).toEqual(['scenarios/scenario-pay.yaml ends: A journey reaches the ending `stopped` after `flow-restore.ok`, and its `require` does not hold there. data-voucher.status=released (needs unset).']);
 });
 
 test('the two maps of the list name different facts, the card expired or the voucher not locked: PASS; a map holds only whole, so the card active with the voucher released, or the card expired: run-ending, after `lock.duplicate`', () => {
@@ -870,7 +871,8 @@ test('a second scenario `cancel` enters `roll-back` too: PASS; a fault put into 
   expect(walkVerdict({ ...entering(), ...CANCEL })).toEqual(['PASS']);
   const faulty = { ...entering((m) => ((m['scenario-roll-back']['ends'] as Record<string, Record<string, unknown>>)['undone'] = { name: 'Released.', require: { 'data-hold': { status: 'held' } } })), ...CANCEL };
   expect(walkVerdict(faulty)).toEqual(['ERROR: run-ending']);
-  expect(toldOf(faulty, 'run-ending')).toEqual(['scenarios/scenario-roll-back.yaml ends: A journey reaches the ending `undone` after `flow-release.ok`, and its `require` does not hold there. It shows in the journeys of `scenario-cancel` and `scenario-refund`.']);
+  expect(read(faulty).problems.find(p => p.rule === 'run-ending')?.examples?.map(e => e.scenario).sort()).toEqual(['scenario-cancel', 'scenario-refund']);
+  expect(toldOf(faulty, 'run-ending')).toEqual(['scenarios/scenario-roll-back.yaml ends: A journey reaches the ending `undone` after `flow-release.ok`, and its `require` does not hold there. data-hold.status=freed (needs held). It shows in the journeys of `scenario-cancel` and `scenario-refund`.']);
 });
 
 test('the order `shipped` at the step, where no result of `release` is possible: run-no-outcome, at `release` of `roll-back`, in the journey of `refund`; run-no-exit before it, as before any step that is always stuck', () => {
@@ -883,10 +885,10 @@ test('the order `shipped` at the step, where no result of `release` is possible:
 
 test('run-no-exit at the step that enters `roll-back`, where `release` is always stuck: no way through `roll-back` reaches one of its endings, and the fix names `release`; where each way out of it comes to a step that is stuck, that is said; before a step of a flow, as before', () => {
   const said = (m: Model) => read(m).problems.filter((problem) => problem.rule === 'run-no-exit' && problem.file === 'scenarios/scenario-refund.yaml').map((problem) => `${problem.message} ${problem.fix}`);
-  const before = "From the step `flow-hold` a journey can reach no ending: what is possible there comes back to it. Route the step's `exhausted` to an ending or `next`, or give it a result that is possible there and goes on or ends.";
+  const before = (path: string, flow: string, home: string) => `From the step \`flow-hold\` a journey can reach no ending. It gets stuck at \`${path}\`. Mend the step \`${flow}\` of \`${home}\`, where the journey is stuck: give it a result that is possible there and goes on or ends.`;
   const shipped = entering((m) => ((m['flow-hold']['outcomes'] as Record<string, Record<string, unknown>>)['ok'] = { name: 'The order is shipped', set: { 'data-order': { status: 'shipped' } } }));
   expect(said(shipped)).toEqual([
-    before,
+    before('scenario-roll-back/flow-release', 'flow-release', 'scenario-roll-back'),
     'From the step `scenario-roll-back` a journey can reach no ending: no way through `scenario-roll-back` reaches one of its endings. Mend the step `flow-release` of `scenario-roll-back`, where the journey is stuck: give it a result that is possible there and goes on or ends.',
   ]);
   // Both endings of `roll-back` lead on to `pay-back`, which no result of its flow can leave.
@@ -896,7 +898,7 @@ test('run-no-exit at the step that enters `roll-back`, where `release` is always
     delete (m['scenario-refund']['ends'] as Record<string, unknown>)['refund-stuck'];
   });
   expect(said(past)).toEqual([
-    before,
+    before('flow-pay-back', 'flow-pay-back', 'scenario-refund'),
     'From the step `scenario-roll-back` a journey can reach no ending: past `scenario-roll-back`, each way comes to a step where it is stuck. Mend the step `flow-pay-back` of `scenario-refund`, where the journey is stuck: give it a result that is possible there and goes on or ends.',
   ]);
 });
@@ -1089,7 +1091,7 @@ const nested = (when: Record<string, unknown>) =>
 test('`outer` enters `middle`, which begins by entering `roll-back`, under a `when` that names a Data not at the part of `release`: run-absent, at the step of `outer`', () => {
   const m = nested({ 'data-hold': { status: 'held' } });
   expect(walkVerdict(m)).toEqual(['ERROR: run-absent']);
-  expect(toldOf(m, 'run-absent')).toEqual(['scenarios/scenario-outer.yaml steps: The step `scenario-middle` uses `data-hold` at `app-bank`, and it is at `app-shop`: not at that part, nor in the store of its verb.']);
+  expect(toldOf(m, 'run-absent')).toEqual(['scenarios/scenario-outer.yaml steps: The step `scenario-middle` uses `data-hold` at `app-bank`, but it is at `app-shop`.']);
 });
 
 test('`release` at a person, under a `when` on the calling step that names a Data of ours: PASS, it is not asked where the Data is', () => {
@@ -1228,4 +1230,12 @@ test('a forced walk of an empty or heading-only root explains why it cannot star
     const errors = read(m).problems.filter((p) => p.severity === 'error');
     expect(errors).toMatchObject([{ rule: written.length ? 'stage-form' : 'scenario-steps', field: 'steps' }]);
   }
+});
+
+test('unreadable scenario files cannot establish that a flow is unused', () => {
+  const m = goldenModel();
+  const broken = read({ ...m, 'scenario-pay': 'name: [' });
+  expect(broken.problems.some(p => p.rule === 'flow-unused')).toBe(false);
+  delete m['scenario-pay'];
+  expect(read(m).problems.some(p => p.rule === 'flow-unused' && p.record === 'flow-pay')).toBe(true);
 });

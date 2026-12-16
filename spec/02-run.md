@@ -34,11 +34,11 @@ A journey follows this order, with [delivery](06-delivery.md) at each operation 
 | `run-changed` | error | **IF** at a reachable ending a Data in its `unchanged` differs from the starting case, or, of a scenario entered, from the state at `enter`, **REJECT**. | Route that outcome to another ending, or undo the change first. |
 | `run-no-exit` | error | **IF** a reachable configuration can reach no ending but by an `exhausted` that `on` routes to no ending and not to `next`, **REJECT**. | Route the step's `exhausted` to an ending or `next`, or give it a result that is possible there and goes on or ends. |
 | `run-too-large` | error | **IF** a scenario has more than 10 000 reachable configurations, its starting cases and the steps of the scenarios it enters among them, **REJECT**: it is not walked, and no other rule of this table is told of it. | Let `init` list fewer tags for a fact, enter fewer scenarios, or split the scenario in two. |
+| `run-unanswered` | info | **IF** a walk without a cut leaves a pending call at a declared root ending, **REPORT** once per ending, connection and sending host. | Check whether a deferred response is intended. |
 | `scenario-assumes` | info | **IF** `init` sets a fact, **REPORT** it as assumed, not confirmed by a flow. | None, where the journey starts in the middle of a thing's life. |
 | `scenario-incomplete` | info | **IF** a journey ends at `review`, **REPORT** each such outcome, the last step, a step whose tries are used up while `on` names no `exhausted`, or an ending of a scenario entered that a journey leaves at and the calling step does not route. | Decide what happens there: an ending, or `next`; for used-up tries, as the step's `exhausted`. |
-| `ending-unreached` | warn | **IF** no journey reaches a declared ending, of any walk that enters its scenario or of its own, **WARN**. | Mend the conditions before it, or remove it. |
+| `ending-unreached` | warn | **IF** a route names an ending but no journey reaches it, of any walk that enters its scenario or of its own, **WARN**. | Check its incoming routes and conditions. An ending with no route gets only `ending-unused`. |
 | `step-never-entered` | warn | **IF** a step is skipped in every journey that reaches it, or none reaches it, of any walk that enters its scenario or of its own, **WARN**. | Mend its `when`, or the steps before it. |
-
 ## Golden Cases
 Given steps `verify` (at the gateway: `ok` sets the card `active`, `expired`), `pass` (the gateway `send`s the card and the voucher to the engine), `lock` (the engine `update`s the voucher in the checkout's own name, so asking again is safe: `ok` sets it `locked`, `duplicate` when another checkout holds it, `timeout`), `pay` (the engine `send`s the card to a payment service: `ok` sets the payment `approved`, `declined` sets it `declined`), `burn` under `when` the payment is `approved` (`ok` sets the voucher `burned`), `restore` under `when` it is `declined` (`ok` sets the voucher `released`); a trigger that brings the card and the voucher to the gateway; and endings `paid` (`require` the voucher `burned`) and `stopped`. The model is here to show the walk; how to try a call again safely is in the recipe `a-lost-reply.md`. Where a row takes a step out, its flow stays in the model, and `flow-unused` is raised as well.
 
@@ -47,7 +47,7 @@ Given steps `verify` (at the gateway: `ok` sets the card `active`, `expired`), `
 | `on`: `expired → stopped`, `duplicate → stopped`, `timeout → retry`, `exhausted → stopped`, `declined → next`, burn `ok → paid`, restore `ok → stopped` | `PASS` (complete) |
 | Its journeys | `paid` 1: a `timeout` before `ok` sets nothing, so it is the journey that locks at once; `stopped` 4, one by `timeout`, then `exhausted` |
 | The same without the route for `duplicate` | `INFO: scenario-incomplete` (`lock.duplicate` ends at `review`) |
-| The same without the route for burn's `ok` | `INFO: scenario-incomplete` (past the last step); `WARN: ending-unreached`, `ending-unused` (`paid`) |
+| The same without the route for burn's `ok` | `INFO: scenario-incomplete` (past the last step); `WARN: ending-unused` (`paid`) |
 | The same without the route for `declined` | `INFO: scenario-incomplete`; `WARN: step-never-entered` (`restore`) |
 | The same without the route for `exhausted` | `INFO: scenario-incomplete` (the tries at `lock` are used up, and nothing says what follows) |
 | `pass` with a result `lost` routed to `retry`, and `exhausted → next`; then `exhausted → stopped` | `ERROR: run-absent` and `ERROR: run-ending` (`exhausted` passes nothing); `PASS` |
@@ -84,7 +84,7 @@ Given steps `verify` (at the gateway: `ok` sets the card `active`, `expired`), `
 | A second `pay` step with `id: pay-again`, under a `when` that never holds; then under a `when` on a Data that is not at the engine | `WARN: step-never-entered`; `ERROR: run-absent`, each naming `pay-again` |
 | `lock` with `ok` and `duplicate` possible only for a `locked` voucher, and no route for `exhausted`; or `exhausted → review` | `ERROR: run-no-exit` (only the retried result can happen, and used-up tries that end at `review` decide nothing: the mend routes `exhausted`); `WARN: step-never-entered`, `ending-unreached`; `INFO: scenario-incomplete` |
 | The same with `exhausted → stopped` | `WARN: step-never-entered`, `ending-unreached` (the tries end at `stopped`) |
-| burn's `ok` routed to `stopped`, where `stopped` has `require` the voucher is `unset`, `locked` or `released` | `ERROR: run-ending`; `WARN: ending-unreached`, `ending-unused` (`paid`) |
+| burn's `ok` routed to `stopped`, where `stopped` has `require` the voucher is `unset`, `locked` or `released` | `ERROR: run-ending`; `WARN: ending-unused` (`paid`) |
 | `stopped` with `require` a list, the voucher `unset` or `released`; then with the first map alone | `PASS` (each way there holds one of the two); `ERROR: run-ending` (after `restore`) |
 | The list names two facts, the card `expired` or the voucher not `locked`; then the card `active` with the voucher `released`, or the card `expired` | `PASS`; `ERROR: run-ending` (after `duplicate` one fact of the first map holds, and not the map) |
 | `stopped` with `unchanged` the voucher | `ERROR: run-changed` (reached after `restore`) |

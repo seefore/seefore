@@ -6,13 +6,13 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 100,
-      "description": "What the change is called; written last."
+      "description": "Write last. One line of 1 to 100 characters."
     },
     "prompt": {
       "type": "string",
       "minLength": 1,
       "maxLength": 4000,
-      "description": "What the person asked for."
+      "description": "What the person asked for, 1 to 4000 characters."
     },
     "given": {
       "minItems": 1,
@@ -69,7 +69,7 @@
         ]
       },
       "minProperties": 1,
-      "description": "The original mark of each key updated (\"absent\" for a missing key) and each whole record removed. Get currentBase from `seefore list changes --json`. Reconcile newer edits before refreshing marks."
+      "description": "Required to apply effective updates and removals. The original mark of each key updated (\"absent\" for a missing key) and each whole record removed. Get currentBase from `seefore list changes --json`. Reconcile newer edits before refreshing marks."
     },
     "add": {
       "description": "The path of a record to the record, whole.",
@@ -368,7 +368,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 300,
-      "description": "The person's reason for a no."
+      "description": "The person's reason for a no, one line of 1 to 300 characters."
     }
   },
   "required": [

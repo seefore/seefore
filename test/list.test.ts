@@ -30,7 +30,7 @@ const MODEL: SourceFile[] = [
   file('rules/rule-api-in-go', 'kind: shape\nname: The API is written in Go\neach: {kind: apps}\nmust: {technology: tech-go}\n'),
   file('context/context-one-host', 'must: All of it runs on one host.\nwhy: There is one host.\nabout: [system-shop]\n'),
 ];
-const LEDGER = 'name: A ledger\nprompt: Keep a ledger.\nadd:\n  stores/store-ledger: {name: Ledger, in: system-shop, kind: database}\n  connections/connection-api-ledger: {from: app-api, to: store-ledger, access: write}\nupdate:\n  apps/app-api: {description: Takes the orders.}\nremove: [people/person-clerk]\n';
+const LEDGER = `base: {apps/app-api: {description: "absent"}, people/person-clerk: "${baseMark({ name: 'Clerk' })}"}\n` + 'name: A ledger\nprompt: Keep a ledger.\nadd:\n  stores/store-ledger: {name: Ledger, in: system-shop, kind: database}\n  connections/connection-api-ledger: {from: app-api, to: store-ledger, access: write}\nupdate:\n  apps/app-api: {description: Takes the orders.}\nremove: [people/person-clerk]\n';
 const changeText: Record<string, string> = {
   'change-ledger': LEDGER,
   'change-done': 'name: Done\nprompt: Nothing more.\n',
@@ -115,11 +115,11 @@ test('a flow that only decides says the Data its results test and set, where a f
     return 'error' in said ? [said.error] : said.lines;
   };
   expect(flowsOf(goldenModel())).toEqual([
-    'flows/flow-burn  Burn the voucher  at app-engine  update connection-engine-vouchers [data-voucher]',
-    'flows/flow-lock  Lock the voucher  at app-engine  update connection-engine-vouchers [data-voucher]',
+    'flows/flow-burn  Burn the voucher  at app-engine  update connection-engine-vouchers [data-voucher]  ok sets data-voucher.status=burned',
+    'flows/flow-lock  Lock the voucher  at app-engine  update connection-engine-vouchers [data-voucher]  ok sets data-voucher.status=locked',
     'flows/flow-pass  Pass both to the engine  at app-gateway  send connection-gateway-engine [data-card, data-voucher]',
-    'flows/flow-pay  Pay  at app-engine  send connection-engine-payment [data-card]',
-    'flows/flow-restore  Put the voucher back  at app-engine  update connection-engine-vouchers [data-voucher]',
+    'flows/flow-pay  Pay  at app-engine  send connection-engine-payment [data-card]  ok sets data-payment.status=approved  declined sets data-payment.status=declined',
+    'flows/flow-restore  Put the voucher back  at app-engine  update connection-engine-vouchers [data-voucher]  ok sets data-voucher.status=released',
     'flows/flow-verify  Verify the card  at app-gateway  sets data-card',
   ]);
   // One whose result stands under a `when` that is a list tests the Data of its maps, once.
@@ -147,7 +147,7 @@ const RECORDS = [
   'flows/flow-save  Save the order  at app-api  create connection-api-orders [data-order]',
   'scenarios/scenario-order  Order  feature-ordering  1 step',
   'rules/rule-api-in-go  The API is written in Go  shape',
-  'context/context-one-host  All of it runs on one host.',
+  'context/context-one-host  must All of it runs on one host.',
 ];
 
 test("a line a record, in the order of the folders and then of the ids: its path, its name, what it is in, its two ends and its hops, a flow's part and acts, a scenario's feature and steps, and its kind", () => {
@@ -208,10 +208,10 @@ test('the model as a change would make it: each record it adds, updates and remo
 
 test('a line a change, with who is next from its review: the corrector, the second reading, the person or nobody; and its mark', () => {
   expect(lines({ folders: ['changes'] })).toEqual([
-    `changes/change-broken  A broken change  no review  ${markOf('change-broken')}`,
+    expect.stringMatching(/changes\/change-broken .*apply blocked: .*app-apy.*no review/),
     `changes/change-done  Done  nothing open  ${markOf('change-done')}`,
     `changes/change-fixing  Fixing  the second reading: 1 fixed  ${markOf('change-fixing')}`,
-    `changes/change-ledger  A ledger  the corrector: 2 open  ${markOf('change-ledger')}`,
+    `changes/change-ledger  A ledger  the corrector: 2 open  1 advisory note  ${markOf('change-ledger')}`,
     `changes/change-waiting  Waiting  the person: 1 declined, 1 reopened  ${markOf('change-waiting')}`,
   ]);
   expect(error({ folders: ['changes'], near: 'app-api' })).toBe('The changes are listed alone, with no record near and no change laid over the model.');

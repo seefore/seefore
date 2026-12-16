@@ -7,7 +7,7 @@ import { expect, onTestFinished, test } from 'vitest';
 import { parse } from 'yaml';
 import { run } from '../src/server/command.ts';
 import { readTexts } from '../src/server/files.ts';
-import { MARKER, recipe, sources } from './golden.ts';
+import { goldenModel, MARKER, marked, recipe, sources } from './golden.ts';
 
 const root = (path: string): string => fileURLToPath(new URL(`../${path}`, import.meta.url));
 
@@ -58,6 +58,15 @@ async function temporary(): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'seefore-skills-'));
   onTestFinished(() => rm(dir, { recursive: true, force: true }));
   return dir;
+}
+
+async function temporaryModel(records: Parameters<typeof sources>[0]) {
+  const target = await temporary();
+  for (const file of sources(records)) {
+    await mkdir(dirname(join(target, file.path)), { recursive: true });
+    await writeFile(join(target, file.path), file.text);
+  }
+  return target;
 }
 
 function isolated(home: string) {
@@ -153,7 +162,7 @@ for (const plugin of [true, false]) {
     expect(body).toMatch(/Resolve `<target>` once.*explicit `--workdir`.*cwd.*`architecture\/seefore.yaml`.*Keep source scope separate/);
     expect(body).toContain('`seefore check --workdir=<target> --json`. Inspect `problems` on exit 0 or 1');
     expect(body).toMatch(/is not a model: it has no seefore\.yaml.*`seefore init --name=<name>` for `architecture\/` by default/);
-    expect(body).toMatch(/`seefore init <target> --name=<name>` only for an explicit model path.*Stop without writing.*non-JSON.*relay stderr and stop/);
+    expect(body).toMatch(/`seefore init <target> --name=<name>` only for an explicit model path.*Stop without writing.*read failures.*relay stderr or the JSON `error\.message` and stop without writing/);
     expect(body).toMatch(/any `error` on `seefore\.yaml`.*`marker-missing`.*`unknown-key`.*`marker-format`.*`message` and `fix` verbatim and stop without writing/);
     expect(body).toMatch(/migration to Format 3.*CLI upgrade.*malformed marker/);
 
@@ -209,10 +218,10 @@ for (const plugin of [true, false]) {
 
 test('the skill model removes only records of its own folders, and stops where another skill\'s work names one', async () => {
   const text = (await readFile(root('plugin/skills/model/SKILL.md'), 'utf8')).replace(/\s+/g, ' ');
-  // What is another skill's work is said at the top, and the sentence of a removal leans on it.
-  expect(text).toContain("A feature, a flow, a scenario, data, context, a rule or a change is another skill's work.");
-  expect(text).toContain('a record that is no longer true goes by `seefore remove <id> --workdir=<target>`, never by another way, and only from a folder that step 4 names, with the records there that name it.');
-  expect(text).toContain("If another skill's work names it, leave both alone and report it.");
+  expect(text).toContain('Other skills own ordinary edits');
+  expect(text).toMatch(/direct edits and removals to step 4 folders.*seefore remove .*only after a dry run/);
+  expect(text).toContain("If another skill's work names a removal, leave both alone and report it.");
+  expect(text).toMatch(/rule, flow, scenario, Data or feature.*seefore rename .*--dry-run.*authorization covering every affected file.*outside scope, report and stop/);
 });
 
 /** The readers that the skill `review` starts, each an agent of the plugin with a fresh context. */
@@ -244,7 +253,7 @@ test('the universal review verifies code and model evidence separately without c
   const claude = await skill('review');
   expect(claude).toContain('four isolated subagents');
   expect(claude).toContain('three or more independent readers');
-  expect(claude).not.toContain('single pass');
+  expect(claude.split('## Proposal review')[1]).not.toContain('single pass');
 });
 
 test('the plugin ships the readers of a review and no other agent, and the skill review names each', async () => {
@@ -325,8 +334,10 @@ test('skills and readers use the current language and point to the recipes', asy
   for (const name of READERS) expect((await readFile(root(`plugin/agents/${name}.md`), 'utf8')).match(FORMAT_1)?.[0], name).toBeUndefined();
   const flows = (await readFile(root('plugin/skills/flows/SKILL.md'), 'utf8')).replace(/\s+/g, ' ');
   expect(flows).toContain('`seefore guide recipes`');
-  expect(flows).toContain('Map each verb to connections and exact lists. Use `[]` for none.');
-  expect(flows).toContain('Keep a miss on separate Data');
+  expect(flows).toMatch(/seefore guide flows.*payloads.*follow-a-download/);
+  const guide = await readFile(root('src/model/guide.ts'), 'utf8');
+  expect(guide).toContain('Map each verb to connections and exact lists. Use [] for none.');
+  expect(guide).toContain('Keep a miss on separate Data');
   expect(flows).toContain('Check every clause of an ending against `require`, `unchanged` or a specific rule that judged that path.');
   expect((await readFile(root('plugin/skills/change/SKILL.md'), 'utf8')).replace(/\s+/g, ' ')).toContain('The id is `change-` and a few words of what it does');
 });
@@ -342,7 +353,8 @@ test('model keeps internal business decisions during discovery, cleanup and para
 
 test('model looks for other exits and context reports the limits of the drawn boundary', async () => {
   const model = (await readFile(root('plugin/skills/model/SKILL.md'), 'utf8')).replace(/^ +> /gm, '').replace(/\s+/g, ' ');
-  expect(model.match(/startup code, plugins and background jobs/g)).toHaveLength(2);
+  expect(model).toMatch(/startup code, plugins and background jobs.*Follow step 3/);
+  expect(model).toMatch(/Only when the person typed .--parallel-agents=.*Otherwise work alone.*disjoint batches.*Add only evidenced connections.*shared app report only.*Never edit existing files or run checks.*Parent reconciles/);
   const context = (await readFile(root('plugin/skills/context/SKILL.md'), 'utf8')).replace(/\s+/g, ' ');
   expect(context).toContain('Inspect no code');
   expect(context).toMatch(/`shape`.*direct callers.*`way`.*`through`/);
@@ -360,10 +372,10 @@ test('flows checks the observation and the action behind an ending, including th
   expect(flows).toContain('Give each result a distinct caption. Name remote effects even when the caller gets no answer.');
   expect(flows).toContain('Never claim the caller confirmed an unobserved effect.');
   expect(flows).not.toContain('Limit each caption to what the observer knows');
-  expect(flows).toContain('explicit refusal (`ok-refused`)');
+  expect(flows).toContain('work-done-and-the-answer-lost');
   expect(flows).toContain('Preserve earlier confirmation');
   expect(flows).toContain('`init` facts as assumptions');
-  expect(flows).toContain('Omit `outcomes` only for one unconditional `ok` with no `when` or `set`');
+  expect(flows).toContain('seefore guide flows');
   expect(flows).toContain('Give known failures declared endings. Use `review` for an unknown continuation');
   expect(flows).toContain('Use `--allow-review` only while drafting. Finish with `seefore check --workdir=<target> --json`.');
   expect(flows).toContain('Inspect the report on either exit');
@@ -381,7 +393,7 @@ test('flows can protect a critical write without turning a local decision or a t
   expect(flows).toContain('Leave changes to `/seefore:change` and policies, exceptions and team obligations to `/seefore:context`.');
   expect(flows).not.toContain('Leave changes and rules to their skills.');
   expect(flows).toMatch(/every setter \(even unused flows\) and caller.*technical `state` rule only if the code and question require a successful write carrying the Data/);
-  expect(flows).toContain('`seefore guide rules` and `seefore guide only-one-part-may-change-a-fact`. Reuse an equivalent rule if present.');
+  expect(flows).toMatch(/Reuse an equivalent rule if present.*seefore guide rules.*seefore guide only-one-part-may-change-a-fact/);
   expect(flows).toContain('It cannot prove the verb or that a row remains.');
   expect(flows).toContain('Keep a local decision at the deciding part. Check the later save separately');
   expect(flows).toContain('Find the producer and check its write. Enter it only for a linked journey.');
@@ -396,20 +408,19 @@ test('flows tests two edits separately and distinguishes a model failure from a 
   expect(flows).toContain('Otherwise use `seefore check --workdir=<copy> --json`.');
   expect(flows).toContain('Remove the chosen write or send. Drop any orphaned replies. Keep outcomes, sets and routes.');
   expect(flows).toContain('Restore the copy. Remove one material `require` fact or `unchanged` target');
-  expect(flows).toContain('Inspect the JSON even on exit 0. Count only new findings for the edit.');
+  expect(flows).toContain('Inspect JSON on both exits. Count only new findings.');
   expect(flows).toContain('Fix `flow-data` or `flow-verb` in the copy and retry.');
-  expect(flows).toContain('If the edit cannot be valid (an outside actor needs its `send`) or `scenario-not-walked` persists, mark the test unverified.');
+  expect(flows).toContain('Invalid edits or a persistent `scenario-not-walked` leave the test unverified.');
   expect(flows).toContain('A matching rule error, `run-absent` or ending error means the model protects the promise.');
-  expect(flows).toContain('A `change-operation` or `change-ending` warning alone means the standalone model accepted the edit. Only the comparison caught it.');
-  expect(flows).toContain('Report the unprotected operation in test 1. Expect this result for the weaker ending in test 2.');
-  expect(flows).toContain('If comparison is unavailable or reports `change-incomplete`, report the standalone result and mark comparison unverified.');
+  expect(flows).toMatch(/change-operation.*change-ending.*comparison alone caught it.*missing standalone protection/);
+  expect(flows).toContain('Missing comparison or `change-incomplete` leaves comparison unverified. Report the standalone result.');
   expect(flows).toContain('Report a miss only after a valid, complete comparison if both checks let the edit through.');
   expect(flows).toContain('both test results');
 });
 
 test('the flows skill writes steps that two journeys share once, as a hidden scenario that each enters, after a recipe that is there; the change skill reads the scenarios that enter one it touches', async () => {
   const flows = (await readFile(root('plugin/skills/flows/SKILL.md'), 'utf8')).replace(/\s+/g, ' ');
-  expect(flows).toContain('Steps two journeys share stand once, in a scenario with `hidden: true` that each enters in a step `scenario: <id>`, as the recipe `a-rollback-that-two-journeys-run` does.');
+  expect(flows).toContain('Share steps in a hidden scenario as in `a-rollback-that-two-journeys-run`.');
   await readFile(root('recipes/a-rollback-that-two-journeys-run.md'), 'utf8');
   expect((await readFile(root('plugin/skills/change/SKILL.md'), 'utf8')).replace(/\s+/g, ' ')).toContain('the scenarios that run those flows, those that enter such a scenario,');
 });
@@ -438,7 +449,7 @@ test('the flows skill asks of a loop over items or a fan-out which of the four w
 
 test('the flows skill says both ways to take a job off a queue, as the recipe shows them', async () => {
   const flows = (await readFile(root('plugin/skills/flows/SKILL.md'), 'utf8')).replace(/\s+/g, ' ');
-  expect(flows).toContain('taking a job off a queue is a `delete`, or a `read` where the queue keeps it until a `delete` after the work.');
+  expect(flows).toContain('queues with `a-crash-after-taking-a-job`');
   expect(await readFile(root('recipes/a-crash-after-taking-a-job.md'), 'utf8')).toContain('takes the job with a `read`, does the work, and only then takes it off with a `delete`');
 });
 
@@ -549,7 +560,9 @@ test('a missing marker, unreadable model and valid empty model have distinct pre
   const folder = await temporary();
   const check = (path: string) => cli('check', '--workdir=' + path, '--json');
   expect(await check(folder)).toEqual({ code: 1, out: '', err: expect.stringContaining('is not a model: it has no seefore.yaml') });
-  expect(await check(join(folder, 'absent'))).toEqual({ code: 1, out: '', err: expect.stringContaining('cannot read the folder') });
+  const absent = await check(join(folder, 'absent'));
+  expect(absent).toMatchObject({ code: 1, err: '' });
+  expect(JSON.parse(absent.out)).toEqual({ error: { file: join(folder, 'absent'), message: expect.stringContaining('cannot read the folder') } });
   await writeFile(join(folder, 'seefore.yaml'), MARKER);
   const empty = await check(folder);
   expect(empty).toMatchObject({ code: 0, err: '' });
@@ -618,12 +631,8 @@ test.each([
 });
 
 test('the flows comparison detects two independent edits on exit zero and leaves the target untouched', async () => {
-  const target = await temporary();
   const { records } = recipe('one-boundary-in-two-apps.md');
-  for (const file of sources(records)) {
-    await mkdir(dirname(join(target, file.path)), { recursive: true });
-    await writeFile(join(target, file.path), file.text);
-  }
+  const target = await temporaryModel(records);
   const before = await readTexts(target);
   const copy = await temporary();
   const compare = async () => {
@@ -644,5 +653,61 @@ test('the flows comparison detects two independent edits on exit zero and leaves
   const scenario = sources({ 'scenario-worker-charge': records['scenario-worker-charge'] }, null)[0];
   await writeFile(join(copy, scenario.path), scenario.text);
   expect(await compare()).toMatchObject([{ rule: 'change-ending', file: scenario.path }]);
+  expect(await readTexts(target)).toEqual(before);
+});
+
+test.each(['skills/seefore-', 'plugin/skills/'])('both distributions distinguish scoped evidence, write permissions and read-only review in %s', async prefix => {
+  const prompt = async (id: string) => (await readFile(root(`${prefix}${id}/SKILL.md`), 'utf8')).replace(/\s+/g, ' ');
+  for (const id of SKILLS)
+    expect(await prompt(id)).toMatch(/confirmed absent from its parent.*explicit model path.*Never initialize automatically.*permission errors.*relay stderr/);
+  expect(await prompt('change')).toMatch(/nested or other repository only at a path.*explicitly supplied for this design.*Without that path report.*Never look for it or search neighboring/);
+  expect(await prompt('model')).toMatch(/owned client without local code.*handlers or configuration.*internals unverified.*--dry-run.*authorization covering every affected file.*outside scope, report and stop/);
+  for (const id of ['context', 'flows']) expect(await prompt(id)).toMatch(/stale .*authorized coordinated rename/);
+  const flows = await prompt('flows');
+  expect(flows).toMatch(/place, end, shape or way checks in the report only.*code, a counterexample and limits.*no policy/);
+  expect(flows).toMatch(/looked: 0.*rule-looks-at-nothing.*inconclusive.*comparison warnings/);
+  expect(await prompt('model')).toMatch(/Never delete.*by hand.*6\. Verify.*recheck/);
+  expect(await prompt('change')).toContain('Exclude unrelated projects');
+  expect(flows).toMatch(/callback.*cite the receiving handler/i);
+  expect(flows).toMatch(/comparison alone.*weaker ending.*remaining checks/);
+  const [whole, proposal] = (await prompt('review')).split('## Proposal review');
+  expect(whole).toMatch(/Only when explicitly asked.*read-only.*single pass.*changes: \[\].*12 source files.*witness or gap.*2–3 high-impact paths.*no walks continue structural review.*in the session.*No writes/);
+  expect(proposal).toMatch(/sole unreviewed open change.*With several.*stop.*With none, stop/);
+});
+
+test('a coordinated rule rename exposes a proposal edit before either file changes', async () => {
+  const records = goldenModel();
+  const old = 'rule-card';
+  const next = 'rule-card-verified';
+  records[old] = { name: 'Cards are checked', kind: 'end', must: { 'data-card': { status: ['active', 'expired'] } } };
+  records['change-name'] = marked(records, { name: 'Clarify the rule', prompt: 'Check the wording', update: { 'rules/rule-card': { name: 'Verify cards' } } });
+  const target = await temporaryModel(records);
+  const before = await readTexts(target);
+  const rename = ['rename', old, next, '--workdir=' + target];
+  const preview = await cli(...rename, '--dry-run');
+  expect(preview.code).toBe(0);
+  expect(preview.out).toContain('changes/change-name.yaml: 2 places');
+  expect(preview.out).toContain('rules/rule-card.yaml -> rules/rule-card-verified.yaml');
+  expect(await readTexts(target)).toEqual(before);
+  expect((await cli(...rename)).code).toBe(0);
+  const proposal = parse(await readFile(join(target, 'changes/change-name.yaml'), 'utf8'));
+  for (const key of ['update', 'base']) expect(Object.keys(proposal[key])).toEqual(['rules/' + next]);
+  expect((await cli('check', '--workdir=' + target, '--change=change-name', '--fail-on=warning')).code).toBe(0);
+});
+
+test('a whole-model review can inspect both outcomes with no proposals and leave every file intact', async () => {
+  const target = await temporaryModel(goldenModel());
+  const before = await readTexts(target);
+  const inspect = async (...args: string[]) => {
+    const result = await cli(...args, '--workdir=' + target, '--json');
+    expect(result).toMatchObject({ code: 0, err: '' });
+    return JSON.parse(result.out);
+  };
+  expect((await inspect('list', 'changes')).changes).toEqual([]);
+  expect((await inspect('check')).walks['scenario-pay'].endings).toHaveProperty('stopped');
+  for (const ending of ['paid', 'stopped']) {
+    const result = await inspect('trace', 'scenario-pay', '--ending=' + ending);
+    expect(result.show.ending).toBe(ending);
+  }
   expect(await readTexts(target)).toEqual(before);
 });

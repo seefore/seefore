@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parse, stringify } from 'yaml';
 import type { ModelRead, Problem } from '../src/model/answer.ts';
+import { baseTargets, baseMark, baseValue } from '../src/model/change.ts';
 import { folderOfId } from '../src/model/folders.ts';
 import { readModel } from '../src/model/read.ts';
 import type { SourceFile } from '../src/model/read.ts';
@@ -23,6 +24,18 @@ export function sources(files: Files, marker: string | null = MARKER): SourceFil
   return marker === null ? out : [{ path: 'seefore.yaml', text: marker }, ...out];
 }
 
+/** A proposal based on the fixture as written, for tests unrelated to missing or stale protection. */
+export function marked(files: Files, draft: Record<string, unknown>) {
+  if ('base' in draft || draft.status) return draft;
+  const base: Record<string, unknown> = {};
+  for (const { path, keys } of baseTargets(draft)) {
+    const record = files[path.split('/')[1]];
+    if (!record || typeof record === 'string') return draft;
+    base[path] = keys ? Object.fromEntries(keys.map((k) => [k, baseMark(baseValue(record, k))])) : baseMark(record);
+  }
+  return Object.keys(base).length ? { ...draft, base } : draft;
+}
+
 export function read(files: Files, marker: string | null = MARKER): ModelRead {
   return readModel(sources(files, marker));
 }
@@ -30,7 +43,7 @@ export function read(files: Files, marker: string | null = MARKER): ModelRead {
 const WORD: Record<Problem['severity'], string> = { error: 'ERROR', warning: 'WARN', info: 'INFO' };
 
 /** The rules of the walk of a scenario, `spec/02-run.md`: a row of a record's own rules does not speak of them. */
-export const WALK_RULES: ReadonlySet<string> = new Set(['run-absent', 'run-no-call', 'run-open-call', 'run-no-outcome', 'run-ending', 'run-changed', 'run-no-exit', 'run-too-large', 'scenario-assumes', 'scenario-incomplete', 'ending-unreached', 'step-never-entered']);
+export const WALK_RULES: ReadonlySet<string> = new Set(['run-absent', 'run-no-call', 'run-open-call', 'run-unanswered', 'run-no-outcome', 'run-ending', 'run-changed', 'run-no-exit', 'run-too-large', 'scenario-assumes', 'scenario-incomplete', 'ending-unreached', 'step-never-entered']);
 
 /** Whether a problem is what the judging of a rule of the team says: its break, `rules/<id>`, or its state. */
 export const judged = (rule: string): boolean => rule.startsWith('rules/') || ['rule-looks-at-nothing', 'rule-debt-paid', 'rule-not-judged'].includes(rule);

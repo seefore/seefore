@@ -258,7 +258,7 @@ test('`app-engine` in a system that is not there, and an open change that mends 
   const model = read({ ...two(undefined, nowhere), 'change-a': { ...CHANGE, update: { 'apps/app-engine': { in: 'system-shop' } } } });
   expect(errors(model)).toEqual(['app-in apps/app-engine.yaml']);
   expect(model.notWalked).toEqual({ 'scenario-pay': ['app-engine'] });
-  expect(atChange(model)).toEqual([]);
+  expect(atChange(model)).toEqual(['warning change-unmarked']);
   const [laid] = model.laid ?? [];
   expect(Object.keys(laid?.walks ?? {})).toEqual(['scenario-check', 'scenario-pay']);
   expect(laid !== undefined && 'notWalked' in laid).toBe(false);
@@ -268,7 +268,7 @@ test('`app-engine` in a system that is not there, and an open change that mends 
 
 test('the same error, and an open change that renames `flow-verify`: under the change too, `scenario-pay` is not walked', () => {
   const answer = { ...read({ ...two(undefined, nowhere), 'change-a': { ...CHANGE, update: { 'flows/flow-verify': { name: 'Look at the card' } } } }), folder: 'shop' };
-  expect(atChange(answer)).toEqual([]);
+  expect(atChange(answer)).toEqual(['warning change-unmarked']);
   const under = asItWouldBe(answer, 'change-a');
   expect(under?.notWalked).toEqual({ 'scenario-pay': ['app-engine'] });
   expect(Object.keys(under?.walks ?? {})).toEqual(['scenario-check']);
@@ -348,7 +348,7 @@ test('mending a dependency exposes an existing conflict on the flow without blam
   bookingOutcomes(m).conflict = conflict;
   const repaired = read({ ...m, 'change-a': { ...CHANGE, update: mend } });
   expect(repaired.notWalked).toEqual({ 'scenario-book-a-visit': ['app-booking-api'] });
-  expect(atChange(repaired)).toEqual([]);
+  expect(atChange(repaired)).toEqual(['warning change-unmarked']);
   expect(repaired.laid?.[0].problems).toMatchObject([{ rule: 'outcome-never-offered', record: 'flow-save-booking' }]);
 });
 

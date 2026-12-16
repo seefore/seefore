@@ -226,6 +226,19 @@ scenario-in-a-row-with-a-stop:
       require: {data-order: {stock: [unset, refused, released], payment: [unset, declined, refunded], courier: [unset, refused, cancelled]}}
 ```
 
+## Did each service get a turn?
+
+If the team requires all three attempts even after a refusal, check the final facts. The first alternative allows no refusal. The second requires a result from every service, including any result that was later undone.
+
+```yaml
+rule-all-three-tried-when-one-fails:
+  kind: end
+  name: No journey ends with one of the three refused while another was never tried.
+  must:
+    - data-order: {stock: [unset, reserved, released], payment: [unset, charged, refunded], courier: [unset, booked, cancelled]}
+    - data-order: {stock: [reserved, refused, released], payment: [charged, declined, refunded], courier: [booked, refused, cancelled]}
+```
+
 ## What it must give
 
 ```yaml
@@ -238,20 +251,21 @@ expect:
   scenario-stop-at-the-first-failure:
     ends: {placed: 1, undone: 3}
     review: []
-    issues: [run-ending]
+    issues: [run-ending, rules/rule-all-three-tried-when-one-fails]
   scenario-in-a-row-with-a-stop:
     ends: {placed: 1, undone: 3}
     review: []
-    issues: []
+    issues: [rules/rule-all-three-tried-when-one-fails]
+  rule-all-three-tried-when-one-fails: "broken: scenario-in-a-row-with-a-stop at undone, scenario-stop-at-the-first-failure at undone"
 ```
 
 - **All eight combinations are walked** in the first scenario: one ends at `placed`, the other seven at `undone`, each with what worked put back.
 - **The second scenario fails `run-ending`:** a declined card ends the journey while the stock is still reserved.
-- **The third raises nothing, and may still be wrong.** It undoes what the second left standing, and holds that the card was never tried when the stock is refused. An app that starts the three together may have charged it by then.
+- **Both early stops break the end rule.** Run `seefore trace scenario-in-a-row-with-a-stop --rule=rule-all-three-tried-when-one-fails`. When stock is refused, payment and courier are still `unset` at `undone`. The third scenario passes its cleanup check but misses those attempts.
 
 ## What it cannot show
 
 - **The order of the three.** They are walked in the order written. If one reads what another writes, the model does not show the race.
 - **That they run side by side.** A reader sees three steps in a row.
 - **Stopping the others on the first failure.** That would be an outcome of its own, such as `cancelled`.
-- **That steps written in a row with a stop were started together.** The third scenario passes. Only the question at the top tells the two ways apart, and the check cannot ask it.
+- **Whether the attempts overlapped.** A sequential implementation that tries all three also passes the end rule. Verify overlap in an application test that pauses the first request while the other two start.

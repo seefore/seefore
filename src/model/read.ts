@@ -1,10 +1,11 @@
 import { isMap, isSeq, stringify } from 'yaml';
-import type { Laid, ModelRead, ModelRecord, Problem } from './answer.ts';
+import type { DebtSite, Ruling, Laid, ModelRead, ModelRecord, Problem } from './answer.ts';
 import { addressForm, layOver, names, partsOf, pathOf, writtenBy } from './change.ts';
 import type { Written } from './change.ts';
 import { compareModels } from './compare.ts';
 import type { Difference } from './compare.ts';
 import { asItWouldBe } from './diff.ts';
+import { referencesOf } from './references.ts';
 import { livePoint, reviewPoints } from './review.ts';
 import { fileHasError, reviewDiagram, reviewTrace } from './review-evidence.ts';
 import { changeMark } from './mark.ts';
@@ -12,7 +13,7 @@ import { checkModel, walkAndJudge } from './check.ts';
 import type { Entry } from './check.ts';
 import { connectionsOf, FOLDER_NAMES, NOUN, PREFIX, VERBS, folderOfId, idFits, ofModel } from './folders.ts';
 import { idProblem } from './id.ts';
-import { strings } from './judge.ts';
+import { arrival, factOf, outcomesOf, pairs, placeKind, strings, whereFits } from './judge.ts';
 import { START, capital, compareProblems, error, info, list, nearest, quote, some, warning } from './problem.ts';
 import type { Position } from './problem.ts';
 import { MarkerSchema, shapeFor } from './records.ts';
@@ -53,7 +54,7 @@ export function problemsToCompare(files: readonly SourceFile[]): Problem[] {
 function otherFormat(format: unknown) {
   if (typeof format !== 'number' || !Number.isInteger(format) || format < 1 || format === 3) return undefined;
   const fix = format < 3
-    ? 'Rewrite the earlier model for `format: 3`. List the Data on each operation, declare trigger inputs and make replies explicit. Changing the marker alone cannot convert the records. See `seefore guide flows`.'
+    ? 'Rewrite the earlier model for `format: 3`. List the Data on each operation, declare trigger inputs and make replies explicit. Changing the marker alone cannot convert the records. Save a report with the pinned older CLI and convert a copy for a format 3 baseline. See the migration checklist in `seefore guide flows`.'
     : `Upgrade Seefore to a version that reads format ${format}. Leave the model unchanged.`;
   return { message: `This model uses format ${format}. This Seefore reads format 3.`, fix };
 }
@@ -93,7 +94,11 @@ function readAll(files: readonly SourceFile[], against?: Reference): { model: Mo
   }
   const markerYaml = readYaml(MARKER_FILE, marker.text, 'The marker file', { notesIn: null });
   if (markerYaml.problems.length > 0) {
-    const problems = markerYaml.problems.map((problem) => ({ ...problem, rule: 'marker-format' }));
+    const problems = markerYaml.problems.map(problem => ({
+      ...problem, rule: 'marker-format',
+      ...(problem.rule === 'yaml-empty' && { fix: 'Write `format: 3` and `name: Shop` on separate lines. Choose a name for your model.' }),
+      ...(problem.rule === 'yaml-comment' && { fix: 'Remove the comment or quote the whole name if # belongs to it.' }),
+    }));
     return { model: { records: [], problems }, compared: () => [] };
   }
   const marked = checkShape<unknown>(MARKER_FILE, markerYaml, MarkerSchema, 'the marker');
@@ -104,7 +109,9 @@ function readAll(files: readonly SourceFile[], against?: Reference): { model: Mo
   if (mismatch && atFormat) return { model: { ...named, records: [], problems: [{ ...atFormat, ...mismatch }] }, compared: () => [] };
   if (marked.problems.some((problem) => problem.rule === 'marker-format')) {
     const fix = 'Set `format: 3` and `name` of one line.';
-    const problems = marked.problems.map((problem) => problem.rule === 'marker-format' ? { ...problem, fix } : problem);
+    const problems = marked.problems.map(problem => problem.rule === 'marker-format' ? {
+      ...problem, fix, ...(problem.field === 'format' && markerYaml.map?.has('format') && { message: 'The marker requires numeric `format: 3` without quotes.' }),
+    } : problem);
     return { model: { ...named, records: [], problems }, compared: () => [] };
   }
 
@@ -121,9 +128,9 @@ function readAll(files: readonly SourceFile[], against?: Reference): { model: Mo
   // What today's model says with nothing withheld: walked and judged again by force only where a record's error, or a cut walk, held something back.
   let forced: Problem[] | undefined;
   const compared = (): Problem[] => (forced ??= walked.withheld ? [...before, ...walkAndJudge(entries, alone, true).problems] : before);
-  const changes = layChanges(files, entries, declared, alone, compared, cache);
+  const changes = layChanges(files, entries, declared, alone, compared, cache, walked.rulings);
   problems.push(...changes.problems);
-  if (against) problems.push(...againstFolder(against, declared, cache));
+  if (against) problems.push(...againstFolder(against, declared, cache, walked.problems));
   const records: ModelRecord[] = entries.filter((entry) => entry.sound).map(({ folder, id, file, fields }) => ({ kind: folder, id, file, fields }));
   const model = { ...named, records, problems, ...walkResults(walked), laid: changes.laid, ...(checked.held !== undefined ? { held: checked.held } : {}) };
   checkEvidence(model, entries);
@@ -248,6 +255,8 @@ function readFile(file: SourceFile, twice: boolean): FileRead {
   const parts = file.path.split('/');
   const folder = parts[0] as string;
   const name = parts[1] ?? '';
+  if (parts.length === 2 && FOLDER_NAMES.includes(folder) && name.endsWith('.yml'))
+    return { problems: [error(file.path, START, 'unknown-folder', 'A record needs the `.yaml` extension.', `Rename it to ${quote(file.path.slice(0, -4) + '.yaml')}.`)] };
   if (parts.length !== 2 || !FOLDER_NAMES.includes(folder) || !name.endsWith('.yaml'))
     return { problems: [error(file.path, START, 'unknown-folder', `seefore reads no file here: a record is \`<folder>/<id>.yaml\`, in one of the folders ${list([...FOLDER_NAMES])}.`, 'Move the record to the folder of its type, or remove it.')] };
   const id = name.slice(0, -'.yaml'.length);
@@ -296,8 +305,8 @@ function idFault(folder: string, id: string, twice: boolean): Problem {
 /** What makes two problems one: the check that found it, its file, and what it names, which its message says. */
 const sameAs = (problem: Problem): string => `${problem.rule}\n${problem.file}\n${problem.message}`;
 
-const OPERATIONS = VERBS.filter((verb) => verb !== 'read');
-const COMPARED: Record<string, readonly string[]> = { scenarios: ['ends'], rules: ['debt'], connections: ['data', 'to', 'from'], flows: [...OPERATIONS, 'outcomes'] };
+const OPERATIONS = VERBS;
+const COMPARED: Record<string, readonly string[]> = { scenarios: ['ends', 'trigger', 'init', 'steps'], rules: ['debt'], connections: ['data', 'to', 'from'], flows: [...OPERATIONS, 'outcomes'] };
 
 /** Take only file and form faults, before checking references. A bad actor or technology
  * does not prevent us from resolving an operation. Unreadable records still hold their IDs. */
@@ -323,7 +332,7 @@ function removedRule(id: string, before: Declarations, after: Declarations): boo
   return before.byId.get(id)?.folder === 'rules' && idFits('rules', id) && !after.byId.has(id) && !after.faults.has(id);
 }
 
-function differences(before: Declarations, after: Declarations): Difference[] {
+function differences(before: Declarations, after: Declarations, findings: readonly Problem[]): Difference[] {
   const available = (side: Declarations) => {
     const records = new Map<string, Entry['fields']>();
     for (const [id, entry] of side.byId) {
@@ -335,7 +344,35 @@ function differences(before: Declarations, after: Declarations): Difference[] {
     }
     return records;
   };
-  return compareModels(available(before), available(after));
+  const older = available(before);
+  const changes = compareModels(older, available(after));
+  // Explain ID-based matches once per removed record, without inferring a rename.
+  const explained = new Set<string>();
+  for (const diff of changes) {
+    if (after.byId.has(diff.id) || explained.has(diff.id)) continue;
+    explained.add(diff.id);
+    const added = [...after.byId.values()].filter(e => e.folder === before.byId.get(diff.id)?.folder && !before.byId.has(e.id));
+    if (added.length) diff.message += ` Added ${some(added.map(e => e.id))}. Records match by ID, so a rename also reports a removal.`;
+  }
+  for (const p of findings) {
+    if (p.rule !== 'rule-looks-at-nothing' || !p.record) continue;
+    const rule = after.byId.get(p.record)?.fields;
+    if (!rule?.must) continue;
+    const removed = changes.filter(({ id, lost }) => {
+      if (!lost) return false;
+      const flow = older.get(id)!;
+      if (rule.kind === 'place') return arrival(older, flow, rule, undefined, [lost]).size > 0;
+      if (rule.kind !== 'state' || placeKind(strings(rule.at)[0]) === 'reach') return false;
+      const fact = factOf(rule.change);
+      if (!lost.data.includes(fact.split('.')[0])) return false;
+      // Judge the removed operation alone so a sibling write cannot take the blame.
+      const single = { at: flow.at, [lost.verb]: { [lost.connection]: lost.data } };
+      return outcomesOf(flow).some(([outcome, result]) => whereFits(older, single, rule, undefined, outcome)
+        && pairs(result.set).some(([key, tags]) => key === fact && (rule.to === undefined || strings(rule.to).includes(tags[0]))));
+    });
+    if (removed.length) p.fix += ` Compare the removed operations: ${removed.map(d => quote(d.id + '.' + d.lost!.verb + '.' + d.lost!.connection)).join(', ')}.`;
+  }
+  return changes;
 }
 
 const CONFIRM = 'Confirm this change was intended, or restore the previous declaration.';
@@ -352,13 +389,13 @@ function position(entry: Entry, field: string): Position {
 }
 
 /** A reference contributes declarations only. Its proposals, reviews and walk results do not enter today's check. */
-function againstFolder(reference: Reference, after: Declarations, cache: Cache): Problem[] {
+function againstFolder(reference: Reference, after: Declarations, cache: Cache, findings: Problem[]): Problem[] {
   const source = `Against ${quote(reference.folder)}`;
   const broken = markerFault(reference.files, 'comparison is incomplete');
   if (broken) return [error(MARKER_FILE, START, 'change-incomplete', `Cannot compare with ${quote(reference.folder)}. ${capital(broken)}.`, 'Choose a readable model folder with a format 3 marker.')];
   const base = readEntries(reference.files.filter((file) => ofModel(file.path.split('/')[0])), [], cache);
   const before = declarations(base.entries, base.problems);
-  const diffs = differences(before, after);
+  const diffs = differences(before, after, findings);
   const affected = (id: string) => {
     const flows = diffs.filter((d) => d.rule === 'change-incomplete' && d.connection === id).map((d) => d.id);
     return flows.length ? `${quote(id)} used by ${some(flows)}` : quote(id);
@@ -399,9 +436,9 @@ function skippedCallers(connection: string, before: Declarations, after: Declara
 }
 
 /** Point at the edit that caused the loss, even when it was a connection used by an untouched flow. */
-function proposalProblems(change: Entry, writes: Written[], before: Declarations, after?: Declarations): Problem[] {
+function proposalProblems(change: Entry, writes: Written[], before: Declarations, after?: Declarations, findings: Problem[] = []): Problem[] {
   const out: Problem[] = [];
-  const diffs = after ? differences(before, after) : [];
+  const diffs = after ? differences(before, after, findings) : [];
   const edits = new Map(writes.map((write) => [write.id, write]));
   const keyOf = ({ verb, path }: Written) => verb === 'remove' && Array.isArray(change.fields.remove) ? `remove[${change.fields.remove.indexOf(path)}]` : `${verb}.${path}`;
   const editedKey = (edit: Written, fields: readonly string[]) => {
@@ -414,7 +451,7 @@ function proposalProblems(change: Entry, writes: Written[], before: Declarations
     const { id, folder, verb } = edit;
     const key = keyOf(edit);
     // Keep the existing warning for any rule edit, unless the comparison already explains it.
-    if (folder === 'rules' && verb !== 'add' && !diffs.some((diff) => diff.id === id)) {
+    if (folder === 'rules' && verb !== 'add' && (!after || after.faults.has(id)) && !diffs.some((diff) => diff.id === id)) {
       const message = `The change ${verb === 'update' ? 'updates' : 'removes'} the rule ${quote(id)}.`;
       out.push({ ...warning(change.file, position(change, key), 'change-rule', message, CONFIRM), record: change.id, field: verb });
     }
@@ -457,7 +494,7 @@ function proposalProblems(change: Entry, writes: Written[], before: Declarations
  * rulings of that model as the check reads it, with nothing forced. `today` gives what the model
  * says today with nothing withheld; `cache` the files read so far.
  */
-function layChanges(files: readonly SourceFile[], entries: readonly Entry[], before: Declarations, problems: readonly Problem[], today: () => readonly Problem[], cache: Cache): { problems: Problem[]; laid: Laid[] } {
+function layChanges(files: readonly SourceFile[], entries: readonly Entry[], before: Declarations, problems: readonly Problem[], today: () => readonly Problem[], cache: Cache, baseline: Record<string, Ruling>): { problems: Problem[]; laid: Laid[] } {
   const faulty = new Set(problems.filter((problem) => problem.severity === 'error').map((problem) => problem.file));
   const open = entries.filter((entry) => entry.folder === 'changes' && entry.sound && entry.fields['status'] === undefined);
   if (open.length === 0) return { problems: [], laid: [] };
@@ -484,16 +521,61 @@ function layChanges(files: readonly SourceFile[], entries: readonly Entry[], bef
       ...model.filter((file) => !gone.has(file.path)),
       ...kept.map((each) => ({ path: `${each.path}.yaml`, text: stringify(after.get(each.id), { lineWidth: 0, aliasDuplicateObjects: false }) })),
     ], markerProblems, cache);
-    told.push(...proposalProblems(change, writesOfChange, before, read.declarations));
+    told.push(...proposalProblems(change, writesOfChange, before, read.declarations, [...new Set([...read.problems, ...read.compared])]));
+    for (const problem of new Set([...read.problems, ...read.compared])) {
+      if (problem.examples) problem.examples = problem.examples.map(e => ({ ...e, model: 'after', change: change.id }));
+    }
+    // Compare observed sites only on the two ordinary walks already made for this proposal.
+    const siteKey = (site: DebtSite) => JSON.stringify([site.id, site.from, site.to, site.example?.scenario, site.example?.step, site.example?.ending]);
+    for (const [id, ruling] of Object.entries(read.results.rulings)) {
+      if (!ruling.debtSites) continue;
+      const previous = new Set(baseline[id]?.debtSites?.map(siteKey));
+      for (const site of ruling.debtSites) {
+        if (!previous.has(siteKey(site))) site.added = true;
+        if (site.example) site.example = { ...site.example, model: 'after', change: change.id };
+      }
+    }
+    const ordinary = new Set(read.problems.map(sameAs));
+    for (const p of read.problems) {
+      const edit = kept.find(item => p.file === item.path + '.yaml');
+      if (!edit) continue;
+      const key = `${edit.verb}.${edit.path}`;
+      const exact = p.field && change.keys.get(`${key}.${p.field}`);
+      // Leave faults on untouched fields of an existing record at their source.
+      if (edit.verb === 'update' && p.field && !exact) {
+        const original = entries.find(entry => entry.file === p.file);
+        Object.assign(p, original?.keys.get(p.field) ?? original?.at.get(p.field));
+        continue;
+      }
+      p.proposal = { file: change.file, ...(exact || change.keys.get(key) || START), field: edit.verb, record: change.id };
+    }
+    const reported = new Set<string>();
     for (const found of read.compared) {
       if (found.rule === 'rule-not-judged' || found.rule === 'scenario-not-walked' || said.has(sameAs(found))) continue;
+      if (found.severity === 'error') reported.add(found.file);
       // At the key at fault where the change writes it, else at the line that names the record in the change; what the change does not write is told at what it takes away, or at its body.
       const record = kept.find((each) => `${each.path}.yaml` === found.file);
       const key = record === undefined ? undefined : `${record.verb}.${record.path}`;
       const place = key !== undefined ? ((found.field !== undefined ? change.keys.get(`${key}.${found.field}`) : undefined) ?? change.keys.get(key)) : ['remove', 'update', 'add'].map((verb) => change.keys.get(verb)).find((at) => at !== undefined);
       const make = found.severity === 'error' ? error : found.severity === 'warning' ? warning : info;
       const field = record?.verb ?? ['remove', 'update', 'add'].find((verb) => change.fields[verb] !== undefined);
-      told.push({ ...make(change.file, place ?? START, found.rule, `With this change, ${quote(found.file.replace(/\.yaml$/, ''))}: ${found.message}`, found.fix), record: change.id, ...(field !== undefined ? { field } : {}) });
+      const forced = !ordinary.has(sameAs(found));
+      told.push({ ...make(change.file, place ?? START, found.rule, `${forced ? 'Comparison only (forced walk). ' : ''}With this change, ${quote(found.file.replace(/\.yaml$/, ''))}: ${found.message}`, found.fix), ...(forced ? { comparisonOnly: true as const } : found.examples && { examples: found.examples }), record: change.id, ...(field !== undefined ? { field } : {}) });
+    }
+    // A surviving host or other typed reference can be invalid both before
+    // and after removal. Check the projection, without other drafts or reviews.
+    const removed = new Map(written.filter(edit => edit.verb === 'remove').map(edit => [edit.id, edit]));
+    if (removed.size) for (const record of read.entries) {
+      if (!record.read || reported.has(record.file)) continue;
+      for (const ref of referencesOf(record.folder, record.fields)) {
+        const target = removed.get(ref.id);
+        if (!target || !ref.kinds.includes(target.folder)) continue;
+        const index = strings(change.fields.remove).indexOf(target.path);
+        const at = position(change, `remove[${index}]`);
+        told.push({ ...error(change.file, at, 'change-no-record',
+          `Cannot remove ${quote(target.path)}. ${quote(record.file)} still names it at ${quote(dotted(ref.path))}.`,
+          'Update or remove the referring record in this proposal.'), record: change.id, field: 'remove' });
+      }
     }
     // What the change writes, as the check read it there, and what the check says of the model as it would be, for the pages under the change.
     const writes = new Set(kept.map((each) => `${each.path}.yaml`));
@@ -509,7 +591,7 @@ function layChanges(files: readonly SourceFile[], entries: readonly Entry[], bef
  * model. For `compared`, repeat a withheld walk or judging by force. Only the ordinary walk
  * can establish that no caller offers an outcome in the proposed model.
  */
-function readLaid(files: readonly SourceFile[], markerProblems: readonly Problem[], cache: Cache): { declarations: Declarations; records: ModelRecord[]; problems: Problem[]; compared: Problem[]; results: ReturnType<typeof walkResults> } {
+function readLaid(files: readonly SourceFile[], markerProblems: readonly Problem[], cache: Cache): { entries: Entry[]; declarations: Declarations; records: ModelRecord[]; problems: Problem[]; compared: Problem[]; results: ReturnType<typeof walkResults> } {
   const { entries, problems, allRead } = readEntries(files, markerProblems, cache);
   const declared = declarations(entries, problems);
   problems.push(...checkModel(entries, allRead).problems);
@@ -522,7 +604,7 @@ function readLaid(files: readonly SourceFile[], markerProblems: readonly Problem
     : walked.problems;
   const compared = [...problems, ...findings].sort(compareProblems);
   problems.push(...walked.problems);
-  return { declarations: declared, records: entries.filter((entry) => entry.sound).map(({ folder, id, file, fields }) => ({ kind: folder, id, file, fields })), problems: problems.sort(compareProblems), compared, results: walkResults(walked) };
+  return { entries, declarations: declared, records: entries.filter((entry) => entry.sound).map(({ folder, id, file, fields }) => ({ kind: folder, id, file, fields })), problems: problems.sort(compareProblems), compared, results: walkResults(walked) };
 }
 
 /**

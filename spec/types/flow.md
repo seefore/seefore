@@ -40,7 +40,7 @@ outcomes:             # optional: outcome id → outcome; left out, one result `
 | `flow-verb` | error | **IF** a flow holds a `send` beside another verb, or store verbs that end in more than one store, or an operation violates [delivery](../06-delivery.md), or a verb names no existing `connection-*`, or the flow's part is on the wrong side of that connection, or the verb does not fit the connection's far end or its `access`, or a `send` ends at a component in more than one app, or a flow at someone outside holds anything but one `send`, or sends to a system of ours, **REJECT**. | Keep one call, one reply from the receiving side, or one store transaction using the required access. |
 | `flow-data` | error | **IF** the flow has top-level `data`, or an operation's list is invalid, repeats an id, names missing Data or exceeds the connection's permissions, **REJECT**. | List distinct permitted Data on each connection. |
 | `flow-outcomes` | error | **IF** `outcomes` has an invalid [reply](../06-delivery.md), is present and empty, or has a key that is not a `tag`, or the key `exhausted`, **REJECT**. | Name each result, or leave `outcomes` out; `exhausted` is the way out of a retry. |
-| `flow-always-acts` | warn | **IF** every result of a flow at someone outside goes on, or it has no `outcomes`, **WARN**. | Add the result where they do not act, as `never`, and route it: someone outside may always not act. |
+| `flow-always-acts` | warn | **IF** every result of a flow at someone outside goes on, or it has no `outcomes`, **WARN** unless used only to send unconditionally as the first step of visible scenarios never called by others. | Add the result where they do not act, as `never`, and route it: someone outside may always not act. |
 | `flow-unused` | warn | **IF** no scenario names a flow, **WARN**. | Name it in a scenario, or remove it: a flow in no scenario is never walked, and no rule with `must` judges it. |
 | `outcome-name` | error | **IF** an outcome has no `name`, or two outcomes of one flow have the same `name` ignoring case and repeated spaces, **REJECT**. | Give each outcome its own caption. |
 
@@ -65,5 +65,6 @@ Given `connection-gateway-engine` (`app-gateway → app-engine`, `data: [data-ca
 | `at: app-gateway` with `update: {connection-engine-vouchers: []}` | `ERROR: flow-verb` (the connection starts at the engine) |
 | Top-level `data: data-card` or `update: {connection-engine-vouchers: [data-card]}` | `ERROR: flow-data` |
 | `outcomes: {}`, or an outcome `Not OK` or `exhausted`; two outcomes captioned `Payment failed` | `ERROR: flow-outcomes`; `outcome-name` |
+| An outside send only as a visible root’s first unconditional step, then also used later | `PASS`, then `WARN: flow-always-acts` |
 | A flow that no scenario names; at `person-shopper` with no `outcomes`, or only `ok` and `ok-later` | `WARN: flow-unused`; `flow-always-acts` |
 | `require: {data-voucher: {status: locked}}`, or `reply: connection-gateway-engine` | `ERROR: unknown-key` for `require` and `ERROR: flow-verb` for a scalar `reply` |

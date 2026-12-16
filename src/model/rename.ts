@@ -77,16 +77,7 @@ export function renameRecords(files: readonly SourceFile[], renames: readonly Re
   const unread = markerFault(files, 'what names a record is not known');
   if (unread !== undefined) return { refusals: [`${unread.charAt(0).toUpperCase()}${unread.slice(1)}.`] };
   const refusals: string[] = [];
-  const known = files.flatMap((file) => {
-    const match = /^([a-z]+)\/([^/]+)\.yaml$/.exec(file.path);
-    return match && FOLDER_NAMES.includes(match[1] as string) ? [{ ...file, folder: match[1] as string, id: match[2] as string }] : [];
-  });
-  // Each file of a known folder as YAML, or nothing when it cannot be read as a mapping.
-  const docs = new Map<string, Document.Parsed | undefined>();
-  for (const file of known) {
-    const doc = parseText(file.text);
-    docs.set(file.path, doc.errors.length === 0 && isMap(doc.contents) ? doc : undefined);
-  }
+  const { known, docs, ruleKinds } = recordDocuments(files);
 
   // ---- the records of the model: each file of its folders, and each that a change adds
   const claims = new Map<string, Claim[]>();
@@ -145,6 +136,8 @@ export function renameRecords(files: readonly SourceFile[], renames: readonly Re
           FOLDER_NAMES.filter(ofModel).map((each) => `${PREFIX[each] as string}-`),
         )}, as ${quote(`${PREFIX[record.folder] ?? 'app'}-${rename.new}`)}.`,
       );
+    else if (newFolder !== record.folder)
+      refusals.push(`${at}${quote(id)} belongs to ${quote(record.folder)}, but ${quote(rename.new)} belongs to ${quote(newFolder)}. A rename must keep the record in its folder. Use an id starting with ${quote(PREFIX[record.folder] + '-')}.`);
     else if (rename.new === id) refusals.push(`${at}${quote(id)} is its id already, so there is nothing to rename.`);
     else targets.push({ old: id, new: rename.new, folder: record.folder, newFolder, ...(record.file !== undefined ? { file: record.file } : {}) });
   }
@@ -249,20 +242,6 @@ export function renameRecords(files: readonly SourceFile[], renames: readonly Re
       }
   }
 
-  // ---- the kind of each rule, by its file or by the change that adds it: an update of a rule writes only the keys that change, its kind among them only when that changes
-  const ruleKinds = new Map<string, unknown>();
-  for (const file of known) {
-    const doc = docs.get(file.path);
-    if (doc === undefined) continue;
-    if (file.folder === 'rules') ruleKinds.set(file.id, doc.get('kind'));
-    const add = file.folder === 'changes' ? doc.get('add', true) : undefined;
-    if (isMap(add))
-      for (const pair of add.items) {
-        const path = splitPath(isScalar(pair.key) ? String(pair.key.value) : '');
-        if (path?.folder === 'rules' && isMap(pair.value) && !ruleKinds.has(path.id)) ruleKinds.set(path.id, pair.value.get('kind'));
-      }
-  }
-
   // ---- every place that names a renamed record, in every file
   /** The record a reference names, when it is renamed: by its id alone, or, when two records have it, by the kinds its place may name. */
   const unsure: RenameAccount['unsure'] = [];
@@ -320,43 +299,9 @@ export function renameRecords(files: readonly SourceFile[], renames: readonly Re
       if (value !== undefined) rewrite(node, value);
     };
     if (doc !== undefined && kind !== undefined) {
-      const top = doc.contents as YAMLMap;
-      if (ofModel(kind)) for (const spot of spotsOf(doc, kind, top)) refer(spot.node, spot.kinds);
-      if (kind === 'changes') {
-        const base = top.get('base', true);
-        if (isMap(base)) for (const pair of base.items) referPath(pair.key);
-        for (const verb of ['add', 'update']) {
-          const map = top.get(verb, true);
-          if (!isMap(map)) continue;
-          for (const pair of map.items) {
-            referPath(pair.key);
-            const path = splitPath(isScalar(pair.key) ? String(pair.key.value) : '');
-            if (path === undefined || !FOLDER_NAMES.includes(path.folder) || !ofModel(path.folder) || !isMap(pair.value)) continue;
-            const beside = verb === 'update' && path.folder === 'rules' ? { kind: ruleKinds.get(path.id) } : {};
-            for (const spot of spotsOf(doc, path.folder, pair.value, beside)) refer(spot.node, spot.kinds);
-          }
-        }
-        const removed = top.get('remove', true);
-        if (isSeq(removed)) removed.items.forEach(referPath);
-        for (const [destination, origins] of changePaths) {
-          if (origins.size > 1) refusals.push(`In ${quote(file.path)}, ${list([...origins])} would both name ${quote(destination)}. Give each record its own id.`);
-        }
-      }
-      if (kind === 'reviews') {
-        const points = top.get('points', true);
-        if (isMap(points))
-          for (const pair of points.items) {
-            const about = isMap(pair.value) ? pair.value.get('about', true) : undefined;
-            if (isSeq(about)) about.items.forEach(referPath);
-            const show = isMap(pair.value) ? pair.value.get('show', true) : undefined;
-            if (!isMap(show)) continue;
-            const scenario = show.get('scenario', true);
-            if (isScalar(scenario)) refer(scenario, ['scenarios']);
-            for (const key of ['focus', 'highlight']) {
-              const ids = show.get(key, true);
-              if (isSeq(ids)) for (const id of ids.items) if (isScalar(id)) refer(id, ['people', 'systems', 'groups', 'apps', 'stores', 'resources', 'components']);
-            }
-          }
+      visitRecord(doc, kind, ruleKinds, refer, referPath);
+      for (const [destination, origins] of changePaths) {
+        if (origins.size > 1) refusals.push(`In ${quote(file.path)}, ${list([...origins])} would both name ${quote(destination)}. Give each record its own id.`);
       }
     }
     // From the end of the file backwards, so that each place is where it was found.
@@ -590,4 +535,72 @@ function lineAt(text: string, offset: number): number {
   let line = 1;
   for (let at = text.indexOf('\n'); at >= 0 && at < offset; at = text.indexOf('\n', at + 1)) line++;
   return line;
+}
+
+/** Rename and remove must resolve the same typed references, including partial rule updates. */
+export function recordDocuments(files: readonly SourceFile[]) {
+  const known = files.flatMap((file) => {
+    const match = /^([a-z]+)\/([^/]+)\.yaml$/.exec(file.path);
+    return match && FOLDER_NAMES.includes(match[1] as string) ? [{ ...file, folder: match[1] as string, id: match[2] as string }] : [];
+  });
+  // Each file of a known folder as YAML, or nothing when it cannot be read as a mapping.
+  const docs = new Map<string, Document.Parsed | undefined>();
+  for (const file of known) {
+    const doc = parseText(file.text);
+    docs.set(file.path, doc.errors.length === 0 && isMap(doc.contents) ? doc : undefined);
+  }
+
+  // ---- the kind of each rule, by its file or by the change that adds it: an update of a rule writes only the keys that change, its kind among them only when that changes
+  const ruleKinds = new Map<string, unknown>();
+  for (const file of known) {
+    const doc = docs.get(file.path);
+    if (doc === undefined) continue;
+    if (file.folder === 'rules') ruleKinds.set(file.id, doc.get('kind'));
+    const add = file.folder === 'changes' ? doc.get('add', true) : undefined;
+    if (isMap(add))
+      for (const pair of add.items) {
+        const path = splitPath(isScalar(pair.key) ? String(pair.key.value) : '');
+        if (path?.folder === 'rules' && isMap(pair.value) && !ruleKinds.has(path.id)) ruleKinds.set(path.id, pair.value.get('kind'));
+      }
+  }
+  return { known, docs, ruleKinds };
+}
+
+export function visitRecord(doc: Document, kind: string, ruleKinds: ReadonlyMap<string, unknown>,
+  refer: (node: Scalar, kinds: readonly string[]) => void, referPath: (node: unknown) => void) {
+  const top = doc.contents as YAMLMap;
+  if (ofModel(kind)) for (const spot of spotsOf(doc, kind, top)) refer(spot.node, spot.kinds);
+  if (kind === 'changes') {
+    const base = top.get('base', true);
+    if (isMap(base)) for (const pair of base.items) referPath(pair.key);
+    for (const verb of ['add', 'update']) {
+      const map = top.get(verb, true);
+      if (!isMap(map)) continue;
+      for (const pair of map.items) {
+        referPath(pair.key);
+        const path = splitPath(isScalar(pair.key) ? String(pair.key.value) : '');
+        if (path === undefined || !FOLDER_NAMES.includes(path.folder) || !ofModel(path.folder) || !isMap(pair.value)) continue;
+        const beside = verb === 'update' && path.folder === 'rules' ? { kind: ruleKinds.get(path.id) } : {};
+        for (const spot of spotsOf(doc, path.folder, pair.value, beside)) refer(spot.node, spot.kinds);
+      }
+    }
+    const removed = top.get('remove', true);
+    if (isSeq(removed)) removed.items.forEach(referPath);
+  }
+  if (kind === 'reviews') {
+    const points = top.get('points', true);
+    if (isMap(points))
+      for (const pair of points.items) {
+        const about = isMap(pair.value) ? pair.value.get('about', true) : undefined;
+        if (isSeq(about)) about.items.forEach(referPath);
+        const show = isMap(pair.value) ? pair.value.get('show', true) : undefined;
+        if (!isMap(show)) continue;
+        const scenario = show.get('scenario', true);
+        if (isScalar(scenario)) refer(scenario, ['scenarios']);
+        for (const key of ['focus', 'highlight']) {
+          const ids = show.get(key, true);
+          if (isSeq(ids)) for (const id of ids.items) if (isScalar(id)) refer(id, ['people', 'systems', 'groups', 'apps', 'stores', 'resources', 'components']);
+        }
+      }
+  }
 }

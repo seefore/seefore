@@ -3,7 +3,7 @@
 The order service tries a call again before it returns. Once the tries are used up, the journey must still go somewhere.
 
 **The way to write it**
-- Route a failed call to `retry`. Its `set` takes effect before the same step runs again. Only then can the walk offer `exhausted` alongside the usual outcomes. Exhaustion changes no facts and moves no data.
+- Route a failed call to `retry`. Its `set` takes effect before the same step runs again. Every re-entry via `retry` offers `exhausted` alongside the usual outcomes. The walk counts no tries. Exhaustion changes no facts and moves no data.
 - Route `exhausted` to an ending when the caller stops there. After an unanswered mail request, the order service still lacks confirmation.
 - Route `exhausted` to `next` when work remains. Here a separate step marks the order for a person. It runs only while the order is still `paid`, so a successful warehouse call skips it.
 - One `exhausted` route serves every result of the step that is tried again.
@@ -164,6 +164,29 @@ expect:
 - **The first scenario is complete.** Once the warehouse tries run out, the next step writes the mark for a person. A successful try skips that write.
 - **Try the mail step twice.** Choose `failed` to set `mail: unconfirmed`. Choosing `ok` next changes it to `accepted` and ends at `shipping`. Choosing `exhausted` instead leaves it `unconfirmed` and ends at `untold`.
 - **The second scenario has a gap.** The warehouse step has no route for `exhausted`, so the journey ends at `review`. This makes `seefore check` exit with 1. The first scenario's `given-up` and `untold` are complete endings.
+
+### When the number matters
+
+Compare these two replays. Both finish at `given-up` with the order marked for a person. Each warehouse failure leaves the order paid, so the facts alone cannot say how many calls were made.
+
+```sh
+seefore trace scenario-ship-a-paid-order --case=1 --took=ok.failed.exhausted.ok
+seefore trace scenario-ship-a-paid-order --case=1 --took=ok.failed.failed.exhausted.ok
+```
+
+To illustrate a maximum of two warehouse calls, replace that one step in the first scenario with the following pair. A successful first call sets `shipping` and skips the second call. After two failures the order is still `paid` and the next step marks it for a person.
+
+```text
+- id: first-call
+  flow: flow-send-to-warehouse
+  on: {failed: next}
+- id: second-call
+  flow: flow-send-to-warehouse
+  when: {data-order: {status: paid}}
+  on: {failed: next}
+```
+
+Check the real bound in the scheduler. Count attempts per message and endpoint across requeues and a worker restart. Use a controlled clock to check that each delay doubles up to one hour.
 
 ## What it cannot show
 

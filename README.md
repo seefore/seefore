@@ -48,8 +48,8 @@ Suppose the Payment service never answers a request to release the hold. If canc
 </p>
 
 ```text
-scenarios/scenario-cancel-a-ride.yaml:66:5: error: A journey of `scenario-cancel-a-ride` that ends at `hold-left` breaks the rule `rule-no-hold-left`, “No journey ends with the card still held, unless the ride is matched or started, or a later try is to charge or release it.”.
-  Mend: Mend the journey, or list `scenario-cancel-a-ride` in `debt` for now.
+scenarios/scenario-cancel-a-ride.yaml:66:5: error: A journey of `scenario-cancel-a-ride` that ends at `hold-left` breaks the rule `rule-no-hold-left`, “No journey ends with the card still held, unless the ride is matched or started, or a later try is to charge or release it.”
+  Mend: Mend the journey, or list `scenario-cancel-a-ride` in `debt` for now. This covers all its endings.
 ```
 
 <details>
@@ -94,7 +94,7 @@ Add this ending under `ends`.
     name: The ride is cancelled. Billing still shows the fare as held.
 ```
 
-The check also warns that the step after it, `flow-release-later`, is now entered by no journey. The open late-fee proposal would overwrite your edits to `steps` and `ends` (`change-behind`) and remove the new `hold-left` ending (`change-ending`).
+The check also warns that the step after it, `flow-release-later`, is now entered by no journey. The open late-fee proposal would overwrite your edits to `steps` and `ends` (`change-behind`) and remove the new `hold-left` ending (`change-ending`). It would continue after the last failed attempt to release the hold (`change-journey`).
 
 </details>
 
@@ -162,7 +162,7 @@ npx skills add seefore/seefore
 
 The six skills are `seefore-model`, `seefore-flows`, `seefore-context`, `seefore-change`, `seefore-review` and `seefore-answer`. For example, use `$seefore-model services/orders --workdir=models/shop` in Codex. This limits source inspection to `services/orders` and writes model records in `models/shop`. Include the same `--workdir` on later requests for a custom model.
 
-Invoke each skill explicitly. Codex, Cursor and Claude Code have explicit-invocation settings. On Antigravity the instruction to wait for an explicit request is best effort. The universal reviewer runs a single pass, checks available source files and probes affected scenario walks. A trace checks only the YAML model.
+Invoke each skill explicitly. Codex, Cursor and Claude Code have explicit-invocation settings. On Antigravity the instruction to wait for an explicit request is best effort. An explicit whole-model review in either distribution is read-only. It samples up to three paths and reports gaps in the session, even with no proposal. The universal proposal reviewer runs a single pass, checks available source files and probes affected scenario walks. A trace checks only the YAML model.
 
 To update just these skills, run
 
@@ -177,7 +177,7 @@ npx skills update seefore-model seefore-flows seefore-context seefore-change see
 /plugin install seefore@seefore
 ```
 
-Use `/seefore:model`, `/seefore:flows` and the other names in the workflow table. By default `/seefore:review` starts four independent readers. Only one reader sees source code. The single-pass reviewer has yet to be benchmarked against this mode.
+Use `/seefore:model`, `/seefore:flows` and the other names in the workflow table. For a proposal, `/seefore:review` starts four independent readers by default. Only one reader sees source code. The single-pass reviewer has yet to be benchmarked against this mode.
 
 To update the plugin, run these commands in your shell and restart Claude Code.
 
@@ -188,9 +188,17 @@ claude plugin update seefore@seefore
 
 Run `seefore --help` for all commands (`init`, `check`, `trace`, `list`, `guide`, `apply`, `rename`, `remove`, `--server`).
 
+### Recovering an interrupted write
+
+`apply`, `rename` and `remove` lock one model from reading through publication. A second writer reports the host, PID and model lock. Editors do not take this lock. On Ctrl-C or a termination signal the writer finishes its pending edit and releases the lock before exiting. After a crash, verify on that host that the writer has stopped before removing `.seefore-write.lock` and any leftover `.seefore-*.tmp` files. Never decide from the age of the lock alone.
+
+A rename chain publishes the last move first. During a swap Seefore keeps the originals beside the records as `.seefore-<token>-<filename>.bak`. If a swap stops, **keep these backups**. Compare each original with its named file and the intended swap before restoring or finishing it. A clean check alone cannot tell whether values were lost. Remove the backups only after verifying the contents.
+
+Each file is published whole. A failed operation can leave some edits in place. Inspect the diff and run `seefore check`. If a rename only updated references, repeat it. If both filenames exist, reconcile them first. An apply marks its proposal applied last. Check for partial edits before retrying.
+
 ## Checking a model in CI
 
-`seefore check` exits with 1 on errors or when any journey in the base model ends at `review`. A payment refusal with a declared ending can pass. A timeout with no route fails because the next step is unknown. A journey left unfinished only by an open change counts when you select that preview or apply the change.
+`seefore check` exits with 1 on errors or when any journey in the base model ends at `review`. A payment refusal with a declared ending can pass. A timeout with no route fails because the next step is unknown. A new unfinished path fails the selected preview and blocks apply.
 
 To fail on warnings too and save the report even when the check fails, run
 
@@ -208,7 +216,9 @@ While drafting, use `seefore check --allow-review` to allow unfinished journeys.
 | `tooLarge[id]` | The walk exceeded the size limit. `truncated` is true and `journeys` is null. Zero configurations means the starting cases or expanded steps already exceeded the limit. |
 | `notWalked[id]` | The records whose errors blocked the walk. |
 
-Plain text flags walks at 80% of the 10,000-configuration limit and reports any that exceed it. The size notice alone leaves the exit status unchanged. Exceeding the limit is an error.
+If the model or reference cannot be read, `check --json` returns an `error` object with `file` and `message` and exits 1. The same applies to `trace --json` and `list --json` for model read failures.
+
+Plain text gives the size of every walk against the 10,000-configuration limit. `recordCounts` splits the records read into model records, changes and reviews. A selected preview counts projected records. `reviewPolicy` says whether unfinished journeys fail this check. The size notice alone leaves the exit status unchanged. Exceeding the limit is an error.
 
 Each open change is compared with the current model. To catch edits made directly to the model files, give the check an earlier model folder containing `seefore.yaml`. The path is relative to the directory you run the command from.
 
@@ -216,7 +226,21 @@ Each open change is compared with the current model. To catch edits made directl
 seefore check --workdir=architecture --against=../previous/architecture --fail-on=warning
 ```
 
-The comparison reports lost or changed ending checks, missing or replaced calls and writes, lost payload items, removed rules and new exceptions in `debt`. It compares records by ID, so a rename can appear as a removal. The two folders contribute their base records only. Current open changes still get their own checks. Warnings invite review and leave `seefore apply` available.
+The comparison reports lost starts, guards, failure exits, ending checks, operations, assignments and outcomes. It also flags new request Data, changed rule selectors or demands and added debt. It matches starts by their actual combinations of tags and matches trigger inputs independently of order. Removing a guarded step or a step with a failure exit also warns. Records match by ID. Renaming `scenario-pay` to `scenario-charge` removes `scenario-pay` and adds `scenario-charge`, so the removal can fail strict checks. Keep the migration baseline and use a separate reviewed checkpoint for later comparisons. The two folders contribute their base records only. Current open changes still get their own checks. Comparison warnings invite review. Missing or stale base marks block apply.
+
+Check diagnostics from a walk include a replay command. In JSON, `problems[].examples` retains selectors by root and starting case. With `trace --ending` the chosen path is a sample. Its JSON `samples` lists the saved paths for this selection. Equivalent configurations are explored once and equal ending reasons and final facts count once. Extra examples can preserve a distinct rule break even if the ending count stays the same.
+
+Use `seefore check --scenario=scenario-pay --json` for observations from one visible root. Its `focus.rules` gives local counts, breaks and matched debt. `focus.complete` means this root was fully explored. A blocked or cut walk can still leave global rules waiting. Static rules and exit status always cover the whole model. A misplaced YAML file, even inside a known folder such as `flows/old/`, can withhold shape, way and static place and state checks. The file might declare a connection or flow. Move it to the correct location or outside the model and check again.
+
+### Migrating an earlier model to format 3
+
+Run `seefore guide flows` and start with [a lookup that finds nothing](recipes/a-lookup-that-finds-nothing.md). Renaming `ok-empty` to `empty` stops delivery even if the step still routes it to `next`.
+
+1. Run the pinned older CLI on the original. Save its check report and leave that folder unchanged. Work in a separate copy.
+2. With one operation and explicit data, bind that payload to its connection. For example, `send: {connection-bank: [data-order]}`. Inspect multi-verb flows and missing payloads by hand. Use `[]` only for a known empty body.
+3. List trigger inputs and trace both directions. A bank approval can reach its ending while the buyer input and reply are missing. Check that the caller actually receives the answer.
+4. Check every renamed outcome and its `on` routes. Audit reply direction, `by` lists missing `reply`, skipped calls and unused responses. Recheck blocked roots after each repair.
+5. Save the first readable format 3 copy. Compare endings, coverage, debt and representative deliveries with the pinned report. Use `--against` only between format 3 folders and keep a separate reviewed checkpoint for later edits.
 
 ## Inspecting a journey
 
@@ -241,9 +265,15 @@ All selectors must match the same journey. Without selectors you get the first s
 | `--rule=<id>` | An unwaived break of a place, state or end rule. Shape and way rules have no journey evidence. |
 | `--case=<n> --took=<choices>` | Replay exactly these outcomes from case `n`, counting from 1. For example, `--case=2 --took=ok.started` replays the first example. Use `--took=` to see the first choice. Other selectors must hold on this replay. |
 
+`--via` accepts a short step ID inside a call when it is unique. For a repeated call, select the full path.
+
+In `starting-in-the-middle`, `seefore trace scenario-refund-an-order --case=2 --took= --json` selects the second start. Replay it with `--case=2 --took=`. The user-facing `show.case` is 2 and the zero-based `start.init` is 1. A choice's `leads.step` indexes the expanded scenario from zero, including skips and calls. Find the next matching `step` in the replay's `steps` array and read its `at` for the viewer position. Retries can repeat an index. Multiple entries can share one position.
+
 With `--json`, copy `.show` into a Review v2 point. It includes the model side (`before` for the base, `after` for the selected change), scenario, case, outcomes in `took`, cursor `at` and any ending. The cursor points to the first requested rule break, otherwise the first requested entry, otherwise the last position. The late-fee trace focuses on position 8 and keeps all 13 outcomes through the ending at 14.
 
 Finding a counterexample or a `review` ending succeeds. Use `check` for the CI verdict. An unsuccessful query exits with 1. A valid query returns `no-match` or `unavailable` on stdout with a reason. Invalid arguments, selectors and replay choices produce an error on stderr, even with `--json`.
+
+A matched `debt` exception is reported separately. Flow debt covers all matching uses. End-rule debt covers every ending of a scenario. A way exception excludes every route through the named connection. The report retains known matches while other walks are blocked. Proposal previews flag newly observed sites. `--against` compares declarations only.
 
 ## Reviewing a proposed change
 
@@ -255,11 +285,11 @@ seefore check --workdir=examples/city-rides --change=change-late-cancel-fee
 
 The cancellation scenario now has 17 journeys, including one ending at `cancelled-with-fee`. The new `rule-fee-only-when-late` holds. Text shows every walk size, each scenario’s endings or blockers, and every rule’s verdict.
 
-Use the bare change ID from `seefore list changes`. Add `--json` to get the selected preview at the top level, even when the projected model fails. Its diagnostics and exit status cover the proposed model and the selected change’s own checks. Projected file locations may refer to records that exist only in the preview. The selected `records` count excludes changes and reviews. The base count includes both. Use `--against` separately to compare base folders.
+Use the bare change ID from `seefore list changes`. Add `--json` to get the selected preview at the top level, even when the projected model fails. Its diagnostics and exit status cover the proposed model and the selected change’s own checks. For proposed edits the diagnostic points to the change file and gives the projected record separately. Comparison-only evidence from a forced walk is labeled in the base report and adds no coverage to the selected preview. The selected `records` count excludes changes and reviews. The base count includes both. Use `--against` separately to compare base folders.
 
-An update replaces a whole key. To detect newer work that a proposal could overwrite, run `seefore list changes --json` after drafting it. Check the original records and copy the proposal's `currentBase` into its optional [`base` map](spec/types/change.md), quoting the marks. Each updated key gets one mark and each removed record gets one. Additions need none.
+An update replaces a whole key. To detect newer work that a proposal could overwrite, run `seefore list changes --json` after drafting it. Check the original records and copy the proposal's `currentBase` into its [`base` map](spec/types/change.md), quoting the marks. Each updated key gets one mark and each removed record gets one. Additions need none.
 
-If `seefore check` reports `change-behind`, compare the named edit with today's record before refreshing that mark. For example, keep a newly added item when extending a list. `seefore apply --dry-run <id>` shows the warning too. Applying still replaces the list.
+If `seefore check` reports `change-behind`, compare the named edit with today's record before refreshing that mark. For example, keep a newly added item when extending a list. Both `seefore apply --dry-run <id>` and `seefore apply <id>` refuse stale or missing marks on effective edits. If an original is malformed or its ID is ambiguous, repair it before applying. Unmarked drafts remain readable.
 
 Run `seefore list changes` to see who needs to act. A [review](spec/types/review.md) separates defects to fix, questions for a person and advisory notes. In the [City Rides review](examples/city-rides/reviews/review-late-cancel-fee.yaml), replay a declined fee or inspect the connection between Billing and Card holds. Each example uses the baseline **Before** or the proposal **After**.
 

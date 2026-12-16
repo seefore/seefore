@@ -2,12 +2,14 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import type { ModelAnswer, ModelRead, ModelRecord, Problem } from '../model/answer.ts';
 import { fileURLToPath } from 'node:url';
+import { asItWouldBe } from '../model/diff.ts';
 import { applyChange } from '../model/apply.ts';
 import { ofModel } from '../model/folders.ts';
 import { quote, some } from '../model/problem.ts';
+import { seenInWholeWalk } from '../model/judge.ts';
 import { guideText } from '../model/guide.ts';
 import { listLines, listed, selectChange } from '../model/list.ts';
 import { trace } from '../model/trace.ts';
@@ -15,14 +17,14 @@ import type { Selectors } from '../model/trace.ts';
 import { removeRecords } from '../model/remove.ts';
 import { readRenames, renameRecords } from '../model/rename.ts';
 import type { Rename, RenameAccount } from '../model/rename.ts';
-import { blockedWrites, newOfRename, readFolder, readTexts, removeFiles, writeApplied, writeRenamed } from './files.ts';
+import { withModelLock, blockedWrites, newOfRename, readFolder, readTexts, removeFiles, writeApplied, writeRenamed } from './files.ts';
 import { HOST, startServer } from './server.ts';
-import { atReview, previewOf, scenarioEdits, walkLines, walkReport } from './report.ts';
+import { focusOf, atReview, previewOf, scenarioEdits, walkLines, walkReport } from './report.ts';
 import { traceLines } from './trace.ts';
 import { ARCHITECTURE, init } from './init.ts';
 
 /** What the command was asked to do. */
-export type Options = { server: boolean; check: boolean; json: boolean; open: boolean; workdir: string; change?: string; against?: string; port: number; failOn: 'error' | 'warning'; allowReview: boolean };
+export type Options = { server: boolean; check: boolean; json: boolean; open: boolean; workdir: string; scenario?: string; change?: string; against?: string; port: number; failOn: 'error' | 'warning'; allowReview: boolean };
 
 /** Where the command writes its lines. */
 export type Io = { out: (line: string) => void; err: (line: string) => void };
@@ -89,12 +91,13 @@ const VERBS: readonly Verb[] = [
   },
   {
     verb: 'check',
-    call: 'seefore check [--workdir=<dir>] [--change=<id> | --against=<dir>] [--json] [--fail-on=<severity>] [--allow-review]',
+    call: 'seefore check [--workdir=<dir>] [--change=<id> | --against=<dir>] [--scenario=<id>] [--json] [--fail-on=<severity>] [--allow-review]',
     what: 'Checks the model and lists each problem with its mend. Exits with 1 on errors or when a journey in the base model or selected preview ends at review',
     options: [
       WORKDIR,
       ['--change=<id>', 'Preview one open change without applying it. Show scenario endings, walk sizes and each rule’s verdict. Use a bare ID such as change-late-cancel-fee'],
-      ['--against=<dir>', 'Compare the base model with an earlier folder containing seefore.yaml. Warn about lost ending checks, calls, writes, removed rules and added exceptions'],
+      ['--scenario=<id>', 'Show rule observations from one visible root. Global checks, blockers and exit status still apply'],
+      ['--against=<dir>', 'Compare the base model with an earlier folder containing seefore.yaml. Warn about lost starts, guards, exits, checks, operations and outcomes, added request Data and changed rules'],
       ['--json', 'Report problems and counts, journeys at review, endings, walk sizes and rule verdicts on one line. The base report includes coverage and open change previews'],
       ['--fail-on=<severity>', 'Use warning to fail on warnings too. Defaults to error'],
       ['--allow-review', 'Allow unfinished journeys in drafts. Errors still fail the check, as do warnings with --fail-on=warning'],
@@ -142,7 +145,7 @@ const VERBS: readonly Verb[] = [
   {
     verb: 'apply',
     call: 'seefore apply <change> [--workdir=<dir>] [--dry-run]',
-    what: "Lays a change onto the model's files and marks it applied; refuses one that the check faults",
+    what: "Lays a change onto the model's files and marks it applied. Refuses errors on the change, missing or stale base marks and newly unfinished paths",
     options: [
       ['<change>', 'The id of the change: the name of its file in changes/'],
       WORKDIR,
@@ -151,8 +154,8 @@ const VERBS: readonly Verb[] = [
   },
   {
     verb: 'rename',
-    call: 'seefore rename <old> <new> [--workdir=<dir>] [--dry-run]',
-    what: 'Renames records and rewrites every place that names them',
+    call: 'seefore rename (<old> <new> | --list=<file>) [--workdir=<dir>] [--dry-run]',
+    what: 'Renames records within their existing folder and rewrites references to them',
     options: [
       ['<old> <new>', 'The id a record has and the id it gets'],
       ['--list=<file>', 'A file of such pairs, a pair a line, in place of <old> <new>'],
@@ -199,8 +202,14 @@ const VALUED = new Map(
  */
 function joinValues(args: readonly string[]): string[] | { error: string } {
   const joined: string[] = [];
+  const seen = new Set<string>();
   for (let at = 0; at < args.length; at++) {
     const arg = args[at] === '-h' ? '--help' : (args[at] as string);
+    const key = arg.split('=', 1)[0];
+    if (VALUED.has(key)) {
+      if (seen.has(key)) return { error: `give ${key} only once` };
+      seen.add(key);
+    }
     const form = VALUED.get(arg);
     if (form === undefined) {
       joined.push(arg);
@@ -235,6 +244,15 @@ function help(args: readonly string[], io: Io, fail: (message: string) => number
   io.out(verb.call);
   io.out(`${verb.what}.`);
   for (const line of columns(verb.options)) io.out(line);
+  if (asked === 'rename') {
+    io.out('A connection ID follows a renamed endpoint when it contains its name as whole hyphen-separated words. An explicit connection pair in --list wins.');
+    io.out('Preview with seefore rename component-dispatcher component-poster --dry-run. Only typed references change. Search prose and external links for the old ID, such as flow-take-order.');
+  }
+  if (asked === 'check') {
+    io.out('JSON records counts all records read. recordCounts splits model, changes and reviews. list returns model records by default. A selected preview counts projected records.');
+    io.out('held measures coverage. For example, held.facts = {"held":1,"of":2,"not":["data-order.status"]} means one of two assigned facts is tested and nothing tests data-order.status.');
+    io.out('laid lists open changes checked separately. walks[id].configs counts distinct configurations visited for one root. review counts unfinished journeys. See spec/04-held.md and spec/05-reach.md.');
+  }
   return 0;
 }
 
@@ -288,6 +306,9 @@ export function readOptions(args: readonly string[], cwd: string): Options | { e
       const change = changeOption(arg, options.change);
       if ('error' in change) return change;
       options.change = change.id;
+    } else if (arg.startsWith('--scenario=')) {
+      options.scenario = arg.slice('--scenario='.length);
+      if (!options.scenario) return { error: 'give a visible scenario, as in --scenario=scenario-pay' };
     } else if (arg.startsWith('--against=')) {
       const folder = arg.slice('--against='.length);
       if (!folder) return { error: 'give a reference folder, as in --against=<dir>' };
@@ -321,7 +342,7 @@ export function readOptions(args: readonly string[], cwd: string): Options | { e
  * Runs the command. It gives 1 when something is wrong, said in one line. Else it gives 0
  * once the server listens, and the server keeps running until the person stops it.
  */
-export async function run(given: readonly string[], cwd: string, io: Io): Promise<number> {
+export async function run(given: readonly string[], directory: string | (() => string), io: Io): Promise<number> {
   const fail = (message: string): number => {
     // A quoted argument or path can itself contain a line break.
     io.err(`seefore: ${message.replaceAll('\r', '\\r').replaceAll('\n', '\\n')}`);
@@ -336,11 +357,28 @@ export async function run(given: readonly string[], cwd: string, io: Io): Promis
     return 0;
   }
   const verb = args.find((arg) => !arg.startsWith('--'));
+  if (verb === 'guide') return guide(args, io, fail);
+  if (verb && !verb.startsWith('-') && !VERBS.some(item => item.verb === verb))
+    return fail(`unknown command "${verb}". ${verb === 'server' ? 'Use --server.' : 'Choose ' + VERBS.map(item => item.verb).join(', ') + '.'}`);
+
+  // Absolute paths and commands without a model work even if the shell's
+  // directory has disappeared. Never resolve a relative path against a fallback.
+  const path = (key: string) => args.find(a => a.startsWith(key + '='))?.slice(key.length + 1);
+  const target = verb === 'init' ? args.find(a => !a.startsWith('--') && a !== 'init') : path('--workdir');
+  let cwd: string;
+  try { cwd = typeof directory === 'string' ? directory : directory(); }
+  catch {
+    if (verb === 'init') return target && isAbsolute(target)
+      ? init(args, undefined, io, fail)
+      : fail('The current folder is unavailable. Change to an existing folder or give init an absolute target folder.');
+    if (!target || !isAbsolute(target) || [path('--against'), path('--list')].some(p => p && !isAbsolute(p)))
+      return fail('The current folder is unavailable. Change to an existing folder or supply absolute paths with --workdir.');
+    cwd = dirname(target);
+  }
   if (verb === 'init') return init(args, cwd, io, fail);
   if (verb === 'rename') return rename(args, cwd, io, fail);
   if (verb === 'remove') return remove(args, cwd, io, fail);
   if (verb === 'apply') return apply(args, cwd, io, fail);
-  if (verb === 'guide') return guide(args, io, fail);
   if (verb === 'trace') return inspect(args, cwd, io, fail);
   if (verb === 'list') return list(args, cwd, io, fail);
   const options = readOptions(args, cwd);
@@ -351,6 +389,7 @@ export async function run(given: readonly string[], cwd: string, io: Io): Promis
   if (options.allowReview && !options.check) return fail('--allow-review goes with "check"');
   if (options.change && !options.check) return fail('--change goes with "check", "trace" and "list"');
   if (options.change && options.against) return fail('--change and --against cannot be used together. --against compares base models.');
+  if (options.scenario && !options.check) return fail('--scenario goes with "check"');
   if (options.against && !options.check) return fail('--against goes with "check"');
   if (options.open && !options.server) return fail('--open goes with "--server"');
 
@@ -358,15 +397,15 @@ export async function run(given: readonly string[], cwd: string, io: Io): Promis
   if (options.against) {
     try {
       reference = { folder: options.against, files: await readTexts(options.against) };
-    } catch {
-      return fail(`cannot read the reference folder "${options.against}"`);
+    } catch (error) {
+      return readFailure(io, options.json, error, options.against, true);
     }
   }
   let model: ModelAnswer;
   try {
     model = await readFolder(options.workdir, reference);
-  } catch {
-    return fail(`cannot read the folder "${options.workdir}"`);
+  } catch (error) {
+    return readFailure(io, options.json, error, options.workdir);
   }
   if (!existsSync(join(options.workdir, 'seefore.yaml'))) return fail(`"${options.workdir}" is not a model: it has no seefore.yaml`);
   if (options.check) {
@@ -389,8 +428,10 @@ export async function run(given: readonly string[], cwd: string, io: Io): Promis
     return fail(`cannot listen on port ${options.port}`);
   }
   io.out(`seefore: ${model.records.length} ${model.records.length === 1 ? 'record' : 'records'} read from ${options.workdir}`);
-  const count = model.problems.length;
-  if (count > 0) io.out(`seefore: ${count} ${count === 1 ? 'problem' : 'problems'}; run "seefore check" to list them`);
+  if (model.problems.length) {
+    const { errors, warnings, infos } = counts(model);
+    io.out(`seefore: ${many(errors, 'error')}, ${many(warnings, 'warning')}, ${many(infos, 'info')}. Run "seefore check" for details.`);
+  }
   io.out(`seefore: ${address}`);
   if (options.open) open(address, io);
   return 0;
@@ -445,10 +486,11 @@ function guide(args: readonly string[], io: Io, fail: (message: string) => numbe
     const shows = new Map([...index.matchAll(/^\| \[([a-z0-9-]+)\.md\]\([^)]*\) \| (.+?) \|$/gm)].map((row) => [row[1] as string, row[2] as string]));
     io.out('seefore guide <recipe>: a common situation written in the format, with what the check says of it.');
     io.out('');
+    const assertions = index.match(/^In recipe tests, .+$/m);
+    if (assertions) io.out(assertions[0]);
     const width = Math.max(...recipes.map((name) => name.length)) + 2;
     for (const name of [...recipes].sort((a, b) => [...shows.keys()].indexOf(a) - [...shows.keys()].indexOf(b) || (a < b ? -1 : 1))) io.out(`  ${name.padEnd(width)}${shows.get(name) ?? ''}`);
-    // Keep the index short. The first table gives the recipes, the next gives ways to model
-    // common problems, and the bold opening of each section on limits gives its main point.
+    // Summarize the modeling limits and include the application tests in full.
     const [patterns, limits] = index.split(/^## Said to be impossible, and how it is said$/m)[1]?.split(/^## What seefore leaves out$/m) ?? [];
     if (patterns && limits) {
       io.out('');
@@ -457,11 +499,16 @@ function guide(args: readonly string[], io: Io, fail: (message: string) => numbe
       io.out('');
       io.out('What seefore leaves out');
       for (const [, limit] of limits.matchAll(/^\*\*(.+?)\*\*.*$/gm)) io.out(`- ${limit}`);
+      for (const section of limits.split(/^### (?=Test )/m).slice(1)) {
+        io.out('');
+        for (const line of section.trim().split('\n')) io.out(line);
+      }
     }
     return 0;
   }
-  if (rest[0] !== undefined && recipes.includes(rest[0])) {
-    for (const line of readFileSync(join(RECIPES, `${rest[0]}.md`), 'utf8').replace(/\n$/, '').split('\n')) io.out(line);
+  const recipe = rest[0]?.replace(/\.md$/, '');
+  if (recipe !== undefined && recipes.includes(recipe)) {
+    for (const line of readFileSync(join(RECIPES, `${recipe}.md`), 'utf8').replace(/\n$/, '').split('\n')) io.out(line);
     return 0;
   }
   const said = guideText(rest[0], ['recipes', ...recipes]);
@@ -512,8 +559,8 @@ async function inspect(args: readonly string[], cwd: string, io: Io, fail: (mess
   let model: ModelAnswer;
   try {
     model = await readFolder(folder);
-  } catch {
-    return fail(`cannot read the folder "${folder}"`);
+  } catch (error) {
+    return readFailure(io, options.has('--json'), error, folder);
   }
   if (!existsSync(join(folder, 'seefore.yaml'))) return fail(`"${folder}" is not a model: it has no seefore.yaml`);
   const result = trace(model, words[1], selectors, change);
@@ -550,29 +597,68 @@ async function list(args: readonly string[], cwd: string, io: Io, fail: (message
   let model: ModelAnswer;
   try {
     model = await readFolder(folder);
-  } catch {
-    return fail(`cannot read the folder "${folder}"`);
+  } catch (error) {
+    return readFailure(io, json, error, folder);
   }
   if (!existsSync(join(folder, 'seefore.yaml'))) return fail(`"${folder}" is not a model: it has no seefore.yaml`);
+  const marker = model.problems.find(p => p.file === 'seefore.yaml' && p.severity === 'error' && !model.walks);
+  if (marker) {
+    if (!json) return fail(`${marker.file}: ${marker.rule}: ${marker.message} ${marker.fix}`);
+    io.out(JSON.stringify({ error: marker }));
+    return 1;
+  }
   const { folders, ...rest } = asked;
   const wanted = { ...rest, ...(folders.length > 0 ? { folders } : {}) };
-  // A file with an error is no record, so nothing lists it: say which, or a reader takes the list for whole. With no folder named, a change and a review are not listed, so their files are not said either.
-  const among = (file: string) => (folders.length === 0 ? ofModel(file.split('/')[0] as string) : folders.some((each) => file.startsWith(`${each}/`)));
-  const left = [...new Set(model.problems.filter((problem) => problem.severity === 'error' && problem.file.includes('/') && among(problem.file) && !model.records.some((record) => record.file === problem.file)).map((problem) => problem.file))];
-  const laid = asked.change !== undefined || (folders.length === 1 && folders[0] === 'changes');
+  // Match omissions to the selected side. Discovery notices belong to the folder
+  // and persist across previews, including links skipped at the folder boundary.
+  const side = asked.change ? asItWouldBe(model, asked.change) ?? model : model;
+  const among = (file: string) => {
+    const kind = file.split('/')[0]!;
+    return folders.length ? folders.includes(kind) : ofModel(kind);
+  };
+  const visible = new Set(side.records.map(record => record.file));
+  const missing = [...new Set(side.problems.filter(p => p.severity === 'error' && p.file.includes('/') && among(p.file) && !visible.has(p.file)).map(p => p.file))];
+  const skipped = model.problems.filter(p => p.rule === 'record-skipped' && among(p.file) && !visible.has(p.file));
+  const left = [...new Set([...missing, ...skipped.map(p => p.file)])].sort();
   if (json) {
     const whole = listed(model, wanted);
     if ('error' in whole) return fail(whole.error);
-    io.out(JSON.stringify({ folder: model.folder, name: model.name, ...whole, ...(laid ? {} : { notListed: left }) }));
+    io.out(JSON.stringify({ folder: model.folder, name: model.name, ...whole, notListed: left }));
     return 0;
   }
   const said = listLines(model, wanted);
   if ('error' in said) return fail(said.error);
   // A model with nothing to list says so: a skill must tell an empty model from one that is not there.
-  if (said.lines.length === 0) io.out(folders.length === 1 && folders[0] === 'changes' ? 'No changes yet.' : 'No records yet.');
+  if (!left.length && said.lines.length === 0) io.out(folders.length === 1 && folders[0] === 'changes' ? 'No changes yet.' : 'No records yet.');
   for (const line of said.lines) io.out(line);
-  if (left.length > 0 && !laid) io.out(`Not listed, since ${left.length === 1 ? 'it has' : 'they have'} an error: ${left.join(', ')}. \`seefore check\` says what.`);
+  if (missing.length) {
+    const check = asked.change ? `seefore check --change=${asked.change}` : 'seefore check';
+    io.out(`Not listed, since ${missing.length === 1 ? 'it has' : 'they have'} an error: ${missing.join(', ')}. \`${check}\` says what.`);
+  }
+  for (const problem of skipped) io.out(`${problem.message} ${problem.fix}`);
   return 0;
+}
+
+function readFailure(io: Io, json: boolean, error: unknown, folder: string, reference = false): number {
+  const err = error as NodeJS.ErrnoException;
+  const file = err.path ?? folder;
+  const message = err.message && (err.code !== 'ENOENT' || err.path !== folder)
+    ? `cannot read ${file}: ${err.message}`
+    : `cannot read the ${reference ? 'reference ' : ''}folder "${folder}"`;
+  if (json) io.out(JSON.stringify({ error: { file, message } }));
+  else io.err(`seefore: ${message}`);
+  return 1;
+}
+
+async function editModel(folder: string, preview: boolean, fail: (message: string) => number,
+  edit: (files: Awaited<ReturnType<typeof readTexts>>) => Promise<number>): Promise<number> {
+  if (!existsSync(folder)) return fail(`cannot read the folder "${folder}"`);
+  if (!existsSync(join(folder, 'seefore.yaml'))) return fail(`"${folder}" is not a model: it has no seefore.yaml`);
+  try {
+    return await withModelLock(folder, preview, async () => edit(await readTexts(folder)));
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : `cannot edit the model in "${folder}"`);
+  }
 }
 
 /**
@@ -594,31 +680,19 @@ async function remove(args: readonly string[], cwd: string, io: Io, fail: (messa
   if (workdir === '') return fail('give a folder, as in --workdir=<dir>');
   if (ids.length === 0) return fail('run it as "seefore remove <id>... [--workdir=<dir>] [--dry-run]"');
   const folder = findModel(cwd, workdir);
-  let files: Awaited<ReturnType<typeof readTexts>>;
-  try {
-    files = await readTexts(folder);
-  } catch {
-    return fail(`cannot read the folder "${folder}"`);
-  }
-  if (!existsSync(join(folder, 'seefore.yaml'))) return fail(`"${folder}" is not a model: it has no seefore.yaml`);
-  const done = removeRecords(files, ids);
-  if ('refusals' in done) {
-    for (const refusal of done.refusals) io.err(`seefore: ${refusal}`);
-    io.err('seefore: nothing is removed');
-    return 1;
-  }
-  for (const file of done.files) io.out(file);
-  io.out(`${done.files.length} ${done.files.length === 1 ? 'record' : 'records'} removed.`);
-  if (dryRun) {
-    io.out('A dry run: nothing is removed.');
+  return editModel(folder, dryRun, fail, async (files) => {
+    const done = removeRecords(files, ids);
+    if ('refusals' in done) {
+      for (const refusal of done.refusals) io.err(`seefore: ${refusal}`);
+      io.err('seefore: nothing is removed');
+      return 1;
+    }
+    if (!dryRun) await removeFiles(folder, done.files);
+    for (const file of done.files) io.out(file);
+    io.out(`${many(done.files.length, 'record')} ${dryRun ? 'would be removed' : 'removed'}.`);
+    if (dryRun) io.out('A dry run: nothing is removed.');
     return 0;
-  }
-  try {
-    await removeFiles(folder, done.files);
-  } catch {
-    return fail(`cannot remove the files in "${folder}"`);
-  }
-  return 0;
+  });
 }
 
 /**
@@ -642,51 +716,41 @@ async function apply(args: readonly string[], cwd: string, io: Io, fail: (messag
   if (workdir === '') return fail('give a folder, as in --workdir=<dir>');
   if (ids.length !== 1) return fail(APPLY_USAGE);
   const folder = findModel(cwd, workdir);
-  let files: Awaited<ReturnType<typeof readTexts>>;
-  try {
-    files = await readTexts(folder);
-  } catch {
-    return fail(`cannot read the folder "${folder}"`);
-  }
-  if (!existsSync(join(folder, 'seefore.yaml'))) return fail(`"${folder}" is not a model: it has no seefore.yaml`);
-  const done = applyChange(files, ids[0] as string);
-  if ('refusals' in done) {
-    for (const refusal of done.refusals) io.err(`seefore: ${refusal}`);
-    for (const problem of done.faults) for (const line of problemLines(problem)) io.err(line);
-    io.err('seefore: nothing is applied');
-    return 1;
-  }
-  // A record the change adds is a new file: looked at before anything is written, and on a dry run too.
-  let blocked: string[];
-  try {
-    blocked = await blockedWrites(folder, done.fresh);
-  } catch {
-    return fail(`cannot read the folder "${folder}"`);
-  }
-  if (blocked.length > 0) {
-    for (const line of blocked) io.err(`seefore: ${line}`);
-    io.err('seefore: nothing is applied');
-    return 1;
-  }
-  for (const line of done.lines) io.out(line);
-  for (const problem of done.warnings) for (const line of problemLines(problem)) io.out(line);
-  for (const line of done.said) io.out(line);
-  const counts = `${done.added} added, ${done.updated} updated, ${done.removed} removed.`;
-  if (dryRun) {
-    io.out(`Would apply: ${counts}`);
-    io.out(summaryLine(done.after));
-    io.out('A dry run: nothing is written.');
-    return 0;
-  }
-  try {
+  return editModel(folder, dryRun, fail, async (files) => {
+    const done = applyChange(files, ids[0] as string);
+    if ('refusals' in done) {
+      for (const refusal of done.refusals) io.err(`seefore: ${refusal}`);
+      for (const problem of done.faults) for (const line of problemLines(problem)) io.err(line);
+      io.err('seefore: nothing is applied');
+      return 1;
+    }
+    // A record the change adds is a new file: looked at before anything is written, and on a dry run too.
+    let blocked: string[];
+    try {
+      blocked = await blockedWrites(folder, done.fresh);
+    } catch {
+      return fail(`cannot read the folder "${folder}"`);
+    }
+    if (blocked.length > 0) {
+      for (const line of blocked) io.err(`seefore: ${line}`);
+      io.err('seefore: nothing is applied');
+      return 1;
+    }
+    for (const line of done.lines) io.out(line);
+    for (const problem of done.warnings) for (const line of problemLines(problem)) io.out(line);
+    for (const line of done.said) io.out(line);
+    const counts = `${done.added} added, ${done.updated} updated, ${done.removed} removed.`;
+    if (dryRun) {
+      io.out(`Would apply: ${counts}`);
+      io.out(summaryLine(done.after));
+      io.out('A dry run: nothing is written.');
+      return 0;
+    }
     await writeApplied(folder, done.written, done.gone, done.change, done.fresh);
-  } catch {
-    // The change's own file is written last, so whatever was stopped, it is still open.
-    return fail(`cannot write the files in "${folder}"; the change is still open, and \`seefore check\` tells what is in`);
-  }
-  io.out(`Applied: ${counts} \`status: applied\` is written.`);
-  io.out(summaryLine(done.after));
-  return 0;
+    io.out(`Applied: ${counts} \`status: applied\` is written.`);
+    io.out(summaryLine(done.after));
+    return 0;
+  });
 }
 
 /**
@@ -709,33 +773,24 @@ async function rename(args: readonly string[], cwd: string, io: Io, fail: (messa
     if ('refusals' in read) return refuse(read.refusals, io);
     renames = read;
   }
-  let files: Awaited<ReturnType<typeof readTexts>>;
-  try {
-    files = await readTexts(options.workdir);
-  } catch {
-    return fail(`cannot read the folder "${options.workdir}"`);
-  }
-  if (!existsSync(join(options.workdir, 'seefore.yaml'))) return fail(`"${options.workdir}" is not a model: it has no seefore.yaml`);
-  const done = renameRecords(files, renames);
-  if ('refusals' in done) return refuse(done.refusals, io);
-  let blocked: string[];
-  try {
-    blocked = await blockedWrites(options.workdir, newOfRename(done.account.files));
-  } catch {
-    return fail(`cannot read the folder "${options.workdir}"`);
-  }
-  if (blocked.length > 0) return refuse(blocked, io);
-  for (const line of renameLines(done.account)) io.out(line);
-  if (options.dryRun) {
-    io.out('A dry run: nothing is written.');
+  return editModel(options.workdir, options.dryRun, fail, async (files) => {
+    const done = renameRecords(files, renames);
+    if ('refusals' in done) return refuse(done.refusals, io);
+    let blocked: string[];
+    try {
+      blocked = await blockedWrites(options.workdir, newOfRename(done.account.files));
+    } catch {
+      return fail(`cannot read the folder "${options.workdir}"`);
+    }
+    if (blocked.length > 0) return refuse(blocked, io);
+    if (!options.dryRun) await writeRenamed(options.workdir, done.files, done.account.files);
+    for (const line of renameLines(done.account, options.dryRun)) io.out(line);
+    if (options.dryRun) {
+      io.out('A dry run: nothing is written.');
+      return 0;
+    }
     return 0;
-  }
-  try {
-    await writeRenamed(options.workdir, done.files, done.account.files);
-  } catch {
-    return fail(`cannot write the files in "${options.workdir}"`);
-  }
-  return 0;
+  });
 }
 
 /** Prints why a rename is refused, and gives 1. */
@@ -746,7 +801,7 @@ function refuse(refusals: readonly string[], io: Io): number {
 }
 
 /** What a rename did, in short lines: each record, each file with how many places were rewritten in it, what was left, and the prose. */
-export function renameLines(account: RenameAccount): string[] {
+export function renameLines(account: RenameAccount, dryRun = false): string[] {
   const lines: string[] = [];
   const places = (n: number) => `${n} ${n === 1 ? 'place' : 'places'}`;
   for (const each of account.renamed) lines.push(`${each.old} -> ${each.new}${each.follows !== undefined ? `, with its end ${each.follows}` : ''}`);
@@ -756,13 +811,28 @@ export function renameLines(account: RenameAccount): string[] {
   for (const each of account.prose) lines.push(`${each.file}:${each.line}: in prose, left as it is: ${each.text}`);
   const rewritten = account.files.reduce((sum, file) => sum + file.places, 0);
   const records = account.renamed.length;
-  lines.push(`${records} ${records === 1 ? 'record' : 'records'} renamed, ${places(rewritten)} rewritten in ${account.files.length} ${account.files.length === 1 ? 'file' : 'files'}.`);
+  lines.push(`${records} ${records === 1 ? 'record' : 'records'} ${dryRun ? 'would be ' : ''}renamed, ${places(rewritten)} rewritten in ${account.files.length} ${account.files.length === 1 ? 'file' : 'files'}.`);
   return lines;
 }
 
 /** A problem as the check prints it: where it is and what, then how to mend it. */
 function problemLines(problem: Problem): string[] {
-  return [`${problem.file}:${problem.line}:${problem.column}: ${problem.severity}: ${problem.message}`, `  Mend: ${problem.fix}`];
+  const lines = [`${problem.file}:${problem.line}:${problem.column}: ${problem.severity}: ${problem.message}`, `  Mend: ${problem.fix}`];
+  if (problem.projected) lines.splice(1, 0, `  Projected record: ${problem.projected.file}${problem.projected.field ? ' · ' + problem.projected.field : ''}`);
+  const [first, ...others] = problem.examples ?? [];
+  if (first) {
+    const change = first.change ? ` --change=${first.change}` : '';
+    lines.push(`  Replay${first.step ? ' at ' + first.step : ''}${others.length ? ' (+' + others.length + ' more)' : ''}: seefore trace ${first.scenario}${change} --case=${first.case} --took=${first.took.join('.')}`);
+  }
+  return lines;
+}
+
+const many = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+function recordCounts(model: ModelRead) {
+  const changes = model.records.filter(r => r.kind === 'changes').length;
+  const reviews = model.records.filter(r => r.kind === 'reviews').length;
+  return { model: model.records.length - changes - reviews, changes, reviews };
 }
 
 /**
@@ -771,7 +841,6 @@ function problemLines(problem: Problem): string[] {
  */
 function summaryLine(model: ModelRead, review = atReview(model)): string {
   const { errors, warnings, infos } = counts(model);
-  const many = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
   const said = errors + warnings === 0 && review === 0 ? 'No problem.' : `${many(errors, 'error')}, ${many(warnings, 'warning')}.`;
   return `${many(model.records.length, 'record')} read. ${said}${infos > 0 ? ` ${infos} for information.` : ''}`;
 }
@@ -781,16 +850,22 @@ function rulesLine(model: ModelRead): string | undefined {
   const states = Object.values(model.rulings ?? {}).map((ruling) => ruling.state);
   if (states.length === 0) return undefined;
   const of = (state: string) => states.filter((each) => each === state).length;
+  const withDebt = Object.values(model.rulings ?? {}).filter(r => r.state === 'holds' && r.debt.length).length;
   const words: [number, string, string][] = [
-    [of('holds'), 'holds', 'hold'],
+    [of('holds') - withDebt, 'holds', 'hold'],
+    [withDebt, 'holds with debt', 'hold with debt'],
     [of('broken'), 'broken', 'broken'],
     [of('nothing'), 'looks at nothing', 'look at nothing'],
     [of('not-judged'), 'not judged', 'not judged'],
   ];
   const said = words.filter(([n]) => n > 0).map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
   // A rule that waits for a scenario was judged in the others: say how many found no break there, so that "not judged" is not read as "nothing is known".
-  const partly = Object.values(model.rulings ?? {}).filter((ruling) => ruling.state === 'not-judged' && ruling.looked !== undefined && (ruling.waits?.walked ?? 0) > 0);
-  // A walk that an error of its own cut short was walked, and is counted so: where there is one, the scenarios the rules found no break in are those walked whole.
+  const partly = model.records.filter(record => record.kind === 'rules').flatMap(({ id, fields }) => {
+    const ruling = model.rulings?.[id];
+    return ruling?.state === 'not-judged' && (ruling.waits?.walked ?? 0) > 0
+      && seenInWholeWalk(model.walks ?? {}, id, fields.never === true) ? [ruling] : [];
+  });
+  // Only fully explored roots count toward a global pass.
   const cut = partly.some((ruling) => ruling.waits?.scenarios.some((id) => model.notWalked?.[id] === undefined));
   const sofar = partly.length === 0 ? '' : ` Of those not judged, ${partly.length} found no break in the scenarios that were walked${cut ? ' whole' : ''}.`;
   return `${states.length} ${states.length === 1 ? 'rule' : 'rules'}: ${said.join(', ')}.${sofar}`;
@@ -840,17 +915,23 @@ function counts(model: ModelRead): { errors: number; warnings: number; infos: nu
 }
 
 /** Only the reported model's walks count towards completion. */
-function check(model: ModelAnswer, { json, failOn, allowReview }: Options, io: Io, change?: ModelRecord): number {
+function check(model: ModelAnswer, { json, failOn, allowReview, scenario }: Options, io: Io, change?: ModelRecord): number {
   const { errors, warnings, infos } = counts(model);
   const report = walkReport(model);
   const { review } = report;
+  const recordsRead = recordCounts(model);
   const edits = change && scenarioEdits(change);
+  const focus = scenario && model.walks ? focusOf(model, scenario) : undefined;
+  if (focus && 'error' in focus) {
+    io.err(`seefore: ${focus.error}`);
+    return 1;
+  }
   const failed = errors > 0 || (failOn === 'warning' && warnings > 0) || (review > 0 && !allowReview) ? 1 : 0;
   if (json) {
     const { folder, name, records, problems, walks, held } = model;
     const changes = new Map(records.filter((r) => r.kind === 'changes').map((r) => [r.id, r]));
     const laid = model.laid?.map((side) => ({ ...scenarioEdits(changes.get(side.change)!), ...walkReport(side) }));
-    io.out(JSON.stringify({ folder, name, records: records.length, errors, warnings, infos, problems, ...edits, ...(walks && report), held, laid }));
+    io.out(JSON.stringify({ folder, name, records: records.length, recordCounts: change ? { projected: recordsRead.model } : recordsRead, reviewPolicy: allowReview ? 'allow' : 'fail', errors, warnings, infos, problems, ...edits, ...(focus && { focus }), ...(walks && report), held, laid }));
     return failed;
   }
   if (change) io.out(`Preview of ${change.id}`);
@@ -861,6 +942,9 @@ function check(model: ModelAnswer, { json, failOn, allowReview }: Options, io: I
   }
   if (model.problems.length > 0) io.out('');
   io.out(summaryLine(model, review));
+  if (change) io.out(`${many(recordsRead.model, 'projected record')}.`);
+  else if (recordsRead.changes || recordsRead.reviews)
+    io.out(`${many(recordsRead.model, 'model record')}, ${many(recordsRead.changes, 'change')}, ${many(recordsRead.reviews, 'review')}.`);
   // Each open change is laid over the model and read with it. A clean check that says nothing of it leaves its writer unsure that the change was held.
   const open = model.records.filter((record) => record.kind === 'changes' && record.fields.status === undefined).length;
   const laid = model.laid?.length ?? 0;
@@ -868,7 +952,13 @@ function check(model: ModelAnswer, { json, failOn, allowReview }: Options, io: I
   // A scenario that is not walked says nothing of itself: say which and why, so that silence is not taken for a clean walk. A hidden one is walked only inside the scenarios that enter it; one whose file does not read is no record, and is counted all the same.
   const scenarios = new Set([...model.records.filter((record) => record.kind === 'scenarios' && record.fields.hidden !== true).map((record) => record.id), ...Object.keys(model.notWalked ?? {})]).size;
   // One that is too large to walk has no walk, and its error says why.
-  const walked = Object.keys(model.walks ?? {}).length;
+  const cut = Object.values(model.walks ?? {}).filter(walk => walk.cut).length + Object.keys(report.tooLarge ?? {}).length;
+  const walked = Object.values(model.walks ?? {}).filter(walk => !walk.cut).length;
+  if (focus) {
+    io.out(`Observations in ${focus.scenario} (${focus.complete ? 'complete walk' : 'incomplete walk'}). Global verdicts still apply.`);
+    for (const [id, seen] of Object.entries(focus.rules))
+      io.out(`  ${id}  looked ${seen.looked}, breaks ${seen.breaks.join(', ') || 'none'}, debt ${seen.debt.join(', ') || 'none'}`);
+  }
   if (edits) {
     const hidden = new Set(model.records.filter((r) => r.kind === 'scenarios' && r.fields.hidden === true).map((r) => r.id));
     for (const id of edits.addedScenarios) io.out(`${id}  added${hidden.has(id) ? ' (hidden)' : ''}`);
@@ -876,7 +966,7 @@ function check(model: ModelAnswer, { json, failOn, allowReview }: Options, io: I
   }
   for (const line of walkLines(report, change !== undefined)) io.out(line);
   const undecided = review === 0 ? '' : ` ${review} ${review === 1 ? 'journey ends' : 'journeys end'} at \`review\`.`;
-  if (model.walks !== undefined && scenarios > 0) io.out(`${walked === scenarios ? `${scenarios} ${scenarios === 1 ? 'scenario' : 'scenarios'} walked.` : `${walked} of ${scenarios} scenarios walked.`}${undecided}`);
+  if (model.walks !== undefined && scenarios > 0) io.out(`${walked === scenarios ? `${scenarios} ${scenarios === 1 ? 'scenario' : 'scenarios'} walked.` : `${walked} of ${scenarios} scenarios walked.${cut ? ' ' + cut + ' cut short, ' + Object.keys(model.notWalked ?? {}).length + ' blocked.' : ''}`}${undecided}`);
   if (review > 0) {
     // One reason can leave several journeys unfinished, even in different callers of a hidden scenario.
     for (const [id, walk] of Object.entries(model.walks ?? {})) {
@@ -885,7 +975,7 @@ function check(model: ModelAnswer, { json, failOn, allowReview }: Options, io: I
       io.out(`  ${quote(id)} (${count} ${count === 1 ? 'journey' : 'journeys'})`);
       for (const reason of walk.review) io.out(`    ${reason}`);
     }
-    io.out('Unfinished journeys fail the check by default. Use `--allow-review` while drafting.');
+    io.out(allowReview ? 'Unfinished journeys permitted for this draft.' : 'Check failed on unfinished journeys. Use `--allow-review` while drafting.');
   }
   const kept = change ? undefined : notWalkedLine(model);
   if (kept !== undefined) io.out(kept);

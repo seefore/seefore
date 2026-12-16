@@ -11,7 +11,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 300,
-      "description": "Business takeaway in one line. The viewer supplies counts and progress."
+      "description": "Business takeaway in one line of 1 to 300 characters. The viewer supplies counts and progress."
     },
     "points": {
       "type": "object",
@@ -27,7 +27,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 100,
-            "description": "The fault or question in one sentence."
+            "description": "The fault or question in one sentence of 1 to 100 characters."
           },
           "severity": {
             "type": "string",
@@ -52,13 +52,13 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 500,
-            "description": "What happens and who it affects."
+            "description": "What happens and who it affects, 1 to 500 characters."
           },
           "recommendation": {
             "type": "string",
             "minLength": 1,
             "maxLength": 300,
-            "description": "Required on a block (what closes it) or a question (ask it directly)."
+            "description": "Required on a block (what closes it) or a question (ask it directly). Up to 300 characters."
           },
           "show": {
             "oneOf": [
@@ -202,7 +202,7 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 300,
-                  "description": "What they said, on one line."
+                  "description": "What they said, one line of 1 to 300 characters."
                 }
               },
               "required": [

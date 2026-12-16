@@ -47,6 +47,7 @@ test('the check reports the README example and warns that the proposal would ove
   expect(blocks.find((block) => block.kind === 'text' && block.text.includes('error:'))?.text).toBe(`${said?.file}:${said?.line}:${said?.column}: error: ${said?.message}\n  Mend: ${said?.fix}\n`);
   expect(problems.filter((problem) => problem.severity === 'warning').map((problem) => `${problem.rule} ${problem.message}`)).toEqual([
     'change-behind `change-late-cancel-fee` would replace `steps` on `scenarios/scenario-cancel-a-ride`, which changed since the proposal was written.',
+    'change-journey Scenario `scenario-cancel-a-ride` routes `flow-release-hold` outcome `exhausted` from `hold-left` to `next`.',
     'change-behind `change-late-cancel-fee` would replace `ends` on `scenarios/scenario-cancel-a-ride`, which changed since the proposal was written.',
     'change-ending Removed ending `scenario-cancel-a-ride#hold-left`.',
     'step-never-entered The step `flow-release-later` is skipped in every journey that reaches it, or none reaches it.',

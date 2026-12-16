@@ -42,8 +42,8 @@ points:                     # optional, stable point IDs, weightiest first
 | `review-show` | error/warn | **IF** evidence is malformed, **REJECT**. **IF** a live replay fails or a selection cannot be drawn, **REPORT** at the reading's severity. | Check the selected side, choices, position and focus. |
 | `review-many` | warn | **WHERE** the change is open, **IF** the review holds more than 12 points, **WARN**. | Keep the points that must be answered, and join two that say one fault. |
 | `review-thread` | warn | **WHERE** the change is open, **IF** a point that is not `settled` has more than four comments, **WARN**. | Ask the person to settle it, and write their word as its last comment. |
+| `review-invalid` | info | **IF** the selected preview has an invalid review, **REPORT** the advisory error. | Mend the review separately. |
 | `review-behind` | warn | **IF** the change is open and its mark differs from `read`, **WARN** once. | Refresh after reading the amendment. Rename refreshes only current marks. |
-
 ## Golden Cases
 | Input | Expected |
 | :--- | :--- |

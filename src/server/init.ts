@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join, relative, resolve, sep } from 'node:path';
+import { mkdir, realpath, writeFile } from 'node:fs/promises';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { MarkerSchema, NAME_MAX } from '../model/records.ts';
 import { parseText } from '../model/yaml.ts';
 import type { Io } from './command.ts';
@@ -41,12 +41,14 @@ export function markerText(name: string): string {
   return `format: 3\nname: ${JSON.stringify(name)}\n`;
 }
 
-/** Starts a model by writing only `<dir>/seefore.yaml`. Refuses if the current or target folder already holds a model. */
-export async function init(args: readonly string[], cwd: string, io: Io, fail: (message: string) => number): Promise<number> {
+/** Starts a model by writing only `<dir>/seefore.yaml`. Refuses any target in an existing model. */
+export async function init(args: readonly string[], cwd: string | undefined, io: Io, fail: (message: string) => number): Promise<number> {
   const options = readInitOptions(args);
   if ('error' in options) return fail(options.error);
   if (options.name === undefined) return fail(NO_NAME);
   const name = options.name;
+  if (/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(name))
+    return fail(`Use a one-line name of 1 to ${NAME_MAX} characters without control characters. Nothing is written.`);
   const held = MarkerSchema.safeParse({ format: 3, name });
   if (!held.success) {
     const issue = held.error.issues[0];
@@ -55,14 +57,22 @@ export async function init(args: readonly string[], cwd: string, io: Io, fail: (
     return fail(`${why} Nothing is written.`);
   }
 
-  const folder = resolve(cwd, options.dir);
+  const folder = resolve(cwd ?? '', options.dir);
   // The folder as the person reads it: from the current folder, with `/` between its parts.
-  const shown = relative(cwd, folder).split(sep).join('/');
+  const shown = (cwd === undefined ? folder : relative(cwd, folder)).split(sep).join('/');
   const marker = shown === '' ? 'seefore.yaml' : `${shown}/seefore.yaml`;
-  if (existsSync(join(cwd, 'seefore.yaml'))) return fail('this folder is a model already: it has seefore.yaml. Nothing is written.');
-  if (existsSync(join(folder, 'seefore.yaml'))) return fail(`"${options.dir}" is a model already: it has seefore.yaml. Nothing is written.`);
-
   try {
+    if (existsSync(join(folder, 'seefore.yaml'))) return fail(`"${options.dir}" is a model already: it has seefore.yaml. Nothing is written.`);
+    let existing = folder;
+    while (!existsSync(existing) && dirname(existing) !== existing) existing = dirname(existing);
+    // Resolve links in the existing part before creating any missing directories.
+    const parent = await realpath(existing);
+    for (let at = parent; ; at = dirname(at)) {
+      if (existsSync(join(at, 'seefore.yaml'))) {
+        return fail(`"${options.dir}" is inside the model at "${at}". Nothing is written.`);
+      }
+      if (dirname(at) === at) break;
+    }
     await mkdir(folder, { recursive: true });
     await writeFile(join(folder, 'seefore.yaml'), markerText(name), { flag: 'wx' });
   } catch {

@@ -1,3 +1,4 @@
+import type { Replay, Walk } from './answer.ts';
 import { componentHosts } from './containment.ts';
 import { VERBS } from './folders.ts';
 
@@ -8,11 +9,20 @@ import { VERBS } from './folders.ts';
  * the helpers the walk asks: where a thing is, where a flow brings a Data, where a change happens.
  */
 
+/** Cut walks still supply local evidence. A waiting rule can claim a clean
+ * observation only in a whole walk. For a conditional ban, meeting after counts. */
+export function seenInWholeWalk(walks: Record<string, Walk>, id: string, ban: boolean): boolean {
+  return Object.values(walks).some(walk => {
+    const seen = walk.observations?.[id];
+    return !walk.cut && seen && (seen.looked > 0 || ban);
+  });
+}
+
 /** The records of the model, by id. */
 export type Records = ReadonlyMap<string, Readonly<Record<string, unknown>>>;
 
 /** What the walk of one scenario noted of one rule: how many times it looked, what broke it, what stood in debt, and whether its `after` was met. */
-export type Noted = { looked: number; breaks: Set<string>; owed: Set<string>; met: boolean };
+export type Noted = { targets?: Set<string>; examples?: Map<string, Replay[]>; looked: number; breaks: Set<string>; owed: Set<string>; met: boolean };
 
 /** What one rule came to, as the judge gives it: `answer.ts` says it to the reader as a `Ruling`. */
 export type Judged = {
@@ -29,6 +39,7 @@ export type Judged = {
   waits?: { records: string[]; scenarios: string[] };
   /** Of a rule of ways, each break with the connections of its shortest way, in order. */
   ways?: Record<string, string[]>;
+  memberships?: Record<string, string[]>;
   /** Of a rule of shape with `must`, each record that breaks it with the keys of `must` it does not match. */
   misses?: Record<string, string[]>;
 };
@@ -58,7 +69,7 @@ export function outcomesOf(flow: Readonly<Record<string, unknown>>): [string, Re
 }
 
 /** One act of a flow: its verb, its connection and the Data that pass on it. */
-export type Act = { verb: string; connection: string; fields: Readonly<Record<string, unknown>>; data: string[]; outcome?: string; receiver?: string };
+export type Act = { targets?: string[]; verb: string; connection: string; fields: Readonly<Record<string, unknown>>; data: string[]; outcome?: string; receiver?: string };
 
 /** Each operation names the exact Data it carries on each connection. */
 export function operations<T extends Act['fields'] | undefined>(flow: Act['fields'], lookup: (connection: string) => T) {
@@ -154,16 +165,22 @@ export function arrival(m: Records, flow: Readonly<Record<string, unknown>>, rul
     // A deferred reply targets the recorded sender, never the app running the responder.
     const active = caller ? act.receiver ?? (act.outcome ? host : undefined) : host;
     for (const h of active !== undefined ? [active] : actsIn(m, actor.at)) {
-      const within = places.some((place) => (kind === 'pass' ? where === place : where === '~flow' || caller ? flowIn(m, actor, h, place) : inside(m, where, place)));
-      if (rule['at'] !== undefined ? within : !within) {
+      const matched = places.filter((place) => (kind === 'pass' ? where === place : where === '~flow' || caller ? flowIn(m, actor, h, place) : inside(m, where, place)));
+      if (rule['at'] !== undefined ? matched.length : !matched.length) {
         const matches = moments.get(moment) ?? [];
-        matches.push(data === act.data ? act : { ...act, data });
+        matches.push({ ...act, data, targets: matched });
         moments.set(moment, matches);
         break;
       }
     }
   }
   return moments;
+}
+
+/** A step guard or an assumed start does not constrain a standalone flow. */
+function pinned(when: unknown, fact: string, value: string) {
+  const cases = list(when);
+  return cases.length > 0 && cases.every(choice => pairs(choice).some(([key, tags]) => key === fact && tags.length === 1 && tags[0] === value));
 }
 
 /** An outcome that lets the journey go on: `ok`, or one that begins with `ok-`. */
@@ -325,6 +342,7 @@ export function judge(m: Records, rules: readonly string[], noted: readonly Reco
     const breaks = new Set<string>();
     /** Of a rule of ways, the connections of the shortest way of each break; of a rule of shape with `must`, the lines of `must` each record that breaks it misses. */
     const ways: Record<string, string[]> = {};
+    const memberships: Record<string, string[]> = {};
     const misses: Record<string, string[]> = {};
     const owed = new Set<string>();
     const broke = (who: string) => (debt.has(who) ? owed : breaks).add(who);
@@ -425,7 +443,18 @@ export function judge(m: Records, rules: readonly string[], noted: readonly Reco
       const live = (each: string) => !gate?.has(each);
       const vacuous = !froms.some(live) || ![...tos].some(live);
       // What it looks at: the pairs a way joins, by any connection, those in debt among them.
-      for (const a of froms) if (live(a)) for (const b of reach(a, undefined, allFrom).seen.keys()) if (tos.has(b) && live(b)) looked++;
+      for (const a of froms) if (live(a)) for (const [b, path] of reach(a, undefined, allFrom).seen) {
+        if (!tos.has(b) || !live(b)) continue;
+        looked++;
+        if (gate) for (const edge of path) {
+          const connection = m.get(edge)!;
+          for (const node of [connection.from, connection.to]) {
+            if (typeof node !== 'string' || !node.startsWith('component-') || !gate.has(node)) continue;
+            const hosts = actsIn(m, node);
+            if (hosts.length > 1) memberships[node] = hosts;
+          }
+        }
+      }
       for (const a of froms) {
         if (!live(a)) continue;
         for (const [b, by] of reach(a, gate, edgesFrom).seen) {
@@ -489,7 +518,7 @@ export function judge(m: Records, rules: readonly string[], noted: readonly Reco
         if (r['after'] === undefined)
           for (const [flowId, flow] of flows)
             // Each result is asked for itself: one that is not `ok` changes the fact in no store.
-            if (outcomesOf(flow).some(([name, outcome]) => pairs(outcome['set']).some(([fact, tags]) => fact === factOf(r['change']) && (r['to'] === undefined || strings(r['to']).includes(tags[0] as string))) && hosts(flowId).some((host) => whereFits(m, flow, r, host, name))))
+            if (outcomesOf(flow).some(([name, outcome]) => pairs(outcome['set']).some(([fact, tags]) => fact === factOf(r['change']) && !pinned(outcome.when, fact, tags[0]!) && (r['to'] === undefined || strings(r['to']).includes(tags[0] as string))) && hosts(flowId).some((host) => whereFits(m, flow, r, host, name))))
               broke(flowId);
       }
     }
@@ -498,12 +527,12 @@ export function judge(m: Records, rules: readonly string[], noted: readonly Reco
     const whole = waits.records.length === 0 && waits.scenarios.length === 0;
     // Something it would look at is kept back, and nothing broke: neither `holds` nor `nothing` would be safe to say.
     if (breaks.size === 0 && !whole) {
-      out[id] = { state: 'not-judged', ...(looked > 0 ? { looked } : {}), breaks: [], owed: [], paid: [], waits };
+      out[id] = { state: 'not-judged', ...(looked > 0 ? { looked } : {}), breaks: [], owed: [...owed].sort(), paid: [], waits };
       continue;
     }
     // What stands in debt may break it only in what is kept back: it is told as paid only where all was looked at.
     const paid = whole ? [...debt].filter((each) => !owed.has(each) && !breaks.has(each)) : [];
-    out[id] = { state: breaks.size > 0 ? 'broken' : looked === 0 ? 'nothing' : 'holds', looked, breaks: [...breaks].sort(), owed: [...owed].sort(), paid, ...(kind === 'way' ? { ways } : {}), ...(kind === 'shape' && r['must'] !== undefined ? { misses } : {}) };
+    out[id] = { state: breaks.size > 0 ? 'broken' : looked === 0 ? 'nothing' : 'holds', looked, breaks: [...breaks].sort(), owed: [...owed].sort(), paid, ...(kind === 'way' ? { ways } : {}), ...(Object.keys(memberships).length && { memberships }), ...(kind === 'shape' && r['must'] !== undefined ? { misses } : {}) };
   }
   return out;
 }

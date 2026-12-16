@@ -602,3 +602,20 @@ test('scenario: trigger.over still checks the first flow through headings and le
   scenarioEach(['PASS'], model('flow-verify'));
   scenarioEach(['ERROR: trigger-form'], model('flow-lock'));
 });
+
+test('only an unconditional opening request in an independent visible scenario is exempt', () => {
+  const { outcomes, ...outside } = SEND;
+  const warnings = (steps: unknown[], hidden = false) => read({ ...FLOWS({ 'flow-x': outside }),
+    'scenario-caller': { name: 'Caller', ...(hidden ? { hidden } : { feature: 'feature-pay' }), steps }
+  }).problems.filter(p => p.rule === 'flow-always-acts');
+  expect(warnings([{ stage: 'Start' }, 'flow-x'])).toEqual([]);
+  expect(warnings(['flow-verify', 'flow-x'])).toHaveLength(1);
+  expect(warnings(['flow-x', { id: 'again', flow: 'flow-x' }])).toHaveLength(1);
+  expect(warnings(['flow-x'], true)).toHaveLength(1);
+  expect(warnings([{ flow: 'flow-x', when: { 'data-card': { status: 'active' } } }])).toHaveLength(1);
+});
+
+test('a scalar verb names the mapping it needs', () => {
+  const bad = read(FLOWS({ 'flow-x': { ...SEND, send: 'connection-shopper-gateway' } }));
+  expect(bad.problems.find(p => p.rule === 'flow-verb')?.fix).toContain('send: {connection-example: [data-order]}');
+});

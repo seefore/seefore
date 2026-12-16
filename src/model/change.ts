@@ -1,3 +1,5 @@
+import type { ModelRead, ModelRecord, Problem } from './answer.ts';
+import { info, START } from './problem.ts';
 import { EXHAUSTED } from './course.ts';
 import { FOLDER_NAMES, idFits, ofModel } from './folders.ts';
 import { canonical, sha256 } from './mark.ts';
@@ -121,4 +123,17 @@ export function partsOf(fields: Fields): { outcomes: string[]; ends: string[]; s
     return typeof id === 'string' ? [id] : [];
   });
   return { outcomes: Object.keys(isMap(fields['outcomes']) ? fields['outcomes'] : { ok: {} }), ends: Object.keys(isMap(fields['ends']) ? fields['ends'] : {}), steps };
+}
+
+/** A walk's review reasons include the expanded step path and outcome. Compare per root. */
+export function applyBlockers(model: ModelRead, change: ModelRecord): Problem[] {
+  const blocked = model.problems.filter((p) => p.file === change.file &&
+    (p.severity === 'error' || p.rule === 'change-unmarked' || p.rule === 'change-behind'));
+  const preview = model.laid?.find((side) => side.change === change.id);
+  for (const [root, walk] of Object.entries(preview?.walks ?? {})) {
+    const existing = new Set(model.walks?.[root]?.review);
+    for (const reason of walk.review) if (!existing.has(reason))
+      blocked.push(info(change.file, START, 'scenario-incomplete', `${root} now ends at \`review\`: ${reason}.`, 'Complete the new path before applying.'));
+  }
+  return blocked;
 }

@@ -12,6 +12,9 @@ export type Place = {
   field?: string;
 };
 
+/** Exact replay selectors for one observation, with positions counted from one. */
+export type Replay = { kind: 'trace'; model: 'before' | 'after'; scenario: string; case: number; took: string[]; at: number; ending?: string; change?: string; step?: string };
+
 /** Something wrong in the files, said so that a person and an agent can both act on it. */
 export type Problem = Place & {
   /** The id of the rule that found it. */
@@ -34,6 +37,10 @@ export type Found = Place & {
    * for a scenario that no other enters.
    */
   shownIn?: string[];
+  examples?: Replay[];
+  proposal?: Place;
+  projected?: Place;
+  comparisonOnly?: true;
 };
 
 /** One record: its kind (the folder it is in), its id (its file's name), its file and its fields. */
@@ -94,7 +101,8 @@ export type WalkSizes = Record<string, { configs: number; truncated: boolean }>;
  * Where a step of it enters another scenario, `steps` gives the steps its journeys take, those of
  * each scenario entered laid in after the step that enters it: a move names a step by its place there.
  */
-export type Walk = { endings: Record<string, number>; review: string[]; broken: string[]; journeys: Journey[]; steps?: CourseStep[]; stepPaths?: StepPath[] };
+export type Observation = { looked: number; breaks: string[]; debt: string[] };
+export type Walk = { observations?: Record<string, Observation>; cut?: true; endings: Record<string, number>; review: string[]; broken: string[]; journeys: Journey[]; steps?: CourseStep[]; stepPaths?: StepPath[] };
 
 /** A path to steps absent from saved journeys. Each course index maps to the number
  * of choices needed to arrive there, so nearby steps can share one prefix. */
@@ -279,7 +287,7 @@ export type RequestResult = { sent: boolean; responder: string; missing: string[
  * leaves, the innermost first. For a read or explicit reply, `delivered` records whether
  * the whole list arrived on each connection, independently of any writes.
  */
-export type Taken = { outcome: string; request?: RequestResult; delivered?: Record<string, boolean>; facts: Facts; where: Places; broken: string[]; left?: Left[]; checks?: RuleTest[] };
+export type Taken = { delivery?: ReturnType<typeof import('./delivery.ts').deliveryChanges>; outcome: string; request?: RequestResult; delivered?: Record<string, boolean>; facts: Facts; where: Places; broken: string[]; left?: Left[]; checks?: RuleTest[] };
 
 /**
  * A scenario entered that a path leaves: the step that entered it, by its place in the course's
@@ -344,7 +352,8 @@ export type DataFacts = { data: string; groups: string[] };
  * what it waits for. A rule that waits for a scenario has `looked` where it looked at something
  * in the scenarios that were walked.
  */
-export type Ruling = { state: 'holds' | 'broken' | 'nothing' | 'not-judged'; looked?: number; breaks: string[]; debt: string[]; waits?: Waits };
+export type DebtSite = { id: string; allRoutes?: true; from?: string; to?: string; example?: Replay; added?: true };
+export type Ruling = { debtSites?: DebtSite[]; memberships?: Record<string, string[]>; unseenTargets?: string[]; state: 'holds' | 'broken' | 'nothing' | 'not-judged'; looked?: number; breaks: string[]; debt: string[]; waits?: Waits };
 
 /**
  * What keeps a rule from being judged, as `spec/05-reach.md` says it. `records`: the records

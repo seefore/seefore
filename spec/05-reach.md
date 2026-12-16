@@ -25,7 +25,7 @@ notWalked: {<scenario id>: [<record id>]}    # each scenario kept back: the reco
 rulings:
   <rule id>:
     state: not-judged
-    looked: integer                          # optional: what it looked at in the scenarios walked, where it waits for one
+    looked: integer                          # optional: observations including partial walks when waiting for a scenario
     waits:                                   # what it waits for; left out where the error is in its own file
       records:   [<record id>]               # the records with an error it needs, sorted; a file that is no record, by its path
       named: true                            # optional: the rule names them itself, so no walk noted it
@@ -50,7 +50,7 @@ The last lines of the check say it: `3 of 4 scenarios walked.`; then `` Not walk
 - **Resolve calls by folder.** Follow the steps in the scenario file even if another folder holds the same id. Withhold the finding for all flows if a scenario cannot be read or a call cannot be traced to a flow or scenario file of the right kind.
 - **An open change** is compared with today's model, including findings a forced walk reveals (`types/change.md`). This keeps a repair from being blamed for an existing fault. Under the change, report `outcome-never-offered` only if the ordinary walk establishes it.
 
-`run-no-call` and `run-open-call` cut a walk like `run-absent`. Withhold affected rule verdicts and unoffered outcome findings.
+`run-no-call` and `run-open-call` cut a walk like `run-absent`. A cut walk keeps local observations and proven breaks. Only whole walks count toward “found no break”. Withhold affected rule verdicts and unoffered outcome findings.
 
 ## Golden Cases
 Given the model of `02-run.md`, `rule-burn` of `types/rule.md`, and beside `scenario-pay` a second scenario `scenario-check`, which only verifies the card at the gateway: it needs neither the engine, nor the payment service, nor the payment.

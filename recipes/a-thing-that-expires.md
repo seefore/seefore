@@ -5,7 +5,7 @@ An outside system holds a thing for us for a while, then lets it go by itself. N
 **The way to write it**
 - The thing has a state for it, as `expired`.
 - The step that next uses the thing has a result for it beside the others: ok, expired, failed. The scenario routes it, as any other.
-- Every later step that uses the thing may find it expired too, so each has that result.
+- Offer `expired` at each use, including retries. The walk records the observed reply without measuring elapsed time.
 - A retry whose tries run out may leave the thing to expire by itself. The ending says it is still held: nothing after it learns otherwise.
 
 ```yaml
@@ -118,6 +118,8 @@ expect:
 - **The release does too,** since the hold may run out while the booking is tried again.
 - **The two retries run out in turn.** The booking's `exhausted` goes on to the release; the release's ends at `left-held`, with the seat still `held`. Without the `debt`, the rule breaks there.
 - **`scenario-assumes` is reported,** since the hold comes from an earlier journey.
+
+Compare `seefore trace scenario-book-a-held-seat --case=1 --took=expired` and `seefore trace scenario-book-a-held-seat --case=1 --took=no-answer.exhausted.expired`. The booking discovers expiry in the first replay. The release discovers it in the second. For a clock-based guarantee, see the controlled 30-second test in `a-store-and-its-cache.md`.
 
 ## What it cannot show
 

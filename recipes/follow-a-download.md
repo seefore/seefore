@@ -104,9 +104,11 @@ expect:
   scenario-fetch:
     ends: {unanswered: 1, unavailable: 1, interrupted: 1, saved: 1}
     review: []
-    issues: []
+    issues: [run-unanswered]
   rule-save-received: holds
 ```
+
+At `unavailable` the caller is still waiting. `run-unanswered` records that open call for inspection.
 
 Route `truncated` to `next` and `flow-confirm` raises `run-absent`. Skip confirmation on the successful
 path and the rule breaks at the save. The rule tests the phase before the write.

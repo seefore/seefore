@@ -24,6 +24,25 @@ export const emptyDelivery = (): Delivery => ({ open: new Set(), failed: new Set
 export const deliveryKey = ({ open, failed }: Delivery): string =>
   open.size || failed.size ? `/${[...open].sort().join(',')}/${[...failed].sort().join(',')}` : '';
 
+/** Explain differences on the replay path without putting its history in the configuration. */
+export function deliveryChanges(before: Delivery, after: Delivery, step: string, openers: Map<string, string>) {
+  const added = (now: ReadonlySet<string>, was: ReadonlySet<string>) => [...now].filter(key => !was.has(key));
+  const calls = (keys: string[]) => keys.map(key => {
+    const [connection, host] = key.split(':');
+    return { connection, host, opener: openers.get(key)! };
+  });
+  const copies = (keys: string[]) => keys.map(key => {
+    const [host, data] = key.split(':');
+    return { host, data };
+  });
+  const opened = added(after.open, before.open);
+  const closed = added(before.open, after.open);
+  for (const key of opened) openers.set(key, step);
+  const changes = { opened: calls(opened), closed: calls(closed), missed: copies(added(after.failed, before.failed)), recovered: copies(added(before.failed, after.failed)) };
+  for (const key of closed) openers.delete(key);
+  return changes;
+}
+
 type CallFault = 'run-open-call' | 'run-no-call';
 export type Arrival = { where: Where; delivery: Delivery; absent: string[]; reply?: Act; fault?: CallFault };
 type Effects = { where: Where; delivery: Delivery; absent?: string[]; request?: RequestResult; reply?: Act; delivered?: Record<string, boolean>; fault?: CallFault };

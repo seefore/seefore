@@ -306,3 +306,35 @@ test('stage titles that look like record ids leave unused technologies and Data 
   expect(result.problems.filter((p) => p.rule === 'record-unused').map((p) => p.record)).toEqual(['data-unused', 'tech-unused']);
   expect(result.walks?.['scenario-pay']).toBeDefined();
 });
+
+test('marker repairs preserve both required keys and keep notes out of the marker', () => {
+  const marker = (text: string) => read({}, text).problems[0];
+  expect(marker('').fix).toMatch(/format: 3.*name: Shop/);
+  expect(marker('format: 3\nname: Shop # sale').fix).not.toContain('description');
+  expect(marker('format: "3"\nname: Shop').message).toContain('numeric `format: 3`');
+  expect(read({}, 'format: 3\nname: "Shop # sale"').problems).toEqual([]);
+});
+
+test('restore needed records, distinguish short lists and avoid secondary YAML errors', () => {
+  const errors = (text: string) => read({ 'data-job': text }).problems.filter(p => p.severity === 'error');
+  expect(errors('')[0].fix).toContain('Restore the record');
+  expect(errors('name: Job\nstates: {status: [held]}')[0].message).toContain('one tag');
+  expect(errors('name: Job\nstates: {status: [held, free]}')).toEqual([]);
+  expect(errors('name: Job\nstates:\n  status:\n\tname: [held, free]')).toMatchObject([{ line: 4, message: expect.stringMatching(/tab/i) }]);
+  expect(errors('name: Job\nname: Work')).toMatchObject([{ message: expect.stringContaining('twice') }]);
+  for (const prefix of ['', '---\n'])
+    expect(errors(prefix + 'name: Job\n---\nname: Work')).toMatchObject([{ line: prefix ? 3 : 2, fix: expect.stringContaining('Keep the first document') }]);
+  const m = goldenModel();
+  m['scenario-pay'].steps = [{ flow: 'flow-verify', on: {} }];
+  expect(read(m).problems.find(p => p.rule === 'list-unique')?.fix).toContain('Omit `on`');
+});
+
+test('postpone unchanged checks on unreadable Data and point to the source instead', () => {
+  const m = goldenModel();
+  m['scenario-pay'].ends = { paid: { name: 'Paid.', unchanged: 'data-payment' }, stopped: { name: 'Stopped.' } };
+  const broken = read({ ...m, 'data-payment': 'name: [' });
+  expect(broken.problems.some(p => p.rule === 'ending-form')).toBe(false);
+  expect(broken.notWalked?.['scenario-pay']).toContain('data-payment');
+  expect(read(m).problems.some(p => p.rule === 'ending-form')).toBe(false);
+  expect(read({ ...m, 'data-payment': { name: 'Payment' } }).problems.some(p => p.rule === 'ending-form')).toBe(true);
+});

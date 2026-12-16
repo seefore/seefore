@@ -4,7 +4,7 @@ import type { Catalogue } from './catalogue.ts';
 import { componentHosts } from './containment.ts';
 import { EXHAUSTED, EXHAUSTED_NAME, isMet } from './course.ts';
 import type { Course, Step } from './course.ts';
-import { concerns, eventsOf, evidenceAt, operationsOf, storeHistory, touches, uses } from './evidence.ts';
+import { concerns, ruleMoment, eventsOf, evidenceAt, operationsOf, storeHistory, touches, uses } from './evidence.ts';
 import type { Comparison, Event, Evidence, Operation, Result } from './evidence.ts';
 import { STORE_VERBS, VERBS } from './folders.ts';
 import { factsOf, follow, looksOf } from './follow.ts';
@@ -817,7 +817,7 @@ function testRow(c: Course, cat: Catalogue, event: Event, check: Comparison): Ev
     const { test, change } = check;
     const details: string[] = [];
     if (test.after) details.push(...comparisonLines(cat, test.after).map((line) => `Earlier condition met · ${line}`));
-    const when = { change: 'Before changing', entry: 'On entry', ok: 'On success', before: 'Before the operation', end: 'At the ending' }[test.moment];
+    const when = ruleMoment[test.moment];
     const prohibited = c.records.get(test.id)?.['never'] === true;
     const what = change ? `${factWords(cat, change.fact)} from ${tagWords(change.from)} to ${tagWords(change.to)}`
       : (test.acts ?? []).map((op) => {

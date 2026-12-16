@@ -11,7 +11,7 @@ import { EXAMPLES } from '../src/model/guide.ts';
 import { changeMark } from '../src/model/mark.ts';
 import { readModel } from '../src/model/read.ts';
 import type { SourceFile } from '../src/model/read.ts';
-import { recipe, sources } from './golden.ts';
+import { marked, recipe, sources } from './golden.ts';
 
 /** A record's file, a line an argument, ending with a line break. */
 const file = (path: string, ...lines: string[]): SourceFile => ({ path: `${path}.yaml`, text: `${lines.join('\n')}\n` });
@@ -34,9 +34,16 @@ const SHOP: SourceFile[] = [
 const faults = (problems: readonly Problem[]): string[] => problems.filter((problem) => problem.severity !== 'info').map((problem) => `${problem.file}:${problem.line}: ${problem.rule}: ${problem.message}`);
 
 /** The shop with one change, `changes/change-a.yaml`, whose body is the text given. */
-const withChange = (body: string, model: SourceFile[] = SHOP, id = 'change-a'): SourceFile[] => [...model, { path: `changes/${id}.yaml`, text: `name: A change\nprompt: Make it so.\n${body}` }];
-/** The mark of the change whose body is the text given: what a review that read it as it is bears in `read`. */
-const markOf = (body: string): string => changeMark(parse(`name: A change\nprompt: Make it so.\n${body}`));
+function proposalText(body: string, model = SHOP) {
+  const text = `name: A change\nprompt: Make it so.\n${body}`;
+  const fields = parse(text);
+  if (fields.base || fields.status) return text;
+  const records = Object.fromEntries(model.filter(f => !/^(reviews|changes)\//.test(f.path)).map(f => [f.path.split('/').at(-1)!.slice(0, -5), parse(f.text)]));
+  const { base } = marked(records, fields);
+  return base ? text.replace('prompt:', `base: ${JSON.stringify(base)}\nprompt:`) : text;
+}
+const withChange = (body: string, model: SourceFile[] = SHOP, id = 'change-a'): SourceFile[] => [...model, { path: `changes/${id}.yaml`, text: proposalText(body, model) }];
+const markOf = (body: string): string => changeMark(parse(proposalText(body)));
 
 /** What applying the change comes to, when it is not refused. */
 function applied(files: readonly SourceFile[], id = 'change-a'): Applied {
@@ -80,12 +87,12 @@ test('apply keeps each loss warning once and writes the change without changing 
   records['rule-answered'] = { name: 'Only definite answers', kind: 'end', must: { 'data-payment': { answer: ['accepted', 'refused'] } } };
   const files = sources({
     ...records,
-    'change-a': {
+    'change-a': marked(records, {
       name: 'Record an exception',
       prompt: 'Allow the worker to finish without an answer.',
       update: { 'flows/flow-submit-charge': { send: null }, 'rules/rule-answered': { debt: 'scenario-worker-charge' } },
       remove: ['rules/rule-shop-through-billing'],
-    },
+    }),
   });
   const before = readModel(files);
   expect(before.rulings?.['rule-answered']?.state).toBe('broken');
@@ -184,13 +191,17 @@ test("the files it removes go, and `status: applied` is the change's one new las
   expect(done.after.records.some((each) => each.id === 'store-old')).toBe(false);
   expect(done.after.records.find((each) => each.kind === 'changes')?.fields.status).toBe('applied');
   // A file that ends with no line break gets one first; one with carriage returns gets its own.
-  expect(applied(withChange('remove:\n  - stores/store-old')).change.text).toBe('name: A change\nprompt: Make it so.\nremove:\n  - stores/store-old\nstatus: applied\n');
-  expect(applied([...SHOP, { path: 'changes/change-a.yaml', text: 'name: A change\r\nprompt: Make it so.\r\nremove:\r\n  - stores/store-old\r\n' }]).change.text).toBe('name: A change\r\nprompt: Make it so.\r\nremove:\r\n  - stores/store-old\r\nstatus: applied\r\n');
+  const raw = files.at(-1)!;
+  for (const text of [raw.text.trimEnd(), raw.text.replaceAll('\n', '\r\n')]) {
+    const result = applied([...SHOP, { ...raw, text }]);
+    const eol = text.includes('\r') ? '\r\n' : '\n';
+    expect(result.change.text).toBe(`${text.trimEnd()}${eol}status: applied${eol}`);
+  }
 });
 
 test('what the check faults, a decided change, an input alone and a change that is not there are refused, and nothing moves', () => {
   const faulted = applyChange(withChange('update:\n  apps/app-apy:\n    name: Nothing\n'), 'change-a');
-  expect(faulted).toEqual({ refusals: ['The check faults `changes/change-a`:'], faults: [expect.objectContaining({ file: 'changes/change-a.yaml', rule: 'change-no-record' })] });
+  expect(faulted).toEqual({ refusals: ['Cannot apply `changes/change-a`:'], faults: [expect.objectContaining({ file: 'changes/change-a.yaml', rule: 'change-no-record' })] });
   // A file that does not read is faulted at itself.
   const unread = applyChange([...SHOP, { path: 'changes/change-a.yaml', text: 'name: A change\nprompt: Make it: so.\n' }], 'change-a');
   expect('faults' in unread && unread.faults.map((problem) => problem.rule)).toEqual(['yaml-strict']);
@@ -230,7 +241,7 @@ test('it says what waits and what is wrong elsewhere, and applies all the same',
   const done = applied(withChange(body, model));
   expect(done.warnings.map((problem) => problem.rule)).toEqual(['change-same-key']);
   expect(done.said).toEqual([
-    'Review: 1 block open, 1 fixed and not read again, 2 wait for the person.',
+    'Review: 1 block open, 1 fixed and not read again, 2 wait for the person. 1 advisory note open.',
     'The model has 1 error of its own: `seefore check` lists it.',
     'With them, the rules of `rules/` are not all judged with this change.',
     'The check now faults `changes/change-other`: 1 error.',
@@ -238,7 +249,7 @@ test('it says what waits and what is wrong elsewhere, and applies all the same',
   expect(written(done, 'systems/system-shop.yaml')).toBe('name: Shop\ndescription: Sells things online and by post.\n');
   // With no review, and nothing wrong elsewhere, it says that there is no review and no more.
   expect(applied(withChange(body)).said).toEqual(['Review: none.']);
-  expect(applied(withChange(body, [...SHOP, file('reviews/review-a', `read: "${markOf(body)}"`, 'points:', '  point-note:', '    name: A note', ...point('open', 'note'))])).said).toEqual(['Review: nothing open.']);
+  expect(applied(withChange(body, [...SHOP, file('reviews/review-a', `read: "${markOf(body)}"`, 'points:', '  point-note:', '    name: A note', ...point('open', 'note'))])).said).toEqual(['Review: no action required. 1 advisory note open.']);
 });
 
 test('a fixed note is fixed and not read again, as a fixed block is; the word "block" goes with the first count of blocks, and a note that is open or declined waits for nobody', () => {
@@ -249,7 +260,7 @@ test('a fixed note is fixed and not read again, as a fixed block is; the word "b
   expect(said(['fixed', 'note'])).toEqual(['Review: 1 fixed and not read again.']);
   expect(said(['fixed', 'note'], ['fixed', 'block'], ['declined', 'block'])).toEqual(['Review: 2 fixed and not read again, 1 block waits for the person.']);
   expect(said(['open', 'block'], ['fixed', 'note'])).toEqual(['Review: 1 block open, 1 fixed and not read again.']);
-  expect(said(['open', 'note'], ['declined', 'note'], ['closed', 'block'])).toEqual(['Review: nothing open.']);
+  expect(said(['open', 'note'], ['declined', 'note'], ['closed', 'block'])).toEqual(['Review: no action required. 1 advisory note open.']);
 });
 
 test('it says when the review read the change before it moved, after its line of the review', () => {

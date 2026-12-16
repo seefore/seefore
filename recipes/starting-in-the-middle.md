@@ -115,11 +115,94 @@ scenario-refund-an-order:
       unchanged: [data-order, data-refund]
 ```
 
+## A mark removed before the next read
+
+A first read or delete can act on a pre-existing row. `init` can assume its age but supplies no location. When the placement matters, show the setup operation. These roots start independently. A refund case with a paid order assumes a payment even if no earlier journey established it.
+
+```yaml
+data-mark:
+  name: Failure mark
+  states: {age: [fresh, removed]}
+
+connection-marks:
+  from: app-orders
+  to: store-db
+  access: read-write
+  data: data-mark
+
+flow-put-mark:
+  name: Save a fresh mark
+  at: app-orders
+  create: {connection-marks: [data-mark]}
+  outcomes:
+    ok: {name: Saved, set: {data-mark: {age: fresh}}}
+
+flow-remove-mark:
+  name: Remove the mark
+  at: app-orders
+  delete: {connection-marks: [data-mark]}
+  outcomes:
+    ok: {name: Removed, set: {data-mark: {age: removed}}}
+
+flow-read-mark:
+  name: Check for a mark
+  at: app-orders
+  read: {connection-marks: [data-mark]}
+  outcomes:
+    ok-none: {name: Mark gone, when: {data-mark: {age: removed}}}
+
+scenario-forget:
+  name: Forget a mark
+  feature: feature-refunds
+  steps:
+    - flow-put-mark
+    - flow-remove-mark
+    - flow: flow-read-mark
+      on: {ok-none: forgotten}
+  ends:
+    forgotten:
+      name: The mark was removed.
+      require: {data-mark: {age: removed}}
+```
+
+Run `seefore trace scenario-forget --ending=forgotten`. Removing the `set` on the delete leaves `age: fresh`. A read can still use that retained tag. Deletion changes placement and the explicit assignment records the lifecycle.
+
+### A committed refresh
+
+```yaml
+flow-refresh-mark:
+  name: Refresh a mark in place
+  at: app-orders
+  update: {connection-marks: [data-mark]}
+  outcomes:
+    ok: {name: Refreshed, set: {data-mark: {age: fresh}}}
+
+scenario-refresh-mark:
+  name: Refresh an existing mark
+  feature: feature-refunds
+  init: {data-mark: {age: fresh}}
+  steps:
+    - flow: flow-refresh-mark
+      on: {ok: refreshed}
+  ends:
+    refreshed: {name: The age tag stayed the same., unchanged: data-mark}
+```
+
+Run `seefore trace scenario-refresh-mark --ending=refreshed`. The update commits and `unchanged` passes because the tag stayed `fresh`. Set `age: removed` on that outcome and the same ending fails `run-changed`. See [operation controls](only-one-part-may-change-a-fact.md) to check where a change happened.
+
 ## What it must give
 
 ```yaml
 expect:
   static: []
+  scenario-refresh-mark:
+    ends: {refreshed: 1}
+    review: []
+    issues: [scenario-assumes]
+  scenario-forget:
+    ends: {forgotten: 1}
+    review: []
+    issues: []
   scenario-refund-an-order:
     ends: {refunded: 2, left-started: 1, refused: 1}
     review: []

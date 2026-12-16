@@ -1,17 +1,17 @@
 Model the running parts, stores and connections from code. After preflight start without asking.
-A feature, a flow, a scenario, data, context, a rule or a change is another skill's work.
+Other skills own ordinary edits to features, flows, scenarios, Data, context, rules and changes.
 
 Use {{input}}. Treat a bare folder as the model only if it holds `seefore.yaml`.
 With no source scope, model the whole repository. A source folder like `services/orders`
 limits all source inspection and edits to records for that scope. It never replaces `<target>`.
 
 ## What belongs in the model
-
 1. **An app runs separately.** Find the file starting it (entry point, binary, image, unit, scheduled job,
    command or browser page). Use `seefore guide model` for the record shapes and kinds.
    - Write separate apps for different roles started by deployment or config. Keep subcommands and
      numbered, topic or queue replicas together. Exclude build tools.
-   - Count a part built elsewhere as an app here when its image or version is pinned and started here.
+   - Count a part built elsewhere when its pinned image or version starts here. Keep an owned client without local code
+     if handlers or configuration establish its identity and role. Cite that evidence and mark its internals unverified.
    - Write a component when a module ends a connection or owns a business decision, even without a connection.
      Trace it to code. Keep helpers inside it.
 2. **A store holds data at an address.** Add a resource such as a table, topic, queue or stream
@@ -23,19 +23,16 @@ limits all source inspection and edits to records for that scope. It never repla
 4. **Write what the files show.** Documents and memory only suggest where to look.
 
 ## The steps
-
 1. Run `seefore list --workdir=<target> --json`. Inspect `notListed` before treating a record as missing.
    Use `seefore list --near=<id> --workdir=<target> --json` before changing it. Keep each true record and its id.
-   Limit direct edits to the folders in step 4. For a coordinated rename or removal inspect `--dry-run` first.
-   Keep every affected file in scope. An id changes by `seefore rename <old> <new> --workdir=<target>`, and a record that is no
-   longer true goes by `seefore remove <id> --workdir=<target>`, never by another way, and only from a folder that step 4 names,
-   with the records there that name it. If another skill's work names it, leave both alone and report it.
+   Limit direct edits and removals to step 4 folders. Use `seefore remove <id> --workdir=<target>` only after a dry run with `--dry-run`.
+   Never delete records by hand or with another command. If another skill's work names a removal, leave both alone and report it.
+   For a stale ID, including a rule, flow, scenario, Data or feature, use `seefore rename <old> <new> --workdir=<target> --dry-run`.
+   Rename only with authorization covering every affected file. If any file is outside scope, report and stop.
+   Run `seefore rename <old> <new> --workdir=<target>` once, then verify every rewrite and check the model.
 2. **Find what runs.** List the tree first. For a manifest naming several repositories search each
    in-scope folder explicitly. Keep the starter file and code folders for each app. Open at most 120 files in this order.
-   - package and build files for program names, scripts and entry points,
-   - deployment files, images, charts, manifests and process definitions for what starts,
-   - program entry points to see what they start and listen on,
-   - settings, defaults and connection strings naming stores and services.
+   Inspect manifests and build files, then deployments, entry points and listeners, then settings and addresses.
 3. **Trace decisions and connections.** Find where the app allows or refuses work. Search for
    clients, addresses, queues, topics, stores and outside hosts, including in startup code,
    plugins and background jobs. Add missing connections in scope. An outside service is a system.
@@ -55,34 +52,21 @@ limits all source inspection and edits to records for that scope. It never repla
    For a changed edge follow `namedBy` through flows and hidden scenarios to all callers.
    Check verbs and payloads, including newly accepted Data. Look for exits beyond the named gate or group.
    Report unverified callers, wrong edges and missing parts by id, source and the correction needed.
-6. **Hold every app against rule 1 once more.** Name the file that starts each. An app with
-   none becomes a component only if it meets rule 1. Otherwise remove it as in step 1 and recheck.
+6. Verify each starter or the client evidence in rule 1. Reclassify unsupported apps only with evidence, else follow step 1.
+   After corrections recheck with `seefore check --workdir=<target>`.
 7. Report counts by folder, each app and its starter, and up to five lines on choices.
    List unsupported claims, omitted findings, reasons and unopened folders. Suggest `--parallel-agents=4` for large trees.
    Offer `seefore --server --workdir=<target>` and `{{flows}} <a journey> --workdir=<target>`.
 
 ## With several agents
-
 Only when the person typed `--parallel-agents=<n>` and separate agents are available. Otherwise work alone.
-1. **The frame.** Do steps 1, 2 and 4, and write every record but connections. Then run
-   `seefore check --workdir=<target>` and fix parsing errors before agents rely on the list.
-2. **The parts.** Cut the apps whose code is in this tree into at most <n> batches,
-   neighbours together. Cut a very large app by its folders. Start one agent per batch, together.
-   Use the same resolved model, source scope and permissions. Fill in the task for each agent.
-   > After the parent preflight, add connections in `<target>/connections/` for apps `<ids>` in `<source folders>` only.
-   > {{inspect}} Run one command at a time, only `seefore list --workdir=<target> --json` (include `notListed`)
-   > and `seefore guide connections`. Search code, deploy files and config for clients, addresses,
-   > queues, topics, stores and outside hosts, including in startup code, plugins and background jobs.
-   > Report modules that own business decisions even without connections. In `<target>/connections/`
-   > add one file per new connection `from` your app or component `to` a listed part. Name it `connection-`,
-   > actor, action and target. Give `access` for stores and resources. A file or search hit must show the far end.
-   > If either end is missing, report it and the intended connection. Write no other record,
-   > change none and run no check.
-   > Report each new connection as `<id>: <file>, <symbol>, <behaviour>`, each missing part or decision module as
-   > `MISSING <component, store, resource or system>: <part>; <app id> <use>; <file>`,
-   > each incoming connection as `INTO <app or store> from <who>: <what>; <file>`
-   > and each unread folder as `UNREAD: <folder>`.
-   For a shared app have agents report connections without writing any files.
-3. **The join.** Reuse existing ids. Add each missing component, store, resource and system
-   once, then the connections to them, the incoming connections and those of people or apps
-   with no code here. Resolve duplicates as in step 1. Then do steps 5 to 7.
+1. Parent does steps 1, 2 and 4 except connections. Run `seefore check --workdir=<target>` and fix parsing first.
+2. Assign up to <n> disjoint batches by app or folder, one agent each, with the same scope and permissions.
+   Give each its source folders, app IDs and resolved model. {{inspect}} Run one command at a time.
+   Agents use only `seefore list --workdir=<target> --json` (check `notListed`) and `seefore guide connections`.
+   Follow step 3. Report modules that own business decisions even without connections.
+   Add only evidenced connections from assigned actors to listed parts in `<target>/connections/`.
+   For a shared app report only. Never edit existing files or run checks. Return IDs, files, symbols, effects,
+   missing parts, incoming connections and unread folders.
+3. Parent reconciles duplicates, adds each missing component, store, resource and system once,
+   then completes incoming and missing connections. Then do steps 5 to 7.

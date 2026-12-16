@@ -46,7 +46,7 @@ Write only `changes/<id>.yaml`. The person decides after review.
    - Describe the resulting system in present tense. Keep uncertainties and plans outside those records.
    - After drafting an update or removal, run `seefore list changes --workdir=<target> --json`. Find this
      change by ID. Reread the originals and reconcile any newer work with your draft.
-     For a new draft copy its `currentBase` into `base`, quoting each mark. Additions
+     Resolve `change-unmarked` before apply. For a new draft check the originals and copy its `currentBase` into `base`, quoting each mark. Additions
      alone need no marks. If the candidate is missing, check the records and report gaps.
    - When amending, keep marks for untouched edits. On `change-behind`, reread the
      named record and reconcile the edit before refreshing its mark from `currentBase`.
@@ -67,9 +67,10 @@ Write only `changes/<id>.yaml`. The person decides after review.
 
 - **What is in reach**. For each touched app (or its component) check `repository` with `seefore list --near=<id> --workdir=<target>`.
   By default use the repository containing `<target>`. List its root once. Build files, deploy files or source
-  folders indicate available code. Exclude unrelated projects and nested repositories. Documents alone are no code.
-  For any other repository in `seefore list repositories --workdir=<target>` use only a folder the person supplied in this session.
-  Never look for it. Report missing access by repository id.
+  folders indicate available code. Documents alone are no code. Use `seefore list repositories --workdir=<target>`.
+  Use a nested or other repository only at a path the person explicitly supplied for this design.
+  Without that path report the evidence gap by repository id. Never look for it or search neighboring repositories.
+  Exclude unrelated projects even within an explicitly supplied folder.
 - **Verify facts that would change the draft.** Does a part do this already? Identify each sender, reader
   and writer. Check payloads, active settings, deployment defaults, actual store operations and their results.
   Compare the records you rely on with the implementation. Check again if an answer changes the design.

@@ -38,7 +38,7 @@ export const RECIPES_OF: Readonly<Record<string, readonly string[]>> = {
   resources: ['two-tables-changed-together', 'a-store-and-its-cache'],
   connections: ['telling-the-caller', 'only-one-app-reaches-the-database'],
   data: ['many-of-one-kind', 'two-roles-of-one-kind', 'a-fork-by-kind', 'a-thing-that-expires', 'an-answer-that-comes-later', 'a-setting-that-switches-a-feature'],
-  flows: ['follow-a-download', 'a-lost-reply', 'work-done-and-the-answer-lost', 'work-that-nobody-waits-for', 'one-against-another', 'save-together-deliver-later'],
+  flows: ['a-lookup-that-finds-nothing', 'follow-a-download', 'a-lost-reply', 'work-done-and-the-answer-lost', 'work-that-nobody-waits-for', 'one-against-another', 'save-together-deliver-later'],
   scenarios: ['start-three-then-wait', 'a-retry-that-runs-out', 'a-job-that-runs-again-later', 'a-rollback-that-two-journeys-run', 'starting-in-the-middle', 'refused-and-nothing-changed', 'hold-across-an-outside-call', 'a-part-the-model-lacks'],
   rules: ['only-one-part-may-change-a-fact', 'only-one-app-reaches-the-database', 'one-boundary-in-two-apps', 'a-batch-tried-again-whole', 'a-fork-by-kind'],
 };
@@ -94,7 +94,7 @@ export const EXAMPLES: Readonly<Record<string, { path: string; text: string }>> 
       'steps:',
       '  - stage: Place the order',
       '  - flow: flow-save-order',
-      '    on: {ok: placed, full: refused}',
+      '    "on": {ok: placed, full: refused}',
       'ends:',
       '  placed:',
       '    name: The order was saved.',
@@ -320,8 +320,41 @@ function folderGuide(folder: string, shared?: Map<string, string>): string {
   if (folder === 'data' || (folder === 'scenarios' && first)) {
     lines.push('', ...wrap(`Tags follow the same spelling as ids and have at most ${TAG_MAX} characters. Reserved tags include ${joined([...RESERVED])}. A condition can test for \`unset\`, but no result may set it.`, 0));
   }
-  if (folder === 'flows') lines.push('', 'A call and its immediate reply:', '  send: {connection-files: [data-query]}', '  outcomes:', '    ok: {name: File received, reply: [data-file]}', '    timeout: {name: No answer}');
-  if (folder === 'scenarios') lines.push('', 'A heading before a flow written by id:', '  - stage: Collect the fare', '  - flow-ask-charge');
+  if (folder === 'rules') lines.push('',
+    ...wrap('A way follows declared connections. Siblings share Data inside an app, but sharing adds no graph edge and gives a second app no copy. A shared component can satisfy through by either membership. This cannot prove which app ran the step.', 0),
+    ...wrap('For polling, producer → queue and worker → queue are separate paths. Model the read in a journey. Add queue → worker only for a real push. A via hop alone receives no copy.', 0),
+    'Shape ban on transit: never: {via: {id: app-api}, data: data-photo}',
+    'Access matches exactly. Use access: [read, read-write] to include both kinds.',
+    ...wrap('A place rule with never and without by checks connection permissions even when no flow uses the connection. For parts it checks both non-person ends, including a store. A permitted route can therefore break never without any arrival for must to judge.', 0),
+    ...wrap('With outside: app-client, a must rule checks arrivals at other parts. To judge a write, select a store or resource. At a store, omitting by selects create and update. Use by: delete to check the value before a successful delete.', 0),
+    ...wrap('Place checks at a connection use entry, even for a failed send. An inline reply uses the successful result after set. A store receives a committed write after its own set. A rolled-back write never arrives. To check a prerequisite, ask about a separate fact or use a state rule before a change.', 0),
+    ...wrap('A static state prohibition checks every flow. Only an outcome whose own when fixes that fact to the assigned tag in every alternative proves that assignment cannot change it.', 0));
+  if (folder === 'flows') lines.push('',
+    ...wrap('Name one action per flow. Set at to the actor and use in on the step for a shared component. Map each verb to connections and exact lists. Use [] for none. A trigger brings only declared Data. Before an outside actor use prose alone.', 0),
+    ...wrap('Omit outcomes only for one unconditional ok without a guard, assignment or reply. Only ok and ok-* continue by default. An explicit refusal (ok-refused) can be an answer. Even a failed outcome can set facts. Keep a miss on separate Data. Use ok-answer-lost for a successful store operation whose answer is lost.', 0),
+    ...wrap('Route exhausted as well as retry. A retry limit belongs in the implementation. For a queue, compare an immediate delete with a read and a later delete in seefore guide a-crash-after-taking-a-job.', 0),
+    ...wrap('Only ok and ok-* commit a transaction or deliver a read. Use ok-empty for a successful negative answer. Renaming it empty turns it into a failed read even if the scenario routes it to next. Test a separate local observation on timeout, or use the route alone. A false step guard skips access. Even an unchosen outcome can need its input on entry. See seefore guide a-lookup-that-finds-nothing.', 0),
+    ...wrap('An empty init: {} is invalid. Use init: {data-lookup: {match: unset}} to start without an answer. Testing unset does not deliver a missing copy.', 0),
+    '', 'Migrating an earlier model to format 3',
+    ...wrap('1. Run the pinned older CLI on the original. Save its check report and leave that folder unchanged. Work in a separate copy.', 0),
+    ...wrap('2. With one operation and explicit data, bind that payload to its connection. For example, send: {connection-bank: [data-order]}. Inspect multi-verb flows and missing payloads by hand. Use [] only for a known empty body.', 0),
+    ...wrap('3. List trigger inputs and trace both directions. A bank approval can reach its ending while the buyer input and reply are missing. Check that the caller actually receives the answer.', 0),
+    ...wrap('4. Check every renamed outcome and its on routes. Audit reply direction, by lists missing reply, skipped calls and unused responses. Recheck blocked roots after each repair.', 0),
+    ...wrap('5. Save the first readable format 3 copy. Compare endings, coverage, debt and representative deliveries with the pinned report. Use --against only between format 3 folders and keep a separate reviewed checkpoint for later edits.', 0),
+    ...wrap('A first read or delete can assume a pre-existing row. init gives facts without placing Data. Add a real setup flow when provenance matters. A transaction uses the same operations on every successful result. Split only independent commits. Test conditional atomic writes in code.', 0),
+    '', 'A call and its immediate reply:', '  send: {connection-files: [data-query]}', '  outcomes:', '    ok: {name: File received, reply: [data-file]}', '    timeout: {name: No answer}',
+    ...wrap('A person cannot receive a reply. Describe what they see in an ending, or make the client app the caller.', 0),
+    ...wrap('Omit reply for a one-way request. Use reply: [] to confirm an empty answer. For later work use reply: later.', 0),
+    ...wrap('A reply stands alone. A combined update and reply is invalid. In the receiving app use two flows in order:', 0),
+    '  update: {connection-files-store: [data-file]}',
+    '  reply: {connection-files: [data-file]}',
+    ...wrap('The response body must exist before the reply. Branch around the whole exchange if the request can be skipped. Use separate response steps for distinct payloads.', 0));
+  if (folder === 'scenarios') lines.push('', 'A heading before a flow written by id:', '  - stage: Collect the fare', '  - flow-ask-charge',
+    '', 'Two possible arrivals for the example below, in place of its trigger:',
+    '  trigger:', '    - name: A new order arrives', '    - name: A saved order arrives',
+    '      by: person-customer', '      data: [data-order]',
+    ...wrap('Without init, --case=2 selects the saved order and its payload. Each trigger gets every init case. Quote "on" for YAML 1.1 tools that treat it as true. Seefore reads YAML 1.2 and accepts both spellings of the key on.', 0));
+  if (folder === 'context') lines.push('', 'For example, about: [component-checkout] is valid. A flow ID such as flow-save-order fails.');
   if (example !== undefined) lines.push('', `Example, ${example.path}:`, ...example.text.split('\n').map((line) => `  ${line}`));
   const recipes = RECIPES_OF[folder];
   if (recipes !== undefined) lines.push('', ...wrap(`Recipes that show it in use, each printed whole by \`seefore guide <its name>\`: ${joined(recipes)}.`, 0));
@@ -344,6 +377,7 @@ function index(): string {
   return [
     'seefore guide <topic>: the words of the format, for a folder or for a skill.',
     '',
+    'Add a slash for only that folder, as in seefore guide flows/ or seefore guide context/.',
     'Folders, one record a file:',
     ...FOLDERS.map(({ folder }) => row(folder, firstSentence(described(SHAPES[folder]) ?? ''))),
     '',
@@ -363,7 +397,9 @@ function index(): string {
  */
 export function guideText(topic?: string, others: readonly string[] = []): { text: string } | { error: string } {
   if (topic === undefined || topic === '') return { text: index() };
-  const skill = SKILLS[topic];
+  const folder = topic.slice(0, -1);
+  if (topic.endsWith('/') && FOLDER_NAMES.includes(folder)) return { text: folderGuide(folder) };
+  const skill = Object.hasOwn(SKILLS, topic) ? SKILLS[topic] : undefined;
   if (skill !== undefined) {
     const where = "The folders lie in the model's folder, the one that holds `seefore.yaml`.";
     const head = wrap(skill.length === 1 ? `The skill ${topic} writes the folder ${skill[0]}. ${where} Its guide follows.` : `The skill ${topic} writes the folders ${joined(skill)}. ${where} The guide of each follows.`, 0);

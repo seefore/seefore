@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { VERBS, STORE_VERBS } from './folders.ts';
+import { CONTEXT_TARGETS, VERBS, STORE_VERBS } from './folders.ts';
 import { ID, ID_MAX, idProblem } from './id.ts';
 import { canonical } from './mark.ts';
 import { capital, quote } from './problem.ts';
@@ -623,10 +623,10 @@ export function ruleKeys(kind: unknown): string[] {
 
 export const ContextSchema = z
   .strictObject({
-    must: line('must', LINE_MAX, { description: 'A line that binds a design.' }).optional(),
-    prefer: line('prefer', LINE_MAX, { description: 'A line that decides between designs that are allowed.' }).optional(),
-    why: line('why', LINE_MAX, { rule: 'context-why', description: 'Its reason and its source; for `prefer`, also when it yields.' }),
-    about: refs('context-about', 'The ids of the records it concerns, including groups.').optional(),
+    must: line('must', LINE_MAX, { description: `One line of 1 to ${LINE_MAX} characters that binds a design.` }).optional(),
+    prefer: line('prefer', LINE_MAX, { description: `One line of 1 to ${LINE_MAX} characters that decides between permitted designs.` }).optional(),
+    why: line('why', LINE_MAX, { rule: 'context-why', description: `Reason and source, one line of 1 to ${LINE_MAX} characters. For prefer, say when it yields.` }),
+    about: refs('context-about', `IDs from these folders only: ${CONTEXT_TARGETS.join(', ')}.`).optional(),
   })
   .meta({ description: 'One sentence a design must obey or should prefer, that no rule can judge, with its reason.' });
 
@@ -643,14 +643,14 @@ const KeyMarks = nonEmpty(z.record(z.string(), z.union([Mark, z.literal('absent'
 // Coverage belongs to the checker so a draft with an edit still to mark stays in `list changes`.
 const ChangeBase = nonEmpty(z.record(z.string(), z.union([Mark, KeyMarks])), 'change-base').meta({
   minProperties: 1, rule: 'change-base', covers: 'change-base',
-  description: 'The original mark of each key updated ("absent" for a missing key) and each whole record removed. Get currentBase from `seefore list changes --json`. Reconcile newer edits before refreshing marks.',
+  description: 'Required to apply effective updates and removals. The original mark of each key updated ("absent" for a missing key) and each whole record removed. Get currentBase from `seefore list changes --json`. Reconcile newer edits before refreshing marks.',
 });
 export type ChangeBase = z.infer<typeof ChangeBase>;
 
 export const ChangeSchema = z
   .strictObject({
-    name: line('name', NAME_MAX, { rule: 'change-input', description: 'What the change is called; written last.' }),
-    prompt: prose('prompt', PROMPT_MAX, { rule: 'change-input', description: 'What the person asked for.' }),
+    name: line('name', NAME_MAX, { rule: 'change-input', description: `Write last. One line of 1 to ${NAME_MAX} characters.` }),
+    prompt: prose('prompt', PROMPT_MAX, { rule: 'change-input', description: `What the person asked for, 1 to ${PROMPT_MAX} characters.` }),
     given: Lines('given').optional(),
     assumed: Lines('assumed').optional(),
     base: ChangeBase.optional(),
@@ -662,7 +662,7 @@ export const ChangeSchema = z
       .optional(),
     remove: z.array(z.string().meta({ rule: 'change-path' })).min(1).meta({ rule: 'change-path', description: 'The paths of the records that go.' }).optional(),
     status: z.enum(['applied', 'rejected']).meta({ rule: 'change-status', description: 'Only once decided: applied or rejected.' }).optional(),
-    why: line('why', LINE_MAX, { rule: 'change-status', description: "The person's reason for a no." }).optional(),
+    why: line('why', LINE_MAX, { rule: 'change-status', description: `The person's reason for a no, one line of 1 to ${LINE_MAX} characters.` }).optional(),
   })
   .meta({ description: 'A proposal: what a person asked for, what they answered, what was assumed, and the records it adds, updates and removes.' });
 
@@ -695,7 +695,7 @@ export type ReviewShow = z.infer<typeof Show>;
 
 const Point = z
   .strictObject({
-    name: line('name', NAME_MAX, { rule: 'review-point', description: 'The fault or question in one sentence.' }),
+    name: line('name', NAME_MAX, { rule: 'review-point', description: `The fault or question in one sentence of 1 to ${NAME_MAX} characters.` }),
     severity: z.enum(['block', 'question', 'note']).meta({ rule: 'review-point', description: 'block for a defect, question for a human decision, note for advice.' }),
     about: z
       .array(z.string().meta({ rule: 'review-point' }))
@@ -703,13 +703,13 @@ const Point = z
       .max(ABOUT_MAX)
       .superRefine(unique('review-point'))
       .meta({ rule: 'review-point', own: true, uniqueItems: true, description: 'One to three distinct addresses, nearest first. Use need, folder/id, flows/id#outcome or scenarios/id#step or #ending.' }),
-    finding: prose('finding', FINDING_MAX, { rule: 'review-point', description: 'What happens and who it affects.' }),
-    recommendation: prose('recommendation', LINE_MAX, { description: 'Required on a block (what closes it) or a question (ask it directly).' }).optional(),
+    finding: prose('finding', FINDING_MAX, { rule: 'review-point', description: `What happens and who it affects, 1 to ${FINDING_MAX} characters.` }),
+    recommendation: prose('recommendation', LINE_MAX, { description: `Required on a block (what closes it) or a question (ask it directly). Up to ${LINE_MAX} characters.` }).optional(),
     show: Show.optional(),
     status: z.enum(['open', 'fixed', 'declined', 'closed', 'reopened', 'settled']).meta({ rule: 'review-status', description: 'Defaults to open. Only a person can settle a question. A reviewer can close a block or note.' }).optional(),
     comments: z.array(z.strictObject({
       by: z.enum(['author', 'reviewer', 'person']).meta({ description: 'author for fixed or declined, reviewer for closed or reopened, person for settled.' }),
-      say: line('say', LINE_MAX, { description: 'What they said, on one line.' }),
+      say: line('say', LINE_MAX, { description: `What they said, one line of 1 to ${LINE_MAX} characters.` }),
     })).min(1).meta({ rule: 'review-status', covers: 'review-status', description: 'Append one comment per change of status. Reopened and settled need two, except a person can answer a question directly.' }).optional(),
   })
   .meta({ description: 'One point of a review.' });
@@ -722,7 +722,7 @@ export const ReviewSchema = z
       .string()
       .regex(/^[0-9a-f]{8}$/, { error: '`read` is not eight characters of 0-9 and a-f.' })
       .meta({ rule: 'review-read', description: 'The mark of the change as it was read: eight characters 0-9 a-f, in quotes.' }),
-    summary: line('summary', LINE_MAX, { description: 'Business takeaway in one line. The viewer supplies counts and progress.' }).optional(),
+    summary: line('summary', LINE_MAX, { description: `Business takeaway in one line of 1 to ${LINE_MAX} characters. The viewer supplies counts and progress.` }).optional(),
     points: nonEmpty(
       z.record(
         z

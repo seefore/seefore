@@ -114,7 +114,9 @@ test('a saved example beyond the ending counts supplies a break, but a debt cann
   expect(model.walks!['scenario-pay'].journeys).toHaveLength(6);
   expect(verified(model, 'scenario-pay', { rule }).show).toMatchObject({ case: 2, took: ['ok', 'ok', 'duplicate'], at: 1, ending: 'stopped' });
   records[rule].debt = 'flow-verify';
-  expect(trace(read(records), 'scenario-pay', { rule })).toMatchObject({ status: 'no-match' });
+  const covered = trace(read(records), 'scenario-pay', { rule });
+  expect(covered).toMatchObject({ status: 'no-match', covered: { id: 'flow-verify', example: { case: 2, took: ['ok'] } } });
+  if (!('error' in covered)) expect(traceLines(covered).join(' ')).toContain('Covered by debt flow-verify');
 });
 
 test('search continues past a matching prefix and keeps evidence after a merge, even into a hidden call', () => {
@@ -235,7 +237,7 @@ test('a rule waiting for another scenario still has evidence here. Only truncati
     [rule]: { kind: 'end', name: 'Check hold', must: { 'data-hold': { status: ['held', 'freed'] } } },
   });
   expect(model.rulings![rule]).toMatchObject({ state: 'not-judged', waits: { scenarios: ['scenario-bad'] } });
-  expect(trace(model, refund, { rule })).toMatchObject({ status: 'no-match' });
+  expect(trace(model, refund, { rule })).toMatchObject({ status: 'no-match', evaluation: 'incomplete' });
   model.walkSizes![refund] = { configs: 10000, truncated: false };
   expect(verified(model, refund, {}).end?.checks).toContainEqual(expect.objectContaining({ id: rule, verdict: 'holds' }));
   delete model.walks![refund];
@@ -257,4 +259,79 @@ test('a proposal can add or remove a root independently of another proposal and 
   expect(verified(model, refund, {}, 'change-add').show.scenario).toBe(refund);
   expect(trace(model, added, {})).toHaveProperty('error');
   for (const id of [refund, added]) expect(trace(model, id, {}, 'change-drop')).toHaveProperty('error');
+});
+
+test('ending samples can pass while each failing starting case has an exact replay', () => {
+  const model = read({
+    'app-shop': { name: 'Shop', kind: 'service', in: 'system-shop' },
+    'system-shop': { name: 'Shop' },
+    'feature-shop': { name: 'Shop' },
+    'data-cart': { name: 'Cart', states: { status: ['tidy', 'messy'], source: ['a', 'b'] } },
+    'flow-finish': { name: 'Finish', at: 'app-shop', outcomes: {
+      ok: { name: 'Done', set: { 'data-cart': { status: 'tidy' } } },
+      failed: { name: 'Failed', set: { 'data-cart': { status: 'messy' } } },
+    } },
+    'scenario-shop': { name: 'Shop', feature: 'feature-shop', init: { 'data-cart': { source: ['a', 'b'] } },
+      steps: [{ flow: 'flow-finish', on: { ok: 'done', failed: 'done' } }], ends: { done: { name: 'Done', require: { 'data-cart': { status: 'tidy' } } } } },
+  });
+  const failure = model.problems.find(p => p.rule === 'run-ending');
+  expect(failure?.message, JSON.stringify(model.problems)).toContain('messy (needs tidy)');
+  expect(failure?.examples?.map(e => e.case)).toEqual([1, 2]);
+  for (const e of failure!.examples!) {
+    expect(e.took).toEqual(['failed']);
+    expect(reviewTrace(model, e)).not.toHaveProperty('problem');
+    expect(verified(model, e.scenario, { case: e.case, took: e.took }).show).toEqual(e);
+  }
+  const sample = verified(model, 'scenario-shop', { ending: 'done' });
+  expect(sample.show.took).toEqual(['ok']);
+  expect(sample.samples?.length).toBeGreaterThan(1);
+  for (const e of sample.samples!) expect(reviewTrace(model, e)).not.toHaveProperty('problem');
+});
+
+test('a short nested step matches the qualified step unless two calls make it ambiguous', () => {
+  const m = enteringModel();
+  const child = m['scenario-roll-back'].steps as Record<string, unknown>[];
+  child[0].id = 'release';
+  const single = read(m);
+  expect(verified(single, refund, { via: 'release' })).toEqual(verified(single, refund, { via: 'scenario-roll-back/release' }));
+  const steps = m[refund].steps as Record<string, unknown>[];
+  steps[1].id = 'first';
+  steps.splice(2, 0, { ...steps[1], id: 'second' });
+  expect(trace(read(m), refund, { via: 'release' })).toEqual({ error: expect.stringMatching(/first\/release.*second\/release/) });
+});
+
+test('static verdicts, a skip and the following result keep their own meaning and positions', () => {
+  const m = goldenModel();
+  m['rule-only-table'] = { name: 'Only by writing the table', kind: 'state', change: { 'data-voucher': 'status' }, to: 'locked', outside: 'resource-vouchers', never: true };
+  const t = verified(read(m), 'scenario-pay', { case: 1, took: ['ok', 'ok', 'ok', 'declined', 'ok'] });
+  const lines = traceLines(t);
+  expect(lines[0]).toContain('base model');
+  expect(lines).toContain('    rule-only-table · static check · holds across the model');
+  expect(lines.some(line => line.startsWith('    flow-burn  skip'))).toBe(true);
+  expect(lines.filter(line => line.startsWith('5  '))).toEqual(['5  flow-restore  ok  at app-engine']);
+  expect(t.steps.slice(-2)).toMatchObject([{ step: 4, at: 5 }, { step: 5, at: 5 }]);
+  expect(lines).toContain('    no answer arrived');
+  expect(lines.some(line => line.includes('request failed · reply omitted'))).toBe(false);
+});
+
+test('an earlier terminal outcome cannot supply the ending or position of a rule example', () => {
+  const m = goldenModel();
+  m['scenario-pay'].steps = [{ flow: 'flow-verify', on: { ok: 'paid', expired: 'stopped' } }];
+  m['scenario-pay'].ends = { paid: { name: 'Paid.' }, stopped: { name: 'Stopped.' } };
+  const outcomes = Object.entries(m['flow-verify'].outcomes as Record<string, unknown>);
+  for (const order of [outcomes, [...outcomes].reverse()]) {
+    m['flow-verify'].outcomes = Object.fromEntries(order);
+    for (const covered of [false, true]) {
+      m['rule-expired'] = { name: 'Expire only an active card', kind: 'state', change: { 'data-card': 'status' },
+        to: 'expired', must: { 'data-card': { status: 'active' } }, ...(covered && { debt: ['flow-verify'] }) };
+      const model = read(m);
+      const example = covered ? model.rulings?.['rule-expired']?.debtSites?.[0]?.example
+        : model.problems.find(p => p.rule === 'rules/rule-expired')?.examples?.[0];
+      expect(example).toMatchObject({ case: 1, step: 'flow-verify', at: 1, took: ['expired'] });
+      expect(example).not.toHaveProperty('ending');
+      const path = verified(model, 'scenario-pay', { case: example!.case, took: example!.took });
+      expect(path.show.ending).toBe('stopped');
+      expect(path.steps[0]).toMatchObject({ id: example!.step, at: example!.at });
+    }
+  }
 });

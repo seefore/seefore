@@ -50,7 +50,7 @@ connection-api-prices:
 connection-api-cached-prices:
   from: app-api
   to: resource-cached-prices
-  access: write
+  access: read-write
   data: data-price
 
 data-price:
@@ -133,6 +133,60 @@ rule-cache-follows-the-row:
   must: {data-price: {row: new}}
 ```
 
+## A reader between the two writes
+
+The reader starts independently. A returned price can lag behind the row. At each use, including a retry, the cache can also report `expired` and supply no price. The API refuses an expired or stale quote.
+
+```yaml
+connection-api-quotes:
+  from: app-api
+  to: store-db
+  access: write
+  data: data-price
+
+flow-read-price:
+  name: Read the cached price
+  at: app-api
+  read: {connection-api-cached-prices: [data-price]}
+  outcomes:
+    ok: {name: A price came back}
+    expired: {name: The cache entry expired}
+
+flow-save-quote:
+  name: Save the quoted price
+  at: app-api
+  create: {connection-api-quotes: [data-price]}
+
+flow-refuse-quote:
+  name: Decline to quote a stale price
+  at: app-api
+
+scenario-quote-price:
+  name: Quote a price only from a current copy
+  feature: feature-prices
+  init: {data-price: {row: new, cache: [behind, agrees]}}
+  steps:
+    - flow: flow-read-price
+      on: {expired: refused}
+    - flow: flow-save-quote
+      when: {data-price: {cache: agrees}}
+      on: {ok: quoted}
+    - flow: flow-refuse-quote
+      on: {ok: refused}
+  ends:
+    quoted: {name: The quote uses the current price., require: {data-price: {cache: agrees}}}
+    refused: {name: The price is left alone., unchanged: data-price}
+
+rule-quote-current-price:
+  kind: place
+  name: Save a quote only at the current price
+  at: connection-api-quotes
+  data: data-price
+  must: {data-price: {cache: agrees}}
+```
+
+Run `seefore trace scenario-quote-price --case=1 --took=ok.ok`. The stale hit skips the write. Remove the `when` on `flow-save-quote` and the same path breaks the rule. Use `--took=expired` to inspect the refusal before the write.
+
 ## What it must give
 
 ```yaml
@@ -146,7 +200,12 @@ expect:
     ends: {changed: 1, not-changed: 2}
     review: []
     issues: [run-changed, scenario-assumes]
+  scenario-quote-price:
+    ends: {quoted: 1, refused: 3}
+    review: []
+    issues: [scenario-assumes]
   rule-cache-follows-the-row: holds
+  rule-quote-current-price: holds
 ```
 
 - **The first scenario is complete,** and the half has a name: one journey ends with the row changed and the cache behind.
@@ -154,9 +213,13 @@ expect:
 - **The rule holds.** Write the cache before the row, and it breaks: the cache would take a price that no row holds yet.
 - **`scenario-assumes` is reported,** since the price starts as an earlier journey left it.
 
+### Test the clock separately
+
+For a 30-second cutoff, populate the cache, update the row and hold back invalidation. In an application test, advance a controlled clock to just before, exactly at and just after 30 seconds. Verify the returned value or fallback at each boundary.
+
 ## What it cannot show
 
-- **A reader between the two writes.** It finds the old price in the cache while the row is new. That reader is another journey, which starts with the cache behind.
+- **When the reader ran.** Its starting facts describe a possible state. The writer and reader are independent walks.
 - **When the cache comes right again.** An entry that ends by itself is a state of its own: see `a-thing-that-expires.md`.
 - **A crash between the two writes** as a thing of its own. It leaves what a cache that is not written leaves, and is that result.
 - **The cure for a row and a message,** which is to save the message with the row and deliver it later: see `save-together-deliver-later.md`.
