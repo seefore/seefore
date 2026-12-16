@@ -53,6 +53,7 @@ function rowsOf(course: Course, path: Path, events: Event[]) {
   // A sibling can use a copy delivered to its host. Keep this explanation on the
   // selected path, separate from the graph of declared connections.
   const received = new Map<string, string>();
+  const deleted = new Map<string, string>();
   return path.stops.map((stop, index) => {
     const step = course.steps[stop.step];
     const entry = entries[index];
@@ -82,6 +83,21 @@ function rowsOf(course: Course, path: Path, events: Event[]) {
       return typeof owner === 'string' && owner.startsWith('component-') && owner !== entry.actor && !(op.verb === 'reply' && taken.request)
         ? { ...op, owner } : { ...op, owner: undefined };
     });
+    const afterDelete: { data: string; target: string; step: string }[] = [];
+    // Reads inspect the prior shelf. In a committed transaction deletion comes
+    // before replacement, independent of how the YAML keys were ordered.
+    if (taken) for (const verb of ['read', 'delete', 'create', 'update']) {
+      for (const op of result.operations) if (op.verb === verb) for (const data of op.data) {
+        const key = `${op.target}:${data}`;
+        const earlier = deleted.get(key);
+        if (verb === 'read') {
+          if (earlier) afterDelete.push({ target: op.target, data, step: earlier });
+        } else if (op.applied) {
+          if (verb === 'delete') deleted.set(key, step.id);
+          else deleted.delete(key);
+        }
+      }
+    }
     const choice = taken && step.outcomes.find(([id]) => id === taken.outcome)?.[1];
     const reply = choice?.reply as 'later' | string[] | undefined;
     const applied = assignments(choice?.set, stop.absent, taken?.request);
@@ -92,7 +108,7 @@ function rowsOf(course: Course, path: Path, events: Event[]) {
       taken: taken && {
         outcome: taken.outcome, facts: taken.facts, where: taken.where, sets: result.sets, operations: operations!,
         ...(!goesOn(taken.outcome) && { retained: Object.fromEntries(Object.entries(stop.facts).filter(([fact, tag]) => tag !== 'unset' && taken.facts[fact] === tag)) }),
-        ...(skipped.length && { skippedAssignments: skipped }), delivery: taken.delivery, reply, request: taken.request, checks: taken.checks ?? [], left: taken.left,
+        ...(afterDelete.length && { afterDelete }), ...(skipped.length && { skippedAssignments: skipped }), delivery: taken.delivery, reply, request: taken.request, checks: taken.checks ?? [], left: taken.left,
       },
     };
   });

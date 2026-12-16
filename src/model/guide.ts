@@ -336,6 +336,7 @@ function folderGuide(folder: string, shared?: Map<string, string>): string {
     ...wrap('3. List trigger inputs and trace both directions. A bank approval can reach its ending while the buyer input and reply are missing. Check that the caller actually receives the answer.', 0),
     ...wrap('4. Check every renamed outcome and its on routes. Audit reply direction, by lists missing reply, skipped calls and unused responses. Recheck blocked roots after each repair.', 0),
     ...wrap('5. Save the first readable format 3 copy. Compare endings, coverage, debt and representative deliveries with the pinned report. Use --against only between format 3 folders and keep a separate reviewed checkpoint for later edits.', 0),
+    ...wrap('A first read or delete can assume a pre-existing row. init gives facts without placing Data. Add a real setup flow when provenance matters. A transaction uses the same operations on every successful result. Split only independent commits. Test conditional atomic writes in code.', 0),
     '', 'A call and its immediate reply:', '  send: {connection-files: [data-query]}', '  outcomes:', '    ok: {name: File received, reply: [data-file]}', '    timeout: {name: No answer}',
     ...wrap('A person cannot receive a reply. Describe what they see in an ending, or make the client app the caller.', 0),
     ...wrap('Omit reply for a one-way request. Use reply: [] to confirm an empty answer. For later work use reply: later.', 0),

@@ -6,6 +6,7 @@ import { expect, test } from 'vitest';
 import { PREFIX } from '../src/model/folders.ts';
 import { courseIn, follow } from '../src/model/follow.ts';
 import { RECIPES_OF, guideText } from '../src/model/guide.ts';
+import { trace } from '../src/model/trace.ts';
 import { readModel } from '../src/model/read.ts';
 import { RECIPES, WALK_RULES, judged, read, recipe, sources } from './golden.ts';
 
@@ -813,4 +814,52 @@ test.each(['rename', 'timeout', 'unchosen'])('lookup fails at the consumer after
     }
   }
   expect(read(records).problems).toContainEqual(expect.objectContaining({ rule: 'run-absent', message: expect.stringContaining('flow-use-answer') }));
+});
+
+test('only an unreplaced committed delete on this shelf is reported by the selected read', () => {
+  const { records } = recipe('starting-in-the-middle.md');
+  const model = read(records);
+  const observed = trace(model, 'scenario-forget', { ending: 'forgotten' });
+  if (!('show' in observed)) throw new Error(JSON.stringify(observed));
+  expect(observed.steps.at(-1)).toMatchObject({ taken: { afterDelete: [{ data: 'data-mark', target: 'store-db', step: 'flow-remove-mark' }] } });
+  for (const edit of ['first', 'rolled-back', 'rewrite', 'replace', 'other']) {
+    const copy = structuredClone(records);
+    const remove = copy['flow-remove-mark'];
+    const steps = ['flow-put-mark', 'flow-remove-mark', 'flow-read-mark'];
+    if (edit === 'first') steps.splice(0, 2);
+    if (edit === 'rolled-back') remove.outcomes = { failed: { name: 'Failed' } };
+    if (edit === 'replace') remove.create = remove.delete;
+    if (edit === 'rewrite') {
+      copy['flow-rewrite'] = { ...copy['flow-put-mark'], name: 'Restore' };
+      steps.splice(2, 0, 'flow-rewrite');
+    }
+    if (edit === 'other') {
+      copy['resource-history'] = { name: 'History', kind: 'table', in: 'store-db' };
+      copy['connection-history'] = { ...copy['connection-marks'], to: 'resource-history' };
+      copy['flow-read-mark'].read = { 'connection-history': ['data-mark'] };
+    }
+    delete copy['flow-read-mark'].outcomes;
+    copy['scenario-forget'].steps = steps.map(flow => ({ flow, on: flow === 'flow-read-mark' ? { ok: 'forgotten' } : flow === 'flow-remove-mark' && edit === 'rolled-back' ? { failed: 'next' } : undefined }));
+    const result = trace(read(copy), 'scenario-forget', { ending: 'forgotten' });
+    if (!('show' in result)) throw new Error(edit + JSON.stringify(result));
+    expect(result.steps.at(-1), edit).toMatchObject({ taken: { outcome: 'ok' } });
+    expect(result.steps.at(-1), edit).not.toHaveProperty('taken.afterDelete');
+  }
+});
+
+test('unchanged compares final facts even after a committed update', () => {
+  const { records } = recipe('starting-in-the-middle.md');
+  records['flow-put-mark'].update = records['flow-put-mark'].create;
+  delete records['flow-put-mark'].create;
+  const root = records['scenario-forget'];
+  root.steps = [{ flow: 'flow-put-mark', on: { ok: 'checked' } }];
+  root.ends = { checked: { name: 'Checked', unchanged: 'data-mark' } };
+  for (const age of ['fresh', 'removed']) {
+    root.init = { 'data-mark': { age } };
+    const model = read(records);
+    const result = trace(model, 'scenario-forget', { ending: 'checked' });
+    if (!('show' in result)) throw new Error(JSON.stringify(result));
+    expect(result.steps[0]).toMatchObject({ taken: { operations: [{ verb: 'update', applied: true }] } });
+    expect(model.problems.some(p => p.rule === 'run-changed')).toBe(age === 'removed');
+  }
 });
