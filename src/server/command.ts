@@ -1,14 +1,16 @@
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { lstat, readFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import type { ModelAnswer, ModelRead, ModelRecord, Problem } from '../model/answer.ts';
 import { fileURLToPath } from 'node:url';
 import { asItWouldBe } from '../model/diff.ts';
 import { applyChange } from '../model/apply.ts';
+import { answerOf, isTaken, notRecords } from '../model/exported.ts';
 import { ofModel } from '../model/folders.ts';
-import { quote, some } from '../model/problem.ts';
+import { markerFault } from '../model/read.ts';
+import { list as named, quote, some } from '../model/problem.ts';
 import { seenInWholeWalk } from '../model/judge.ts';
 import { guideText } from '../model/guide.ts';
 import { listLines, listed, selectChange } from '../model/list.ts';
@@ -17,7 +19,8 @@ import type { Selectors } from '../model/trace.ts';
 import { removeRecords } from '../model/remove.ts';
 import { readRenames, renameRecords } from '../model/rename.ts';
 import type { Rename, RenameAccount } from '../model/rename.ts';
-import { withModelLock, blockedWrites, newOfRename, readFolder, readTexts, removeFiles, writeApplied, writeRenamed } from './files.ts';
+import { withModelLock, blockedWrites, newOfRename, readFolder, readForExport, readTexts, removeFiles, writeApplied, writeRenamed } from './files.ts';
+import { TEMPLATE, fillTemplate, snapshotOf, writePage } from './export.ts';
 import { HOST, startServer } from './server.ts';
 import { focusOf, atReview, previewOf, scenarioEdits, walkLines, walkReport } from './report.ts';
 import { traceLines } from './trace.ts';
@@ -38,9 +41,11 @@ const PAGE = fileURLToPath(new URL('../../dist/ui/', import.meta.url));
 /** The recipes: common situations written in the format, each a model of its own. The skills take them as their examples. */
 const RECIPES = fileURLToPath(new URL('../../recipes/', import.meta.url));
 
-const USAGE = 'run it as "seefore <verb> [<options>]", the verb one of init, check, trace, list, guide, apply, rename, remove and --server; see seefore --help';
+const USAGE = 'run it as "seefore <verb> [<options>]", the verb one of init, check, trace, list, guide, apply, rename, remove, export and --server; see seefore --help';
 
 const APPLY_USAGE = 'run it as "seefore apply <change> [--workdir=<dir>] [--dry-run]"';
+
+const EXPORT_USAGE = 'run it as "seefore export [-o <file>] [--workdir=<dir>] [--no-changes] [--force]"';
 
 const RENAME_USAGE = 'run it as "seefore rename <old> <new> [--workdir=<dir>] [--dry-run]" or "seefore rename --list=<file> [--workdir=<dir>] [--dry-run]"';
 
@@ -174,6 +179,18 @@ const VERBS: readonly Verb[] = [
     ],
   },
   {
+    verb: 'export',
+    call: 'seefore export [-o <file>] [--workdir=<dir>] [--no-changes] [--force]',
+    what: 'Writes the model as one HTML file that opens in a browser with no server and no network. As in: seefore export -o architecture.html',
+    options: [
+      ['--out=<file>', 'The file to write, also as -o <file>: a name that ends in .html or .htm. Left out, the name of the model\'s folder with .html, in the current folder'],
+      WORKDIR,
+      ['--no-changes', 'Leaves the changes and their reviews out of the file'],
+      ['--force', 'Replaces the file where it is there already; without it, a file that is there is kept and nothing is written'],
+      ['What is shared', 'The file holds the text of seefore.yaml and of every file in the folders of the model, whether it reads as a record or not, without the words of comments. It holds the path alone of any other YAML file'],
+    ],
+  },
+  {
     verb: '--server',
     call: 'seefore --server [--workdir=<dir>] [--port=<n>] [--open]',
     what: 'Shows the model as a page on this machine',
@@ -196,15 +213,15 @@ const VALUED = new Map(
 );
 
 /**
- * The words of the command as every verb reads them: `-h` is `--help`, and an option that takes a
- * value given after a space, as `--workdir .`, is joined to it, as `--workdir=.`. An option that
- * takes no value never takes the word after it.
+ * The words of the command as every verb reads them: `-h` is `--help`, `-o` is `--out`, and an
+ * option that takes a value given after a space, as `--workdir .`, is joined to it, as
+ * `--workdir=.`. An option that takes no value never takes the word after it.
  */
 function joinValues(args: readonly string[]): string[] | { error: string } {
   const joined: string[] = [];
   const seen = new Set<string>();
   for (let at = 0; at < args.length; at++) {
-    const arg = args[at] === '-h' ? '--help' : (args[at] as string);
+    const arg = args[at] === '-h' ? '--help' : args[at] === '-o' ? '--out' : (args[at] as string);
     const key = arg.split('=', 1)[0];
     if (VALUED.has(key)) {
       if (seen.has(key)) return { error: `give ${key} only once` };
@@ -371,7 +388,8 @@ export async function run(given: readonly string[], directory: string | (() => s
     if (verb === 'init') return target && isAbsolute(target)
       ? init(args, undefined, io, fail)
       : fail('The current folder is unavailable. Change to an existing folder or give init an absolute target folder.');
-    if (!target || !isAbsolute(target) || [path('--against'), path('--list')].some(p => p && !isAbsolute(p)))
+    const out = path('--out');
+    if (!target || !isAbsolute(target) || [path('--against'), path('--list'), out].some(p => p && !isAbsolute(p)) || (verb === 'export' && !out))
       return fail('The current folder is unavailable. Change to an existing folder or supply absolute paths with --workdir.');
     cwd = dirname(target);
   }
@@ -381,6 +399,7 @@ export async function run(given: readonly string[], directory: string | (() => s
   if (verb === 'apply') return apply(args, cwd, io, fail);
   if (verb === 'trace') return inspect(args, cwd, io, fail);
   if (verb === 'list') return list(args, cwd, io, fail);
+  if (verb === 'export') return exportPage(args, cwd, io, fail);
   const options = readOptions(args, cwd);
   if ('error' in options) return fail(options.error);
   if (options.server === options.check) return fail(USAGE);
@@ -636,6 +655,79 @@ async function list(args: readonly string[], cwd: string, io: Io, fail: (message
     io.out(`Not listed, since ${missing.length === 1 ? 'it has' : 'they have'} an error: ${missing.join(', ')}. \`${check}\` says what.`);
   }
   for (const problem of skipped) io.out(`${problem.message} ${problem.fix}`);
+  return 0;
+}
+
+/** A path as a line of the command says it: from the current folder where it lies in it, else whole. */
+function shown(cwd: string, path: string): string {
+  const from = relative(cwd, path);
+  return from === '' || from.startsWith('..') || isAbsolute(from) ? path : from;
+}
+
+/**
+ * Writes the model as one HTML file: the built page with the files of the model in it, which the
+ * page reads as the command does. What the command says of the model here, it says of the very
+ * files it writes into the page, so the two agree. A model with problems is exported with them,
+ * and the command gives 0: `seefore check` is what fails a build.
+ */
+async function exportPage(args: readonly string[], cwd: string, io: Io, fail: (message: string) => number): Promise<number> {
+  let verb = false;
+  let workdir: string | undefined;
+  let out: string | undefined;
+  let force = false;
+  let withoutChanges = false;
+  for (const arg of args) {
+    if (arg === 'export' && !verb) verb = true;
+    else if (arg === '--force') force = true;
+    else if (arg === '--no-changes') withoutChanges = true;
+    else if (arg.startsWith('--out=')) out = arg.slice('--out='.length);
+    else if (arg.startsWith('--workdir=')) workdir = arg.slice('--workdir='.length);
+    else if (arg.startsWith('--')) return fail(`"${arg}" does not go with "export"`);
+    else return fail(EXPORT_USAGE);
+  }
+  if (workdir === '') return fail('give a folder, as in --workdir=<dir>');
+  if (out === '') return fail('give a file, as in --out=<file>');
+  const folder = resolve(cwd, findModel(cwd, workdir));
+  const target = resolve(cwd, out ?? `${basename(folder)}.html`);
+  // Only a page's own name is written to, in any case of its letters: no spelling of a model's file can be the target.
+  if (!/\.html?$/i.test(target)) return fail(`"${shown(cwd, target)}" is no name for a page: give one that ends in .html or .htm`);
+  const taken = `"${shown(cwd, target)}" is there already; give --force to replace it`;
+  if (!force && (await lstat(target).then(() => true, () => false))) return fail(taken);
+  if (!existsSync(TEMPLATE)) return fail('the page to export is not built; run "npm run build:export"');
+
+  // One list of files, made once: the page holds it, and the lines below are said of it. Only what the page holds is read.
+  const skipped: Problem[] = [];
+  let files: Awaited<ReturnType<typeof readForExport>>;
+  try {
+    files = await readForExport(folder, withoutChanges, skipped);
+  } catch (error) {
+    return readFailure(io, false, error, folder);
+  }
+  if (!files.some((file) => file.path === 'seefore.yaml')) return fail(`"${folder}" is not a model: it has no seefore.yaml`);
+  const fault = markerFault(files, 'nothing is exported');
+  if (fault !== undefined) return fail(fault);
+
+  const passed = skipped.filter((problem) => isTaken(problem.file, withoutChanges));
+  const model = answerOf(basename(folder), files, passed);
+  const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
+  let page: string;
+  try {
+    page = fillTemplate(await readFile(TEMPLATE, 'utf8'), { folder: model.folder, files, skipped: passed, snapshot: await snapshotOf(folder, version, withoutChanges, files.map((file) => file.path)) });
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : 'cannot read the page to export');
+  }
+  try {
+    await writePage(target, page, force);
+  } catch (error) {
+    const err = error as NodeJS.ErrnoException;
+    return fail(err.code === 'EEXIST' ? taken : `cannot write "${shown(cwd, target)}": ${err.message}`);
+  }
+
+  const review = atReview(model);
+  io.out(`seefore: ${summaryLine(model, review)}${review > 0 ? ` ${many(review, 'journey')} at review.` : ''}${withoutChanges ? ' Changes and reviews are left out.' : ''}`);
+  const strangers = notRecords(files, model);
+  if (strangers.length > 0) io.err(`seefore: the page holds the whole text of ${named(strangers)}, though ${strangers.length === 1 ? 'it does' : 'they do'} not read as ${strangers.length === 1 ? 'a record' : 'records'}: a page shares every file in the folders of the model`);
+  io.out(`seefore: wrote ${shown(cwd, target)}, ${Buffer.byteLength(page).toLocaleString('en-US')} bytes`);
   return 0;
 }
 

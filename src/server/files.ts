@@ -4,20 +4,22 @@ import { hostname } from 'node:os';
 import { link, lstat, mkdir, open, readFile, readdir, realpath, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { FOLDER_NAMES, idFits } from '../model/folders.ts';
-import { START, compareProblems, info } from '../model/problem.ts';
+import { START, info } from '../model/problem.ts';
 import type { ModelAnswer, Problem } from '../model/answer.ts';
-import { readModel } from '../model/read.ts';
+import { answerOf, exportedFiles, isRead } from '../model/exported.ts';
 import type { Reference, SourceFile } from '../model/read.ts';
 
 /**
  * The `.yaml` and `.yml` files under a folder, at any depth, relative to it with `/`, in
  * order. It skips `node_modules` and folders whose name starts with a dot. It fails as Node
- * does when the folder is not there or cannot be read.
+ * does when the folder is not there or cannot be read. What stands at the top under a name that
+ * `left` holds is passed over whole, whatever it is: nothing is entered, and nothing is said of it.
  */
-export async function listFiles(folder: string, skipped?: Problem[]): Promise<string[]> {
+export async function listFiles(folder: string, skipped?: Problem[], left: readonly string[] = []): Promise<string[]> {
   const found: string[] = [];
   const walk = async (dir: string, prefix: string): Promise<void> => {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
+      if (prefix === '' && left.includes(entry.name)) continue;
       const path = prefix + entry.name;
       const kind = prefix.slice(0, -1);
       const record = FOLDER_NAMES.includes(kind) && !entry.name.startsWith('.');
@@ -43,11 +45,23 @@ export async function readTexts(folder: string, skipped?: Problem[]): Promise<So
   return Promise.all((await listFiles(folder, skipped)).map(async (path) => ({ path, text: await readFile(join(folder, path), 'utf8') })));
 }
 
+/**
+ * The files an export holds, read from a folder. Only what the export takes is opened: where the
+ * changes are left out, their folders are not entered, and a file that the reader reports by its
+ * path alone is listed and never read. So a file that is kept out of the page cannot stop the
+ * export, and its text is never in the command's hands.
+ */
+export async function readForExport(folder: string, withoutChanges: boolean, skipped?: Problem[]): Promise<SourceFile[]> {
+  const paths = await listFiles(folder, skipped, withoutChanges ? ['changes', 'reviews'] : []);
+  const texts = await Promise.all(paths.map(async (path) => ({ path, text: isRead(path) ? await readFile(join(folder, path), 'utf8') : '' })));
+  return exportedFiles(texts, withoutChanges);
+}
+
 /** Reads the folder anew: the text of each YAML file goes into the reader of `src/model/`. */
 export async function readFolder(folder: string, against?: Reference): Promise<ModelAnswer> {
   const skipped: Problem[] = [];
-  const model = readModel(await readTexts(folder, skipped), against);
-  return { folder: basename(resolve(folder)), ...model, problems: [...model.problems, ...skipped].sort(compareProblems) };
+  const files = await readTexts(folder, skipped);
+  return answerOf(basename(resolve(folder)), files, skipped, against);
 }
 
 /** Takes the files of removed records away. */

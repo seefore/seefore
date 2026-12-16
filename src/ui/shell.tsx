@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Boxes, CircleAlert, Compass, ListChecks, PencilRuler, Puzzle, Waypoints } from 'lucide-react';
 import { Link, Outlet, useLocation, useMatch, useSearchParams } from 'react-router-dom';
 import type { ModelAnswer } from '../model/answer.ts';
+import type { Snapshot } from '../model/exported.ts';
 import { catalogueOf } from '../model/catalogue.ts';
 import type { Catalogue } from '../model/catalogue.ts';
 import { DEPTHS, depthOf, diagramAt, focusesOf, focusFor } from '../model/view.ts';
@@ -11,7 +12,7 @@ import { changeAt, wouldBeOf } from './changes.tsx';
 import { usePageHistory } from './parts/history.ts';
 import { tabAt } from './models.tsx';
 import { problemCounts } from './problems.tsx';
-import { AppFade, AppInset, AppShell, CrumbsPlace, DrawerButton, NavDot, NavEntry, Navigation, PageMain, SideOut, SidePlace, Sidebar, SkipLink, TopRow, useFolded } from './parts/frame.tsx';
+import { AppFade, AppInset, AppShell, CrumbsPlace, DrawerButton, NavDot, NavEntry, Navigation, PageMain, SideNote, SideOut, SidePlace, Sidebar, SkipLink, TopRow, useFolded } from './parts/frame.tsx';
 import { FocusMenu } from './parts/menus.tsx';
 import type { FocusOption } from './parts/menus.tsx';
 import { Tabs } from './parts/tabs.tsx';
@@ -44,6 +45,16 @@ export function focusOptions(depth: Depth, focus: string | undefined, choices: r
   const options: readonly { id: string | undefined; name: string; in?: string }[] = [{ id: undefined, name: WHOLE }, ...choices];
   const current = options.find((option) => option.id === focus) ?? options[0];
   return options.map((option) => ({ key: option.id ?? '', name: option.name, to: diagramAt(depth, option.id), under: option.in !== undefined, chosen: option.id === current?.id }));
+}
+
+/**
+ * What an exported page says of itself, a line each: when it was made, by which seefore and from
+ * which commit, and what sets it apart from that commit's model.
+ */
+export function snapshotLines({ at, version, commit, edited, withoutChanges }: Snapshot): string[] {
+  const made = new Date(at);
+  const when = Number.isNaN(made.getTime()) ? at : `${new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(made)} UTC`;
+  return [when, `seefore ${version}${commit !== undefined ? ` · ${commit}` : ''}`, ...(edited ? ['With local edits'] : []), ...(withoutChanges ? ['Changes not included'] : [])];
 }
 
 /** The model as the command that serves the page answers it, at `/api/model`. */
@@ -82,8 +93,10 @@ function navigationDots(answer: ModelAnswer) {
  * and `home`, where the sidebar logo leads, is the diagram. The demo gives its own.
  * `site` is given where the page stands on a website, as the live demo does: the way out to it
  * stands at the foot of the navigation. The page the command serves has none.
+ * `snapshot` is given by an exported page, which is a copy: it says there when and from what it
+ * was made.
  */
-export function Shell({ load = fromServer, navigation, home = '/', site }: { load?: () => Promise<ModelAnswer>; navigation?: ReactNode; home?: string; site?: { to: string; title: string } }) {
+export function Shell({ load = fromServer, navigation, home = '/', site, snapshot }: { load?: () => Promise<ModelAnswer>; navigation?: ReactNode; home?: string; site?: { to: string; title: string }; snapshot?: Snapshot }) {
   const { pathname } = useLocation();
   const [params] = useSearchParams();
   const depth = depthOf(params.get('depth'));
@@ -183,6 +196,7 @@ export function Shell({ load = fromServer, navigation, home = '/', site }: { loa
               )}
             </Navigation>
             {site !== undefined && <SideOut to={site.to} title={site.title} />}
+            {snapshot !== undefined && <SideNote title="Snapshot" lines={snapshotLines(snapshot)} />}
           </>
         )}
       </Sidebar>

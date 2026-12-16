@@ -1,4 +1,4 @@
-// `npm run check`: the type checks, the package with the page in it, and the builds of the demo and
+// `npm run check`: the type checks, the package with the two pages in it, and the builds of the demo and
 // of the live demo, at once, then the tests, then how long they took. All are made before the
 // tests, since the tests in a browser open what was built, and one installs the package.
 import { spawnSync } from 'node:child_process';

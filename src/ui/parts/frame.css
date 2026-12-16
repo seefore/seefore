@@ -213,6 +213,29 @@
   margin: 0 var(--space-5) var(--space-4);
   border-top: 1px solid var(--border-hairline);
 }
+/* A note at the foot of the navigation, under a hairline as the way back is: a title and a few
+   quiet lines. */
+.side-note {
+  margin: var(--space-7) var(--space-4) 0;
+  padding: 0 var(--space-5);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--text-quiet);
+  overflow-wrap: anywhere;
+}
+.side-note::before {
+  content: '';
+  display: block;
+  margin: 0 0 var(--space-4);
+  border-top: 1px solid var(--border-hairline);
+}
+.side-note p {
+  margin: 0;
+}
+.side-note-title {
+  color: var(--text-body);
+  font-weight: var(--fw-medium);
+}
 
 /* The page beside the sidebar and its toolbar row. */
 .app-inset {

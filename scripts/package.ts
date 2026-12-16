@@ -1,6 +1,7 @@
 // `npm run package`: makes the package of seefore as npm ships it, in dist/package/. It builds the
-// page, writes the command and the model as JavaScript, and puts beside them what the command
-// reads when it runs: the built page, the recipes and its own version. `npm publish ./dist/package`
+// page and the page an export writes a model into, writes the command and the model as
+// JavaScript, and puts beside them what the command reads when it runs: the two built pages, the
+// recipes and its own version. `npm publish ./dist/package`
 // publishes that folder; the repository's own package.json stays private, so that the clone,
 // which runs its TypeScript directly, is never published by mistake.
 //
@@ -19,7 +20,7 @@ const PACKAGE = join(ROOT, 'dist/package');
 /** What the package says of itself beside its name and version: taken from the repository's own package.json, key by key. */
 const SAID = ['name', 'version', 'description', 'keywords', 'license', 'author', 'homepage', 'repository', 'bugs', 'type', 'bin', 'engines'] as const;
 /** What is copied as it is: what the command reads, and what a package must hold of its licence and of others'. */
-const COPIED = ['dist/ui', 'recipes', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'README.md'] as const;
+const COPIED = ['dist/ui', 'dist/export', 'recipes', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'README.md'] as const;
 
 /**
  * The packages a file of JavaScript loads: every name that is neither a path nor a part of Node.
@@ -43,6 +44,7 @@ const run = (command: string, args: readonly string[]): void => void execFileSyn
 rmSync(PACKAGE, { recursive: true, force: true });
 mkdirSync(PACKAGE, { recursive: true });
 run('npx', ['vite', 'build']);
+run('npx', ['vite', 'build', '--config', 'vite.export.config.ts']);
 run('npx', ['tsc', '-p', 'src/server/tsconfig.package.json']);
 for (const path of COPIED) cpSync(join(ROOT, path), join(PACKAGE, path), { recursive: true });
 

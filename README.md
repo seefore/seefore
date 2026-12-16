@@ -295,6 +295,18 @@ Run `seefore list changes` to see who needs to act. A [review](spec/types/review
 
 Run `seefore guide review` for the YAML fields. Each comment records `by` (author, reviewer or person) and `say`. Convert older string comments and confirm any unclear authorship. Record policy decisions in the change's `given` and read the amended proposal again. Review findings and errors on a review file are advisory for `seefore apply`.
 
+## Sharing a model as one file
+
+```sh
+seefore export -o architecture.html
+```
+
+The file is the viewer with the model inside it. It opens from a double click, with no server and no network, in a browser with JavaScript on. A policy in the page keeps it from loading or sending anything. It is a snapshot: the foot of its navigation says when it was made, by which version and from which commit, and whether the model had edits that the commit lacks. To capture later edits, run the command again with `--force`: it writes into the file that is there, so who may read that file stays as it was.
+
+**Sharing the file shares the model.** The file holds the text of `seefore.yaml` and of every file in the folders of the model, with the words of comments taken out. That includes a file that is no record, such as `apps/credentials.yaml`, and the command names each such file as a warning. Any other YAML file under the model folder goes in by its path alone. Add `--no-changes` to leave out `changes/` and `reviews/`.
+
+The output name must end in `.html` or `.htm`. Left out, it is the model folder's name with `.html`, in the current folder. A file that is already there is kept unless you add `--force`. Problems do not stop an export: the page shows them and the command exits with 0 once the file is written, so run `seefore check` first where a build must fail.
+
 ## Good to know
 
 - **Local-only and read-only server:** `seefore --server` binds strictly to `127.0.0.1`, validates the `Host` header, only serves `GET`/`HEAD`, and makes zero outbound network calls.

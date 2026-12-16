@@ -157,6 +157,24 @@ export function keyPosition(yaml: YamlFile, map: YAMLMap, key: string): Position
   return yaml.at(map);
 }
 
+/**
+ * The text with the words of each comment taken away and its `#` left where it stands. The lexer
+ * finds the comments, so a `#` inside a value is no comment here either. Every line keeps its
+ * number and everything before a comment keeps its column, so a file read after this reports each
+ * comment where it was, and holds none of what it said.
+ */
+export function blankComments(text: string): string {
+  let kept = '';
+  let from = 0;
+  // A lone carriage return is swapped as the reader swaps it: no offset moves.
+  for (const token of tokensOf(text.replace(/\r(?!\n)/g, '\n'))) {
+    if (token.type !== 'comment' || token.source.length < 2) continue;
+    kept += text.slice(from, token.offset + 1);
+    from = token.offset + token.source.length;
+  }
+  return kept + text.slice(from);
+}
+
 /** One piece of the text, as YAML's lexer cuts it. */
 interface Token {
   /**
