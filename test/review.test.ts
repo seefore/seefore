@@ -6,11 +6,11 @@ import { listLines } from '../src/model/list.ts';
 import { changeMark } from '../src/model/mark.ts';
 import { reviewProgress } from '../src/model/review.ts';
 import { reviewDiagram, reviewTrace } from '../src/model/review-evidence.ts';
-import { enteringModel, read, recipe, sources } from './golden.ts';
+import { marked, enteringModel, read, recipe, sources } from './golden.ts';
 import type { Files } from './golden.ts';
 import { SIGNING } from './groups.ts';
 
-const change = { name: 'Refunds', prompt: 'Clarify the refund.', update: { 'flows/flow-pay-back': { name: 'Refund the order' } } };
+const change = marked(enteringModel(), { name: 'Refunds', prompt: 'Clarify the refund.', update: { 'flows/flow-pay-back': { name: 'Refund the order' } } });
 const note = { name: 'Refund window', severity: 'note', about: ['need'], finding: 'The refund has no time limit.' };
 const question = { ...note, severity: 'question', recommendation: 'How long can the buyer claim a refund?' };
 const block = { ...note, severity: 'block', recommendation: 'Enforce the agreed refund window.' };
@@ -242,7 +242,7 @@ test('diagram shape errors survive a decision. A real record must also be drawab
   expect(rules(files({ ...note, show: { ...diagram, focus: ['data-hold'] } }))).toEqual(['error review-show']);
   const app = { name: 'Returns', in: 'system-shop', kind: 'service' };
   const adding = { ...change, add: { 'apps/app-returns': app } };
-  const removing = { ...change, remove: ['apps/app-returns'] };
+  const removing = marked({ ...enteringModel(), 'app-returns': app }, { name: 'Remove', prompt: 'Remove the app.', remove: ['apps/app-returns'] });
   const show = { ...diagram, focus: ['app-returns'] };
   const before = { ...show, model: 'before' };
   expect(problems(files({ ...note, show }, adding))).toEqual([]);

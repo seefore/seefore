@@ -7,7 +7,7 @@ import type { Held, ModelRead } from '../src/model/answer.ts';
 import { EXAMPLE } from '../scripts/example.ts';
 import { heldLine } from '../src/server/command.ts';
 import { readFolder } from '../src/server/files.ts';
-import { HELD_RULES, RECIPES, changed, goldenModel, heldLines, read, recipe, steps, verdict } from './golden.ts';
+import { HELD_RULES, RECIPES, marked, changed, goldenModel, heldLines, read, recipe, steps, verdict } from './golden.ts';
 import type { Files, Model } from './golden.ts';
 
 const held = (files: Files): Held => read(files).held as Held;
@@ -197,11 +197,11 @@ test('one file that does not read: none of the three is told, and nothing is cou
 test('an open change that brings an ending that asks nothing is told so at the change, as every problem a change brings', () => {
   const late = changed((m) => {
     const scenario = m['scenario-pay'];
-    m['change-late'] = {
+    m['change-late'] = marked(m, {
       name: 'A late ending',
       prompt: 'End an expired card apart.',
       update: { 'scenarios/scenario-pay': { steps: [{ flow: 'flow-verify', on: { expired: 'late' } }, ...(scenario['steps'] as unknown[]).slice(1)], ends: { ...(scenario['ends'] as object), late: { name: 'The card is expired.' } } } },
-    };
+    });
   });
   const told = read(late).problems.filter((problem) => problem.file === 'changes/change-late.yaml');
   expect(told.map((problem) => `${problem.severity} ${problem.rule}: ${problem.message}`)).toEqual(['info ending-asks-nothing: With this change, `scenarios/scenario-pay`: The ending `late` asks nothing: it has neither `require` nor `unchanged`, so any journey may end there.']);

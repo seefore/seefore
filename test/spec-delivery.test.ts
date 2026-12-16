@@ -11,7 +11,7 @@ import { removeRecords } from '../src/model/remove.ts';
 import { renameRecords } from '../src/model/rename.ts';
 import { trace } from '../src/model/trace.ts';
 import { traceLines } from '../src/server/trace.ts';
-import { read, sources } from './golden.ts';
+import { marked, read, sources } from './golden.ts';
 import type { Files } from './golden.ts';
 
 const app = 'app-client';
@@ -391,7 +391,7 @@ test.each([
   const flow = 'flow-operation';
   const records = files([done('flow-idle')], { 'flow-idle': { name: 'Idle', at: app }, [flow]: before });
   const update = { [`flows/${flow}`]: after };
-  const input = sources({ ...records, 'change-edit': { name: 'Edit', prompt: 'Edit the flow.', update } });
+  const input = sources({ ...records, 'change-edit': marked(records, { name: 'Edit', prompt: 'Edit the flow.', update }) });
   const applied = applyChange(input, 'change-edit');
   if ('refusals' in applied) throw Error(applied.refusals.join(' ') + JSON.stringify(applied.faults));
   expect(applied.warnings.filter((p) => p.rule === 'change-operation')).toHaveLength(1);

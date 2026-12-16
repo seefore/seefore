@@ -156,10 +156,10 @@ test('rename takes a list from a file; a refusal prints its lines, gives 1 and w
   expect(await runIn(folder, 'rename', 'component-till', 'store-orders')).toEqual({
     code: 1,
     out: [],
-    err: ['seefore: `store-orders` is taken: `stores/store-orders.yaml` has it. Give `component-till` another id, or rename that one too in a list.', 'seefore: nothing is renamed'],
+    err: ['seefore: `component-till` belongs to `components`, but `store-orders` belongs to `stores`. A rename must keep the record in its folder. Use an id starting with `component-`.', 'seefore: nothing is renamed'],
   });
   expect((await runIn(folder, 'rename', 'component-till', 'component-orders')).err).toEqual([]);
-  expect(await runIn(folder, 'rename', 'component-orders', 'resource-orders')).toEqual({ code: 1, out: [], err: ['seefore: `resource-orders` is taken: `resources/resource-orders.yaml` has it. Give `component-orders` another id, or rename that one too in a list.', 'seefore: nothing is renamed'] });
+  expect(await runIn(folder, 'rename', 'component-orders', 'resource-orders')).toEqual({ code: 1, out: [], err: ['seefore: `component-orders` belongs to `components`, but `resource-orders` belongs to `resources`. A rename must keep the record in its folder. Use an id starting with `component-`.', 'seefore: nothing is renamed'] });
   expect((await listFiles(folder)).length).toBe(before.length);
   expect((await runIn(folder, 'rename', 'app-order-api')).err).toEqual(['seefore: run it as "seefore rename <old> <new> [--workdir=<dir>] [--dry-run]" or "seefore rename --list=<file> [--workdir=<dir>] [--dry-run]"']);
   expect((await runIn(folder, 'rename', '--list=nowhere.txt')).err).toEqual(['seefore: cannot read the list "nowhere.txt"']);
