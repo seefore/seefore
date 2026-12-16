@@ -3,6 +3,7 @@
 // and what the walk finds, a rule a journey breaks as `rules/<id>`; and the state of each rule.
 import { readFileSync, readdirSync } from 'node:fs';
 import { expect, test } from 'vitest';
+import { parse } from 'yaml';
 import { PREFIX } from '../src/model/folders.ts';
 import { courseIn, follow } from '../src/model/follow.ts';
 import { RECIPES_OF, guideText } from '../src/model/guide.ts';
@@ -914,4 +915,31 @@ test('retrying a check keeps one submission while a fresh send/check pair record
     expect(t.steps.filter(s => 'flow' in s && s.flow === 'flow-send-code')).toHaveLength(sends);
     expect(t.show.ending).toBe(ending);
   }
+});
+
+test('warehouse exhaustion is offered on every retry, while two explicit calls give a fixed bound', () => {
+  const name = 'a-retry-that-runs-out.md';
+  const { records } = recipe(name);
+  const id = 'scenario-ship-a-paid-order';
+  const model = read(records);
+  const run = (took: string[]) => trace(model, id, { case: 1, took });
+  expect(run(['ok', 'exhausted'])).toHaveProperty('error');
+  for (const failed of [['failed'], ['failed', 'failed']]) {
+    const t = run(['ok', ...failed]);
+    if (!('show' in t)) throw new Error(JSON.stringify(t));
+    expect(t.steps.at(-1)).toMatchObject({ facts: { 'data-order.status': 'paid' }, choices: expect.arrayContaining([expect.objectContaining({ id: 'exhausted', offered: true })]) });
+    expect(run(['ok', ...failed, 'exhausted', 'ok'])).toMatchObject({ show: { ending: 'given-up' } });
+  }
+  const snippet = readFileSync(RECIPES + name, 'utf8').split('```text\n')[1].split('```')[0];
+  (records[id].steps as unknown[]).splice(1, 1, ...parse(snippet));
+  const two = read(records);
+  for (const [took, ending] of [['ok.ok.ok', 'shipping'], ['ok.failed.ok.ok', 'shipping'], ['ok.failed.failed.ok', 'given-up']])
+    expect(trace(two, id, { case: 1, took: took.split('.') })).toMatchObject({ show: { ending } });
+  expect(trace(two, id, { case: 1, took: ['ok', 'failed', 'failed', 'failed'] })).toHaveProperty('error');
+});
+
+test('both booking and release can observe expiry without a clock', () => {
+  const model = read(recipe('a-thing-that-expires.md').records);
+  for (const [took, ending] of [['expired', 'too-late'], ['no-answer.exhausted.expired', 'not-booked']])
+    expect(trace(model, 'scenario-book-a-held-seat', { case: 1, took: took.split('.') })).toMatchObject({ show: { ending } });
 });

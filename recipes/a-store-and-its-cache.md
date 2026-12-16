@@ -154,6 +154,12 @@ expect:
 - **The rule holds.** Write the cache before the row, and it breaks: the cache would take a price that no row holds yet.
 - **`scenario-assumes` is reported,** since the price starts as an earlier journey left it.
 
+### A stale read
+
+A reader can start while `cache: behind`. At each use, including a retry, give the reader a choice between a usable copy and an observed `expired` result. Route expiry to a fresh read or a refusal. A guard can require the fresh value before an important write. Removing that guard can expose a stale write, but neither result measures age.
+
+For a 30-second cutoff, populate the cache, update the row and hold back invalidation. In an application test, advance a controlled clock to just before, exactly at and just after 30 seconds. Verify the returned value or fallback at each boundary.
+
 ## What it cannot show
 
 - **A reader between the two writes.** It finds the old price in the cache while the row is new. That reader is another journey, which starts with the cache behind.

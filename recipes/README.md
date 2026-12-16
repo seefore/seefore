@@ -155,3 +155,14 @@ A walk follows one order of events. Separate starts have independent facts. A ru
 - In the job runner, pause and restart workers, then verify every requested copy eventually appears. Reassign work and reject a stale report from its previous owner. Naming two roles cannot identify worker instances.
 - Give two workers the same queued delivery and check for duplicate effects. After a partial failure, count posts to every recipient across the retry, including recipients that succeeded earlier.
 - In the persistence layer, race two claims on one callback marker. Only one should succeed. Submit the same cart concurrently and verify that the transaction creates just one order.
+
+### Test quantities, time and identity in the application
+
+A branch can record a decision such as a refusal. Test the calculation that made it where it runs.
+
+- **Quotas.** For two owners, admit the last allowed live item, reject the next one and try again after expiry. Each owner's count should be independent.
+- **Rate limits.** With a controlled clock and multiple senders, cross both individual and global limits. Check rollover and the first allowed send after a block. For a failure policy, test just before, at and after the 120-hour disable and 240-hour reset boundaries.
+- **Money.** Sum nonfailed refunds against the captured amount. Race two requests for the remaining balance and verify that the total stays within it.
+- **Ordering.** Two named entries can illustrate an ordering. In the indexer check monotonic sequence numbers across batches and restarts.
+- **Keys.** Deriving a key earlier in the walk cannot prove its value. Present two distinct identities and verify the merge key for each against that input.
+- **Aggregate status.** In the reducer vary the order and number of successful, failed and running jobs. Assert the priority of each combination and prevent finalization while any job runs.
