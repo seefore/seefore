@@ -266,11 +266,75 @@ scenario-approve-a-booking:
       require: {data-booking: {decision: refused, status: unset}}
 ```
 
+## Pair a fact with its operation
+
+The following example checks a payment capture and cleanup. Replace the capture’s `create` with `delete`. Both carry the same Data and can set the same tag. The place rule catches the deletion. It cannot prove a particular insertion took place. Then restore the capture and remove the batch’s `delete` while keeping its `set`. The state prohibition catches that local assignment outside the stream.
+
+```yaml
+resource-captures: {name: Captures, in: store-db, kind: table}
+store-cache: {name: Cache, in: system-shop, kind: kv}
+resource-stream: {name: Pending batches, in: store-cache, kind: stream}
+connection-captures: {from: app-engine, to: resource-captures, access: write, data: data-capture}
+connection-stream: {from: app-engine, to: resource-stream, access: read-write, data: data-batch}
+data-capture: {name: Capture, states: {status: [saved, rejected]}}
+data-batch: {name: Batch, states: {status: [pending, removed]}}
+flow-capture:
+  name: Save the capture
+  at: app-engine
+  create: {connection-captures: [data-capture]}
+  outcomes:
+    ok: {name: Saved, set: {data-capture: {status: saved}}}
+flow-remove-batch:
+  name: Remove the processed batch
+  at: app-engine
+  delete: {connection-stream: [data-batch]}
+  outcomes:
+    ok: {name: Removed, set: {data-batch: {status: removed}}}
+scenario-clean-up:
+  name: Clean up a processed batch
+  feature: feature-ordering
+  steps: [flow-capture, {flow: flow-remove-batch, on: {ok: done}}]
+  ends:
+    done:
+      name: The capture is saved and the batch removed.
+      require: {data-capture: {status: saved}, data-batch: {status: removed}}
+rule-keep-captures:
+  name: Never delete a capture
+  kind: place
+  data: data-capture
+  at: resource-captures
+  by: delete
+  never: true
+rule-remove-from-stream:
+  name: Only mark a batch removed in the stream
+  kind: state
+  change: {data-batch: status}
+  to: removed
+  outside: resource-stream
+  never: true
+rule-no-order-copy:
+  name: Keep order writes in the orders table
+  kind: place
+  data: data-order
+  outside: resource-orders
+  by: [create, update]
+  never: true
+```
+
+An extra order write to a second table still satisfies the original assignment rule when the same transaction includes the orders table. The place ban checks each destination. A static prohibition can hold when no flow sets the fact. A walked demand with zero observations says `nothing`. Adding `after` makes the check depend on journeys, so an unused flow no longer supplies evidence.
+
 ## What it must give
 
 ```yaml
 expect:
   static: [flow-unused]
+  scenario-clean-up:
+    ends: {done: 1}
+    review: []
+    issues: []
+  rule-keep-captures: holds
+  rule-remove-from-stream: holds
+  rule-no-order-copy: holds
   scenario-pay-and-save:
     ends: {saved: 1, stopped: 2}
     review: []

@@ -863,3 +863,17 @@ test('unchanged compares final facts even after a committed update', () => {
     expect(model.problems.some(p => p.rule === 'run-changed')).toBe(age === 'removed');
   }
 });
+
+test('operation controls distinguish deletion, a missing write and a second destination', () => {
+  const { records } = recipe('only-one-part-may-change-a-fact.md');
+  const capture = records['flow-capture'];
+  const altered = read({ ...records, 'flow-capture': { ...capture, create: undefined, delete: capture.create } });
+  expect(altered.rulings?.['rule-keep-captures'].breaks).toEqual(['flow-capture']);
+  const { delete: removed, ...local } = records['flow-remove-batch'];
+  expect(read({ ...records, 'flow-remove-batch': local }).rulings?.['rule-remove-from-stream'].breaks).toEqual(['flow-remove-batch']);
+  const extra = read({ ...records, 'resource-audit': { name: 'Audit', kind: 'table', in: 'store-db' },
+    'connection-audit': { ...records['connection-engine-orders'], to: 'resource-audit' },
+    'flow-save-order': { ...records['flow-save-order'], create: { 'connection-engine-orders': ['data-order'], 'connection-audit': ['data-order'] } } });
+  expect(extra.rulings?.['rule-order-changes-only-in-its-table'].state).toBe('holds');
+  expect(extra.rulings?.['rule-no-order-copy'].breaks).toContain('flow-save-order');
+});

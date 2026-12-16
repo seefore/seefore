@@ -278,6 +278,12 @@ For the first swap, remove only `cleanup: failed` from `stored-though-failed`. B
 
 In a fresh copy, route `ok-answer-lost` straight to `stored-though-failed`. The ending fails its check because skipping cleanup leaves its result `unset`. Remove `cleanup: failed` from that ending and the shortcut passes. In both cases `outcome-never-offered` points to `failed-stored`. The only path where the file reached the bucket now skips the delete.
 
+## Check the operation separately
+
+A send with `send: {connection-shop-payment: []}` may record a local status even on a failed outcome. A state rule scoped to that connection can see the assignment with an empty body. Inspect the trace’s payload and delivery result to check transmission. On a failed store outcome the same assignment commits no row. Compare a connection-scoped rule with a store-scoped one and inspect the chosen operation.
+
+A `must` on a transition uses the facts before the assignment. A check set alongside the new status cannot satisfy that prerequisite. Model a separate earlier check only when it actually exists. Verify atomic check-and-write behavior in the implementation. See [the capture and cleanup example](only-one-part-may-change-a-fact.md).
+
 ## What it cannot show
 
 - **A write from the `stored` tag alone.** The state rule catches a result that sets `stored` without committing a store action. Replace `create` with `delete` and the rule still holds, because a delete also counts as a change at the bucket. Check the verb, the file it carries and where the file is after the step.
