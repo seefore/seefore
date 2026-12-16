@@ -5,7 +5,7 @@
 // it writes into is built first: `npm run check` builds it, and so does `npm run build:export`.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -212,6 +212,74 @@ test.skipIf(!MODES)('--force keeps a replaced file open to whom it was, and to n
   expect(mode('page.html')).toBe(0o664);
   expect(slotOf(readFileSync(join(work, 'page.html'), 'utf8')).snapshot.withoutChanges).toBe(true);
   expect(readdirSync(work).sort()).toEqual(['page.html', 'plain.txt', 'rides']);
+});
+
+test('--force writes into the file that is there, so that it stays the same file, and a shorter page leaves nothing of a longer one', async () => {
+  expect(existsSync(TEMPLATE), BUILT).toBe(true);
+  const { work } = withExample();
+  expect((await runIn(work, 'export', '--workdir=rides', '-o', 'page.html')).code).toBe(0);
+  const first = statSync(join(work, 'page.html'));
+  expect((await runIn(work, 'export', '--workdir=rides', '-o', 'page.html', '--force', '--no-changes')).code).toBe(0);
+  const second = statSync(join(work, 'page.html'));
+  // The same file under the name: whatever is set on it, beside its mode too, is still set.
+  expect(second.ino).toBe(first.ino);
+  expect(second.size).toBeLessThan(first.size);
+  const page = readFileSync(join(work, 'page.html'), 'utf8');
+  expect(page.endsWith('</html>\n')).toBe(true);
+  expect(slotOf(page).snapshot.withoutChanges).toBe(true);
+  expect(page.replace(/<script type="application\/json" id="seefore-model">[\s\S]*?<\/script>/, EMPTY_SLOT)).toBe(readFileSync(TEMPLATE, 'utf8'));
+  // And nothing that was written on the way is left beside it.
+  expect(readdirSync(work).sort()).toEqual(['page.html', 'rides']);
+});
+
+test.skipIf(process.platform === 'win32')('--force writes no page through a link: the file it leads to stays as it was', async () => {
+  expect(existsSync(TEMPLATE), BUILT).toBe(true);
+  const { work } = withExample();
+  writeFileSync(join(work, 'private.html'), 'mine');
+  chmodSync(join(work, 'private.html'), 0o600);
+  symlinkSync('private.html', join(work, 'link.html'));
+  expect(await runIn(work, 'export', '--workdir=rides', '-o', 'link.html')).toEqual({ code: 1, out: [], err: ['seefore: "link.html" is there already; give --force to replace it'] });
+  expect(await runIn(work, 'export', '--workdir=rides', '-o', 'link.html', '--force')).toEqual({ code: 1, out: [], err: ['seefore: cannot write "link.html": it is a link, and seefore writes no file through one'] });
+  expect(lstatSync(join(work, 'link.html')).isSymbolicLink()).toBe(true);
+  expect(readFileSync(join(work, 'private.html'), 'utf8')).toBe('mine');
+  expect(statSync(join(work, 'private.html')).mode & 0o777).toBe(0o600);
+  expect(readdirSync(work).sort()).toEqual(['link.html', 'private.html', 'rides']);
+});
+
+test.skipIf(process.platform !== 'darwin')('--force keeps the list of permissions a file of macOS has beside its mode', async () => {
+  expect(existsSync(TEMPLATE), BUILT).toBe(true);
+  const { work } = withExample();
+  expect((await runIn(work, 'export', '--workdir=rides', '-o', 'page.html')).code).toBe(0);
+  const rights = (): string => execFileSync('/bin/ls', ['-le', join(work, 'page.html')], { encoding: 'utf8' });
+  execFileSync('/bin/chmod', ['+a', 'everyone deny delete', join(work, 'page.html')]);
+  expect(rights()).toContain('everyone deny delete');
+  expect((await runIn(work, 'export', '--workdir=rides', '-o', 'page.html', '--force', '--no-changes')).code).toBe(0);
+  expect(rights()).toContain('everyone deny delete');
+  expect(slotOf(readFileSync(join(work, 'page.html'), 'utf8')).snapshot.withoutChanges).toBe(true);
+  // The rule would keep the folder from being taken away at the end.
+  execFileSync('/bin/chmod', ['-N', join(work, 'page.html')]);
+});
+
+test.skipIf(process.platform === 'win32')('--no-changes says nothing of changes and reviews that are links: what is left out is passed over whole', async () => {
+  expect(existsSync(TEMPLATE), BUILT).toBe(true);
+  const { work, model } = withExample();
+  for (const name of ['changes', 'reviews']) {
+    renameSync(join(model, name), join(work, name));
+    symlinkSync(join(work, name), join(model, name));
+  }
+  // With the changes, the page says what the command says: each link was passed over.
+  expect((await runIn(work, 'export', '--workdir=rides', '-o', 'with.html')).code).toBe(0);
+  const all = readFileSync(join(work, 'with.html'), 'utf8');
+  expect(slotOf(all).skipped.map((problem) => problem.file)).toEqual(['changes', 'reviews']);
+  expect(readingOf(all)).toEqual(await readFolder(model));
+  // Without them, no line of the page names either.
+  const said = await runIn(work, 'export', '--workdir=rides', '-o', 'without.html', '--no-changes');
+  expect(said.code).toBe(0);
+  const page = readFileSync(join(work, 'without.html'), 'utf8');
+  expect(slotOf(page).skipped).toEqual([]);
+  expect(readingOf(page).problems.filter((problem) => /changes|reviews/.test(`${problem.file} ${problem.message}`))).toEqual([]);
+  const infos = readingOf(page).problems.filter((problem) => problem.severity === 'info').length;
+  expect(said.out[0]).toBe(`seefore: 96 records read. No problem. ${infos} for information. Changes and reviews are left out.`);
 });
 
 test.skipIf(!MODES)('export opens only the files the page holds: one that is kept out cannot stop it', async () => {
@@ -442,6 +510,21 @@ test('the file says when and from what it was made: the commit, and local edits 
   writeFileSync(join(model, 'people/person-staged.yaml'), 'name: Staged\n');
   git(work, 'add', 'rides/people/person-staged.yaml');
   expect((await snapshot()).edited).toBe(true);
+  git(work, 'rm', '-q', '-f', '--cached', 'rides/people/person-staged.yaml');
+  rmSync(join(model, 'people/person-staged.yaml'));
+  expect((await snapshot()).edited).toBeUndefined();
+  // A record of the commit that is not in the folder, as a sparse checkout leaves it out: the status is clean, and the page is not the commit's model.
+  git(work, 'update-index', '--skip-worktree', `rides/people/${basename(record)}`);
+  rmSync(record);
+  expect(git(work, 'status', '--porcelain', '--', 'rides/people')).toBe('');
+  expect((await snapshot()).edited).toBe(true);
+  // Unless what is left out is a change, and the export leaves the changes out.
+  writeFileSync(record, text);
+  git(work, 'update-index', '--no-skip-worktree', `rides/people/${basename(record)}`);
+  git(work, 'update-index', '--skip-worktree', 'rides/changes/change-late-cancel-fee.yaml');
+  rmSync(change);
+  expect((await snapshot()).edited).toBe(true);
+  expect((await snapshot('--no-changes')).edited).toBeUndefined();
 });
 
 /** Whether the page shows a diagram that is drawn: its boxes and its lines are there, and it is neither still laid out nor failed. */

@@ -34,8 +34,8 @@ export type Snapshot = { at: string; version: string; commit?: string; edited?: 
  */
 export type Exported = { folder: string; files: SourceFile[]; skipped: Problem[]; snapshot: Snapshot };
 
-/** Whether a path lies in the changes or the reviews, at any depth. */
-const ofChanges = (path: string): boolean => path.startsWith('changes/') || path.startsWith('reviews/');
+/** Whether a path is the folder of the changes or of the reviews, or lies in one, at any depth. */
+const ofChanges = (path: string): boolean => ['changes', 'reviews'].some((folder) => path === folder || path.startsWith(`${folder}/`));
 
 /** Whether the reader reads the text of a file: the marker, and a file that lies where a record does. */
 export function isRead(path: string): boolean {

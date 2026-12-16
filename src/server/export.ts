@@ -2,7 +2,9 @@
 // into, what Git says of the model's folder, and the writing of the one file.
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { link, lstat, open, rename, rm } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { copyFile, link, lstat, open, readFile, rm } from 'node:fs/promises';
+import type { FileHandle } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EMPTY_SLOT, filledSlot, isRead, isTaken } from '../model/exported.ts';
@@ -44,9 +46,10 @@ export function statusPaths(status: string): string[] {
 /**
  * When and from what an export is made. Where the model's folder lies in a Git repository with a
  * commit, it names the commit, and says whether a file the export takes differs from it: a file
- * the reader reads, changed or gone as Git's status says, or one of `paths`, the files the export
- * holds, that Git does not track. That last is asked of the list of tracked files, since the
- * status passes over a file that is ignored. What an export does not take does not count, so an
+ * the reader reads, changed or gone as Git's status says; one of `paths`, the files the export
+ * holds, that Git does not track; or a tracked file that the export would take and does not hold.
+ * The last two are asked of the list of tracked files, since the status passes over a file that
+ * is ignored, and over one that a sparse checkout leaves out. What an export does not take does not count, so an
  * earlier export beside the model, a file that is no record, and a change where changes are left
  * out leave the model as the commit has it.
  */
@@ -64,36 +67,79 @@ export async function snapshotOf(folder: string, version: string, withoutChanges
     const inModel = path.slice(prefix.length);
     return isRead(inModel) && isTaken(inModel, withoutChanges);
   });
-  const edited = changed || paths.some((path) => isRead(path) && !known.has(path));
+  // Held against the tracked files both ways: a file in the page that Git does not track, and a tracked file
+  // that is not in the page, as one that a sparse checkout leaves out, which the status does not name.
+  const held = new Set(paths);
+  const edited = changed || paths.some((path) => isRead(path) && !known.has(path)) || [...known].some((path) => isRead(path) && isTaken(path, withoutChanges) && !held.has(path));
   return { ...snapshot, commit, ...(edited ? { edited: true } : {}) };
 }
 
 /** What a disk answers where it cannot link one name to another file. */
 const NO_LINKS = new Set(['EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EMLINK', 'EXDEV']);
 
+/** Writes the whole of a text into an open file from its start, and cuts the file off after it. */
+async function writeWhole(file: FileHandle, data: Buffer): Promise<void> {
+  for (let at = 0; at < data.length; ) at += (await file.write(data, at, data.length - at, at)).bytesWritten;
+  await file.truncate(data.length);
+}
+
 /**
- * Writes the page to its file, whole or not at all. It is written under another name beside the
- * target first. Without `force` that file is then linked to the target's name, which fails where
- * the name is taken, as `EEXIST`: so two exports at once cannot write over each other, and a file
- * that came after the command looked is kept. With `force` it is moved onto the name, and what was
- * there is replaced in one step: the new file may be read and written by whom the old one could,
- * and is open to nobody else while it is written, so a page kept private stays so. On a disk with
- * no links the target is made as a new file, and taken away again where the writing fails.
+ * Writes the page into a file that is there, in place of what it held. The file stays the same
+ * file, so whatever says who may read it stays with it: its mode, its owner, and a list of
+ * permissions kept beside those, which a new file under the old name would not have. A link is
+ * refused, since the page would land in the file it leads to, and so is anything that is no file.
+ *
+ * What the file held is copied beside it first, as the file was, and written back where the
+ * writing fails: so a write that fails for want of room fails before the file is touched. Where
+ * the writing back fails too, the copy is left and the error says where it is. A command that is
+ * stopped halfway leaves the copy as well.
+ */
+async function replaceInPlace(target: string, page: string): Promise<void> {
+  const there = await lstat(target);
+  if (there.isSymbolicLink()) throw new Error('it is a link, and seefore writes no file through one');
+  if (!there.isFile()) throw new Error('it is no file');
+  // The link is refused once more as the file is opened: one put there since the look is not followed.
+  const file = await open(target, constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0));
+  const copy = join(dirname(target), `.seefore-${randomUUID()}.bak`);
+  let left = false;
+  try {
+    if (!(await file.stat()).isFile()) throw new Error('it is no file');
+    await copyFile(target, copy, constants.COPYFILE_EXCL);
+    try {
+      await writeWhole(file, Buffer.from(page));
+    } catch (failed) {
+      try {
+        await writeWhole(file, await readFile(copy));
+      } catch {
+        left = true;
+        throw new Error(`${failed instanceof Error ? failed.message : String(failed)}; what the file held is kept in ${copy}`, { cause: failed });
+      }
+      throw failed;
+    }
+  } finally {
+    await file.close();
+    if (!left) await rm(copy, { force: true });
+  }
+}
+
+/**
+ * Writes the page to its file. A new file is written under another name beside the target first,
+ * and that file is then linked to the target's name, which fails where the name is taken, as
+ * `EEXIST`: so two exports at once cannot write over each other, a file that came after the
+ * command looked is kept, and the file is there whole or not at all. On a disk with no links the
+ * target is made as a new file, and taken away again where the writing fails. With `force`, a
+ * file that is there is written into, as `replaceInPlace` says.
  */
 export async function writePage(target: string, page: string, force: boolean): Promise<void> {
+  const taken = (error: unknown): boolean => (error as NodeJS.ErrnoException).code === 'EEXIST';
+  if (force && (await lstat(target).then(() => true, () => false))) return replaceInPlace(target, page);
   const staged = join(dirname(target), `.seefore-${randomUUID()}.tmp`);
-  const kept = force ? await lstat(target).then((there) => (there.isFile() ? there.mode & 0o777 : undefined), () => undefined) : undefined;
   try {
-    const file = await open(staged, 'wx', kept === undefined ? 0o666 : 0o600);
+    const file = await open(staged, 'wx', 0o666);
     try {
       await file.writeFile(page);
-      if (kept !== undefined) await file.chmod(kept);
     } finally {
       await file.close();
-    }
-    if (force) {
-      await rename(staged, target);
-      return;
     }
     try {
       await link(staged, target);
@@ -109,6 +155,10 @@ export async function writePage(target: string, page: string, force: boolean): P
         await made.close();
       }
     }
+  } catch (error) {
+    // The name was taken since the look: with `force` the file that came is written into as any other.
+    if (!force || !taken(error)) throw error;
+    await replaceInPlace(target, page);
   } finally {
     await rm(staged, { force: true });
   }

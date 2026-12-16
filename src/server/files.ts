@@ -12,13 +12,14 @@ import type { Reference, SourceFile } from '../model/read.ts';
 /**
  * The `.yaml` and `.yml` files under a folder, at any depth, relative to it with `/`, in
  * order. It skips `node_modules` and folders whose name starts with a dot. It fails as Node
- * does when the folder is not there or cannot be read. A folder at the top that `left` names is
- * not entered at all.
+ * does when the folder is not there or cannot be read. What stands at the top under a name that
+ * `left` holds is passed over whole, whatever it is: nothing is entered, and nothing is said of it.
  */
 export async function listFiles(folder: string, skipped?: Problem[], left: readonly string[] = []): Promise<string[]> {
   const found: string[] = [];
   const walk = async (dir: string, prefix: string): Promise<void> => {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
+      if (prefix === '' && left.includes(entry.name)) continue;
       const path = prefix + entry.name;
       const kind = prefix.slice(0, -1);
       const record = FOLDER_NAMES.includes(kind) && !entry.name.startsWith('.');
@@ -27,7 +28,7 @@ export async function listFiles(folder: string, skipped?: Problem[], left: reado
       } else if (record && entry.isFile() && !entry.name.includes('.') && idFits(kind, entry.name)) {
         skipped?.push(info(path, START, 'record-skipped', `Skipped ${path} because it has no extension.`, `Rename it to ${path}.yaml.`));
       } else if (entry.isDirectory()) {
-        if (entry.name !== 'node_modules' && !entry.name.startsWith('.') && !(prefix === '' && left.includes(entry.name))) {
+        if (entry.name !== 'node_modules' && !entry.name.startsWith('.')) {
           await walk(join(dir, entry.name), `${prefix}${entry.name}/`);
         }
       } else if (entry.isFile() && /\.ya?ml$/.test(entry.name)) {

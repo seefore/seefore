@@ -301,7 +301,7 @@ Run `seefore guide review` for the YAML fields. Each comment records `by` (autho
 seefore export -o architecture.html
 ```
 
-The file is the viewer with the model inside it. It opens from a double click, with no server and no network, in a browser with JavaScript on. A policy in the page keeps it from loading or sending anything. It is a snapshot: the foot of its navigation says when it was made, by which version and from which commit, and whether the model had edits that the commit lacks. To capture later edits, run the command again with `--force`.
+The file is the viewer with the model inside it. It opens from a double click, with no server and no network, in a browser with JavaScript on. A policy in the page keeps it from loading or sending anything. It is a snapshot: the foot of its navigation says when it was made, by which version and from which commit, and whether the model had edits that the commit lacks. To capture later edits, run the command again with `--force`: it writes into the file that is there, so who may read that file stays as it was.
 
 **Sharing the file shares the model.** The file holds the text of `seefore.yaml` and of every file in the folders of the model, with the words of comments taken out. That includes a file that is no record, such as `apps/credentials.yaml`, and the command names each such file as a warning. Any other YAML file under the model folder goes in by its path alone. Add `--no-changes` to leave out `changes/` and `reviews/`.
 
