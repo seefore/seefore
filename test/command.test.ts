@@ -176,7 +176,7 @@ test('trace succeeds when it finds a counterexample or a journey at review, even
   const args = ['trace', 'scenario-refund', '--rule', 'rule-hold', '--ending=review'];
   const text = await runIn(folder, args);
   expect(text).toMatchObject({ code: 0, err: [] });
-  expect(text.out.join('\n')).toContain('rule-hold broken at change');
+  expect(text.out.join('\n')).toContain('rule-hold broken before changing');
   const json = await runIn(folder, [...args, '--json']);
   expect(json).toMatchObject({ code: 0, err: [] });
   expect(JSON.parse(json.out[0])).toMatchObject({ broken: ['rule-hold'], show: { case: 1, took: ['ok', 'failed'], at: 1, ending: 'review' } });

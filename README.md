@@ -261,6 +261,10 @@ All selectors must match the same journey. Without selectors you get the first s
 | `--rule=<id>` | An unwaived break of a place, state or end rule. Shape and way rules have no journey evidence. |
 | `--case=<n> --took=<choices>` | Replay exactly these outcomes from case `n`, counting from 1. For example, `--case=2 --took=ok.started` replays the first example. Use `--took=` to see the first choice. Other selectors must hold on this replay. |
 
+`--via` accepts a short step ID inside a call when it is unique. For a repeated call, select the full path.
+
+In `starting-in-the-middle`, `seefore trace scenario-refund-an-order --case=2 --took= --json` selects the second start. Replay it with `--case=2 --took=`. The user-facing `show.case` is 2 and the zero-based `start.init` is 1. A choice's `leads.step` indexes the expanded scenario from zero, including skips and calls. Find the next matching `step` in the replay's `steps` array and read its `at` for the viewer position. Retries can repeat an index. Multiple entries can share one position.
+
 With `--json`, copy `.show` into a Review v2 point. It includes the model side (`before` for the base, `after` for the selected change), scenario, case, outcomes in `took`, cursor `at` and any ending. The cursor points to the first requested rule break, otherwise the first requested entry, otherwise the last position. The late-fee trace focuses on position 8 and keeps all 13 outcomes through the ending at 14.
 
 Finding a counterexample or a `review` ending succeeds. Use `check` for the CI verdict. An unsuccessful query exits with 1. A valid query returns `no-match` or `unavailable` on stdout with a reason. Invalid arguments, selectors and replay choices produce an error on stderr, even with `--json`.

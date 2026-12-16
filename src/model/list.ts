@@ -67,12 +67,15 @@ function recordLine(record: ModelRecord): string {
   }
   if (record.kind === 'flows') {
     parts.push(`at ${String(fields.at)}`);
+    const acts: string[] = [];
     for (const verb of VERBS) {
       const operation = fields[verb];
       if (!isMap(operation)) continue;
       const lines = Object.entries(operation).map(([id, data]) => `${id} [${strings(data).join(', ')}]`);
-      parts.push(`${verb} ${lines.join(', ')}`);
+      acts.push(`${verb} ${lines.join(', ')}`);
     }
+    if (acts.length > 1) parts.push(`one transaction [${acts.join(' + ')}]`);
+    else parts.push(...acts);
     for (const [outcome, result] of outcomesOf(fields)) if (result.reply !== undefined)
       parts.push(`${outcome} reply ${result.reply === 'later' ? 'later' : `[${strings(result.reply).join(', ')}]`}`);
     // A local decision names the Data it tests or sets in its results.

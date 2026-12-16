@@ -5,7 +5,7 @@ import { eventsOf } from './evidence.ts';
 import type { Event } from './evidence.ts';
 import { courseIn, follow, walkedRule } from './follow.ts';
 import { assignments } from './course.ts';
-import { goesOn } from './judge.ts';
+import { factOf, goesOn, pairs, strings } from './judge.ts';
 import { idFits } from './folders.ts';
 import { selectChange } from './list.ts';
 import { quote } from './problem.ts';
@@ -30,11 +30,12 @@ function targets(course: Course, via: string) {
   let target = false;
   course.steps.forEach((step, index) => {
     if (step.flow === via || step.enters === via) target = true;
-    else if (step.id === via) alias = true;
+    else if (step.id === via || step.own === via) alias = true;
     else return;
     found.add(index);
   });
   if (alias && target) return { error: `${quote(via)} names both a step and a different flow or scenario in ${quote(course.id)}.` };
+  if (alias && found.size > 1) return { error: `Ambiguous step ${quote(via)}. Use ${[...found].map(i => quote(course.steps[i].id)).join(' or ')}.` };
   if (!found.size) return { error: `No step, flow or called scenario ${quote(via)} in ${quote(course.id)}.` };
   return found;
 }
@@ -47,7 +48,21 @@ function matches(journey: Journey, via: Set<number> | undefined, { ending, rule 
 
 /** Events count positions the same way as the viewer. The stops keep facts,
  * locations and delivery details, including choices that were not taken. */
-function rowsOf(course: Course, path: Path, events: Event[]) {
+function rowsOf(course: Course, path: Path, events: Event[], model: ModelRead) {
+  // A static prohibition has one verdict for the whole model. Link it to
+  // declarations it examines, independently of this path's observed checks.
+  const bans = model.records.filter(r => r.kind === 'rules' && r.fields.never === true && r.fields.after === undefined);
+  const staticRules = (step: Course['steps'][number]) => bans.flatMap(({ id, fields }) => {
+    const ruling = model.rulings?.[id];
+    if (!ruling) return [];
+    const tags = strings(fields.to);
+    const relevant = fields.kind === 'state'
+      ? step.outcomes.some(([, outcome]) => pairs(outcome.set).some(([fact, values]) =>
+          fact === factOf(fields.change) && (!tags.length || tags.includes(values[0]))))
+      : fields.kind === 'place' && step.acts.some(a =>
+          (!fields.data || a.data.some(d => strings(fields.data).includes(d))) && (!fields.by || strings(fields.by).includes(a.verb)));
+    return relevant ? [{ id, state: ruling.state }] : [];
+  });
   const entries = events.filter((event) => event.kind !== 'result' && event.kind !== 'end');
   const results = events.filter((event) => event.kind === 'result');
   // A sibling can use a copy delivered to its host. Keep this explanation on the
@@ -58,13 +73,14 @@ function rowsOf(course: Course, path: Path, events: Event[]) {
     const step = course.steps[stop.step];
     const entry = entries[index];
     const row = {
-      id: step.id, at: entry.at, ...(step.enters ? { scenario: step.enters } : { flow: step.flow }),
+      id: step.id, step: stop.step, at: entry.at, ...(step.enters ? { scenario: step.enters } : { flow: step.flow }),
       guards: 'skipped' in stop ? stop.skipped : stop.when ?? [],
       facts: stop.facts, where: stop.where, absent: stop.absent,
     };
     if ('skipped' in stop) return { kind: 'skip' as const, ...row };
     if ('into' in stop) return { kind: 'call' as const, ...row };
     if (entry.kind !== 'entry') throw new Error('Missing flow entry on the replay.');
+    const declared = staticRules(step);
     const { taken } = stop;
     const result = results[entry.at - 1];
     // An empty response and a deferred response are different even when
@@ -104,7 +120,7 @@ function rowsOf(course: Course, path: Path, events: Event[]) {
     const skipped = assignments(choice?.set).filter(([fact]) => !applied.some(([kept]) => kept === fact)).map(([fact]) => fact);
     return {
       kind: 'flow' as const, ...row, actor: entry.actor, host: entry.host, attempt: entry.attempt,
-      ...(handoffs.length && { handoffs }), choices: stop.choices, checks: stop.checks ?? [], callFault: stop.callFault, receiver: stop.receiver,
+      ...(declared.length && { staticRules: declared }), ...(handoffs.length && { handoffs }), choices: stop.choices, checks: stop.checks ?? [], callFault: stop.callFault, receiver: stop.receiver,
       taken: taken && {
         outcome: taken.outcome, facts: taken.facts, where: taken.where, sets: result.sets, operations: operations!,
         ...(!goesOn(taken.outcome) && { retained: Object.fromEntries(Object.entries(stop.facts).filter(([fact, tag]) => tag !== 'unset' && taken.facts[fact] === tag)) }),
@@ -219,7 +235,7 @@ export function trace(base: ModelRead, scenario: string, selectors: Selectors, c
       const { taken } = journeyPlace(j);
       return { kind: 'trace' as const, model: side.model, scenario, case: j.case + 1, took: taken, at: taken.length + 1, ending };
     }) }),
-    show, url, last: checked.last, start: path.start!, steps: rowsOf(course, path, events),
+    show, url, last: checked.last, start: path.start!, steps: rowsOf(course, path, events, model),
     end: path.end, broken: [...broken.keys()],
   };
 }

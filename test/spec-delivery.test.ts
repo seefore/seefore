@@ -553,8 +553,9 @@ test('a read still supplies its Data when an unrelated assignment prevents a wri
       { verb: 'update', connection: table, data: [file], applied: false },
     ] },
   });
-  expect(traceLines(result)).toContain(`    read [${file}] over ${table} at ${store}`);
-  expect(traceLines(result)).toContain(`    update [${file}] over ${table} at ${store} did not commit`);
+  expect(traceLines(result)).toContain('    One transaction, no order implied');
+  expect(traceLines(result)).toContain(`      read [${file}] over ${table} at ${store}`);
+  expect(traceLines(result)).toContain(`      update [${file}] over ${table} at ${store} did not commit`);
   const { c, path } = replay(model, ...took);
   const stand = standOf(path, { start: 0, taken: took });
   const moments = momentsOf(c, path, stand, path.start);

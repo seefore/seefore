@@ -287,3 +287,29 @@ test('ending samples can pass while each failing starting case has an exact repl
   expect(sample.samples?.length).toBeGreaterThan(1);
   for (const e of sample.samples!) expect(reviewTrace(model, e)).not.toHaveProperty('problem');
 });
+
+test('a short nested step matches the qualified step unless two calls make it ambiguous', () => {
+  const m = enteringModel();
+  const child = m['scenario-roll-back'].steps as Record<string, unknown>[];
+  child[0].id = 'release';
+  const single = read(m);
+  expect(verified(single, refund, { via: 'release' })).toEqual(verified(single, refund, { via: 'scenario-roll-back/release' }));
+  const steps = m[refund].steps as Record<string, unknown>[];
+  steps[1].id = 'first';
+  steps.splice(2, 0, { ...steps[1], id: 'second' });
+  expect(trace(read(m), refund, { via: 'release' })).toEqual({ error: expect.stringMatching(/first\/release.*second\/release/) });
+});
+
+test('static verdicts, a skip and the following result keep their own meaning and positions', () => {
+  const m = goldenModel();
+  m['rule-only-table'] = { name: 'Only by writing the table', kind: 'state', change: { 'data-voucher': 'status' }, to: 'locked', outside: 'resource-vouchers', never: true };
+  const t = verified(read(m), 'scenario-pay', { case: 1, took: ['ok', 'ok', 'ok', 'declined', 'ok'] });
+  const lines = traceLines(t);
+  expect(lines[0]).toContain('base model');
+  expect(lines).toContain('    rule-only-table · static check · holds across the model');
+  expect(lines.some(line => line.startsWith('    flow-burn  skip'))).toBe(true);
+  expect(lines.filter(line => line.startsWith('5  '))).toEqual(['5  flow-restore  ok  at app-engine']);
+  expect(t.steps.slice(-2)).toMatchObject([{ step: 4, at: 5 }, { step: 5, at: 5 }]);
+  expect(lines).toContain('    no answer arrived');
+  expect(lines.some(line => line.includes('request failed · reply omitted'))).toBe(false);
+});
