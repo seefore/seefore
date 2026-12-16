@@ -4,6 +4,7 @@ import { asItWouldBe } from './diff.ts';
 import { eventsOf } from './evidence.ts';
 import type { Event } from './evidence.ts';
 import { courseIn, follow, walkedRule } from './follow.ts';
+import { goesOn } from './judge.ts';
 import { idFits } from './folders.ts';
 import { selectChange } from './list.ts';
 import { quote } from './problem.ts';
@@ -69,7 +70,8 @@ function rowsOf(course: Course, path: Path, events: Event[]) {
       choices: stop.choices, checks: stop.checks ?? [], callFault: stop.callFault, receiver: stop.receiver,
       taken: taken && {
         outcome: taken.outcome, facts: taken.facts, where: taken.where, sets: result.sets, operations: result.operations,
-        reply, request: taken.request, checks: taken.checks ?? [], left: taken.left,
+        ...(!goesOn(taken.outcome) && { retained: Object.fromEntries(Object.entries(stop.facts).filter(([fact, tag]) => tag !== 'unset' && taken.facts[fact] === tag)) }),
+        delivery: taken.delivery, reply, request: taken.request, checks: taken.checks ?? [], left: taken.left,
       },
     };
   });

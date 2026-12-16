@@ -36,7 +36,7 @@ export type Entry = {
 
 /** The rules whose fault is a warning, and those whose fault is said as information. */
 const WARNINGS = new Set(['connection-via-end', 'connection-dup', 'flow-unused', 'flow-always-acts', 'ending-unused', 'hidden-unused', 'context-many', 'change-no-effect', 'change-same-key', 'change-behind', 'change-unmarked', 'review-many', 'review-thread', 'review-behind', 'ending-unreached', 'step-never-entered', 'rule-looks-at-nothing', 'rule-debt-paid']);
-const INFOS = new Set(['record-unused', 'part-alone', 'scenario-assumes', 'scenario-incomplete', 'scenario-not-walked', 'outcome-never-offered', 'rule-not-judged', 'ending-asks-nothing', 'flow-does-nothing', 'connection-accepts-any']);
+const INFOS = new Set(['record-unused', 'part-alone', 'run-unanswered', 'scenario-assumes', 'scenario-incomplete', 'scenario-not-walked', 'outcome-never-offered', 'rule-not-judged', 'ending-asks-nothing', 'flow-does-nothing', 'connection-accepts-any']);
 
 /** The most context lines a model holds before the check warns. */
 const CONTEXT_MOST = 12;

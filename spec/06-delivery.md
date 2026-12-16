@@ -63,6 +63,7 @@ outcomes:
 | Read misses, then retry with a read outcome guard | Success restores access. Consumption after exhaustion raises `run-absent`. |
 | Test a failed lookup on its own Data record, then on the missing body | Pass, then `run-absent`. |
 | Create a fresh item after a miss, then try a bare update instead | Pass, then `run-absent`. A failed creation leaves the miss. |
+| End the root with an open call, close it with an empty reply, or reach `review` instead | `INFO: run-unanswered` only for the open call at a declared ending. |
 | Open inside a child, then reply at the parent | Only the sending host receives the response. A second reply raises `run-no-call`. |
 | Open twice, or answer while two hosts have pending calls | `run-open-call`. |
 | Interrupt an unauthorized stream | The place rule breaks. No new location. |

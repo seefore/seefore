@@ -43,7 +43,7 @@ export function read(files: Files, marker: string | null = MARKER): ModelRead {
 const WORD: Record<Problem['severity'], string> = { error: 'ERROR', warning: 'WARN', info: 'INFO' };
 
 /** The rules of the walk of a scenario, `spec/02-run.md`: a row of a record's own rules does not speak of them. */
-export const WALK_RULES: ReadonlySet<string> = new Set(['run-absent', 'run-no-call', 'run-open-call', 'run-no-outcome', 'run-ending', 'run-changed', 'run-no-exit', 'run-too-large', 'scenario-assumes', 'scenario-incomplete', 'ending-unreached', 'step-never-entered']);
+export const WALK_RULES: ReadonlySet<string> = new Set(['run-absent', 'run-no-call', 'run-open-call', 'run-unanswered', 'run-no-outcome', 'run-ending', 'run-changed', 'run-no-exit', 'run-too-large', 'scenario-assumes', 'scenario-incomplete', 'ending-unreached', 'step-never-entered']);
 
 /** Whether a problem is what the judging of a rule of the team says: its break, `rules/<id>`, or its state. */
 export const judged = (rule: string): boolean => rule.startsWith('rules/') || ['rule-looks-at-nothing', 'rule-debt-paid', 'rule-not-judged'].includes(rule);

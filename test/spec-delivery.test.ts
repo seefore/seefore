@@ -723,3 +723,20 @@ test('even an unused reply requires a caller that can actually send', () => {
     { rule: 'flow-verb', record: 'flow-return', field: 'reply' },
   ]);
 });
+
+test('only an open pair at a declared root ending gets a replayable unanswered notice', () => {
+  const request = get('later');
+  const model = read(files([done('flow-get')], { 'flow-get': request }));
+  const notices = model.problems.filter(p => p.rule === 'run-unanswered');
+  expect(notices).toMatchObject([{ severity: 'info', message: expect.stringMatching(/done.*app-client.*connection-get/), fix: expect.stringContaining('flow-get'), examples: [{ took: ['ok'], ending: 'done' }] }]);
+  const opened = { connection: link, host: app, opener: 'flow-get' };
+  const path = read(files([call, 'flow-produce', answer], { 'flow-get': request, 'flow-produce': grant, 'flow-return': sendBack }));
+  expect(path.problems.some(p => p.rule === 'run-unanswered')).toBe(false);
+  const { stops } = replay(path, 'ok', 'ok', 'truncated');
+  expect(stops[0].taken?.delivery?.opened).toEqual([opened]);
+  expect(stops[2].taken?.delivery).toMatchObject({ closed: [opened], missed: [{ host: app, data: file }] });
+  for (const step of ['flow-get', done('flow-get')]) {
+    const control = read(files([step], { 'flow-get': typeof step === 'string' ? request : get([]) }));
+    expect(control.problems.some(p => p.rule === 'run-unanswered')).toBe(false);
+  }
+});

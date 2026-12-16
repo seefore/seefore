@@ -134,12 +134,12 @@ const tellUnder = (when: unknown, inStep: boolean, returned = false) =>
 const tell = (inStep: boolean, returned: boolean) => tellUnder({ 'data-payment': { status: 'approved' } }, inStep, returned);
 
 test("a last step at the gateway tests the payment in an outcome's `when`: PASS after the reply, run-absent with permission alone", () => {
-  expect(walkVerdict(tell(false, true))).toEqual(['PASS']);
+  expect(walkVerdict(tell(false, true))).toEqual(['INFO: run-unanswered']);
   expect(walkVerdict(tell(false, false))).toEqual(['ERROR: run-absent']);
 });
 
 test("the same test in the step's `when`: the same", () => {
-  expect(walkVerdict(tell(true, true))).toEqual(['PASS']);
+  expect(walkVerdict(tell(true, true))).toEqual(['INFO: run-unanswered']);
   expect(walkVerdict(tell(true, false))).toEqual(['ERROR: run-absent']);
 });
 
@@ -147,7 +147,7 @@ test.each(['flow', 'scenario'])('only an entered %s step needs the payment at th
   const call = kind === 'scenario';
   for (const returned of [false, true]) {
     const skipped = displayPayment({ 'data-payment': { status: 'declined' } }, returned, call);
-    expect(walkVerdict(skipped)).toEqual(call ? ['WARN: ending-unreached', 'WARN: step-never-entered'] : ['WARN: step-never-entered']);
+    expect(walkVerdict(skipped)).toEqual([...(returned ? ['INFO: run-unanswered'] : []), ...(call ? ['WARN: ending-unreached'] : []), 'WARN: step-never-entered']);
     const paid = walked(skipped)?.journeys.find((journey) => journey.ending === 'paid');
     const display = returned ? 6 : 5;
     const before = paid?.moves[display - 1];
@@ -157,7 +157,7 @@ test.each(['flow', 'scenario'])('only an entered %s step needs the payment at th
     expect(paid?.moves[display + 1]).toMatchObject({ outcome: 'ok', facts: { 'data-receipt.status': 'unset', 'data-voucher.status': 'burned' } });
 
     const entered = displayPayment({ 'data-payment': { status: 'approved' } }, returned, call);
-    expect(walkVerdict(entered)).toEqual(returned ? ['PASS'] : ['ERROR: run-absent']);
+    expect(walkVerdict(entered)).toEqual(returned ? ['INFO: run-unanswered'] : ['ERROR: run-absent']);
     const model = read(entered);
     if (call && !returned) {
       expect(model.problems.filter((problem) => problem.rule === 'run-absent')).toMatchObject([
@@ -222,7 +222,7 @@ test('a last step at the gateway under `when` a list, the card active or the pay
     expect(walkVerdict(tellUnder([card, payment], inStep)), String(inStep)).toEqual(['ERROR: run-absent']);
     expect(walkVerdict(tellUnder([card, { 'data-payment': { status: 'declined' } }], inStep)), String(inStep)).toEqual(['ERROR: run-absent']);
     expect(walkVerdict(tellUnder([payment, card], inStep)), String(inStep)).toEqual(['ERROR: run-absent']);
-    expect(walkVerdict(tellUnder([card, payment], inStep, true)), String(inStep)).toEqual(['PASS']);
+    expect(walkVerdict(tellUnder([card, payment], inStep, true)), String(inStep)).toEqual(['INFO: run-unanswered']);
   }
   // A Data that two maps name is told once.
   const twice = read(tellUnder([payment, { 'data-payment': { status: 'declined' }, 'data-card': { status: 'active' } }], true)).problems.filter((problem) => problem.rule === 'run-absent');
@@ -314,7 +314,7 @@ const back = (change: (m: Model) => void = () => {}) =>
   });
 
 test('a send on a connection that lists no `data`, a payment returned by the engine, and a last step at the gateway that tests it: PASS', () => {
-  expect(walkVerdict(back())).toEqual(['PASS']);
+  expect(walkVerdict(back())).toEqual(['INFO: run-unanswered']);
 });
 
 test('the same, where the send has a `failed` result routed to `next`, or the payment is set at a third app: run-absent', () => {
@@ -322,14 +322,14 @@ test('the same, where the send has a `failed` result routed to `next`, or the pa
     m['flow-pass']['outcomes'] = { ok: { name: 'Passed', reply: 'later' }, failed: { name: 'Not passed' } };
     steps(m)[1] = { flow: 'flow-pass', on: { failed: 'next' } };
   });
-  expect(walkVerdict(failed)).toEqual(['ERROR: run-absent', 'ERROR: run-ending', 'ERROR: run-no-call']);
+  expect(walkVerdict(failed)).toEqual(['ERROR: run-absent', 'ERROR: run-ending', 'ERROR: run-no-call', 'INFO: run-unanswered']);
   const third = back((m) => {
     m['app-bank'] = { name: 'Bank', in: 'system-shop', kind: 'service' };
     m['connection-engine-bank'] = { from: 'app-engine', to: 'app-bank' };
     m['flow-pay'] = { ...m['flow-pay'], at: 'app-bank' };
     delete m['flow-pay']['send'];
   });
-  expect(walkVerdict(third)).toEqual(['ERROR: run-absent']);
+  expect(walkVerdict(third)).toEqual(['ERROR: run-absent', 'INFO: run-unanswered']);
 });
 
 test('a flow at a component in the gateway and the engine stores the voucher, run in the gateway; a step at the engine then tests the voucher without reading it: run-absent', () => {

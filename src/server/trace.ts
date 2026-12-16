@@ -49,7 +49,17 @@ export function traceLines(result: TraceResult): string[] {
   const assumed = Object.entries(start.assumed).map(([fact, value]) => `${fact}=${value}`);
   const unset = Object.keys(start.facts).filter((fact) => !Object.hasOwn(start.assumed, fact));
   lines.push(`Start  ${assumed.join('  ') || 'no assumed facts'}`);
+  if (assumed.length) lines.push('    Assumed by init.');
   if (unset.length) lines.push(`    unset ${list(unset)}`);
+  let places = start.where;
+  const locations = (where: typeof places, initial = false) => {
+    for (const data of new Set([...Object.keys(places), ...Object.keys(where)])) {
+      const now = where[data] ?? [];
+      if (initial || now.join() !== (places[data] ?? []).join()) lines.push(`    ${data} at ${now.length ? list(now) : 'no location'}`);
+    }
+    places = where;
+  };
+  locations(places, true);
   for (const row of result.steps) {
     const target = 'flow' in row ? row.flow : row.scenario;
     const id = row.id === target ? row.id : `${row.id} (${target})`;
@@ -64,6 +74,7 @@ export function traceLines(result: TraceResult): string[] {
     const action = taken?.outcome ?? (choices.length ? 'waiting · choose ' + choices.join(' or ') : 'stuck · no outcome offered');
     const host = row.actor === row.host ? row.host : `${row.actor} in ${row.host}`;
     lines.push(`${label}  ${action}  at ${host}${row.attempt > 1 ? ' · attempt ' + row.attempt : ''}`);
+    locations(row.where);
     if (!taken) for (const choice of row.choices)
       if (!choice.offered) lines.push(`    ${choice.id} unavailable · ${asks(choice.asks)}`);
     if (row.guards.length) lines.push(`    when ${asks(row.guards)}`);
@@ -84,6 +95,14 @@ export function traceLines(result: TraceResult): string[] {
       lines.push(`    request ${sent ? 'sent' : 'failed'} · reply ${reply}${missing.length ? ' · missing ' + list(missing) + ' at ' + responder : ''}`);
     }
     for (const set of taken.sets) lines.push(`    ${set.fact}  ${set.from} → ${set.to}`);
+    for (const [fact, tag] of Object.entries(taken.retained ?? {})) lines.push(`    retained ${fact}=${tag}`);
+    if (taken.delivery) {
+      for (const action of ['opened', 'closed'] as const) for (const call of taken.delivery[action])
+        lines.push(`    ${action} ${call.connection} for ${call.host} · opened by ${call.opener}`);
+      for (const action of ['missed', 'recovered'] as const) for (const copy of taken.delivery[action])
+        lines.push(`    ${action} ${copy.data} at ${copy.host}`);
+    }
+    locations(taken.where);
     checks(taken.checks);
     for (const left of taken.left ?? []) {
       lines.push(`    return ${left.ending}`);

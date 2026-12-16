@@ -283,7 +283,7 @@ export type RequestResult = { sent: boolean; responder: string; missing: string[
  * leaves, the innermost first. For a read or explicit reply, `delivered` records whether
  * the whole list arrived on each connection, independently of any writes.
  */
-export type Taken = { outcome: string; request?: RequestResult; delivered?: Record<string, boolean>; facts: Facts; where: Places; broken: string[]; left?: Left[]; checks?: RuleTest[] };
+export type Taken = { delivery?: ReturnType<typeof import('./delivery.ts').deliveryChanges>; outcome: string; request?: RequestResult; delivered?: Record<string, boolean>; facts: Facts; where: Places; broken: string[]; left?: Left[]; checks?: RuleTest[] };
 
 /**
  * A scenario entered that a path leaves: the step that entered it, by its place in the course's

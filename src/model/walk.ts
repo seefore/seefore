@@ -133,9 +133,9 @@ export function walkCourse(c: Course, query?: Query): Walked | Route | undefined
   }
   const misses = (asks: Asked[]) => asks.filter(t => !t.holds).map(t => `${t.fact}=${t.is} (needs ${t.wants.join(' or ')})`).join(', ');
   /** A finding at a place of the file of `home`: the scenario walked, unless a step of it entered another. */
-  const find = (rule: string, path: string, message: string, fix: string, home = scenarioId) => {
+  const find = (rule: string, path: string, message: string, fix: string | (() => string), home = scenarioId) => {
     const key = `${rule} ${home} ${path} ${message}`;
-    if (!findings.has(key)) findings.set(key, { rule, home, path, message, fix });
+    if (!findings.has(key)) findings.set(key, { rule, home, path, message, fix: typeof fix === 'string' ? fix : fix() });
     if (here) rememberExample(key, findings.get(key)!.examples ??= []);
   };
   /** A finding at a step, at its place in the file of its own scenario. */
@@ -186,7 +186,7 @@ export function walkCourse(c: Course, query?: Query): Walked | Route | undefined
    * ending keep what held on the first way that reached them, and another way may have its places
    * in another order, or others at an ending.
    */
-  type Edge = { step: number; outcome?: string; again?: true; entered?: true; left?: { step: number; ending: string }[]; to?: string; end?: string; state?: State; where?: Where };
+  type Edge = { opened?: string; step: number; outcome?: string; again?: true; entered?: true; left?: { step: number; ending: string }[]; to?: string; end?: string; state?: State; where?: Where };
   const seen = new Map<string, { step: number; edges: string[]; dead: boolean; state: State; where: Where; from: number; parent?: { key: string; edge: Edge }; out: Edge[] }>();
   /** The move being made: set before a configuration is visited or an ending reached from it. */
   let moving: Edge | undefined;
@@ -253,7 +253,12 @@ export function walkCourse(c: Course, query?: Query): Walked | Route | undefined
     }
   };
   /** Ends a journey; `exit` false where the way there decides nothing, which `run-no-exit` does not take for an exit, and `anew` false after a move made before. */
-  const end = (ending: string, state: State, from: number, why: string, mem: Memory, where: Where, exit = true, anew = true, cause?: { step: number; said: string }) => {
+  const openedAt = (pair: string) => {
+    if (!here) return;
+    const edge = moving?.opened === pair ? moving : pathTo(here).findLast(item => item.edge.opened === pair)?.edge;
+    return edge && steps[edge.step]?.id;
+  };
+  const end = (ending: string, state: State, from: number, why: string, mem: Memory, where: Where, delivery: Delivery, exit = true, anew = true, cause?: { step: number; said: string }) => {
     const way = `${why}|${names.map((name) => state[name]).join(',')}`;
     // What has held by the end of the journey, at `review` too, where no rule of end binds it.
     const now = remember(state, mem);
@@ -272,6 +277,13 @@ export function walkCourse(c: Course, query?: Query): Walked | Route | undefined
       review.push(why);
       if (cause) incomplete(cause.step, cause.said);
       return;
+    }
+    for (const pair of delivery.open) {
+      const [connection, host] = pair.split(':');
+      find('run-unanswered', `ends.${ending}`, `At ${quote(ending)}, ${quote(host)} still awaits a reply on ${quote(connection)}.`, () => {
+        const opener = openedAt(pair);
+        return `${opener ? 'Opened by ' + quote(opener) + '. ' : ''}Model its delivery or loss. Omit \`reply: later\` for a one-way send.`;
+      });
     }
     noting = `end#${witness}`;
     if (anew) noteEnd(c, ending, state, now, note);
@@ -296,7 +308,7 @@ export function walkCourse(c: Course, query?: Query): Walked | Route | undefined
       for (const { data, holds: same } of asks.unchanged)
         if (!same) find('run-changed', path, `A journey reaches the ending ${quote(leave.ending)} after ${quote(leave.why)} with ${quote(data)} changed from the start.`, `Route that outcome to another ending, or undo the change first. ${recipe('refused-and-nothing-changed')} shows it.`, scenario);
     }
-    if ('ending' in onward) end(onward.ending, state, from, onward.why, mem, where, exit, anew, onward.cause);
+    if ('ending' in onward) end(onward.ending, state, from, onward.why, mem, where, delivery, exit, anew, onward.cause);
     else visit(onward.step, state, from, where, mem, delivery, onward.again, keptTo(c, kept, onward.step));
   };
   /** The scenarios a move leaves, as a move of a journey says them: the step that entered each, by its place, and the ending. */
@@ -329,9 +341,10 @@ export function walkCourse(c: Course, query?: Query): Walked | Route | undefined
     };
     const reportCall = (fault: 'run-no-call' | 'run-open-call') => {
       const connection = quote(step.acts[0]!.connection);
+      const opener = fault === 'run-open-call' && openedAt(`${step.acts[0]!.connection}:${step.part}`);
       const why = fault === 'run-no-call' ? 'has no pending call' : 'would have more than one matching call';
       findAt(fault, index, `The step ${quote(step.own)} ${why} on ${connection}.`,
-        fault === 'run-no-call' ? 'Open the call with reply: later on a successful send.' : 'Finish the previous call before reusing the connection.');
+        fault === 'run-no-call' ? 'Open the call with reply: later on a successful send.' : `Finish the previous call${opener ? ' opened by ' + quote(opener) : ''} before reusing the connection.`);
     };
     const test = tested(step, state, where, again, delivery);
     for (const data of test.absent) absent(data, where);
@@ -376,6 +389,7 @@ export function walkCourse(c: Course, query?: Query): Walked | Route | undefined
       const anew = first(`${making}${outcome}`, again);
       const after = applied(c, index, outcome, chosen, state, arrival);
       if (anew) noteChange(c, index, outcome, chosen, state, after.state, mem, note);
+      if (after.delivery.open.size > delivery.open.size) moving.opened = [...after.delivery.open].find(pair => !delivery.open.has(pair));
       if (after.fault) reportCall(after.fault);
       if (after.request) for (const data of after.request.missing) absent(data, after.where, { part: after.request.responder, outcome });
       for (const data of after.absent ?? []) if (!arrival.absent.includes(data)) absent(data, after.where);
