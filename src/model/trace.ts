@@ -4,6 +4,7 @@ import { asItWouldBe } from './diff.ts';
 import { eventsOf } from './evidence.ts';
 import type { Event } from './evidence.ts';
 import { courseIn, follow, walkedRule } from './follow.ts';
+import { assignments } from './course.ts';
 import { goesOn } from './judge.ts';
 import { idFits } from './folders.ts';
 import { selectChange } from './list.ts';
@@ -64,14 +65,17 @@ function rowsOf(course: Course, path: Path, events: Event[]) {
     const result = results[entry.at - 1];
     // An empty response and a deferred response are different even when
     // neither delivers a body at this position.
-    const reply = taken && step.outcomes.find(([id]) => id === taken.outcome)?.[1].reply as 'later' | string[] | undefined;
+    const choice = taken && step.outcomes.find(([id]) => id === taken.outcome)?.[1];
+    const reply = choice?.reply as 'later' | string[] | undefined;
+    const applied = assignments(choice?.set, stop.absent, taken?.request);
+    const skipped = assignments(choice?.set).filter(([fact]) => !applied.some(([kept]) => kept === fact)).map(([fact]) => fact);
     return {
       kind: 'flow' as const, ...row, actor: entry.actor, host: entry.host, attempt: entry.attempt,
       choices: stop.choices, checks: stop.checks ?? [], callFault: stop.callFault, receiver: stop.receiver,
       taken: taken && {
         outcome: taken.outcome, facts: taken.facts, where: taken.where, sets: result.sets, operations: result.operations,
         ...(!goesOn(taken.outcome) && { retained: Object.fromEntries(Object.entries(stop.facts).filter(([fact, tag]) => tag !== 'unset' && taken.facts[fact] === tag)) }),
-        delivery: taken.delivery, reply, request: taken.request, checks: taken.checks ?? [], left: taken.left,
+        ...(skipped.length && { skippedAssignments: skipped }), delivery: taken.delivery, reply, request: taken.request, checks: taken.checks ?? [], left: taken.left,
       },
     };
   });

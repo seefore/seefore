@@ -740,3 +740,13 @@ test('only an open pair at a declared root ending gets a replayable unanswered n
     expect(control.problems.some(p => p.rule === 'run-unanswered')).toBe(false);
   }
 });
+
+test('an absent input distinguishes an empty read, a failed read and a reply body created too late', () => {
+  const miss = read(files([{ flow: 'flow-lookup', on: { missing: 'next', ok: 'done' } }, done('flow-use')], { 'flow-lookup': lookup, 'flow-use': use }));
+  expect(miss.problems.find(p => p.rule === 'run-absent')?.fix).toMatch(/flow-lookup.*missing.*connection-table.*data-file.*app-client/);
+  const absent = read(files([call, answer], { 'flow-get': get('later'), 'flow-return': { ...sendBack, outcomes: { ok: { name: 'Ready', set: stored }, truncated: { name: 'Interrupted' } } } }));
+  expect(absent.problems.find(p => p.rule === 'run-absent')?.fix).toContain('on entry');
+  const result = trace(absent, scenario, { case: 1, took: ['ok', 'ok'] });
+  if (!('show' in result)) throw new Error(JSON.stringify(result));
+  expect(traceLines(result).join(' ')).toContain('skipped assignment data-file.status');
+});

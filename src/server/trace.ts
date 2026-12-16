@@ -94,6 +94,7 @@ export function traceLines(result: TraceResult): string[] {
       const { responder, missing, sent } = taken.request;
       lines.push(`    request ${sent ? 'sent' : 'failed'} · reply ${reply}${missing.length ? ' · missing ' + list(missing) + ' at ' + responder : ''}`);
     }
+    for (const fact of taken.skippedAssignments ?? []) lines.push(`    skipped assignment ${fact} · missing Data`);
     for (const set of taken.sets) lines.push(`    ${set.fact}  ${set.from} → ${set.to}`);
     for (const [fact, tag] of Object.entries(taken.retained ?? {})) lines.push(`    retained ${fact}=${tag}`);
     if (taken.delivery) {

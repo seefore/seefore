@@ -395,7 +395,7 @@ test('the same, with `never` routed to `next`: run-absent, on that way the gatew
   });
   expect(walkVerdict(next)).toEqual(['ERROR: run-absent', 'ERROR: run-ending']);
   expect(read(next).problems.find((problem) => problem.rule === 'run-absent')?.message).toBe(
-    'The step `flow-verify` uses `data-card` at `app-gateway`, and it is only with someone outside, who has not sent it here: not at that part, nor in the store of its verb.',
+    'The step `flow-verify` uses `data-card` at `app-gateway`, but it is only with someone outside, who has not sent it here.',
   );
   expect(walkVerdict(sent())).toEqual(['PASS']);
 });
@@ -433,7 +433,7 @@ const calledBack = (unheard: string, ask?: string[]) =>
 test('`pay` only asks, and the payment service calls the engine back with the payment, a lost call back `unheard` routed to `next`: run-absent, on that way the payment is at the service, and the engine has no connection that brings it back; with `unheard` routed to `stopped`: PASS', () => {
   expect(walkVerdict(calledBack('next'))).toEqual(['ERROR: run-absent']);
   expect(read(calledBack('next')).problems.filter((problem) => problem.rule === 'run-absent').map((problem) => problem.message)).toEqual([
-    'The step `flow-burn` uses `data-payment` at `app-engine`, and it is at `system-payment`: not at that part, nor in the store of its verb.',
+    'The step `flow-burn` uses `data-payment` at `app-engine`, but it is at `system-payment`.',
   ]);
   expect(walkVerdict(calledBack('stopped'))).toEqual(['PASS']);
   // On the way of `ok` the payment is at the service, where it began, and at the engine; on the lost way, at the service alone.
@@ -1090,7 +1090,7 @@ const nested = (when: Record<string, unknown>) =>
 test('`outer` enters `middle`, which begins by entering `roll-back`, under a `when` that names a Data not at the part of `release`: run-absent, at the step of `outer`', () => {
   const m = nested({ 'data-hold': { status: 'held' } });
   expect(walkVerdict(m)).toEqual(['ERROR: run-absent']);
-  expect(toldOf(m, 'run-absent')).toEqual(['scenarios/scenario-outer.yaml steps: The step `scenario-middle` uses `data-hold` at `app-bank`, and it is at `app-shop`: not at that part, nor in the store of its verb.']);
+  expect(toldOf(m, 'run-absent')).toEqual(['scenarios/scenario-outer.yaml steps: The step `scenario-middle` uses `data-hold` at `app-bank`, but it is at `app-shop`.']);
 });
 
 test('`release` at a person, under a `when` on the calling step that names a Data of ours: PASS, it is not asked where the Data is', () => {

@@ -3,6 +3,7 @@ import type { Delivery } from './delivery.ts';
 import type { Asked, Replay, CourseStep, Journey, Move, StepPath } from './answer.ts';
 import { EXHAUSTED, MOST_CONFIGURATIONS, OUTSIDE, applied, courseOf, endTests, factsAt, holds, into, isMet, keptAt, keptTo, leaveTests, noteChange, noteEnd, noteEntry, noteStored, optionsOf, owes, passed, placesAt, recall, routed, tested } from './course.ts';
 import type { Block, Course, Kept, Memory, Note, Onward, State, Step, Where } from './course.ts';
+import { pairs } from './judge.ts';
 import type { Noted, Records } from './judge.ts';
 
 /**
@@ -139,7 +140,7 @@ export function walkCourse(c: Course, query?: Query): Walked | Route | undefined
     if (here) rememberExample(key, findings.get(key)!.examples ??= []);
   };
   /** A finding at a step, at its place in the file of its own scenario. */
-  const findAt = (rule: string, index: number, message: string, fix: string) => {
+  const findAt = (rule: string, index: number, message: string, fix: string | (() => string)) => {
     const step = steps[index] as Step;
     find(rule, `steps[${step.at}]`, message, fix, step.home);
   };
@@ -186,7 +187,7 @@ export function walkCourse(c: Course, query?: Query): Walked | Route | undefined
    * ending keep what held on the first way that reached them, and another way may have its places
    * in another order, or others at an ending.
    */
-  type Edge = { opened?: string; step: number; outcome?: string; again?: true; entered?: true; left?: { step: number; ending: string }[]; to?: string; end?: string; state?: State; where?: Where };
+  type Edge = { missed?: string[]; opened?: string; step: number; outcome?: string; again?: true; entered?: true; left?: { step: number; ending: string }[]; to?: string; end?: string; state?: State; where?: Where };
   const seen = new Map<string, { step: number; edges: string[]; dead: boolean; state: State; where: Where; from: number; parent?: { key: string; edge: Edge }; out: Edge[] }>();
   /** The move being made: set before a configuration is visited or an ending reached from it. */
   let moving: Edge | undefined;
@@ -335,8 +336,28 @@ export function walkCourse(c: Course, query?: Query): Walked | Route | undefined
         index,
         response
           ? `At step ${quote(step.own)}, outcome ${quote(response.outcome)} requires ${quote(response.part)} to reply with ${quote(data)}, but it is ${said}.`
-          : `The step ${quote(step.own)} uses ${quote(data)} at ${quote(step.part)}, and it is ${said}: not at that part, nor in the store of its verb.`,
-        `Deliver it before use, or route a failed delivery away from the consumer. See ${recipe('work-handed-over-through-a-store')} and ${recipe('telling-the-caller')}.`,
+          : `The step ${quote(step.own)} uses ${quote(data)} at ${quote(step.part)}, but it is ${said}.`,
+        () => {
+          const act = step.acts.find(a => a.verb === 'read' && !a.data.includes(data));
+          if (act) return `The read on ${quote(act.connection)} lists [${act.data.join(', ')}]. Include ${quote(data)} if this read should deliver it.`;
+          if (step.acts.some(a => a.verb === 'reply' && a.data.includes(data)))
+            return `The reply needs ${quote(data)} on entry. Produce it in an earlier step. Setting it on the reply is too late.`;
+          const path = pathTo(key);
+          const missed = path.findLast(({edge}) => edge.missed?.includes(`${step.part}:${data}`));
+          if (missed) {
+            const prior = steps[missed.edge.step]!;
+            const op = prior.acts.find(a => a.verb === 'send' || a.data.includes(data));
+            const example = op?.verb === 'read' ? 'a-lookup-that-finds-nothing' : 'telling-the-caller';
+            return `${quote(prior.id)} returned ${quote(missed.edge.outcome!)}${op ? ' on ' + quote(op.connection) : ''} without delivering ${quote(data)} to ${quote(step.part)}. Retry or route this result away from the consumer. See ${recipe(example)}.`;
+          }
+          for (const {edge} of path) {
+            const producer = steps[edge.step]!;
+            const result = producer.outcomes.find(([id]) => id === edge.outcome)?.[1];
+            if (pairs(result?.set).some(([fact]) => fact.startsWith(data + '.')))
+              return `Inspect the assignment in ${quote(producer.id)} at ${quote(producer.part)}. Check the selected host, request and reply payloads before ${quote(step.id)} at ${quote(step.part)}. See ${recipe('work-handed-over-through-a-store')} and ${recipe('telling-the-caller')}.`;
+          }
+          return `Deliver it before use, or route a failed delivery away from the consumer. See ${recipe('work-handed-over-through-a-store')} and ${recipe('telling-the-caller')}.`;
+        },
       );
     };
     const reportCall = (fault: 'run-no-call' | 'run-open-call') => {
@@ -389,6 +410,10 @@ export function walkCourse(c: Course, query?: Query): Walked | Route | undefined
       const anew = first(`${making}${outcome}`, again);
       const after = applied(c, index, outcome, chosen, state, arrival);
       if (anew) noteChange(c, index, outcome, chosen, state, after.state, mem, note);
+      if (after.delivery.failed.size > 0) {
+        const newMisses = [...after.delivery.failed].filter(pair => !delivery.failed.has(pair));
+        if (newMisses.length) moving.missed = newMisses;
+      }
       if (after.delivery.open.size > delivery.open.size) moving.opened = [...after.delivery.open].find(pair => !delivery.open.has(pair));
       if (after.fault) reportCall(after.fault);
       if (after.request) for (const data of after.request.missing) absent(data, after.where, { part: after.request.responder, outcome });

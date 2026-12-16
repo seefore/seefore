@@ -320,7 +320,13 @@ function folderGuide(folder: string, shared?: Map<string, string>): string {
   if (folder === 'data' || (folder === 'scenarios' && first)) {
     lines.push('', ...wrap(`Tags follow the same spelling as ids and have at most ${TAG_MAX} characters. Reserved tags include ${joined([...RESERVED])}. A condition can test for \`unset\`, but no result may set it.`, 0));
   }
-  if (folder === 'flows') lines.push('', 'A call and its immediate reply:', '  send: {connection-files: [data-query]}', '  outcomes:', '    ok: {name: File received, reply: [data-file]}', '    timeout: {name: No answer}');
+  if (folder === 'flows') lines.push('', 'A call and its immediate reply:', '  send: {connection-files: [data-query]}', '  outcomes:', '    ok: {name: File received, reply: [data-file]}', '    timeout: {name: No answer}',
+    ...wrap('A person cannot receive a reply. Describe what they see in an ending, or make the client app the caller.', 0),
+    ...wrap('Omit reply for a one-way request. Use reply: [] to confirm an empty answer. For later work use reply: later.', 0),
+    ...wrap('A reply stands alone. A combined update and reply is invalid. In the receiving app use two flows in order:', 0),
+    '  update: {connection-files-store: [data-file]}',
+    '  reply: {connection-files: [data-file]}',
+    ...wrap('The response body must exist before the reply. Branch around the whole exchange if the request can be skipped. Use separate response steps for distinct payloads.', 0));
   if (folder === 'scenarios') lines.push('', 'A heading before a flow written by id:', '  - stage: Collect the fare', '  - flow-ask-charge');
   if (example !== undefined) lines.push('', `Example, ${example.path}:`, ...example.text.split('\n').map((line) => `  ${line}`));
   const recipes = RECIPES_OF[folder];

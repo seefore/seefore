@@ -131,6 +131,7 @@ export function checkModel(entries: readonly Entry[], allRead: boolean): { probl
   const model = new Model(entries);
   unique(model);
   placements(model);
+  const opening = openingRequests(entries);
   for (const entry of entries) {
     if (!entry.sound) continue;
     switch (entry.folder) {
@@ -155,7 +156,7 @@ export function checkModel(entries: readonly Entry[], allRead: boolean): { probl
         technology(model, entry);
         break;
       case 'flows':
-        flow(model, entry);
+        flow(model, entry, opening.has(entry.id));
         break;
       case 'scenarios':
         scenario(model, entry);
@@ -383,7 +384,27 @@ function storeOf(model: Model, id: unknown): unknown {
   return model.kindOf(id) === 'resources' ? model.fields(id)['in'] : id;
 }
 
-function flow(model: Model, entry: Entry): void {
+/** Requests that start every journey using them. A called or unreadable scenario
+ * cannot establish that the request is exclusively an outside entry point. */
+function openingRequests(entries: readonly Entry[]) {
+  const opening = new Set<string>();
+  const other = new Set<string>();
+  const scenarios = entries.filter(e => e.folder === 'scenarios');
+  if (scenarios.some(e => !e.sound)) return opening;
+  const uses = scenarios.map(e => ({ e, steps: fileSteps(e.fields.steps) }));
+  const called = new Set(uses.flatMap(({steps}) => steps.map(({step}) => step.scenario)));
+  for (const { e, steps } of uses) for (const {step, index} of steps) {
+    if (typeof step.flow !== 'string') continue;
+    const first = !e.fields.hidden && !called.has(e.id) && !index && !step.when;
+    (first ? opening : other).add(step.flow);
+  }
+  for (const id of other) opening.delete(id);
+  return opening;
+}
+
+const personReply = 'Omit the reply and describe the visible result in the ending, or model a client app that receives the reply.';
+
+function flow(model: Model, entry: Entry, opening: boolean): void {
   const f = entry.fields;
   // The one who acts: an app or a component of ours, or someone outside, a person or a system marked `external: true`.
   const atFix = 'Name in `at` the app or the component of ours that acts, or the person or the outside system that acts in a flow of their own.';
@@ -421,7 +442,9 @@ function flow(model: Model, entry: Entry): void {
       if (act.verb === 'reply' && c !== undefined) {
         const sender = model.kindOf(c.from);
         const canSend = sender === 'apps' || sender === 'components' || (sender === 'systems' && outsider(model, c.from));
-        if (!canSend || !['apps', 'components'].includes(model.kindOf(c.to) ?? '') || !endAt(model, c.to, f.at) || (targets && targets.length !== 1))
+        if (sender === 'people')
+          model.fault('flow-verb', entry, `reply.${act.connection}`, `A reply on ${quote(act.connection)} cannot go to the person ${quote(String(c.from))}.`, personReply, undefined, true);
+        else if (!canSend || !['apps', 'components'].includes(model.kindOf(c.to) ?? '') || !endAt(model, c.to, f.at) || (targets && targets.length !== 1))
           model.fault('flow-verb', entry, `reply.${act.connection}`, `Only the receiving app can reply on ${quote(act.connection)} to an app, component or external system.`, 'Use the connection on which the request arrived.', undefined, true);
         continue;
       }
@@ -461,7 +484,9 @@ function flow(model: Model, entry: Entry): void {
     if (outcome.reply !== undefined) {
       const send = acts[0];
       const path = `outcomes.${id}.reply`;
-      if (send?.verb !== 'send' || !goesOn(id) || model.kindOf(f.at) === 'people' || model.kindOf(send.fields?.from) === 'people')
+      if (model.kindOf(f.at) === 'people' || model.kindOf(send?.fields?.from) === 'people')
+        model.fault('flow-outcomes', entry, path, 'A request from a person cannot receive a reply.', personReply);
+      else if (send?.verb !== 'send' || !goesOn(id))
         model.fault('flow-outcomes', entry, path, 'Only a successful send from an app, a component or an external system can request a reply.', 'Use reply on an ok or ok-* outcome of that send.');
       else if (Array.isArray(outcome.reply)) checkPayload(model, entry, path, strings(outcome.reply), send.connection, send.fields, 'flow-outcomes');
     }
@@ -473,7 +498,7 @@ function flow(model: Model, entry: Entry): void {
     stateRef(model, entry, `outcomes.${id}.set`, outcome['set'], true);
   }
   // `flow-always-acts`: someone outside may always not act, and a flow of theirs says what follows then.
-  if (outside && outcomesOf(f).every(goesOn))
+  if (outside && outcomesOf(f).every(goesOn) && !(opening && acts.length === 1 && acts[0]?.verb === 'send'))
     model.fault(
       'flow-always-acts',
       entry,
