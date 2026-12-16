@@ -3,16 +3,17 @@
 // knows nothing of the model.
 import type { ReactNode } from 'react';
 import { ListChecks } from 'lucide-react';
-import { useOutletContext } from 'react-router-dom';
+import { useLocation, useOutletContext, useParams } from 'react-router-dom';
 import type { ModelAnswer, ModelRecord, Problem, Ruling } from '../model/answer.ts';
 import type { Catalogue } from '../model/catalogue.ts';
 import { problemsOf } from '../model/catalogue.ts';
 import type { Verb } from '../model/diff.ts';
+import { KindTile } from './parts/kinds.tsx';
 import { Joined, NameLink, NameText, Quiet } from './parts/links.tsx';
 import { PageLine } from './parts/panels.tsx';
 import { ProblemList, ProblemText } from './parts/problems.tsx';
 import type { WrittenSign } from './parts/records.tsx';
-import { IconTile, Mark } from './parts/tiles.tsx';
+import { IconTile, Mark, Marks } from './parts/tiles.tsx';
 import type { Tone } from './parts/tiles.tsx';
 import type { ModelState } from './shell.tsx';
 
@@ -41,15 +42,24 @@ export function NameOf({ record, catalogue }: { record: ModelRecord; catalogue?:
   return <NameText name={catalogue?.nameOf(record.id)} />;
 }
 
+/** A visit from a change should still identify the version after arrival. */
+export function ModelMarks({ children }: { children: ReactNode }) {
+  const { state } = useLocation();
+  return <Marks>{children}{state?.currentModel && <Mark>Current model</Mark>}</Marks>;
+}
+
 /** A link to a record's page, under its name; an id that names no record is plain text. */
-export function RecordLink({ catalogue, id }: { catalogue: Catalogue; id: unknown }) {
+export function RecordLink({ catalogue, id, icon }: { catalogue: Catalogue; id: unknown; icon?: boolean }) {
+  const { change } = useParams();
   if (typeof id !== 'string') return null;
   const record = catalogue.record(id);
   const to = catalogue.address(id);
   if (record === undefined || to === undefined) return <NameLink>{id}</NameLink>;
+  const current = change && !to.startsWith('/changes/');
   return (
-    <NameLink to={to}>
-      <NameOf record={record} catalogue={catalogue} />
+    <NameLink to={to} state={current ? { currentModel: true } : undefined}>
+      {icon && <KindTile kind={record.kind} size="sm" />}
+      <NameOf record={record} catalogue={catalogue} />{current && ' · Current model'}
     </NameLink>
   );
 }

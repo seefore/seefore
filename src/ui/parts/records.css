@@ -96,8 +96,7 @@
   line-height: 1.5;
   color: var(--text-body);
 }
-.outcome-label,
-.point-label {
+.outcome-label {
   display: inline-block;
   min-width: 52px;
   margin-right: var(--space-4);
@@ -115,112 +114,96 @@
   white-space: pre-wrap;
 }
 
-/* The records a change writes. Over them, a quiet line where there is one; the quiet button that
-   opens or closes them all is on the line of the section's head. Then a row each in one panel, a
-   hairline between two: a chevron where the row opens, the mark and its word, then the name and
-   the path. The chevron and the column of the mark are as wide as the chevron and the widest word,
-   so that the names stand in line; the gutter is where the plus of an entry put in hangs. */
+/* Record groups and disclosures share a reading width with Review. */
+.written, .points, .review-rules {
+  --written-indent: calc(var(--space-2) + var(--row-icon) + var(--space-4));
+}
 .written {
-  --written-chevron: 16px;
-  --written-mark: 84px;
+  container: records / inline-size;
   --written-gutter: 2ch;
 }
 .written-note {
-  padding: 0 var(--space-7) var(--space-4);
+  padding: 0 0 var(--space-7);
+  max-width: 72ch;
   font-size: var(--fs-body);
   line-height: var(--lh-body);
   color: var(--text-quiet);
 }
-.button.written-all {
+.written-group + .written-group, .points + .points { margin-top: var(--space-7); }
+:is(.written-group, .points) > h2 {
+  display: flex;
+  align-items: start;
+  padding-inline: var(--space-2);
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+  font-size: var(--fs-section);
+  line-height: var(--lh-section);
+  color: var(--text-strong);
+}
+:is(.written-group, .points) > h2 svg {
+  flex: none;
+  width: var(--row-icon);
+  height: var(--lh-section);
   color: var(--text-quiet);
 }
-.written-row + .written-row {
-  border-top: var(--divider);
-}
-.written-head {
-  position: relative;
+.written-group > ul { border-bottom: var(--divider); }
+.written-group > ul > li, .point-row { border-top: var(--divider); }
+/* One icon column and one text edge for the heading, row and expanded content.
+   The controls stay beside the first line when a name wraps. */
+.written-toggle, .point-toggle, .scenario-link, .scenario-removed {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  column-gap: var(--space-4);
-  align-items: baseline;
-  min-height: 44px;
-  padding: var(--space-4) var(--space-6);
+  width: 100%;
+  grid-template-columns: var(--row-icon) minmax(0, 1fr) max-content;
+  align-items: start;
+  gap: var(--space-2) var(--space-4);
+  min-height: var(--list-row-height);
+  padding: var(--space-5) var(--space-2);
   font-size: var(--fs-body);
   line-height: var(--lh-body);
-}
-.written-opens > .written-head:hover {
-  background: var(--surface-hover);
-}
-.written-toggle {
-  display: grid;
-  grid-template-columns: var(--written-chevron) var(--written-mark);
-  column-gap: var(--space-4);
-  align-items: baseline;
   text-align: left;
 }
-/* The whole row answers a click: the button stretches over it, under the link of the name, and
-   the ring of the focus goes round the row. */
-button.written-toggle::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-}
-button.written-toggle:focus-visible {
-  outline: none;
-}
-button.written-toggle:focus-visible::after {
-  outline: 3px solid var(--focus-ring);
-  outline-offset: -3px;
-}
-/* At the top of the panel, and at its foot while the last row is closed, the ring is as round as
-   the panel's corners. */
-.written-row:first-child button.written-toggle::after {
-  border-top-left-radius: var(--radius-panel);
-  border-top-right-radius: var(--radius-panel);
-}
-.written-row:last-child:not(.written-open) button.written-toggle::after {
-  border-bottom-left-radius: var(--radius-panel);
-  border-bottom-right-radius: var(--radius-panel);
-}
-.written-chevron {
-  align-self: center;
-  width: 16px;
-  height: 16px;
+:is(.written-toggle, button.point-toggle, .scenario-link):hover { background: var(--surface-hover); }
+:is(.written-toggle, button.point-toggle, .scenario-link):focus-visible { outline-offset: -3px; }
+:is(.written-toggle, .point-toggle, .scenario-link, .scenario-removed) > svg {
+  width: var(--row-icon);
+  height: var(--row-icon);
+  margin-top: calc((var(--lh-body) - var(--row-icon)) / 2);
   color: var(--text-quiet);
-  transition: transform var(--duration-fast) var(--ease);
 }
-.written-toggle:not(button) .written-chevron {
-  visibility: hidden;
-}
-.written-open .written-chevron {
-  transform: rotate(90deg);
+.written-toggle[aria-expanded=true] svg, .point-toggle[aria-expanded=true] .point-chevron { transform: rotate(90deg); }
+.written-kind, .point-toggle .marks {
+  font-size: var(--fs-compact);
+  line-height: var(--lh-body);
+  font-weight: var(--fw-medium);
+  color: var(--text-quiet);
 }
 .written-sign {
   margin-right: var(--space-3);
   font-family: var(--font-mono);
 }
-.written-what {
-  overflow-wrap: anywhere;
-}
-.written-name {
-  font-weight: var(--fw-medium);
-  color: var(--text-strong);
-}
-.written-name a {
-  position: relative;
-  z-index: 1;
-}
-.written-name.written-struck {
-  color: var(--text-quiet);
-  text-decoration: line-through;
-}
-
-/* What a row shows, opened: under its name, in line with it. */
+.written-name { font-weight: var(--fw-medium); color: var(--text-strong); overflow-wrap: anywhere; }
+.written-struck { color: var(--text-quiet); text-decoration: line-through; }
 .written-body {
-  padding: 0 var(--space-6) var(--space-6) calc(var(--space-6) + var(--written-chevron) + var(--written-mark) + 2 * var(--space-4));
+  padding: 0 var(--space-7) var(--space-7) var(--written-indent);
   font-size: var(--fs-body);
   line-height: var(--lh-body);
-  color: var(--text-body);
+}
+.written-path {
+  display: block;
+  font-size: var(--fs-caption);
+  line-height: var(--lh-compact);
+  color: var(--text-quiet);
+  overflow-wrap: anywhere;
+}
+.written-citation {
+  color: var(--text-strong);
+  margin-bottom: var(--space-5);
+  overflow-wrap: anywhere;
+}
+.written-citation:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+.written-path:not(:last-child) { margin-bottom: var(--space-5); }
+@container records (width < 540px) {
+  .written-body { padding-inline-end: var(--space-2); }
 }
 
 /* A key that is updated: its name, then the value before, struck through in the quiet ink, and
@@ -237,10 +220,17 @@ button.written-toggle:focus-visible::after {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  max-width: 68ch;
+  max-width: 78ch;
 }
 .written-key-name {
   margin-bottom: var(--space-1);
+  font-weight: var(--fw-medium);
+  color: var(--text-strong);
+}
+.written-key-name .code {
+  font-size: var(--fs-compact);
+  padding: 0;
+  background: none;
 }
 .written-was,
 .written-now {
@@ -283,7 +273,6 @@ button.written-toggle:focus-visible::after {
   display: grid;
   grid-template-columns: var(--written-gutter) minmax(0, 1fr);
   row-gap: var(--space-2);
-  margin-left: calc(-1 * var(--written-gutter));
 }
 .written-entries > * {
   grid-column: 2;
@@ -303,115 +292,77 @@ button.written-toggle:focus-visible::after {
   white-space: nowrap;
 }
 
-/* A record added or removed: its lines as its file writes them, in the mono type, quiet where it
-   is removed, and the button that shows the lines that are cut. */
-.written-file {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-4);
-}
+.written-lines { max-width: 100%; }
 .written-gone {
   color: var(--text-quiet);
 }
 
-/* The points of a review, as the records a change writes, with the same quiet button at the head
-   that opens or closes them all: over the rows, what stands there, as problems; then a row each in
-   one panel, a hairline between two. The whole head of a row is the
-   button that opens it: a chevron where it has anything to say, the point's name, and its marks at
-   the right. The ring of the focus goes round the row inside it, as round as the panel at its
-   corners. Opened, what the point says stands under its name, in line with it: where to look, the
-   finding, what closes it, and its thread. */
+/* Findings start closed. Each heading opens just its own text, links and evidence. */
 .points {
-  --point-chevron: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap-related);
+  container: findings / inline-size;
+  border-bottom: var(--divider);
+  overflow-wrap: anywhere;
 }
-.point-row + .point-row {
-  border-top: var(--divider);
-}
-.point-toggle {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  width: 100%;
-  min-height: 44px;
-  padding: var(--space-4) var(--space-6);
-  text-align: left;
-  font-size: var(--fs-body);
-  line-height: var(--lh-body);
-}
-button.point-toggle:hover {
-  background: var(--surface-hover);
-}
-button.point-toggle:focus-visible {
-  outline-offset: -3px;
-}
-.point-row:first-child > .point-toggle {
-  border-top-left-radius: var(--radius-panel);
-  border-top-right-radius: var(--radius-panel);
-}
-.point-row:last-child:not(.point-open) > .point-toggle {
-  border-bottom-left-radius: var(--radius-panel);
-  border-bottom-right-radius: var(--radius-panel);
-}
-.point-chevron {
-  flex-shrink: 0;
-  width: var(--point-chevron);
-  height: var(--point-chevron);
-  color: var(--text-quiet);
-  transition: transform var(--duration-fast) var(--ease);
-}
-.point-toggle:not(button) .point-chevron {
-  visibility: hidden;
-}
-.point-open .point-chevron {
-  transform: rotate(90deg);
-}
-.point-name {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--fs-body);
-  font-weight: var(--fw-semibold);
+.points > h2 .review-warning { color: var(--warning); }
+.point-row h3 {
   color: var(--text-strong);
+  font-size: var(--fs-heading);
+  line-height: var(--lh-heading);
+  text-wrap: pretty;
 }
+.point-chevron { grid-area: 1 / 1; }
+.point-name { grid-column: 2; font-weight: var(--fw-medium); }
 .point-body {
-  padding: 0 var(--space-6) var(--space-6) calc(var(--space-6) + var(--point-chevron) + var(--space-4));
-}
-.point p + p,
-.point p + ol {
-  margin-top: var(--space-4);
-}
-.point-about {
-  font-size: var(--fs-body);
-  color: var(--text-quiet);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-6);
+  padding: 0 var(--space-7) var(--space-7) var(--written-indent);
 }
 .point-line {
-  max-width: 68ch;
+  max-width: 78ch;
   font-size: var(--fs-body);
-  line-height: 1.5;
-  color: var(--text-body);
+  line-height: 1.58;
+  text-wrap: pretty;
 }
-.review-progress,
+.point-line strong {
+  display: block;
+  margin-bottom: var(--space-1);
+  font-size: var(--fs-compact);
+  color: var(--text-quiet);
+  font-weight: var(--fw-medium);
+}
+.point-body .code { color: inherit; background: none; padding-inline: 0; }
+.point-about {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  font-size: var(--fs-compact);
+  color: var(--text-quiet);
+}
+.point-about li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  min-width: 0;
+  max-width: 100%;
+}
+.point-about svg { width: 13px; height: 13px; align-self: flex-start; margin-top: var(--space-2); }
+.point-about .text-link { padding-bottom: var(--space-1); }
+.point-about .text-link:hover { color: var(--text-strong); }
 .review-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
 }
-.review-progress {
-  padding: var(--space-3) var(--space-6) 0;
-  font-size: var(--fs-body);
-}
 .review-evidence {
-  margin-top: var(--space-5);
   padding: var(--space-5);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   border: var(--divider);
-  border-radius: var(--radius-panel);
+  border-radius: var(--radius-card);
+  background: var(--surface-canvas);
   font-size: var(--fs-body);
   line-height: var(--lh-body);
   color: var(--text-body);
@@ -421,41 +372,31 @@ button.point-toggle:focus-visible {
   height: clamp(240px, 36vh, 360px);
 }
 .review-evidence .mark,
-.review-progress .mark,
 .review-actions .button {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.review-actions .button {
-  max-width: 100%;
-}
-.review-evidence + .point-thread {
-  margin-top: var(--space-4);
-}
-.point-thread .mark {
-  color: var(--text-strong);
-}
-@media (max-width: 600px) {
-  .point-toggle {
-    display: grid;
-    grid-template-columns: var(--point-chevron) minmax(0, 1fr);
-    row-gap: var(--space-2);
-  }
-  .point-toggle .marks {
-    grid-column: 2;
-  }
-  .point-body {
-    padding-left: var(--space-6);
-  }
-}
+.review-actions .button { max-width: 100%; }
 .point-thread {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+  display: grid;
+  gap: var(--space-4);
   max-width: 68ch;
   padding-left: var(--space-5);
   border-left: 1px solid var(--border-strong);
   font-size: var(--fs-body);
   line-height: 1.5;
   color: var(--text-quiet);
+}
+.point-thread .mark { color: var(--text-strong); }
+@container findings (width < 590px) {
+  .point-toggle { grid-template-columns: var(--row-icon) minmax(0, 1fr); }
+  .point-toggle .marks { grid-column: 2; }
+  .point-body { padding-inline-end: var(--space-2); }
+  .point-body .review-evidence { margin-inline-start: calc(var(--space-2) - var(--written-indent)); }
+}
+@container findings (width < 540px) {
+  .point-row h3 { font-size: var(--fs-section); line-height: var(--lh-section); }
+  .point-about { flex-direction: column; }
+  .review-evidence { padding: var(--space-4); }
+  .point-line { text-wrap: wrap; }
 }

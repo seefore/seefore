@@ -684,10 +684,11 @@ test('a missing inline reply belongs to the responder and result, while its requ
       operations: [{ verb: 'send', applied: true }, { verb: 'reply', applied: false }],
     });
     const cat = catalogueOf(model.records);
-    const stand = standOf(path, { start: 0, taken: ['ok', 'ok'] });
+    const stand = standOf(path, { start: 0, taken: ['ok', 'ok'], at: 2 });
     const panel = pathFacts(cat, { course: c, path, stand, start: path.start, ...momentsOf(c, path, stand, path.start) }, factsOf(c));
-    expect(panel.summary?.[0].rows[0].details).toEqual(expect.arrayContaining(['Sent to API', 'Attempted reply at Client · no confirmed receipt']));
-    expect(panel.evidence?.[0].rows[0].title).toContain('ok · File missing at API');
+    expect(panel.evidence?.[0].title).toBe('Chosen here · after entry');
+    expect(panel.evidence?.[0].rows[0].details).toEqual(expect.arrayContaining(['Sent to API', 'Attempted reply at Client · no confirmed receipt']));
+    expect(panel.evidence?.[0].rows[1].title).toContain('ok · File missing at API');
     expect(issuesOf(c, cat, path)).toEqual([expect.stringContaining('ok · File missing at API')]);
     expect(replay(model, 'ok', 'timeout').events.at(-2)).toMatchObject({ tests: [], operations: [{ verb: 'send', applied: false }] });
   }

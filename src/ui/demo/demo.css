@@ -26,6 +26,8 @@
   gap: var(--space-4);
   min-width: 0;
 }
+.demo-drawing { overflow-x: auto; }
+.demo-example .breadcrumb { max-width: 100%; }
 .demo-wide {
   grid-column: 1 / -1;
 }
@@ -85,12 +87,9 @@
 .demo-skip .skip-link {
   top: 12px;
 }
-/* The room the label at the mouse stands in, as it stands over the field: it is placed at the top
-   left of what holds it, where the diagram moves it from. */
-.demo-place {
-  position: relative;
-  height: var(--space-12);
-}
+/* Let a wrapped label contribute to the height of its example. */
+.demo-place { min-height: var(--space-12); }
+.demo-place .diagram-hover-label { position: relative; }
 
 .demo-swatch {
   display: block;

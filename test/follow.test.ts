@@ -7,7 +7,7 @@ import { expect, test } from 'vitest';
 import type { Entered, Journey, Move, Path } from '../src/model/answer.ts';
 import type { Course } from '../src/model/course.ts';
 import { eventsOf, evidenceAt, storeHistory } from '../src/model/evidence.ts';
-import { courseIn, factsOf, follow, itemsOf, looksOf, menuOrder } from '../src/model/follow.ts';
+import { courseIn, factsOf, follow, itemsOf, looksOf } from '../src/model/follow.ts';
 import { CANCEL, RECIPES, changed, displayPayment, enteringModel, goldenModel, read, recipe, st, steps, unroute } from './golden.ts';
 import type { Files, Model } from './golden.ts';
 import { payment } from './groups.ts';
@@ -489,12 +489,6 @@ test('the facts of a scenario: each Data whose facts its `init`, a step or an ou
     { data: 'data-card', groups: ['status', 'kind'] },
     { data: 'data-voucher', groups: ['status'] },
   ]);
-});
-
-test('the order of the journeys for a menu: those whose every outcome goes on first, the longest at the top; then the others, the shortest first; ties in the walk’s order', () => {
-  const journey = (...taken: (string | undefined)[]): Journey => ({ case: 0, start: { facts: {}, where: {} }, moves: taken.map((outcome, step) => ({ step, ...(outcome !== undefined ? { outcome } : {}), facts: {}, where: {}, broken: [] })), ending: 'review', why: '', broken: [] });
-  expect(menuOrder([journey('ok', 'ok', 'expired'), journey('ok', 'ok'), journey('ok', 'ok-corporate', 'ok'), journey('expired'), journey('ok', undefined, 'ok', 'ok'), journey(undefined), journey('ok-corporate', 'declined')])).toEqual([2, 4, 1, 5, 3, 6, 0]);
-  expect(menuOrder(read(goldenModel()).walks?.['scenario-pay']?.journeys ?? [])).toEqual([0, 1, 2, 3, 4]);
 });
 
 test('regrouping preserves every choice, fact, action, location and ending in replay', () => {

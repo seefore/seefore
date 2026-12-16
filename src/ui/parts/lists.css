@@ -14,6 +14,7 @@
   padding: var(--space-4) var(--space-6);
   border-bottom: var(--divider);
   font-size: var(--fs-caption);
+  line-height: var(--lh-compact);
   font-weight: var(--fw-regular);
   letter-spacing: 0.03em;
   color: var(--text-quiet);
@@ -23,22 +24,18 @@
   min-width: 0;
   font-size: var(--fs-body);
   font-weight: var(--fw-medium);
-  line-height: 1.45;
+  line-height: var(--lh-body);
   color: var(--text-strong);
   overflow-wrap: anywhere;
 }
 .row-name-strong {
   font-weight: var(--fw-semibold);
 }
-.row-name-ellipsis {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 /* A row that carries cells: the grid is set inline by the list, and the row is a link; a row with
    nowhere to lead is none, and does not answer the pointer. */
 .row-grid-item {
-  padding-left: var(--space-6);
+  --row-depth: 0;
+  --row-indent: calc(var(--row-depth) * var(--indent-level));
 }
 .row-grid-item:has(> a):hover {
   background: var(--surface-hover);
@@ -46,24 +43,41 @@
 .row-grid-item > a:hover {
   color: var(--text-strong);
 }
-.row-grid-item + .row-grid-item > .row-grid {
-  border-top: var(--divider);
-}
 .row-grid-name {
   display: flex;
   align-items: center;
   gap: var(--space-4);
   min-width: 0;
+  padding-inline-start: var(--row-indent);
 }
 .row-grid {
   position: relative;
   display: grid;
   align-items: center;
   column-gap: var(--space-5);
-  min-height: 44px;
-  padding: var(--space-4) var(--space-6) var(--space-4) 0;
+  min-height: var(--list-row-height);
+  padding: var(--space-5) var(--space-6);
   font-size: var(--fs-body);
+  line-height: var(--lh-body);
   color: var(--text-strong);
+}
+/* The full row takes focus and clicks. Its divider follows the column insets. */
+.section-label:has(+ .panel > .row-list-heading) {
+  padding-inline: var(--space-6);
+}
+.panel:has(> .row-list-heading) {
+  container: directory / inline-size;
+}
+.row-list-heading + .row-list {
+  .row-grid, .row-grid-name { align-items: start; }
+  .tile-sm { margin-block: calc((var(--lh-body) - var(--list-tile)) / 2); }
+  .row-grid-item + .row-grid-item > .row-grid::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    inset-inline: var(--space-6);
+    border-top: var(--divider);
+  }
 }
 /* The ring of the focus goes round a row inside it: the panel cuts off what is outside. It is
    drawn over the row, so that it can be round where the row itself is not; at the panel's own
@@ -80,19 +94,42 @@
   outline-offset: -3px;
   pointer-events: none;
 }
-.row-list > .row-grid-item:last-child > .row-grid:focus-visible::after {
+:where(.row-list > .row-grid-item:last-child) > .row-grid:focus-visible::after {
+  border-bottom-left-radius: var(--radius-panel);
   border-bottom-right-radius: var(--radius-panel);
 }
-.panel > .row-list:first-child > .row-grid-item:first-child > .row-grid:focus-visible::after {
+:where(.panel > .row-list:first-child > .row-grid-item:first-child) > .row-grid:focus-visible::after {
+  border-top-left-radius: var(--radius-panel);
   border-top-right-radius: var(--radius-panel);
 }
 .row-cell {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
   font-size: var(--fs-body);
   color: var(--text-quiet);
+}
+
+/* Keep the hierarchy when the columns no longer fit. The second line
+   begins under the name at every depth, including nested components. */
+@container directory (width < 560px) {
+  .row-list-heading, .row-cell:empty { display: none; }
+  .row-grid-item { --indent-level: var(--space-6); }
+  .row-grid {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+  .row-grid-name { width: 100%; }
+  .row-cell {
+    align-self: stretch;
+    margin-inline-start: calc(var(--row-indent) + var(--list-tile) + var(--space-4));
+    font-size: var(--fs-compact);
+    line-height: var(--lh-compact);
+  }
+  .row-grid-item:first-child > .row-grid:focus-visible::after {
+    border-top-left-radius: var(--radius-panel);
+    border-top-right-radius: var(--radius-panel);
+  }
 }
 
 /* Facts: label and value rows, the same on a record's page and in the side panel. The label at

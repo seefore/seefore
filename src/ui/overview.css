@@ -1,6 +1,82 @@
+.header-slot:has(.scenario-views) {
+  flex: 1;
+}
+/* Share the available space equally on either side of Undo and Restart. */
+.scenario-views + .pill {
+  margin-inline: auto;
+}
 .scenario-views nav {
   display: flex;
   align-items: center;
+}
+
+/* The proposal stays above the scrolling choices. The diagram takes the space
+   left by the controls and the byline, including when a long name wraps. */
+.app-inset:has(.proposal-link) {
+  height: 100dvh;
+  .top-header { height: auto; flex: none; }
+  .page-content {
+    min-height: 0;
+    padding-block: var(--space-6) var(--sidebar-inset);
+  }
+  .field-page { height: 100%; }
+  .canvas-frame:not(:has(.side-panel-sheet)) { min-height: clamp(126px, 42%, 160px); }
+  @media (height < 680px) {
+    .page-content { padding-top: var(--space-3); }
+    .field-page { gap: var(--space-3); }
+  }
+}
+.proposal-link {
+  display: flex;
+  flex: none;
+  align-self: flex-start;
+  align-items: center;
+  gap: var(--space-4);
+  max-width: 100%;
+  min-height: var(--control-height);
+  margin-bottom: calc(-1 * var(--space-3));
+  padding-inline: var(--space-1);
+  color: var(--text-quiet);
+  font-size: var(--fs-compact);
+  line-height: var(--lh-compact);
+  svg { width: 15px; height: 15px; }
+  &:is(:hover, :focus-visible) .proposal-name {
+    color: var(--text-strong);
+    text-decoration: underline;
+    text-underline-offset: var(--underline-offset);
+  }
+}
+.proposal-label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  font-weight: var(--fw-medium);
+}
+.proposal-label::after {
+  content: '';
+  height: 1em;
+  border-right: 1px solid var(--border-strong);
+}
+.proposal-name {
+  min-width: 0;
+  max-height: 3lh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+  color: var(--text-body);
+  scrollbar-width: thin;
+}
+
+/* Keep the destination directly below each outcome, including shared destinations. */
+.journey-bar[data-stage=true] {
+  padding-bottom: var(--space-7);
+  .results { gap: var(--space-5); }
+  .result-caption {
+    font-size: var(--fs-section);
+    line-height: var(--lh-section);
+    font-weight: var(--fw-medium);
+  }
+  .result-lead { font-size: var(--fs-compact); line-height: var(--lh-compact); }
 }
 .stage-more {
   margin-top: var(--space-4);
@@ -12,6 +88,8 @@
   cursor: pointer;
 }
 .overview-link {
+  display: inline-block;
+  max-width: 100%;
   color: var(--text-body);
   text-decoration: underline;
   text-underline-offset: var(--underline-offset);
@@ -21,6 +99,7 @@
     position: absolute;
     width: 1px;
     height: 1px;
+    overflow: hidden;
     clip-path: inset(50%);
   }
 }
@@ -33,5 +112,31 @@
   }
   .header-slot:has(.scenario-views) {
     display: contents;
+  }
+}
+/* Size the diagram to the space left by the header, including at high browser zoom. */
+@media (width < 600px), (height < 600px) {
+  .app-inset:has(.field-page) {
+    height: 100dvh;
+  }
+  .page-content:has(> .field-page) {
+    min-height: 0;
+    padding-bottom: var(--sidebar-inset);
+  }
+  .page-content > .field-page {
+    height: 100%;
+  }
+}
+@media (height < 600px) {
+  .page-content:has(> .field-page) { padding-top: var(--space-4); }
+  .field-page { gap: var(--space-3); }
+}
+@media (width < 360px) {
+  .top-header:has(.scenario-views) {
+    gap: var(--space-2);
+    padding-inline: var(--sidebar-inset);
+  }
+  .header-slot:has(.scenario-views) .journey-control {
+    padding-inline: var(--space-4);
   }
 }

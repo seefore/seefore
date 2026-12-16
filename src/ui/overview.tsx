@@ -1,6 +1,6 @@
 import type { StageRow } from '../model/overview.ts';
 import type { Button } from '../model/reading.ts';
-import { BarQuiet, BarText, Results } from './parts/bar.tsx';
+import { BarText, Results } from './parts/bar.tsx';
 
 /** The results are distinct outcomes of this stage, just as in Full for a step. */
 export function StageResults({ stage, choices, onTake }: {
@@ -13,7 +13,6 @@ export function StageResults({ stage, choices, onTake }: {
   return (
     <>
       {stage.waiting && stage.summary.length > 0 && <BarText>{stage.summary.join(' · ')}</BarText>}
-      {stage.waiting && <BarQuiet>Waiting for a choice</BarQuiet>}
       <Results choices={visible} onTake={onTake} />
       {more.length > 0 && (
         <details className="stage-more">

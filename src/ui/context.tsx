@@ -1,12 +1,12 @@
 import { useParams } from 'react-router-dom';
 import type { ModelRecord } from '../model/answer.ts';
-import { Problems, RecordLinks, useModel } from './common.tsx';
+import { ModelMarks, Problems, RecordLink, useModel } from './common.tsx';
 import { KindTile } from './parts/kinds.tsx';
-import { Missing } from './parts/links.tsx';
-import { Facts, GridRow, RowList, RowListHeading } from './parts/lists.tsx';
-import { EmptyState, Panel, SectionStack, TextPanel } from './parts/panels.tsx';
+import { Missing, Quiet } from './parts/links.tsx';
+import { FactRow, FactRows, GridRow, RowList, RowListHeading } from './parts/lists.tsx';
+import { EmptyState, Panel, SectionStack, Text } from './parts/panels.tsx';
 import { Mark } from './parts/tiles.tsx';
-import { Crumbs, LargeTitle, TitleRow, useTitle } from './parts/titles.tsx';
+import { LargeTitle, TitleRow, useTitle } from './parts/titles.tsx';
 import { ids } from './record.tsx';
 
 const COLS = 'minmax(0, 1fr) 100px';
@@ -43,21 +43,29 @@ export function ContextList() {
 /** The page of a context line, `/context/<id>`: its sentence, why, what it is about, and its problems. */
 export function ContextPage() {
   const { id = '' } = useParams();
-  const { answer, catalogue, crumbs, line } = useModel();
+  const { answer, catalogue, line } = useModel();
   const record = catalogue?.record(id);
   useTitle('Context');
   if (answer === undefined || catalogue === undefined) return line;
   if (record?.kind !== 'context') return <Missing list={LIST} />;
   const { text, binds } = lineOf(record);
+  const about = record.fields.about === undefined ? undefined : ids(record.fields.about);
   return (
-    <>
-      <Crumbs into={crumbs} trail={[LIST]} here={text} />
-      <TitleRow tile={<KindTile kind="context" size="sm" />} title={text} marks={<Mark>{binds ? 'Must' : 'Prefer'}</Mark>} />
+    <article className="reading-article">
+      <TitleRow tile={<KindTile kind="context" size="sm" />} title={text} marks={<ModelMarks><Mark>{binds ? 'Must' : 'Prefer'}</Mark></ModelMarks>} />
       <SectionStack>
-        {typeof record.fields.why === 'string' && <TextPanel>{record.fields.why}</TextPanel>}
+        {typeof record.fields.why === 'string' && <Text>{record.fields.why}</Text>}
         <Problems answer={answer} file={record.file} />
-        {record.fields.about !== undefined && <Facts rows={[{ label: 'About', value: <RecordLinks catalogue={catalogue} ids={ids(record.fields.about)} /> }]} />}
+        {about && (
+          <FactRows>
+            <FactRow label="About">
+              {about.length === 0 ? <Quiet>—</Quiet> : about.map((target, index) => (
+                <RecordLink key={target + ' ' + index} catalogue={catalogue} id={target} icon />
+              ))}
+            </FactRow>
+          </FactRows>
+        )}
       </SectionStack>
-    </>
+    </article>
   );
 }

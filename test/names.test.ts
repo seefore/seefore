@@ -6,9 +6,10 @@
 import { expect, test } from 'vitest';
 import type { Journey } from '../src/model/answer.ts';
 import { catalogueOf } from '../src/model/catalogue.ts';
+import { savedExamples } from '../src/model/examples.ts';
 import { courseIn, factsOf, follow, itemsOf, looksOf } from '../src/model/follow.ts';
 import { changeMark } from '../src/model/mark.ts';
-import { enteredOf, endLists, journeyEntries, resultButtons, stepRows, standOf } from '../src/model/reading.ts';
+import { enteredOf, endLists, resultButtons, stepRows, standOf } from '../src/model/reading.ts';
 import { scenarioView, viewOf } from '../src/model/view.ts';
 import { changed, read, st, steps } from './golden.ts';
 import type { Model } from './golden.ts';
@@ -29,7 +30,7 @@ function said(files: Model): string {
   for (const scenario of model.records.filter((record) => record.kind === 'scenarios')) {
     const c = courseIn(model, scenario.id);
     const journeys: Journey[] = model.walks?.[scenario.id]?.journeys ?? [];
-    out.push(c.starts, itemsOf(c), factsOf(c), scenarioView(model.records, scenario.id), journeyEntries(c, catalogue, journeys));
+    out.push(c.starts, itemsOf(c), factsOf(c), scenarioView(model.records, scenario.id), savedExamples(c, catalogue, journeys));
     const paths = [...c.starts.map((_, index) => follow(c, index, [])), ...journeys.map((journey) => follow(c, journey.case, journey.moves.flatMap((move) => (move.outcome !== undefined ? [move.outcome] : []))))];
     for (const path of paths) {
       out.push(path, looksOf(c, path), stepRows(c, catalogue, path, standOf(path, { start: 0, taken: [] })), enteredOf(path).map((stop) => resultButtons(c, catalogue, stop)), path.end !== undefined ? endLists(catalogue, path.end) : []);

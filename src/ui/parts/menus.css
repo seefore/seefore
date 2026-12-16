@@ -22,9 +22,7 @@
   color: var(--text-quiet);
 }
 
-/* The list: a card raised over the page. A narrow list cuts an entry short on one line; a wide one
-   lets it take the lines its words need. Neither is wider than the window less the inset of the
-   frame on each side; where one would run out at the right, the menu moves it in. */
+/* Keep the list inside the frame and long entries on one line. */
 .menu-list {
   position: absolute;
   top: calc(100% + 8px);
@@ -42,14 +40,8 @@
   border: 1px solid var(--border-raised);
   border-radius: var(--radius-card);
   background: var(--surface-raised);
-  box-shadow: var(--shadow-float);
 }
-.menu-list-wide {
-  width: 460px;
-  max-width: min(460px, 100vw - 2 * var(--sidebar-inset));
-}
-/* An entry: the place of its tick, its words, and its mark. Under the pointer or the keys it has
-   the fill of a thing under the pointer; the chosen one has the selected fill. */
+
 .menu-entry {
   display: flex;
   flex-shrink: 0;
@@ -71,10 +63,6 @@
 .menu-entry[aria-checked='true'] {
   background: var(--surface-selected);
 }
-.menu-list-wide .menu-entry {
-  align-items: flex-start;
-  white-space: normal;
-}
 .menu-tick {
   display: inline-flex;
   flex-shrink: 0;
@@ -84,30 +72,11 @@
   width: 15px;
   height: 15px;
 }
-/* In a wide list the tick stands level with the first line. */
-.menu-list-wide .menu-tick {
-  padding-top: var(--space-1);
-}
-.menu-words {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-}
 .menu-name {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.menu-more {
-  font-size: var(--fs-caption);
-  line-height: var(--lh-caption);
-  color: var(--text-quiet);
-}
-/* The entry that is chosen has the selected fill, where the quiet ink would be under 4.5 to one. */
-.menu-entry[aria-checked='true'] .menu-more {
-  color: var(--text-body);
 }
 /* An entry that stands under the one before it, as an app under its system at Components, is set
    in from it. */

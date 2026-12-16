@@ -1,11 +1,11 @@
 import { emptyDelivery, enterOperation } from './delivery.ts';
 import type { Arrival } from './delivery.ts';
-import type { Asked, DataFacts, Entered, Into, Item, Journey, Lead, Left, Look, ModelRead, Path, PathEnd, RuleTest, Ruling, Skipped } from './answer.ts';
+import type { Asked, DataFacts, Entered, Into, Item, Lead, Left, Look, ModelRead, Path, PathEnd, RuleTest, Ruling, Skipped } from './answer.ts';
 import { applied, askedOf, courseOf, endTests, factsAt, into, keptAt, keptTo, leaveTests, noteChange, noteEnd, noteEntry, noteStored, optionsOf, owes, passed, placesAt, recall, routed, sameShelf, storeOf, tested } from './course.ts';
 import type { Block, Course, Kept, Memory, Note, Onward, Option, State, Step, Where } from './course.ts';
 import { operationsOf } from './evidence.ts';
 import { ofModel } from './folders.ts';
-import { goesOn, isMap, prefix, targetOf } from './judge.ts';
+import { isMap, prefix, targetOf } from './judge.ts';
 
 /**
  * One path through a scenario, as a reader follows it on its page: a starting case, then an
@@ -13,8 +13,7 @@ import { goesOn, isMap, prefix, targetOf } from './judge.ts';
  * (`course.ts`), so the path says what the walk would say along it. No walk of all paths is made:
  * only the path's own steps, and for each outcome offered on it the steps up to where it leads,
  * so a path can be followed again on each click. Here too is what the page draws beside it: the
- * items each store holds, what the path did to them, the facts the scenario uses, and the order of
- * the journeys the walk found, for a menu.
+ * items each store holds, what the path did to them, and the facts the scenario uses.
  */
 
 /** Even a rule waiting for another scenario may have been judged on this path. */
@@ -245,16 +244,4 @@ export function factsOf(c: Course): DataFacts[] {
   for (const ends of [c.ends, ...c.blocks.map((block) => block.ends)])
     for (const ending of Object.values(ends)) if (isMap(ending)) for (const map of Array.isArray(ending['require']) ? ending['require'] : [ending['require']]) add(map);
   return [...found].map(([data, groups]) => ({ data, groups }));
-}
-
-/**
- * The order of a scenario's journeys for a menu, by their places in the walk's list: those whose
- * every outcome is `ok` or begins with `ok-` first, the one that takes the most outcomes at the
- * top; then the others, the one that takes the fewest first; the walk's own order where they tie.
- */
-export function menuOrder(journeys: readonly Journey[]): number[] {
-  const taken = (index: number) => (journeys[index] as Journey).moves.flatMap((move) => (move.outcome !== undefined ? [move.outcome] : []));
-  const smooth = (index: number) => taken(index).every(goesOn);
-  const all = journeys.map((_, index) => index);
-  return [...all.filter(smooth).sort((a, b) => taken(b).length - taken(a).length || a - b), ...all.filter((index) => !smooth(index)).sort((a, b) => taken(a).length - taken(b).length || a - b)];
 }

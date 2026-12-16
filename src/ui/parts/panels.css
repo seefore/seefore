@@ -110,10 +110,16 @@
   gap: var(--space-5);
   height: var(--canvas-height);
 }
+.field-page > .journey-bar {
+  flex-shrink: 1;
+  min-height: var(--space-12);
+}
 .field-page > .canvas-frame {
   flex: 1;
-  min-height: 0;
+  /* Keep the zoom column in reach, including above a half-height sheet. */
+  min-height: 126px;
   height: auto;
+  &:has(.side-panel-sheet) { min-height: 252px; }
 }
 
 /* The one line a page says in its place: while it reads, or when it cannot. */

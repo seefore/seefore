@@ -34,12 +34,12 @@
   left: 0;
   z-index: 5;
   width: max-content;
-  max-width: 320px;
+  max-width: min(320px, 100%);
+  overflow-wrap: anywhere;
   padding: var(--space-3) var(--space-4);
   border-radius: var(--radius-control);
   background: var(--surface-raised);
   border: 1px solid var(--border-raised);
-  box-shadow: var(--shadow-float);
   font-size: var(--fs-caption);
   line-height: 1.4;
   color: var(--text-strong);

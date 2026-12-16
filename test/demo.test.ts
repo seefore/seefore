@@ -119,6 +119,23 @@ test.skipIf(SKIPPED)(
           await page.until(SHOWS).catch(() => undefined);
           expect(await page.value<boolean>(SHOWS), `${entry} shows its page`).toBe(true);
           expect(page.errors(), `${entry} writes no error`).toEqual([]);
+          if (entry === '#/parts/states') {
+            // Several findings share a file and rule. The sample list keeps every message in order.
+            const lists = await page.value<string[][]>(`[...document.querySelectorAll('main .problems')].map(list =>
+              [...list.querySelectorAll('.problem-message')].map(row => row.textContent))`);
+            expect(lists).toContainEqual(SAMPLE.problems.map(problem => problem.message.replaceAll('`', '')));
+          }
+        }
+        for (const width of [390, 320]) {
+          await page.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
+          for (const entry of ['/parts/kinds', '/diagram/parts', '/parts/side-panel']) {
+            await page.open('about:blank');
+            await page.open(address + '#' + entry);
+            await page.until(SHOWS);
+            expect(await page.value('document.documentElement.scrollWidth'), entry).toBe(width);
+          }
+          expect(await page.value('document.querySelector(".graph-inspector .panel-open").innerText')).toBe('Open full model');
+          expect(await page.value('document.querySelector(".panel-foot .panel-open").innerText')).toBe('Open its page');
         }
       });
     } finally {
@@ -177,7 +194,7 @@ test.skipIf(SKIPPED)(
       await withChrome(async (page) => {
         const press = pressIn(page);
         await page.open(`${address}#/parts/buttons`);
-        await page.until(`document.querySelectorAll('button[aria-haspopup="menu"]').length >= 3`);
+        await page.until(`!!document.querySelector('button[aria-haspopup="menu"]')`);
 
         // A menu of links: this page is chosen.
         await page.value(`[...document.querySelectorAll('button[aria-haspopup="menu"]')].find((button) => button.textContent === 'Parts').focus()`);
@@ -192,24 +209,13 @@ test.skipIf(SKIPPED)(
         expect(await page.value<boolean>(`document.querySelector('[role="menu"]') === null`)).toBe(true);
         expect(await page.value<string>('location.hash')).toBe('#/parts/buttons');
         expect(await press(' ')).toBe('menuitemradio Buttons and groups [checked]');
-        // Tab closes it and goes on from its button, to Jump to.
-        expect(await press('Tab')).toBe('button Jump to');
+        // Tab closes the menu and moves to the next control.
+        expect(await press('Tab')).toBe('button Facts');
         expect(await page.value<boolean>(`document.querySelector('[role="menu"]') === null`)).toBe(true);
-
-        // A menu of buttons: the down arrow opens it on the journey the reader is on; a pick moves the tick and closes it.
-        const on = await press('ArrowDown');
-        expect(on).toMatch(/^menuitemradio .+ \[checked\]$/);
-        expect(await page.value<boolean>(openList('Journeys'))).toBe(true);
-        const next = await press('ArrowDown');
-        expect(next).not.toBe(on);
-        expect(await press('Enter')).toBe('button Jump to');
-        expect(await page.value<boolean>(`document.querySelector('[role="menu"]') === null`)).toBe(true);
-        expect(await press('Enter')).toBe(`${next} [checked]`);
-        expect(await press('Escape')).toBe('button Jump to');
 
         // A link of the menu of links is followed by the keys too, which leaves this page.
         await page.value(`[...document.querySelectorAll('button[aria-haspopup="menu"]')].find((button) => button.textContent === 'Parts').focus()`);
-        await press('ArrowDown');
+        expect(await press('ArrowDown')).toBe('menuitemradio Buttons and groups [checked]');
         expect(await press('ArrowDown')).toBe('menuitemradio The bar');
         await press('Enter');
         expect(await page.value<string>('location.hash')).toBe('#/parts/bar');
@@ -309,9 +315,10 @@ test.skipIf(SKIPPED)(
             if (entry === '#/problems') {
               // Two findings share one place and rule. Keep both messages, in order.
               const endings = SAMPLE.problems.filter((p) => p.rule === 'change-ending');
-              expect(await page.value(`[...document.querySelectorAll('main .problem')]
-                .filter(row => row.querySelector('.problem-place').textContent.endsWith(' · change-ending'))
-                .map(row => row.querySelector('.problem-message').textContent)`)).toEqual(endings.map((p) => p.message.replaceAll('`', '')));
+              expect(await page.value(`[...document.querySelectorAll('main .finding')]
+                .filter(row => ['The proposal removes an ending', 'Scenario ending changed'].includes(row.querySelector('h3').textContent))
+                .map(row => (row.querySelector('.finding-original p') ?? row.querySelector('.finding-message')).textContent)`))
+                .toEqual(endings.map((p) => p.message.replaceAll('`', '')));
               expect(await page.value(`document.querySelector('.drawer-button .nav-dot')`)).toBeNull();
               expect(page.errors()).toEqual([]);
             }

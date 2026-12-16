@@ -3,16 +3,15 @@
 // icon, lit where one is on its page or under it, and the dot it may hold; the place a page takes
 // there in the place of the navigation, as a scenario with its steps, and the entries of a page
 // that has pages of its own, as a change, with the way back; the way out to a website, where the
-// page stands on one; and beside the sidebar the top row,
-// with the group of back and forward and the place for crumbs, over the page. In a window narrower
+// page stands on one. The top row holds page controls or breadcrumbs. In a window narrower
 // than FOLD the sidebar is folded away, and a button at the head of the top row opens it over the
 // page, as a drawer.
 import { useEffect, useId, useRef, useSyncExternalStore } from 'react';
 import type { ReactNode, Ref } from 'react';
-import { ChevronLeft, ChevronRight, House, PanelLeft } from 'lucide-react';
+import { ChevronLeft, PanelLeft } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { Link, useMatch } from 'react-router-dom';
-import { Button, ButtonLink, Pill } from './buttons.tsx';
+import { Button, Pill } from './buttons.tsx';
 import { join } from './classes.ts';
 
 /** The id of the page, where the link to skip leads. */
@@ -28,18 +27,22 @@ const SIDEBAR = 'sidebar';
  */
 export const FOLD = 1000;
 
-/** The window narrower than FOLD, as a query; and a watch on it, told each time the answer changes. */
-const NARROW = `(width < ${FOLD}px)`;
-const watchNarrow = (changed: () => void) => {
-  const query = window.matchMedia(NARROW);
-  query.addEventListener('change', changed);
-  return () => query.removeEventListener('change', changed);
-};
+function windowQuery(media: string) {
+  const watch = (changed: () => void) => {
+    const query = window.matchMedia(media);
+    query.addEventListener('change', changed);
+    return () => query.removeEventListener('change', changed);
+  };
+  return function useWindowQuery() {
+    return useSyncExternalStore(watch, () => window.matchMedia(media).matches);
+  };
+}
 
 /** Whether the window is narrower than FOLD, so that the sidebar is folded away; kept as the window changes. */
-export function useFolded(): boolean {
-  return useSyncExternalStore(watchNarrow, () => window.matchMedia(NARROW).matches);
-}
+export const useFolded = windowQuery(`(width < ${FOLD}px)`);
+
+/** In a short landscape window a panel beside the diagram leaves room to read a fact. */
+export const useScenarioSheet = windowQuery(`(width < 600px), (width < ${FOLD}px) and (height >= 600px)`);
 
 /**
  * The window, which holds the rest of the frame. Where `side` is given, a page takes the sidebar
@@ -154,11 +157,15 @@ export function DrawerButton({ opens, open, dot, onClick, ref }: { opens: 'sideb
   );
 }
 
-/** The tool's wordmark, a link home, with the model's name beside it once the model is read. */
+/** The mark and wordmark link home, with the model's name alongside them once it is read. */
 export function Brand({ home, project }: { home: string; project?: string | undefined }) {
   return (
     <div className="brand-row">
       <Link className="brand" to={home}>
+        <svg aria-hidden="true" viewBox="0 0 64 64" width="20" height="20">
+          <path d="M8 8h18v7H15v11H8V8Zm30 0h18v18h-7V15H38V8ZM8 38h7v11h11v7H8V38Zm41 0h7v18H38v-7h11V38Z" fill="currentColor" />
+          <circle cx="32" cy="32" r="8" fill="var(--accent)" />
+        </svg>
         <span>
           seefore<span className="brand-dot">.</span>
         </span>
@@ -279,38 +286,7 @@ export function TopRow({ children }: { children: ReactNode }) {
   return <header className="top-header">{children}</header>;
 }
 
-/**
- * Back and forward in a pill at the head of the top row; where `home` is given, as on the page of
- * a scenario or of a change, whose sidebar has no navigation, a home button and a divider before
- * them. Each arrow cannot be used where there is nowhere to go its way.
- */
-export function HistoryGroup({ home, canGoBack, canGoForward, onBack, onForward }: { home?: string | undefined; canGoBack: boolean; canGoForward: boolean; onBack: () => void; onForward: () => void }) {
-  return (
-    <Pill aria-label="Page history">
-      {home !== undefined && (
-        <>
-          <ButtonLink to={home} size="icon" aria-label="Home">
-            <House />
-          </ButtonLink>
-          <HistoryDivider />
-        </>
-      )}
-      <Button size="icon" aria-label="Go back" disabled={!canGoBack} onClick={onBack}>
-        <ChevronLeft />
-      </Button>
-      <Button size="icon" aria-label="Go forward" disabled={!canGoForward} onClick={onForward}>
-        <ChevronRight />
-      </Button>
-    </Pill>
-  );
-}
-
-/** The hairline between the home button and the arrows. */
-export function HistoryDivider() {
-  return <span className="history-divider" aria-hidden="true" />;
-}
-
-/** The place in the top row, after the arrows, that the page of one record fills with its crumbs. */
+/** Space for the record's breadcrumb or the scenario's controls. */
 export function CrumbsPlace({ ref }: { ref: Ref<HTMLDivElement> }) {
   return <div className="header-slot" ref={ref} />;
 }

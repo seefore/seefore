@@ -57,6 +57,8 @@
   color: var(--text-strong);
 }
 .brand > span {
+  /* The wordmark sets the baseline shared with the project name. */
+  align-self: baseline;
   font-family: var(--font-sans);
   font-size: var(--fs-heading);
   font-weight: var(--fw-bold);
@@ -77,7 +79,8 @@
 }
 .brand-row .brand {
   flex: none;
-  padding: 0;
+  padding: var(--space-1) 0;
+  margin-block: calc(-1 * var(--space-1));
 }
 .brand-project {
   min-width: 0;
@@ -230,19 +233,53 @@
   padding: var(--sidebar-inset) var(--content-gutter) 0;
   background: transparent;
 }
+/* Equal outer columns keep depth centred as the drawer and scope appear. */
+.top-header:has(> .tabs-pill) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  justify-items: start;
+}
+.top-header > .tabs-pill {
+  grid-column: 2;
+}
+.top-header > .tabs-pill + .menu {
+  grid-column: 3;
+  justify-self: end;
+  max-width: 100%;
+}
+.top-header > .tabs-pill + .menu .menu-button {
+  max-width: min(300px, 100%);
+}
+@media (width < 640px) {
+  :root:has(.top-header > .tabs-pill) {
+    --toolbar-height: 96px;
+  }
+  .top-header:has(> .tabs-pill) {
+    grid-template-columns: auto minmax(0, 1fr);
+    background: var(--surface-page);
+  }
+  .top-header > .tabs-pill {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    width: 100%;
+    justify-content: space-evenly;
+  }
+  .top-header > .tabs-pill a {
+    justify-content: center;
+    flex: auto;
+    padding-inline: var(--space-2);
+  }
+  .top-header > .tabs-pill + .menu {
+    grid-column: 2;
+    grid-row: 1;
+  }
+}
 /* The place of the way back, in the top bar. */
 .header-slot {
   display: flex;
   align-items: center;
   gap: var(--space-4);
   min-width: 0;
-}
-.history-divider {
-  flex-shrink: 0;
-  width: 1px;
-  height: 16px;
-  margin: 0 var(--space-2);
-  background: var(--border-hairline);
 }
 .page-content {
   flex: 1;
@@ -271,7 +308,6 @@ main.page-content:focus-visible {
 }
 .sidebar-drawer {
   width: min(var(--sidebar-width), 100vw - 2 * var(--sidebar-inset) - 40px);
-  box-shadow: var(--shadow-float);
   animation: sidebar-in var(--duration-fast) var(--ease);
 }
 .sidebar-scrim {

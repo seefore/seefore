@@ -24,7 +24,7 @@ const [SOFTWARE, , CONNECTIONS, , FLOWS] = TABS;
 /** The tab of Models an address is on: the one whose list it is, or whose record; none elsewhere. */
 export const tabAt = (pathname: string): (typeof TABS)[number] | undefined => TABS.find((tab) => pathname === tab.to || pathname.startsWith(`${tab.to}/`));
 
-/** The row of tabs under the title of each list of Models; the current one is lit. The page of a record has none: its crumbs lead back to its list. */
+/** The row of tabs under the title of each list of Models. */
 function ModelsTabs() {
   const { pathname } = useLocation();
   return <Tabs label="Models" look="segmented" tabs={TABS} current={tabAt(pathname)?.to} />;

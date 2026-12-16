@@ -3,7 +3,6 @@
 // dot on a row of a list where a journey breaks one.
 import { Fragment, useEffect, useRef } from 'react';
 import type { CSSProperties } from 'react';
-import { CornerDownRight } from 'lucide-react';
 import { SideBack } from './frame.tsx';
 import { NameLink, Said } from './links.tsx';
 import type { Word } from './links.tsx';
@@ -26,16 +25,11 @@ export type ListedStep = { step: number; stage?: string; name: string; state: St
 const setIn = (depth: number | undefined): CSSProperties | undefined =>
   depth === undefined || depth === 0 ? undefined : { marginLeft: `calc(${depth} * var(--indent-level))`, width: `calc(100% - ${depth} * var(--indent-level))` };
 
-/** Under a step's name: the result taken, after a small corner arrow, or why it was skipped. */
+/** The chosen outcome or the reason for skipping a step sits under its name. */
 function StepUnder({ row }: { row: ListedStep }) {
   return (
     <>
-      {row.result !== undefined && (
-        <span className="journey-step-result">
-          <CornerDownRight aria-hidden="true" />
-          <span>{row.result}</span>
-        </span>
-      )}
+      {row.result !== undefined && <span className="journey-step-result">{row.result}</span>}
       {row.why !== undefined && <span className="journey-step-why">{row.why}</span>}
     </>
   );
@@ -56,8 +50,8 @@ export function RowDot() {
  * its flow, and under a step taken the result taken, where its flow had more than one; under one
  * the path passed, why. A step the path has not reached is quiet and takes no click. Once the path
  * has ended, Ends. Where a move breaks a rule, a red dot. The current row is lit, and kept in sight.
- * Under a change the scenario is read on the model as it would be: a quiet line under its name
- * says so, once, and the way back to the change stands at the foot, as on the change's own sidebar.
+ * Under a change a quiet line describes its effect on the scenario. The drawer repeats the
+ * proposal name, and the way back to the change stands at the foot.
  * A step that enters a scenario is no place to stand: its row names that scenario as a link to its
  * page, and the steps of that scenario stand under it, set in.
  */
@@ -86,7 +80,13 @@ export function StepsList({
   const list = useRef<HTMLElement>(null);
   const current = stand.kind === 'zero' ? 'zero' : stand.kind === 'end' ? 'end' : String(stand.k);
   useEffect(() => {
-    list.current?.querySelector('[aria-current="step"]')?.scrollIntoView({ block: 'nearest' });
+    const reveal = () => list.current?.querySelector('[aria-current="step"]')?.scrollIntoView({ block: 'nearest' });
+    reveal();
+    // A direct link can open before the font loads and long steps finish wrapping.
+    if (document.fonts.status === 'loading') {
+      document.fonts.addEventListener('loadingdone', reveal, { once: true });
+      return () => document.fonts.removeEventListener('loadingdone', reveal);
+    }
   }, [current]);
   return (
     <>
@@ -95,7 +95,7 @@ export function StepsList({
         {under !== undefined && <p className="sidebar-under">{under.says}</p>}
       </div>
       <nav aria-label="Steps" className="journey-steps" ref={list}>
-        <button type="button" className="journey-row journey-step" aria-current={stand.kind === 'zero' ? 'step' : undefined} onClick={onZero}>
+        <button type="button" className="journey-row journey-step" data-position="0" aria-current={stand.kind === 'zero' ? 'step' : undefined} onClick={onZero}>
           <span className="journey-step-number">0</span>
           <span className="journey-step-words">
             <span className="journey-step-flow">{trigger}</span>
@@ -117,6 +117,7 @@ export function StepsList({
             <button
               type="button"
               className={look}
+              data-position={row.k}
               style={setIn(row.depth)}
               aria-current={row.state === 'current' ? 'step' : undefined}
               disabled={row.k === undefined}
@@ -138,7 +139,7 @@ export function StepsList({
           );
         })}
         {ending !== undefined && (
-          <button type="button" className="journey-row journey-end journey-ends" aria-current={stand.kind === 'end' ? 'step' : undefined} onClick={onEnd}>
+          <button type="button" className="journey-row journey-end journey-ends" data-position="end" aria-current={stand.kind === 'end' ? 'step' : undefined} onClick={onEnd}>
             <span className="journey-end-label">Ends</span>
             <span className="journey-end-text">
               {ending.words}

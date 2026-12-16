@@ -64,20 +64,3 @@
   color: var(--text-quiet);
   overflow-wrap: anywhere;
 }
-
-/* A finding across the model puts the severity and record together above the message. */
-.problem-detailed {
-  display: block;
-}
-.problem-heading {
-  margin-bottom: var(--space-2);
-  color: var(--text-strong);
-  font-weight: var(--fw-medium);
-  overflow-wrap: anywhere;
-}
-.problem-detailed .problem-place {
-  margin-top: var(--space-2);
-}
-.problem-detailed .problem-fix strong {
-  font-weight: var(--fw-semibold);
-}

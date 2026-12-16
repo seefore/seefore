@@ -1,5 +1,5 @@
 /* The theme: the one file where a value of the look is written. Every page and every part takes
-   its colours, sizes of type, spaces, corners and shadows from these names, and writes none raw.
+   its colours, sizes of type, spaces and corners from these names, and writes none raw.
 
    A name is of one of two kinds. A rung of a scale says its place in the scale and promises no
    measure: a step of space, a corner, a size of type. A role says what a value is for: the fill
@@ -15,12 +15,14 @@
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
 
-  /* Six sizes of type, each with its line height. Caption: labels and small words. Body: names,
+  /* Seven sizes of type, each with its line height. Caption: labels and small words. Compact: diagram names. Body: names,
      rows, buttons and sentences. Section: the head of a section or of a panel. Heading: the title
      of the bar and the wordmark. Title: between the two around it. Page title: the head of a
      page. */
   --fs-caption: 12px;
   --lh-caption: 16px;
+  --fs-compact: 13px;
+  --lh-compact: 18px;
   --fs-body: 14px;
   --lh-body: 20px;
   --fs-section: 16px;
@@ -64,6 +66,10 @@
   --gap-related: var(--space-5);
   --gap-sections: var(--space-7);
   --indent-level: var(--space-8);
+  /* Shared sizes for list rows, their tinted tiles and unboxed icons. */
+  --list-row-height: 44px;
+  --list-tile: 24px;
+  --row-icon: 16px;
 
   /* Five corners: small, for a word marked in a line; control, for a row, a tab, a tile, a field;
      card, for a card, a note, a list that opens; panel, for a panel, the sidebar, the field of a
@@ -81,11 +87,12 @@
   --ease: cubic-bezier(0.25, 0.1, 0.25, 1);
   --duration-fast: 120ms;
 
-  /* The widths of a line of the diagram, in the measure of its drawing: a line, a picked one, and
+  /* The widths of a line of the diagram, in the measure of its drawing: a line, a lit or picked one, and
      the halo under a line. */
   --graph-line-width: 1.6;
-  --graph-line-width-picked: 2.4;
+  --graph-line-width-picked: 2.2;
   --graph-halo-width: 6;
+  --dim-context: 0.42;
   /* The strokes of an icon are this wide, in the measure of its own drawing: lucide's are drawn on
      24. Only icons have it; the lines of a diagram have widths of their own. */
   --icon-stroke-width: 1.8;
@@ -105,7 +112,7 @@
 
 }
 
-/* The colours, the lines and the shadows. */
+/* The colours and the lines. */
 :root {
   color-scheme: dark;
 
@@ -124,6 +131,7 @@
   --surface-soft: rgba(255, 255, 255, 0.04);
   --surface-caption: rgba(var(--surface-page-rgb), 0.7);
   --graph-boundary: rgba(255, 255, 255, 0.025);
+  --graph-dot: color-mix(in srgb, var(--current) 6%, transparent);
 
   /* Lines: the edge of a panel, of what is raised, a hairline, a strong edge, the edge of a canvas and of
      its caption. Rows inside a panel are separated by a half-pixel rule. A faint line is a mark
@@ -211,11 +219,6 @@
      ink of what cannot be used, is not lit or is not reached is under 4.5 by decision, and stands
      at rest only: under the pointer such a thing takes the quiet ink. A line that is not lit is
      under 3 by decision: it is what the reader is not looking at. */
-
-  /* Shadows. Nothing that lies in the page has one. What stands over other things has this one:
-     the list of a menu, the side panel, the column of zoom, the label at the mouse, and the
-     sidebar where it is opened over the page. */
-  --shadow-float: 0 16px 48px rgba(0, 0, 0, 0.5);
 
   /* Selected text: a veil of the strong ink, with no hue. */
   --selection: color-mix(in srgb, var(--text-strong) 24%, transparent);

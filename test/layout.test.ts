@@ -65,6 +65,18 @@ test('below the Systems depth the people stand first, and there are no bands', a
   for (const other of others) expect(placeOf(layout, 'person-customer')?.x).toBeLessThan(other.x);
 });
 
+test('phone layouts put people above the compact boxes and leave Systems in bands', async () => {
+  const records = recordsOf(SHOP);
+  const view = viewOf(records, 'containers');
+  const layouts = keeper(12, 'portrait');
+  const phone = await layouts.lay(view, 'containers', elk);
+  const customer = placeOf(phone, 'person-customer')!;
+  expect(customer).toMatchObject({ width: 128, height: 56 });
+  expect(customer.y + customer.height).toBeLessThan(placeOf(phone, 'system-shop')!.y);
+  expect(layouts.get(view, 'containers')).toBe(phone);
+  expect(await layouts.lay(viewOf(records, 'systems'), 'systems', elk)).toEqual(await laidOut('systems', ...SHOP));
+});
+
 test('a long column is split when the picture is too tall for the field', async () => {
   const many = people(14);
   const layout = await laidOut('systems', system('system-core'), system('system-mail', true), system('system-maps', true), connection('system-core', 'system-mail'), connection('system-core', 'system-maps'), ...many.map(person), ...many.map((id) => connection(id, 'system-core')));
@@ -236,11 +248,11 @@ test("a store's box is as tall as its rows need, and two views that differ in th
   const plain = viewOf(recordsOf(files), 'containers');
   const three = withRows(plain, [{ store: 'store-ledger' }, { store: 'store-ledger' }, { store: 'store-ledger' }]);
   // Three rows from 52 pixels down, 24 high with 4 between, and 12 at the foot.
-  expect(heightFor(84, 3)).toBe(52 + 3 * ROWS.row + 2 * ROWS.gap + ROWS.foot);
-  expect(heightFor(84, 0)).toBe(84);
-  expect(heightFor(84, 1)).toBe(88);
-  expect(placeOf(await layOut(three, 'containers', elk), 'store-ledger')?.height).toBe(heightFor(84, 3));
-  expect(placeOf(await layOut(plain, 'containers', elk), 'store-ledger')?.height).toBe(84);
+  expect(heightFor(58, 3)).toBe(52 + 3 * ROWS.row + 2 * ROWS.gap + ROWS.foot);
+  expect(heightFor(58, 0)).toBe(58);
+  expect(heightFor(58, 1)).toBe(88);
+  expect(placeOf(await layOut(three, 'containers', elk), 'store-ledger')?.height).toBe(heightFor(58, 3));
+  expect(placeOf(await layOut(plain, 'containers', elk), 'store-ledger')?.height).toBe(58);
   const engine = counting();
   const kept = keeper();
   await kept.lay(three, 'containers', engine);
@@ -261,10 +273,10 @@ test('a badge leaves room for a two-line name on a closed app, component or stor
   });
   const containers = await layOut(viewOf(records, 'containers'), 'containers', elk);
   const components = await layOut(viewOf(records, 'components'), 'components', elk);
-  expect(placeOf(containers, 'app-orders')).toMatchObject({ height: 108, box: { frame: false, badge: { id: 'group-orders' } } });
-  expect(placeOf(containers, 'store-db')?.height).toBe(108);
-  expect(placeOf(components, 'component-egress')?.height).toBe(108);
-  expect(placeOf(components, 'component-cart')?.height).toBe(84);
+  expect(placeOf(containers, 'app-orders')).toMatchObject({ height: 58 + 24, box: { frame: false, badge: { id: 'group-orders' } } });
+  expect(placeOf(containers, 'store-db')?.height).toBe(58 + 24);
+  expect(placeOf(components, 'component-egress')?.height).toBe(60 + 24);
+  expect(placeOf(components, 'component-cart')?.height).toBe(60);
 });
 
 test('nested groups lay out four frames deep and keep a bypass at its actual endpoints', async () => {

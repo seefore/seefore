@@ -1,0 +1,144 @@
+.graph-inspector .inspector-close {
+  position: absolute;
+  z-index: 1;
+  top: 10px;
+  right: 10px;
+  background: var(--surface-raised);
+}
+.inspector-scroll {
+  container-type: scroll-state;
+  overflow-y: auto;
+  scroll-padding-block: var(--space-4);
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.inspector-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  padding: var(--space-7);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.inspector-card > .tile {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-round);
+}
+.inspector-card > .tile svg {
+  width: 22px;
+  height: 22px;
+}
+.inspector-card .panel-name {
+  margin-top: var(--space-4);
+  font-size: var(--fs-heading);
+  line-height: var(--lh-heading);
+  text-wrap: balance;
+}
+.inspector-card .panel-kind {
+  margin-top: var(--space-1);
+}
+.inspector-placement {
+  margin-top: var(--space-5);
+  color: var(--text-quiet);
+  font-size: var(--fs-compact);
+  line-height: var(--lh-compact);
+  text-wrap: balance;
+}
+.inspector-placement > :first-child { color: var(--text-body); }
+.inspector-placement strong {
+  color: var(--text-strong);
+  font-weight: var(--fw-semibold);
+}
+.inspector-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin-top: var(--space-5);
+}
+.inspector-copy .panel-text {
+  white-space: pre-line;
+  text-wrap: balance;
+}
+.inspector-direction {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--text-strong);
+  font-size: var(--fs-compact);
+  line-height: var(--lh-compact);
+}
+.inspector-direction > :is(button, span) {
+  min-width: 0;
+  text-align: inherit;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.inspector-direction svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--text-quiet);
+}
+.inspector-card .panel-open {
+  min-height: 32px;
+  margin-top: var(--space-6);
+  padding-inline: var(--space-6);
+  font-size: var(--fs-compact);
+  border-color: var(--border-strong);
+}
+.inspector-pages {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  padding: var(--space-2);
+  border-top: var(--divider);
+  color: var(--text-body);
+  font-size: var(--fs-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (height < 800px) {
+  .side-panel-sheet .inspector-card {
+    padding: var(--space-5);
+  }
+  .side-panel-sheet .inspector-card > .tile {
+    width: 32px;
+    height: 32px;
+  }
+  .side-panel-sheet .inspector-card > .tile svg {
+    width: 18px;
+    height: 18px;
+  }
+  .graph-inspector.side-panel-sheet .panel-name {
+    font-size: var(--fs-section);
+    line-height: var(--lh-section);
+    margin-top: var(--space-2);
+  }
+  .graph-inspector.side-panel-sheet .inspector-copy {
+    margin-top: var(--space-3);
+  }
+  .graph-inspector.side-panel-sheet .panel-text {
+    font-size: var(--fs-compact);
+    line-height: var(--lh-compact);
+  }
+  .graph-inspector.side-panel-sheet .panel-open {
+    margin-top: var(--space-4);
+  }
+}
+
+/* Keep scrolling text clear of the fixed close button, even on a short scenario sheet. */
+@container scroll-state(scrollable: y) {
+  .graph-inspector .inspector-card {
+    padding-inline: var(--space-11);
+  }
+}
+@supports not (container-type: scroll-state) {
+  .field-page .side-panel-sheet .inspector-card {
+    padding-inline: var(--space-11);
+  }
+}

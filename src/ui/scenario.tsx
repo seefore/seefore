@@ -2,29 +2,26 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useState } 
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import type { Journey, ModelAnswer, ModelRecord, Path, Problem } from '../model/answer.ts';
+import { PencilRuler } from 'lucide-react';
+import type { ModelAnswer, ModelRecord } from '../model/answer.ts';
 import type { Catalogue } from '../model/catalogue.ts';
 import { problemsOf } from '../model/catalogue.ts';
 import { scenariosTouched } from '../model/diff.ts';
-import type { Course } from '../model/course.ts';
 import { courseIn, factsOf, itemsOf } from '../model/follow.ts';
 import {
   afterWords,
   brokenAt,
   dataPanel,
+  endingStatus,
   endingWords,
-  endLists,
   enteredOf,
   pathFacts,
   itemKey,
   itemRows,
-  journeyEntries,
   journeyPlace,
   leftAt,
-  linePanel,
   momentsOf,
   opens,
-  problemsAt,
   resultButtons,
   replaySuffix,
   searchOf,
@@ -34,64 +31,61 @@ import {
   startWords,
   stepRows,
   stepWords,
-  thingPanel,
 } from '../model/reading.ts';
-import type { Button as Choice, Place, Scene, Stand, Words } from '../model/reading.ts';
+import type { Button as Choice, Place, Scene, Words } from '../model/reading.ts';
 import { arrowOf, litByItem, pathLight, recordOf, scenarioView, stepLight, thingsOf, withRows } from '../model/view.ts';
 import { issuesOf, opening, replayFrom, scenarioSearch, stageRows, stagesOf } from '../model/overview.ts';
-import { savedExamples, stageButtons, stageMenu } from '../model/examples.ts';
+import { savedExamples, stageButtons } from '../model/examples.ts';
 import { StageResults } from './overview.tsx';
 import { Pill } from './parts/buttons.tsx';
 import { RecordLink, RecordLinks, useModel } from './common.tsx';
-import { Diagram } from './diagram.tsx';
+import { EndingEvidence } from './ending.tsx';
+import { Diagram, type PickSource } from './diagram.tsx';
+import { useDiagramHistory, type Picked } from './diagram-history.ts';
+import { GraphInspector } from './inspector.tsx';
 import { recordKind, SidePanel } from './panel.tsx';
 import { BarQuiet, BarText, EndLists, JourneyBar, Line, Lines, NotWalked, ProblemLines, Results } from './parts/bar.tsx';
 import type { Row } from './parts/boxes.tsx';
-import { FactsButton, JumpMenu, UndoRestart } from './parts/controls.tsx';
+import { FactsButton, UndoRestart } from './parts/controls.tsx';
 import { CanvasEmpty } from './parts/field.tsx';
+import { useScenarioSheet } from './parts/frame.tsx';
+import { saveEntry } from './parts/history.ts';
 import { Missing, Said } from './parts/links.tsx';
 import { CanvasFrame, EmptyState, FieldPage } from './parts/panels.tsx';
 import { StepsList } from './parts/steps.tsx';
 import { useTitle } from './parts/titles.tsx';
 
 /** What the side panel is of: a box by its record, a line, a row of a store's box by its key, a Data, or the facts. */
-type Pick = { kind: 'thing' | 'line'; id: string } | { kind: 'row'; key: string } | { kind: 'data'; id: string; back?: true } | { kind: 'facts' };
+type Pick = ({ kind: 'thing' | 'line' } & Picked) | { kind: 'row'; key: string } | { kind: 'data'; id: string; back?: true } | { kind: 'facts' };
 
 /** How many changes of the path Undo keeps. */
 const MOST = 200;
 
 /** The changes Undo takes back, kept with each entry of the browser's history: the addresses before. */
-type Kept = { undo: string[] };
+type Kept = { undo: string[]; reviewPoint?: string };
 const keptOf = (state: unknown): string[] => (typeof state === 'object' && state !== null && Array.isArray((state as Kept).undo) ? (state as Kept).undo.filter((each) => typeof each === 'string') : []);
 
-/** Whether a journey takes the outcomes taken, in order. */
-const sameTaken = (journey: Journey, taken: readonly string[]): boolean => {
-  const own = journey.moves.flatMap((move) => (move.outcome !== undefined ? [move.outcome] : []));
-  return own.length === taken.length && own.every((outcome, index) => outcome === taken[index]);
-};
-
-/**
- * What the steps say under the name of a scenario read under a change: what the change does to it,
- * in the words of the list of the change's scenarios, "Added by" or "Changed by" and the change's
- * name; and for a scenario the change does not touch, which can be opened under it all the same,
- * that it is read as it would be with the change. `after` is the model as it would be.
- */
-function underWords(after: Catalogue, change: string, scenario: string): string {
+/** The steps drawer covers the byline, so repeat the change name inside the drawer. */
+function proposalOf(after: Catalogue, change: string, scenario: string, folded: boolean, point?: string) {
   const record = after.record(change);
-  const does = record === undefined ? undefined : scenariosTouched(record, after).find((each) => each.id === scenario)?.verb;
+  const verb = record === undefined ? undefined : scenariosTouched(record, after).find((each) => each.id === scenario)?.verb;
   const name = after.nameOf(change);
-  return does === 'add' ? `Added by ${name}` : does === 'update' ? `Changed by ${name}` : `As it would be with ${name}`;
+  const back = point
+    ? { to: `/changes/${change}/review#point-${point}`, title: 'Back to Review' }
+    : { to: `/changes/${change}/scenarios`, title: 'Back to Scenarios' };
+  if (verb === 'add') return { name, back, says: folded ? `Added by ${name}` : 'Added in this proposal' };
+  if (verb === 'update') return { name, back, says: folded ? `Changed by ${name}` : 'Changed in this proposal' };
+  return { name, back, says: folded ? `As it would be with ${name}` : 'In the proposed model' };
 }
 
 /**
  * The page of a scenario, `/scenarios/<id>?case=<n>&took=<outcomes>&at=<k>`: its steps in the
  * sidebar's place, the bar of where the reader stands, the diagram of its parts, and in the top
- * row the menu of its journeys, Undo and Restart, and Facts. Where the sidebar is folded away, in
+ * row the view switch, Undo, Restart and Facts. Where the sidebar is folded away, in
  * a narrow window, the bar says at which step the reader stands, as the steps are out of sight,
  * and the side panel is a sheet at the foot of the diagram. Under a change, at
  * `/changes/<change>/scenarios/<id>`, the page is drawn on the model as it would be with the
- * change: its steps say under its name what the change does to it, and the way back to the change
- * stands at their foot.
+ * change. A byline above the step links to the change even with the steps folded away.
  */
 export function ScenarioPage() {
   const { id = '' } = useParams();
@@ -127,6 +121,7 @@ function ScenarioBody({
   folded: boolean;
   change?: string | undefined;
 }) {
+  const sheet = useScenarioSheet();
   const walk = answer.walks?.[scenario.id];
   const journeys = useMemo(() => walk?.journeys ?? [], [walk]);
   // The scenario made ready to follow: one pass over the records, for this answer.
@@ -138,7 +133,7 @@ function ScenarioBody({
   const overview = params.get('view') === 'overview';
   const { place, path, stale } = useMemo((): ReturnType<typeof replayFrom> =>
     walk ? replayFrom(course, walk, (name) => params.get(name)) : { place: { taken: [] } }, [walk, course, params]);
-  const written = stale || (overview && !walk) ? source : replaySuffix(scenarioSearch(place, overview));
+  const written = stale || !walk ? source : replaySuffix(scenarioSearch(place, overview));
   const search = written.slice(1);
   useEffect(() => {
     if (written !== source) void navigate(location.pathname + written, { replace: true, state: location.state });
@@ -146,26 +141,27 @@ function ScenarioBody({
 
   // Each change of the path is an entry of the history, with what Undo takes back.
   const undo = useMemo(() => keptOf(location.state), [location.state]);
+  const reviewPoint = typeof location.state?.reviewPoint === 'string' ? location.state.reviewPoint : undefined;
   const go = useCallback(
     (next: Place) => {
       const to = scenarioSearch(next, overview);
       if (to === search) return;
-      void navigate(location.pathname + replaySuffix(to), { state: { undo: [...undo, search].slice(-MOST) } satisfies Kept });
+      void navigate(location.pathname + replaySuffix(to), { state: { reviewPoint, undo: [...undo, search].slice(-MOST) } satisfies Kept });
     },
-    [navigate, location.pathname, search, undo, overview],
+    [navigate, location.pathname, search, undo, overview, reviewPoint],
   );
   const back = useCallback(() => {
     const before = undo.at(-1);
     if (before === undefined) return;
-    void navigate(location.pathname + replaySuffix(before), { state: { undo: undo.slice(0, -1) } satisfies Kept });
-  }, [navigate, location.pathname, undo]);
+    void navigate(location.pathname + replaySuffix(before), { state: { reviewPoint, undo: undo.slice(0, -1) } satisfies Kept });
+  }, [navigate, location.pathname, undo, reviewPoint]);
 
   // With no outer headings both views use the exact same steps, choices and diagram.
   const foldedStages = overview && !!walk && course.steps.some((step) => step.stage !== undefined);
   const examples = useMemo(() => foldedStages ? savedExamples(course, catalogue, journeys) : [], [foldedStages, course, catalogue, journeys]);
   const stages = useMemo(() => foldedStages && path ? stagesOf(course, catalogue, path) : [], [foldedStages, path, course, catalogue]);
   const onUndo = undo.length ? back : undefined;
-  const under = change !== undefined ? { says: underWords(catalogue, change, scenario.id), back: { to: `/changes/${change}/scenarios`, title: 'Back to the change' } } : undefined;
+  const under = change !== undefined ? proposalOf(catalogue, change, scenario.id, folded, reviewPoint) : undefined;
   const items = useMemo(() => itemsOf(course), [course]);
   const facts = useMemo(() => factsOf(course), [course]);
   const view = useMemo(() => foldedStages ? scenarioView(answer.records, scenario.id, 'containers') : withRows(scenarioView(answer.records, scenario.id), items), [foldedStages, answer.records, scenario.id, items]);
@@ -174,6 +170,11 @@ function ScenarioBody({
   const last = enteredOf(path).length + (path?.end !== undefined ? 1 : 0);
   /** A place on this path, `at` none where it is the last. */
   const toAt = useCallback((at: number): Place => ({ ...(place.start !== undefined ? { start: place.start } : {}), taken: place.taken, ...(at < last ? { at } : {}) }), [place, last]);
+  // Remember which row opened a replay even across a reload on that step.
+  const fromSteps = (at: number | 'end') => {
+    saveEntry(location.key, { stepOrigin: at });
+    go(toAt(at === 'end' ? last : at));
+  };
   // A staged overview with several starting cases leaves the selection open.
   const shown = path?.start ?? (foldedStages && course.starts.length > 1 ? undefined : course.starts[0]);
   const moments = useMemo(() => momentsOf(course, path, stand, shown), [course, path, stand, shown]);
@@ -214,7 +215,11 @@ function ScenarioBody({
   }))), [course, view, stage]);
 
   // The panel stays open as the reader takes results; Escape, its close button or a click on the empty field closes it.
-  const [pick, setPick] = useState<Pick>();
+  const { saved, initialViewport, initialKeyboardBox, before, rememberPosition, rememberSelection } = useDiagramHistory(location.key, location.pathname, view, catalogue);
+  const [pick, setPick] = useState<Pick | undefined>(() => {
+    const selection = saved?.selection;
+    return selection && { ...selection, kind: view.arrows.some(arrow => arrow.id === selection.id) ? 'line' : 'thing' };
+  });
   // A change of depth can fold the selected box, line or store row into an app.
   // Leave Facts, Data and anything still drawn open at the same replay position.
   useLayoutEffect(() => {
@@ -225,11 +230,23 @@ function ScenarioBody({
       return current;
     });
   }, [foldedStages, view]);
-  const onPick = useCallback((id?: string) => setPick(id === undefined ? undefined : view.arrows.some((arrow) => arrow.id === id) ? { kind: 'line', id } : { kind: 'thing', id }), [view]);
+  const onPick = useCallback((id?: string, source?: PickSource) => {
+    setPick(id === undefined ? undefined : { kind: view.arrows.some(arrow => arrow.id === id) ? 'line' : 'thing', id, ...source });
+  }, [view]);
   const onRow = useCallback((key: string) => setPick({ kind: 'row', key }), []);
   const opener = useCallback((id: string) => opens({ catalogue, view, data: true }, id), [catalogue, view]);
   const onOpen = useCallback((target: string) => (target.startsWith('data:') ? setPick({ kind: 'data', id: target.slice('data:'.length) }) : onPick(target)), [onPick]);
-  const onDiagram = pick?.kind === 'thing' || pick?.kind === 'line' || pick?.kind === 'row';
+  const graphPick = pick?.kind === 'thing' || pick?.kind === 'line' ? pick.id : undefined;
+  const instance = pick?.kind === 'thing' ? pick.instance : undefined;
+  // Remember the actual record, including the direction on a grouped line.
+  const keyboardBox = pick?.kind === 'thing' || pick?.kind === 'line' ? pick.keyboardBox : undefined;
+  const onInspect = useCallback((id: string, item: string) => {
+    rememberSelection({ id, item, instance, keyboardBox });
+  }, [rememberSelection, instance, keyboardBox]);
+  useLayoutEffect(() => {
+    if (!graphPick) rememberSelection();
+  }, [graphPick, rememberSelection]);
+  const onDiagram = graphPick !== undefined || pick?.kind === 'row';
   const rowItem = pick?.kind === 'row' ? items.find((item) => itemKey(item) === pick.key) : undefined;
   // A row picked lights its store and the lines that carry its Data there.
   const rowLight = useMemo(() => (rowItem !== undefined ? litByItem(view, answer.records, rowItem.store, shelfOf(rowItem), rowItem.data) : undefined), [rowItem, view, answer.records]);
@@ -248,9 +265,7 @@ function ScenarioBody({
 
   const scene = useMemo((): Scene => ({ catalogue, view, things, kindWords: recordKind, reading: { course, path, stand, now: moments.now, changed: moments.changed, start: shown } }), [catalogue, view, things, course, path, stand, moments, shown]);
   const panel = useMemo(() => {
-    if (pick === undefined) return undefined;
-    if (pick.kind === 'thing') return thingPanel(scene, pick.id);
-    if (pick.kind === 'line') return linePanel(scene, pick.id);
+    if (pick === undefined || pick.kind === 'thing' || pick.kind === 'line') return undefined;
     if (pick.kind === 'data') return dataPanel(scene, pick.id, undefined, pick.back);
     if (pick.kind === 'row') return rowItem === undefined ? undefined : dataPanel(scene, rowItem.data, shelfOf(rowItem));
     return scene.reading && pathFacts(catalogue, scene.reading, facts);
@@ -284,7 +299,7 @@ function ScenarioBody({
     : offered.length === 1 ? offered[0] : undefined;
   useLayoutEffect(() => {
     const key = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [role="menu"]') !== null)) return;
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || (event.target instanceof HTMLElement && event.target.closest('input, textarea, select') !== null)) return;
       if (event.key === 'ArrowLeft' && onUndo) onUndo();
       else if (event.key === 'ArrowRight' && forward && !stale) take(forward);
       else if (event.key === 'Escape' && pick !== undefined) setPick(undefined);
@@ -295,7 +310,8 @@ function ScenarioBody({
     return () => window.removeEventListener('keydown', key);
   }, [onUndo, forward, stale, take, pick]);
 
-  const problems = problemsOf(answer.problems, scenario.file);
+  // During replay, show only the checks on the selected path. Keep diagnostics for unavailable walks.
+  const problems = walk === undefined ? problemsOf(answer.problems, scenario.file) : [];
   // What keeps it from being walked: the records with an error that it needs, itself among them where the error is its own.
   const kept = answer.notWalked?.[scenario.id];
   const awaited = kept?.filter((each) => each !== scenario.id) ?? [];
@@ -304,17 +320,22 @@ function ScenarioBody({
   const from = hidden ? [...new Set(catalogue.stepsOf(scenario.id).map((each) => each.scenario.id))] : [];
   // The scenarios entered that the result before this place left, and what each ending asks.
   const left = leftAt(course, catalogue, path, stand);
-  const entries = useMemo(() => foldedStages ? stageMenu(course, examples) : journeyEntries(course, catalogue, journeys), [foldedStages, course, catalogue, journeys, examples]);
-  const on = journeys.findIndex((journey) => journey.case === place.start && sameTaken(journey, place.taken));
   const trigger = shown?.trigger?.name !== undefined && shown.trigger.name !== '' ? shown.trigger.name : catalogue.nameOf(scenario.id);
   const said = (words: Words) => <Said words={words} opens={opener} onOpen={onOpen} />;
   const step = stand.kind === 'stop' ? course.steps[stand.stop.step] : undefined;
-  // A step inside a scenario entered is told of at that scenario's file, by its own id there, with what the journeys of this scenario show.
-  const stepProblems = step === undefined ? [] : problemsAt(answer.problems, catalogue, scenario.id, step);
   // Where the steps are out of sight, the bar says at which the reader stands; at an ending its "Ends" says it.
   const stepAt = folded && walk && sidebar.length && stand.kind !== 'end' ? { at: sidebar.findIndex((row) => row.state === 'current') + 1, of: sidebar.length } : undefined;
   const issues = foldedStages && path ? issuesOf(course, catalogue, path) : [];
   const full = (next: Place) => location.pathname + replaySuffix(searchOf(next));
+  // Switching views must not silently recover a different journey.
+  const viewLink = (short: boolean) => {
+    if (!stale && walk) return location.pathname + replaySuffix(scenarioSearch(place, short));
+    const requested = new URLSearchParams(params);
+    if (short) requested.set('view', 'overview');
+    else requested.delete('view');
+    const query = requested.toString();
+    return location.pathname + (source.startsWith('#') && query ? '#' + query : replaySuffix(query));
+  };
 
   return (
     <FieldPage>
@@ -323,11 +344,10 @@ function ScenarioBody({
           <>
             <Pill className="scenario-views">
               <nav className="tabs-pill" aria-label="Scenario view">
-                <Link to={full(place)} state={location.state} aria-current={!overview ? 'page' : undefined}>Full</Link>
-                <Link to={location.pathname + (overview ? written : replaySuffix(scenarioSearch(place, true)))} state={location.state} aria-current={overview ? 'page' : undefined}>Overview</Link>
+                <Link to={viewLink(false)} state={location.state} aria-current={!overview ? 'page' : undefined}>Full</Link>
+                <Link to={viewLink(true)} state={location.state} aria-current={overview ? 'page' : undefined}>Overview</Link>
               </nav>
             </Pill>
-            <JumpMenu entries={entries} on={on} onChoose={(index) => go(journeyPlace(journeys[index] as Journey))} />
             <UndoRestart canUndo={undo.length > 0} canRestart={place.start !== undefined} onUndo={back} onRestart={() => go({ taken: [] })} />
             <FactsButton on={pick?.kind === 'facts'} onClick={() => setPick(pick?.kind === 'facts' ? undefined : { kind: 'facts' })} />
           </>,
@@ -342,26 +362,36 @@ function ScenarioBody({
             steps={sidebar}
             ending={path?.end !== undefined ? { words: endingWords(course, path.end.ending), breaks: path.end.broken.length > 0 } : undefined}
             under={under}
-            onZero={() => place.start !== undefined && go(toAt(0))}
-            onStep={(k) => go(toAt(k))}
-            onEnd={() => go(toAt(last))}
+            onZero={() => place.start !== undefined && fromSteps(0)}
+            onStep={fromSteps}
+            onEnd={() => fromSteps('end')}
           />,
           slot,
         )}
+      {under && (
+        <Link className="proposal-link" to={under.back.to} aria-label={`Proposal · ${under.name} · ${under.back.title}`} title={`${under.back.title} · ${under.name}`}>
+          <PencilRuler aria-hidden="true" />
+          <span className="proposal-label">Proposal</span>
+          <span className="proposal-name">{under.name}</span>
+        </Link>
+      )}
       <JourneyBar
         title={walk === undefined ? catalogue.nameOf(scenario.id) : stand.kind === 'zero' ? trigger : stand.kind === 'end' ? endingWords(course, stand.end.ending) : stage?.title ?? catalogue.nameOf(step?.flow ?? '')}
-        ends={stand.kind === 'end'}
+        ends={stand.kind === 'end' ? endingStatus(stand.end) : undefined}
+        stage={stage !== undefined}
         step={stepAt}
         place={search}
       >
         {stale && (
           <BarText>
             {stale.message}{' '}
-            {stale.prefix && <Link className="overview-link" state={location.state} to={full(stale.prefix)}>Open the valid part in Full</Link>}
+            <Link className="overview-link" state={location.state} to={stale.prefix ? full(stale.prefix) : location.pathname}>
+              {stale.prefix ? 'Open the valid part in Full' : 'Choose a starting case'}
+            </Link>
           </BarText>
         )}
         {issues.map((message) => <Line key={message} severity="error" label="Check">{message}</Line>)}
-        {hidden && walk === undefined ? (
+        {stale ? null : hidden && walk === undefined ? (
           <>
             {typeof scenario.fields.description === 'string' && <BarQuiet>{scenario.fields.description}</BarQuiet>}
             <ProblemLines problems={problems.filter((problem) => problem.severity !== 'info' || problem.rule === 'scenario-incomplete')} />
@@ -384,7 +414,6 @@ function ScenarioBody({
           <>
             {shown !== undefined && startWords(catalogue, shown).length > 0 && <BarText>{said(startWords(catalogue, shown))}</BarText>}
             {typeof scenario.fields.description === 'string' && <BarQuiet>{scenario.fields.description}</BarQuiet>}
-            <ProblemLines title="Across the model" problems={problems.filter((problem) => problem.severity !== 'info' || problem.rule === 'scenario-incomplete')} />
             <Results choices={choices} onTake={take} />
           </>
         ) : stage && stand.kind === 'stop' ? (
@@ -394,11 +423,15 @@ function ScenarioBody({
             <BarText>{said(stepWords(course, catalogue, stand.stop.step))}</BarText>
             <LeftLines left={left} said={said} />
             <Breaks rules={brokenAt(stand)} catalogue={catalogue} />
-            <ProblemLines title="Across the model" problems={stepProblems} />
             <Results choices={choices} onTake={take} />
           </>
         ) : (
-          <EndLines course={course} catalogue={catalogue} end={stand} path={path} problems={problems} left={left} said={said} />
+          <>
+            {path !== undefined && <BarText>{afterWords(course, catalogue, path)}</BarText>}
+            {stand.end.ending === 'review' && <BarQuiet>No route specifies what happens next.</BarQuiet>}
+            <EndingEvidence key={location.key} catalogue={catalogue} end={stand.end} said={said} />
+            <LeftLines left={left} said={said} />
+          </>
         )}
       </JourneyBar>
       {view.boxes.length === 0 ? (
@@ -410,17 +443,27 @@ function ScenarioBody({
       ) : (
         <Diagram
           view={view}
+          keepFit
           depth={foldedStages ? 'containers' : 'components'}
-          picked={pick?.kind === 'thing' || pick?.kind === 'line' ? pick.id : pick?.kind === 'row' ? undefined : lit}
+          picked={onDiagram ? graphPick : lit}
+          instance={instance}
+          initialViewport={saved?.selection ? initialViewport : undefined}
+          initialBefore={saved?.selection ? before : undefined}
+          initialKeyboardBox={initialKeyboardBox}
+          onPosition={graphPick ? rememberPosition : undefined}
           light={rowLight ?? stageLight}
           rows={foldedStages ? undefined : rows}
           onPick={onPick}
           onRow={onRow}
-          room={panel === undefined ? undefined : folded ? 'foot' : 'right'}
+          room={graphPick === undefined && panel === undefined ? undefined : sheet ? 'foot' : 'right'}
         >
-          {panel !== undefined && (
+          {graphPick !== undefined ? (
+            <GraphInspector id={graphPick} instance={instance} initial={saved?.selection?.item} view={view}
+              catalogue={catalogue} sheet={sheet} proposal={!!change} onPick={onPick} onInspect={onInspect} />
+          ) : panel !== undefined && (
             <SidePanel
               panel={panel}
+              proposal={!!change}
               catalogue={catalogue}
               opens={opener}
               onOpen={onOpen}
@@ -429,7 +472,7 @@ function ScenarioBody({
               onEntry={(data) => setPick({ kind: 'data', id: data, back: true })}
               onBack={() => setPick({ kind: 'facts' })}
               onClose={() => setPick(undefined)}
-              sheet={folded}
+              sheet={sheet}
             />
           )}
         </Diagram>
@@ -438,7 +481,7 @@ function ScenarioBody({
   );
 }
 
-/** The rules a move or an ending breaks, each a line whose label "Breaks" is in the kind of an error: its mark and its red. */
+/** The rules a move breaks, each a line whose label "Breaks" is in the kind of an error: its mark and its red. */
 function Breaks({ rules, catalogue }: { rules: readonly string[]; catalogue: Catalogue }) {
   if (rules.length === 0) return null;
   return (
@@ -460,19 +503,4 @@ function LeftLines({ left, said }: { left: ReturnType<typeof leftAt>; said: (wor
       <EndLists require={each.require} unchanged={each.unchanged} said={said} />
     </Fragment>
   ));
-}
-
-/** The end: what led there in a sentence, each scenario entered that the last result left, the rules of end it breaks, and what the ending requires and keeps unchanged, side by side. */
-function EndLines({ course, catalogue, end, path, problems, left, said }: { course: Course; catalogue: Catalogue; end: Extract<Stand, { kind: 'end' }>; path: Path | undefined; problems: readonly Problem[]; left: ReturnType<typeof leftAt>; said: (words: Words) => ReactNode }) {
-  const { require, unchanged } = endLists(catalogue, end.end);
-  return (
-    <>
-      {path !== undefined && <BarText>{afterWords(course, catalogue, path)}</BarText>}
-      <LeftLines left={left} said={said} />
-      {end.end.ending === 'review' && <BarQuiet>No route says what happens here: the journey ends where nobody decided.</BarQuiet>}
-      <Breaks rules={end.end.broken} catalogue={catalogue} />
-      <ProblemLines title="Across the model" problems={problems.filter((problem) => problem.field === 'ends' && problem.message.includes(`\`${end.end.ending}\``))} />
-      <EndLists require={require} unchanged={unchanged} said={said} />
-    </>
-  );
 }

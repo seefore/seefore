@@ -25,6 +25,8 @@ export type Box = {
   id: string;
   /** Its record, where that is not its id: a component in several apps is drawn in each, as `component-locks@app-server`. */
   record?: string;
+  /** The app of this copy of a shared component, even inside a group or a scoped view. */
+  host?: string;
   /** The folder of its record. */
   kind: string;
   name: string;
@@ -257,7 +259,7 @@ export function drawingOf(base: Things, selected: readonly string[], connections
     const parent = owner !== undefined && isDrawn.has(owner) ? owner : undefined;
     return {
       id,
-      ...(record !== id ? { record } : {}),
+      ...(record !== id ? { record, host: owner } : {}),
       kind,
       name: typeof fields.name === 'string' ? fields.name : record,
       ...(parent !== undefined ? { in: parent } : {}),

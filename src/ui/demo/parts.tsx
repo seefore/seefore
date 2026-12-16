@@ -7,7 +7,7 @@
 // of the page of a record and of a change in records.tsx.
 import { useState } from 'react';
 import type { ComponentProps, ReactNode } from 'react';
-import { ChevronLeft, ChevronRight, House, List, ListChecks } from 'lucide-react';
+import { List, ListChecks } from 'lucide-react';
 import type { ModelRecord, Ruling } from '../../model/answer.ts';
 import { catalogueOf } from '../../model/catalogue.ts';
 import { asItWouldBe } from '../../model/diff.ts';
@@ -19,10 +19,9 @@ import { BarText, JourneyBar, ProblemLines, Results } from '../parts/bar.tsx';
 import type { Row } from '../parts/boxes.tsx';
 import { Button, ButtonLink, Pill } from '../parts/buttons.tsx';
 import type { ButtonLook } from '../parts/buttons.tsx';
-import { FactsButton, JumpMenu, UndoRestart } from '../parts/controls.tsx';
+import { FactsButton, UndoRestart } from '../parts/controls.tsx';
 import { CanvasEmpty } from '../parts/field.tsx';
 import { KIND, KindTile, OTHER, wordOf } from '../parts/kinds.tsx';
-import { HistoryDivider } from '../parts/frame.tsx';
 import { Code, Missing, Mono, Quiet, Said, Ticks } from '../parts/links.tsx';
 import { Facts, GridRow, RowList, RowListHeading } from '../parts/lists.tsx';
 import { Menu } from '../parts/menus.tsx';
@@ -36,7 +35,7 @@ import { IconTile, Mark, Marks } from '../parts/tiles.tsx';
 import type { Tone } from '../parts/tiles.tsx';
 import { Crumbs, LargeTitle, TitleRow, UnseenTitle, useTitle } from '../parts/titles.tsx';
 import { Example, Gallery, Group } from './gallery.tsx';
-import { ENTRIES, ON, RESULTS, said, STARTS, TOLD, WITH_OFF, WORDS } from './journey.tsx';
+import { RESULTS, said, STARTS, TOLD, WITH_OFF, WORDS } from './journey.tsx';
 import { SAMPLE } from './sample.ts';
 
 const catalogue = catalogueOf(SAMPLE.records);
@@ -95,16 +94,10 @@ const PAGES = [
   { key: 'frame', words: 'The frame', to: '/parts/frame', chosen: false },
 ];
 
-/** Jump to on the sample's journeys, where a pick moves the tick. */
-function JumpHere() {
-  const [on, setOn] = useState(ON);
-  return <JumpMenu entries={ENTRIES} on={on} onChoose={setOn} />;
-}
-
 /**
  * Button in its two looks and three sizes, each at rest, on, and where it cannot be used;
- * ButtonLink; the pill and what it holds; the results of the bar; a menu of links and one
- * of buttons, each by itself; and the way back and Open its page of the side panel.
+ * ButtonLink; the pill and what it holds; the results of the bar; a menu of links,
+ * and the way back and Open its page of the side panel.
  */
 export function ButtonsPage() {
   return (
@@ -140,38 +133,11 @@ export function ButtonsPage() {
         ))}
       </Group>
       <Group title="Pill, a pill of the top row">
-        <Example name="back and forward">
-          <Pill aria-label="Page history">
-            <Button size="icon" aria-label="Go back">
-              <ChevronLeft />
-            </Button>
-            <Button size="icon" aria-label="Go forward">
-              <ChevronRight />
-            </Button>
-          </Pill>
-        </Example>
-        <Example name="back and forward, where neither can be used, as on a page opened afresh: the pill keeps its ground">
-          <Pill aria-label="Page history">
-            <Button size="icon" aria-label="Go back" disabled>
-              <ChevronLeft />
-            </Button>
-            <Button size="icon" aria-label="Go forward" disabled>
-              <ChevronRight />
-            </Button>
-          </Pill>
-        </Example>
-        <Example name="with the home button of a scenario">
-          <Pill aria-label="Page history">
-            <ButtonLink to="/" size="icon" aria-label="Home">
-              <House />
+        <Example name="with a link to Rules">
+          <Pill>
+            <ButtonLink to="/rules" size="icon" aria-label="Rules">
+              <ListChecks aria-hidden="true" />
             </ButtonLink>
-            <HistoryDivider />
-            <Button size="icon" aria-label="Go back">
-              <ChevronLeft />
-            </Button>
-            <Button size="icon" aria-label="Go forward">
-              <ChevronRight />
-            </Button>
           </Pill>
         </Example>
         <Example name="empty">
@@ -210,19 +176,13 @@ export function ButtonsPage() {
         <Example name="of links, to pages of this demo, this one chosen; a click, Enter, Space or the down arrow opens it">
           <Menu label="Pages" words="Parts" entries={PAGES} />
         </Example>
-        <Example name="of buttons, wide: Jump to, on the sample's journeys; a pick moves the tick">
-          <JumpHere />
-        </Example>
-        <Example name="with nothing to offer: it cannot be used">
-          <JumpMenu entries={[]} on={-1} onChoose={nothing} />
-        </Example>
       </Group>
-      <Group title="PanelBack and PanelOpen, in the side panel">
+      <Group title="PanelBack and PanelOpen in scenario data">
         <Example name="the way back to Facts: plain, smaller">
           <PanelBack onBack={nothing} />
         </Example>
         <Example name="Open its page: an edged link, smaller">
-          <PanelOpen to="/models/app-matching" />
+          <PanelOpen to="/data/data-hold" />
         </Example>
       </Group>
     </Gallery>
@@ -614,8 +574,8 @@ export function StatesPage() {
       <Group title="ProblemList, under a head or in none">
         <Example name="in no section of their own: the problems of the sample, as the check says them of a change" wide>
           <ProblemList>
-            {SAMPLE.problems.map((problem) => (
-              <ModelProblem key={`${problem.rule} ${problem.file}`} problem={problem} />
+            {SAMPLE.problems.map((problem, index) => (
+              <ModelProblem key={index} problem={problem} />
             ))}
           </ProblemList>
         </Example>
@@ -638,7 +598,7 @@ export function StatesPage() {
           <ProblemLines problems={TOLD} />
         </Example>
         <Example name="one of each kind, in the bar at an ending: three of the five made up" wide>
-          <JourneyBar title="The driver is paid for the week" ends>
+          <JourneyBar title="The driver is paid for the week" ends="plain">
             <BarText>After step 6, Send the money to the driver's bank: The bank takes it.</BarText>
             <ProblemLines problems={SEVERAL_TOLD} />
           </JourneyBar>
@@ -709,7 +669,7 @@ export function StatesPage() {
   );
 }
 
-/** Crumbs drawn here: the shell's top bar has its own, so these go into a place on the page. */
+/** Crumbs are kept here as an isolated example. */
 function CrumbsHere({ trail, here }: { trail: readonly { to: string; title: string }[]; here: string }) {
   const [into, setInto] = useState<HTMLElement | null>(null);
   return (
@@ -796,8 +756,8 @@ export function KindsPage() {
           <Said words={WORDS} />
         </Example>
       </Group>
-      <Group title="Crumbs">
-        <Example name="the way back from a record" wide>
+      <Group title="Crumbs (legacy)">
+        <Example name="short record name" wide>
           <CrumbsHere trail={[{ to: '/models', title: 'Software' }]} here={catalogue.nameOf('app-matching')} />
         </Example>
         <Example name="a very long name" wide>

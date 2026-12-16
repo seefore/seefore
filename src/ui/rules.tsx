@@ -1,18 +1,19 @@
-import type { ReactNode } from 'react';
-import { useParams } from 'react-router-dom';
+import { Fragment, type ReactNode } from 'react';
+import { ChevronRight, Play } from 'lucide-react';
+import { Link, useParams } from 'react-router-dom';
 import type { ModelAnswer, ModelRecord, Ruling } from '../model/answer.ts';
 import type { Catalogue } from '../model/catalogue.ts';
 import { byName } from '../model/catalogue.ts';
-import { journeyAddress } from '../model/reading.ts';
-import { fileSteps } from '../model/steps.ts';
-import { NameOf, Problems, RecordLink, RecordLinks, RuleTile, StateMark, useModel } from './common.tsx';
+import { textOf } from '../model/reading.ts';
+import { ruleReplays, type RuleReplay } from './rule-replays.ts';
+import { ModelMarks, NameOf, Problems, RecordLink, RecordLinks, RuleTile, StateMark, useModel } from './common.tsx';
 import { KindTile } from './parts/kinds.tsx';
-import { Code, Missing, NameLink } from './parts/links.tsx';
-import { Facts, GridRow, RowList, RowListHeading } from './parts/lists.tsx';
-import { EmptyState, Panel, Section, SectionStack, TextPanel } from './parts/panels.tsx';
+import { Code, Missing } from './parts/links.tsx';
+import { FactRow, FactRows, GridRow, RowList, RowListHeading } from './parts/lists.tsx';
+import { EmptyState, Panel, Section, SectionStack, Text, TextPanel } from './parts/panels.tsx';
 import { RuleText, SentenceList } from './parts/records.tsx';
-import { Mark, Marks } from './parts/tiles.tsx';
-import { Crumbs, LargeTitle, TitleRow, useTitle } from './parts/titles.tsx';
+import { Mark } from './parts/tiles.tsx';
+import { LargeTitle, TitleRow, useTitle } from './parts/titles.tsx';
 import { ids } from './record.tsx';
 
 /** The kinds of rule, in their order, with what each watches. */
@@ -70,57 +71,56 @@ export function RulesList() {
   );
 }
 
-/** The page of one rule, `/rules/<id>`: its state, once, beside its name; what breaks it and where, its debt, the rule as written, and its problems. */
+/** A rule's verdict, statement, scope, evidence and definition. */
 export function RulePage() {
   const { id = '' } = useParams();
-  const { answer, catalogue, crumbs, line } = useModel();
+  const { answer, catalogue, line } = useModel();
   const rule = catalogue?.record(id);
   useTitle(rule?.kind === 'rules' ? catalogue?.nameOf(id) ?? id : 'Rules');
   if (answer === undefined || catalogue === undefined) return line;
   if (rule?.kind !== 'rules') return <Missing list={LIST} />;
   const ruling = stateOf(answer, id);
   const kind = KINDS.find((each) => each.kind === rule.fields.kind);
+  const facts = [
+    { label: 'Kind', value: kind !== undefined ? `${kind.title}: ${kind.watches.toLowerCase()}` : typeof rule.fields.kind === 'string' ? rule.fields.kind : '' },
+    ...(ruling.looked !== undefined ? [{ label: 'Looked at', value: `${ruling.looked} ${ruling.looked === 1 ? 'thing' : 'things'}` }] : []),
+    ...waitRows(ruling, catalogue),
+  ];
   return (
-    <>
-      <Crumbs into={crumbs} trail={[LIST]} here={catalogue.nameOf(id)} />
-      <TitleRow
-        tile={<RuleTile state={ruling.state} size="sm" />}
-        title={<NameOf record={rule} />}
-        marks={
-          <Marks>
-            <StateMark state={ruling.state} />
-            {ruling.debt.length > 0 && <Mark>{ruling.debt.length} in debt</Mark>}
-          </Marks>
-        }
-      />
-      <SectionStack>
-        {typeof rule.fields.description === 'string' && <TextPanel>{rule.fields.description}</TextPanel>}
-        <Problems answer={answer} file={rule.file} />
-        <Facts
-          rows={[
-            { label: 'Kind', value: kind !== undefined ? `${kind.title}: ${kind.watches.toLowerCase()}` : typeof rule.fields.kind === 'string' ? rule.fields.kind : '' },
-            ...(ruling.looked !== undefined ? [{ label: 'Looked at', value: `${ruling.looked} ${ruling.looked === 1 ? 'thing' : 'things'}` }] : []),
-            ...waitRows(ruling, catalogue),
-          ]}
+    <article className="reading-article rule-article">
+      <div className="rule-summary">
+        <TitleRow
+          tile={<RuleTile state={ruling.state} size="sm" />}
+          title={<NameOf record={rule} />}
+          marks={
+            <ModelMarks>
+              <StateMark state={ruling.state} />
+              {ruling.debt.length > 0 && <Mark>{ruling.debt.length} in debt</Mark>}
+            </ModelMarks>
+          }
         />
-        <BrokenOn rule={rule} answer={answer} catalogue={catalogue} />
-        {ruling.breaks.length > 0 && (
-          <Section title="What breaks it">
-            <SentenceList items={ruling.breaks.map((who) => ({ key: who, node: <Who who={who} catalogue={catalogue} /> }))} />
-          </Section>
-        )}
-        {ruling.debt.length > 0 && (
-          <Section title="In debt">
-            <TextPanel>
-              Breaks it, and stands for now: <RecordLinks catalogue={catalogue} ids={ruling.debt} />
-            </TextPanel>
-          </Section>
-        )}
-        <Section title="The rule as written">
-          <RuleText text={written(rule.fields)} />
+        {typeof rule.fields.description === 'string' && <Text>{rule.fields.description}</Text>}
+      </div>
+      <FactRows>
+        {facts.map(({ label, value }) => (
+          <FactRow key={label} label={label}>
+            <div>{value}</div>
+          </FactRow>
+        ))}
+      </FactRows>
+      <Problems answer={answer} file={rule.file} />
+      <RuleEvidence rule={rule} catalogue={catalogue} answer={answer} subjects={ruling.breaks} />
+      {ruling.debt.length > 0 && (
+        <Section title="In debt">
+          <TextPanel>
+            Breaks it, and stands for now: <RecordLinks catalogue={catalogue} ids={ruling.debt} />
+          </TextPanel>
         </Section>
-      </SectionStack>
-    </>
+      )}
+      <Section title="The rule as written">
+        <RuleText text={written(rule.fields)} />
+      </Section>
+    </article>
   );
 }
 
@@ -174,44 +174,74 @@ function Who({ who, catalogue }: { who: string; catalogue: Catalogue }) {
   );
 }
 
-/**
- * Where a journey breaks the rule: for each scenario, the first journey that does, and the step,
- * or the ending, where it does; each a link that opens the scenario there.
- */
-function BrokenOn({ rule, answer, catalogue }: { rule: ModelRecord; answer: ModelAnswer; catalogue: Catalogue }) {
-  // Where: the flow of the step that breaks it, or the ending.
-  type Place = { scenario: string; to: string; where: string };
-  const places = Object.entries(answer.walks ?? {}).flatMap(([scenario, walk]): Place[] => {
-    for (const journey of walk.journeys) {
-      const move = journey.moves.findIndex((each) => each.broken.includes(rule.id));
-      if (move >= 0) {
-        // A move names its step by its place among the steps the walk lays out, where a step enters a scenario; else among the file's.
-        const step = journey.moves[move]?.step ?? 0;
-        return [{ scenario, to: journeyAddress(scenario, journey, move + 1), where: catalogue.nameOf((walk.steps !== undefined ? walk.steps[step]?.flow : steps(catalogue.record(scenario))[step]) ?? '') }];
-      }
-      if (journey.broken.includes(rule.id)) return [{ scenario, to: journeyAddress(scenario, journey), where: `at its ending ${journey.ending}` }];
-    }
-    return [];
-  });
-  if (places.length === 0) return null;
+/** Keep the scenario start distinct from the exact failed replay. */
+function RuleTrace({ example, catalogue }: { example: RuleReplay; catalogue: Catalogue }) {
+  const { scenario, step, description, context, location, rows } = example;
+  const name = catalogue.nameOf(scenario);
+  const action = step === undefined ? 'Open failing ending' : 'Open failing step';
+  // Several alternatives can check the same fact. Show the observed value once.
+  const actual = new Map(rows.map(row => [row.fact, row]));
+  const ways = new Set(rows.map(row => row.way));
   return (
-    <Section title="Where a journey breaks it">
-      <SentenceList
-        items={places.map((place) => ({
-          key: place.scenario,
-          node: (
-            <NameLink to={place.to}>
-              {catalogue.nameOf(place.scenario)} · {place.where}
-            </NameLink>
-          ),
-        }))}
-      />
-    </Section>
+    <div className="rule-example">
+      <h3><Link className="text-link" to={`/scenarios/${scenario}`} title="Open scenario at the start">{name}</Link></h3>
+      <ol className="rule-trace">
+        {step === undefined && <li>{context}</li>}
+        <li>
+          <span className="rule-note">{step === undefined ? <>Ending · <code>{location}</code></> : location}</span>
+          <p className="rule-reason">
+            {step === undefined ? description : <RecordLink catalogue={catalogue} id={example.subject} />}
+            {step !== undefined && <span className="rule-note">{context}</span>}
+          </p>
+        </li>
+        {rows.length > 0 && (
+          <li>
+            <div className="rule-actual" role="group" aria-label="Actual values">
+              {[...actual.values()].map(row => (
+                <span key={row.fact}>{textOf([row.name])} <strong>{row.actual}</strong></span>
+              ))}
+            </div>
+            <details>
+              <summary><ChevronRight size={14} aria-hidden="true" />Expected values</summary>
+              <div className="rule-expected">
+                {rows.map((row, i) => <Fragment key={i}>
+                  {i > 0 && rows[i - 1].way !== row.way && <div className="rule-or">or</div>}
+                  <div className="rule-condition"><span>{textOf([row.name])}</span>{row.value}</div>
+                </Fragment>)}
+                {ways.size > 1 && ways.size < rows.length && <p className="rule-note">All conditions in one group must hold.</p>}
+              </div>
+            </details>
+          </li>
+        )}
+        <li>
+          <Link className="rule-replay" to={example.to} aria-label={`${action} · ${name} · ${location}`}>
+            <Play size={13} aria-hidden="true" />{action}
+          </Link>
+        </li>
+      </ol>
+    </div>
   );
 }
 
-/** The flows of a scenario's steps, in order. */
-const steps = (scenario: ModelRecord | undefined): string[] => fileSteps(scenario?.fields.steps).map(({ step }) => (typeof step['flow'] === 'string' ? step['flow'] : ''));
+function RuleEvidence({ answer, rule, catalogue, subjects }: { answer: ModelAnswer; rule: ModelRecord; catalogue: Catalogue; subjects: string[] }) {
+  if (!subjects.length) return null;
+  const examples = [...ruleReplays(answer, catalogue, rule, subjects)];
+  const covered = new Set(examples.map(example => example.subject));
+  // Structural rules and failures without a saved replay retain their record links.
+  const remaining = subjects.filter(subject => !covered.has(subject));
+  const records = remaining.length > 0 && (
+    <SentenceList items={remaining.map(who => ({ key: who, node: <Who who={who} catalogue={catalogue} /> }))} />
+  );
+  if (!examples.length) return <Section title="What breaks it">{records}</Section>;
+  return (
+    <Section title="Evidence">
+      <div className="rule-evidence">
+        {examples.map(example => <RuleTrace key={example.to} example={example} catalogue={catalogue} />)}
+        {records}
+      </div>
+    </Section>
+  );
+}
 
 /** The keys of a rule that say what it watches, as its file writes them: all but its name, its description and its debt. */
 export function written(fields: Record<string, unknown>): string {
@@ -231,4 +261,3 @@ function lines(value: unknown, depth: number): string[] {
   return [`${pad}${scalar(value)}`];
 }
 const scalar = (value: unknown): string => (Array.isArray(value) ? `[${value.map(scalar).join(', ')}]` : String(value));
-

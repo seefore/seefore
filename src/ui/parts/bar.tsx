@@ -3,33 +3,70 @@
 // they are out of sight; a plain sentence and a quiet one, the lines of the rules
 // broken and of the problems told there, the results to take, the lists of what an ending
 // requires and keeps unchanged, and what it says of a scenario that was not walked.
-import { Fragment, useRef } from 'react';
+import { Fragment, useLayoutEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
-import { Check } from 'lucide-react';
+import { Check, CircleCheck, CircleX, Flag, TriangleAlert } from 'lucide-react';
 import { useFocusKept } from './focus.ts';
 import type { Word } from './links.tsx';
 import { Ticks } from './links.tsx';
 import { SEVERITY_WORDS, SeverityWord } from './problems.tsx';
 import type { Severity } from './problems.tsx';
 
-/**
- * The bar of where the reader stands: its title, then what it says. Before the title, quietly, the
- * small word "Ends" at an ending; and where `step` is given, as where the steps are out of sight,
- * the step the reader stands at among them, as "Step 3 of 6", step 0 being the trigger. `place`
- * tells one place of the journey from another, so that the bar knows when what it says is new.
- */
-export function JourneyBar({ title, ends, step, place, children }: { title: string; ends?: boolean; step?: { at: number; of: number } | undefined; place?: string; children?: ReactNode }) {
+const statuses = {
+  passed: { text: 'Checks passed', Icon: CircleCheck, tone: 'success' },
+  rule: { text: 'Rule broken', Icon: CircleX, tone: 'danger' },
+  rules: { text: 'Rules broken', Icon: CircleX, tone: 'danger' },
+  unmet: { text: 'Requirement unmet', Icon: CircleX, tone: 'danger' },
+  review: { text: 'Needs review', Icon: TriangleAlert, tone: 'warning' },
+  debt: { text: 'Rule in debt', Icon: TriangleAlert, tone: 'warning' },
+  plain: { text: 'Journey ended', Icon: Flag, tone: 'quiet' },
+};
+
+/** Keep the full authored ending in the heading, with the first sentence in the lead. */
+function EndingHeader({ title, status }: { title: string; status: keyof typeof statuses }) {
+  const { text, Icon, tone } = statuses[status];
+  const lead = title.match(/^.+?[.!?](?=\s+\p{Lu})/u)?.[0] ?? title;
+  const rest = title.slice(lead.length).trim();
+  return (
+    <header className="outcome-header">
+      <div className="outcome-status" data-tone={tone}><Icon size={16} aria-hidden="true" />{text}</div>
+      <h2 className="journey-bar-title">
+        <span className="outcome-prefix">Ends</span>
+        <span>{lead}</span>
+        {rest && <span className="outcome-rest">{rest}</span>}
+      </h2>
+    </header>
+  );
+}
+
+/** The title of the step or ending, with its step number when the steps are out of sight. */
+export function JourneyBar({ title, ends, stage, step, place, children }: {
+  title: string;
+  ends?: keyof typeof statuses | undefined;
+  stage?: boolean;
+  step?: { at: number; of: number } | undefined;
+  place?: string;
+  children?: ReactNode;
+}) {
   // A result that is taken is gone at the next step, and Undo and Restart switch off where they
   // have nothing to do: where the focus falls to the page so, the bar takes it.
   const bar = useRef<HTMLElement>(null);
   useFocusKept(bar, place);
+  useLayoutEffect(() => {
+    // Consecutive steps can share a result id. Keep a reused keyboard target in view
+    // even if longer descriptions have moved it below the scroll area.
+    const active = document.activeElement;
+    if (active?.matches('.result:focus-visible') && bar.current?.contains(active)) active.scrollIntoView({ block: 'nearest' });
+    else if (bar.current) bar.current.scrollTop = 0;
+  }, [place]);
   return (
-    <section ref={bar} tabIndex={-1} aria-label="Where the journey stands" className="journey-bar">
-      <h2 className="journey-bar-title">
-        {step !== undefined && <span className="journey-bar-count">{`Step ${step.at} of ${step.of}`}</span>}
-        {ends === true && <span className="journey-bar-count">Ends</span>}
-        <span>{title}</span>
-      </h2>
+    <section ref={bar} tabIndex={-1} aria-label="Where the journey stands" className="journey-bar" data-stage={stage}>
+      {ends ? <EndingHeader title={title} status={ends} /> : (
+        <h2 className="journey-bar-title">
+          {step !== undefined && <span className="journey-bar-count">{`Step ${step.at} of ${step.of}`}</span>}
+          <span>{title}</span>
+        </h2>
+      )}
       {children}
     </section>
   );
@@ -68,11 +105,10 @@ export function Line({ label, severity, children }: { label: string; severity?: 
 export type Told = { severity: Severity; message: string };
 
 /** The problems the check tells at a place of the scenario, each a line: the word of its kind after its mark, and what is wrong. */
-export function ProblemLines({ problems, title }: { problems: readonly Told[]; title?: string }) {
+export function ProblemLines({ problems }: { problems: readonly Told[] }) {
   if (problems.length === 0) return null;
   return (
     <Lines>
-      {title && <h3 className="bar-caption">{title}</h3>}
       {problems.map((problem, index) => (
         <Line key={index} label={SEVERITY_WORDS[problem.severity]} severity={problem.severity}>
           <Ticks text={problem.message} />
@@ -134,7 +170,7 @@ export function EndList({ caption, rows, said }: { caption: string; rows: readon
   );
 }
 
-/** What an ending requires and what it keeps unchanged, side by side; nothing where it says neither. */
+/** Show requirements and unchanged values side by side when they fit. Omit empty lists. */
 export function EndLists({ require, unchanged, said }: { require: readonly EndRow[]; unchanged: readonly EndRow[]; said: (words: Word[]) => ReactNode }) {
   if (require.length + unchanged.length === 0) return null;
   return (

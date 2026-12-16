@@ -1,6 +1,4 @@
-// Menus: a button that opens a list of entries under it, each a link to a page or a button that
-// picks, the chosen one with a tick; and the menu of focus on the diagram, which is one. Jump to,
-// on the page of a scenario, is another, in controls.tsx.
+// A menu of links with a tick beside the current page or diagram focus.
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
@@ -8,22 +6,15 @@ import { Link } from 'react-router-dom';
 import { Button } from './buttons.tsx';
 import { join } from './classes.ts';
 
-/**
- * An entry of a menu: its words, and quiet under them, where it has them, more words; a mark after
- * them, such as a red dot; whether it stands under the one before it, set in; whether it is the
- * chosen one; and where it leads, or what it does when it is picked.
- */
-export type MenuEntry = { key: string; words: ReactNode; more?: ReactNode; mark?: ReactNode; under?: boolean; chosen: boolean } & ({ to: string } | { onPick: () => void });
+/** An entry can be indented under its parent in the diagram's focus menu. */
+export type MenuEntry = { key: string; words: ReactNode; to: string; under?: boolean; chosen: boolean };
 
 /** The entries of an open list, in their order. */
 const entriesIn = (list: HTMLElement | null): HTMLElement[] => [...(list?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])];
 
 /**
  * A menu: an edged button on the raised fill, as tall as the pills of the top row, with its words and an
- * arrow, and under it the list of its entries, which lies over what is below. A wide list lets an
- * entry take as many lines as its words need; a narrow one cuts them short on one line. The list
- * is never wider than the window less its insets, and where it would run out of the window at the
- * right it is moved in, so far as it would run out.
+ * arrow. The list opens below it and moves left if needed to fit the window.
  *
  * A screen reader hears a menu button and a menu, each entry a choice of one, the chosen one
  * checked. By the keys: Enter, Space or the down arrow on the button opens the list and puts the
@@ -34,7 +25,7 @@ const entriesIn = (list: HTMLElement | null): HTMLElement[] => [...(list?.queryS
  *
  * `label` names the list; `name` names the button where its words do not say what it opens.
  */
-export function Menu({ label, name, words, title, wide, disabled, entries }: { label: string; name?: string; words: ReactNode; title?: string | undefined; wide?: boolean; disabled?: boolean; entries: readonly MenuEntry[] }) {
+export function Menu({ label, name, words, title, entries }: { label: string; name?: string; words: ReactNode; title?: string | undefined; entries: readonly MenuEntry[] }) {
   const [open, setOpen] = useState(false);
   const holder = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -113,7 +104,6 @@ export function Menu({ label, name, words, title, wide, disabled, entries }: { l
         aria-expanded={open}
         aria-controls={open ? id : undefined}
         title={title}
-        disabled={disabled}
         onClick={() => setOpen((was) => !was)}
         onKeyDown={(event) => {
           if (event.key !== 'Enter' && event.key !== ' ' && event.key !== 'ArrowDown') return;
@@ -132,7 +122,7 @@ export function Menu({ label, name, words, title, wide, disabled, entries }: { l
         <div
           id={id}
           ref={list}
-          className={join('menu-list', wide === true && 'menu-list-wide')}
+          className="menu-list"
           role="menu"
           aria-label={label}
           onKeyDown={(event) => {
@@ -145,7 +135,7 @@ export function Menu({ label, name, words, title, wide, disabled, entries }: { l
               return;
             }
             if (event.key === ' ' && event.target instanceof HTMLAnchorElement) {
-              // Space picks a link, as it does a button.
+              // Space follows the focused link.
               event.preventDefault();
               event.target.click();
               return;
@@ -156,36 +146,20 @@ export function Menu({ label, name, words, title, wide, disabled, entries }: { l
             all[to]?.focus();
           }}
         >
-          {entries.map((entry) => {
-            const inside = (
-              <>
-                <span className="menu-tick">{entry.chosen && <Check aria-hidden="true" />}</span>
-                <span className="menu-words">
-                  <span className="menu-name">{entry.words}</span>
-                  {entry.more !== undefined && <span className="menu-more">{entry.more}</span>}
-                </span>
-                {entry.mark}
-              </>
-            );
-            const shared = { role: 'menuitemradio', 'aria-checked': entry.chosen, tabIndex: -1, className: join('menu-entry', entry.under === true && 'menu-entry-under') };
-            return 'to' in entry ? (
-              <Link key={entry.key} to={entry.to} {...shared} onClick={close}>
-                {inside}
-              </Link>
-            ) : (
-              <button
-                key={entry.key}
-                type="button"
-                {...shared}
-                onClick={() => {
-                  close();
-                  entry.onPick();
-                }}
-              >
-                {inside}
-              </button>
-            );
-          })}
+          {entries.map((entry) => (
+            <Link
+              key={entry.key}
+              to={entry.to}
+              role="menuitemradio"
+              aria-checked={entry.chosen}
+              tabIndex={-1}
+              className={join('menu-entry', entry.under === true && 'menu-entry-under')}
+              onClick={close}
+            >
+              <span className="menu-tick">{entry.chosen && <Check aria-hidden="true" />}</span>
+              <span className="menu-name">{entry.words}</span>
+            </Link>
+          ))}
         </div>
       )}
     </div>

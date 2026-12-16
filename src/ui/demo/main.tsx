@@ -66,7 +66,7 @@ const GROUPS: readonly { title: string; entries: readonly { to: string; title: s
   },
 ];
 
-/** Where the demo opens, and where its name and a scenario's home button lead. */
+/** The demo opens here. The sidebar logo links here too. */
 const HOME = '/foundations';
 
 /** The model, as the command would answer it. */

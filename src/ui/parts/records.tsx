@@ -4,13 +4,15 @@
 // its file writes it; the mark of what a change does; the records a change writes, a row each that
 // opens on what the change writes there, the values before and after; and the points of the review
 // of a change, a row each that opens on what the point says, with its thread.
-import { Fragment, useEffect, useId, useState } from 'react';
+import { Fragment, useId } from 'react';
+import { useLocation } from 'react-router-dom';
+import { useEntryValue } from './history.ts';
 import type { ReactNode } from 'react';
-import { ChevronRight } from 'lucide-react';
-import { Button } from './buttons.tsx';
+import { ChevronRight, Link2, Minus, Pencil, Plus } from 'lucide-react';
 import { join } from './classes.ts';
-import { Code, Ticks } from './links.tsx';
-import { Panel, Section, Text } from './panels.tsx';
+import { wordOf } from './kinds.tsx';
+import { Code, NameLink, Ticks } from './links.tsx';
+import { Panel } from './panels.tsx';
 import { Mark, Marks } from './tiles.tsx';
 import type { Tone } from './tiles.tsx';
 
@@ -149,7 +151,7 @@ export type WrittenKey = { key: string; was?: WrittenValue; now: WrittenValue } 
 export type WrittenSign = '+' | '~' | '−';
 
 /** The word of each mark, which a screen reader hears; the sign before it is for the eye. */
-const MARK_WORDS = { '+': 'Added', '~': 'Changed', '−': 'Removed' } as const;
+export const MARK_WORDS = { '+': 'Added', '~': 'Changed', '−': 'Removed' } as const;
 
 /** The mark of what a change does to a record, or to a part of one: its sign and its word, in the quiet ink, with no colour, as "+ Added". */
 export function WrittenMark({ sign }: { sign: WrittenSign }) {
@@ -168,99 +170,77 @@ export function WrittenMark({ sign }: { sign: WrittenSign }) {
  * one; and what it shows, opened: the lines of one added or removed, where they are known, or each
  * key of one changed.
  */
-export type WrittenRow = { mark: '+' | '−'; path: string; name: string; link?: ReactNode; lines?: string } | { mark: '~'; path: string; name: string; link?: ReactNode; keys: readonly WrittenKey[] };
+export type WrittenRow = { path: string; name: string; to?: string | undefined } &
+  ({ mark: '+' | '−'; lines?: string } | { mark: '~'; keys: readonly WrittenKey[] });
 
-/** A change that writes this many records or fewer shows them open at first. */
-const OPEN_AT_MOST = 5;
-/** How many lines of a record show before the rest is cut. */
-const SHOWN_LINES = 8;
+const GROUPS = [
+  { mark: '+', icon: Plus },
+  { mark: '~', icon: Pencil },
+  { mark: '−', icon: Minus },
+] as const;
 
-/** Whether a row has anything to show, opened: its lines, or a key. */
-const opens = (row: WrittenRow): boolean => ('keys' in row ? row.keys.length > 0 : row.lines !== undefined && row.lines !== '');
-/** What a row is known by: its mark and its path. */
-const keyOf = (row: WrittenRow): string => `${row.mark} ${row.path}`;
+/** Records and Scenarios use the same groups, in the same order. Only show groups with edits. */
+export function WrittenGroups<T extends { mark: WrittenSign }>({ rows, children }: { rows: readonly T[]; children: (row: T) => ReactNode }) {
+  return GROUPS.map(({ mark, icon: Icon }) => {
+    const items = rows.filter(row => row.mark === mark);
+    if (!items.length) return null;
+    return (
+      <section className="written-group" key={mark} aria-label={MARK_WORDS[mark]}>
+        <h2><Icon aria-hidden="true" />{MARK_WORDS[mark]}</h2>
+        <ul>{items.map(children)}</ul>
+      </section>
+    );
+  });
+}
 
-/**
- * The records a change writes, in a section under its title: a row each in a panel, that opens on
- * what the change writes there, and closes again. Over the rows, where it is given, a quiet line,
- * such as why no value before is shown; and, where two rows or more open, at the end of the line of
- * the section's head, one quiet button that opens them all, or closes them all. Five rows or fewer
- * are open at first; more are closed.
- */
-export function WrittenRecords({ title, rows, note, target }: { title: string; target?: string; rows: readonly WrittenRow[]; note?: string | undefined }) {
-  const openable = rows.filter(opens).map(keyOf);
-  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(target ? rows.filter((row) => row.path.endsWith('/' + target)).map(keyOf) : rows.length <= OPEN_AT_MOST ? openable : []));
-  useEffect(() => {
-    if (target) document.getElementById(target)?.scrollIntoView({ block: 'center' });
-  }, [target]);
-  const allOpen = openable.every((key) => open.has(key));
-  const toggle = (key: string) =>
-    setOpen((before) => {
-      const after = new Set(before);
-      if (!after.delete(key)) after.add(key);
-      return after;
-    });
-  const all =
-    openable.length > 1 ? (
-      <Button size="small" className="written-all" onClick={() => setOpen(new Set(allOpen ? [] : openable))}>
-        {allOpen ? 'Close all' : 'Open all'}
-      </Button>
-    ) : undefined;
+type Citation = { id: string; found: boolean; name?: string };
+
+/** A link to an edit opens that row. Back restores the other rows in this visit. */
+export function WrittenRecords({ rows, note, target, citation }: { rows: readonly WrittenRow[]; note?: string; target?: string; citation?: Citation }) {
   return (
-    <Section title={title} aside={all}>
-      <div className="written">
-        {note !== undefined && <p className="written-note">{note}</p>}
-        <Panel>
-          <ul>
-            {rows.map((row) => (
-              <WrittenRecord key={keyOf(row)} row={row} open={open.has(keyOf(row))} onToggle={() => toggle(keyOf(row))} />
-            ))}
-          </ul>
-        </Panel>
-      </div>
-    </Section>
+    <div className="written">
+      {note && <p className="written-note">{note}</p>}
+      <WrittenGroups rows={rows}>
+        {row => <WrittenRecord key={row.path} row={row} linked={target === row.path.split('/')[1]} citation={citation} />}
+      </WrittenGroups>
+    </div>
   );
 }
 
-/**
- * One record a change writes: a row of its mark and its word, its name and its path, and, where it
- * has anything to show, a chevron. The whole row is the button that opens it, but its name where
- * that is a link; a screen reader hears the word of its mark, its name and whether it is open.
- * Opened, what it shows stands under its name. A record removed has a line through its name.
- */
-function WrittenRecord({ row, open, onToggle }: { row: WrittenRow; open: boolean; onToggle: () => void }) {
-  const id = useId();
-  const shows = opens(row);
-  const mark = (
-    <>
-      <ChevronRight className="written-chevron" aria-hidden="true" />
-      <span id={`${id}-mark`}>
-        <WrittenMark sign={row.mark} />
-      </span>
-    </>
-  );
+/** The name toggles the edit. Only the path in the expanded body is a link. */
+function WrittenRecord({ row, linked, citation }: { row: WrittenRow; linked: boolean; citation?: Citation }) {
+  const [open, setOpen] = useEntryValue('record-' + row.path, linked);
+  const cited = linked && citation;
+  const body = useId();
+  const [folder, id] = row.path.split('/');
+  const removed = row.mark === '−';
+  const details = 'keys' in row ? row.keys.length > 0 : !!row.lines;
+  // A new record only exists here, so its path is a permalink to this source.
+  const to = row.to ?? (details ? '#' + id : undefined);
   return (
-    <li id={row.path.split('/')[1]} className={join('written-row', shows && 'written-opens', open && shows && 'written-open')}>
-      <div className="written-head">
-        {shows ? (
-          <button type="button" className="written-toggle" aria-expanded={open} aria-controls={`${id}-body`} aria-labelledby={`${id}-mark ${id}-name`} onClick={onToggle}>
-            {mark}
-          </button>
-        ) : (
-          <span className="written-toggle">{mark}</span>
+    <li id={id} className="written-row">
+      <button type="button" className="written-toggle" data-arrival={linked && !cited || undefined} aria-label={MARK_WORDS[row.mark] + ' · ' + row.name}
+        aria-expanded={open} aria-controls={body} onClick={() => setOpen(!open)}>
+        <ChevronRight aria-hidden="true" />
+        <span className={join('written-name', removed && 'written-struck')}>{row.name}</span>
+        <span className="written-kind">{wordOf(folder)}</span>
+      </button>
+      <div className="written-body" id={body} hidden={!open}>
+        {open && (
+          <>
+            <div className="written-path">
+              <code>{to ? <NameLink to={to} state={row.to ? { currentModel: true } : undefined}>{row.path}</NameLink> : row.path}</code>
+              {row.to && ' · Current model'}
+            </div>
+            {cited && <p className="written-citation" tabIndex={-1} data-arrival>
+              {cited.found ? 'Outcome' : 'Outcome unavailable'} · <Code>{cited.id}</Code>{cited.name && ' · ' + cited.name}
+            </p>}
+            {'keys' in row
+              ? row.keys.length > 0 && <WrittenKeys keys={row.keys} />
+              : row.lines && <pre className={join('mono written-lines', removed && 'written-gone')}>{row.lines}</pre>}
+          </>
         )}
-        <span className="written-what">
-          <span id={`${id}-name`} className={join('written-name', row.mark === '−' && 'written-struck')}>
-            {row.link ?? row.name}
-          </span>{' '}
-          <Code quiet>{row.path}</Code>
-        </span>
       </div>
-      {shows && (
-        <div id={`${id}-body`} className="written-body" hidden={!open}>
-          {'keys' in row ? <WrittenKeys keys={row.keys} /> : <WrittenLines lines={row.lines ?? ''} removed={row.mark === '−'} />}
-        </div>
-      )}
     </li>
   );
 }
@@ -394,23 +374,6 @@ function EntryPiece({ piece }: { piece: WrittenPiece }) {
   );
 }
 
-/** A record added or removed as its file writes it, in the mono type, quiet where it is removed; more than eight lines are cut, with a button that shows the rest, and then one that shows fewer. */
-function WrittenLines({ lines, removed }: { lines: string; removed: boolean }) {
-  const [all, setAll] = useState(false);
-  const every = lines.split('\n');
-  const more = every.length - SHOWN_LINES;
-  return (
-    <div className="written-file">
-      <pre className={join('mono written-lines', removed && 'written-gone')}>{more > 0 && !all ? every.slice(0, SHOWN_LINES).join('\n') : lines}</pre>
-      {more > 0 && (
-        <Button size="small" look="edged" onClick={() => setAll(!all)}>
-          {all ? 'Show fewer lines' : `Show ${more} more ${more === 1 ? 'line' : 'lines'}`}
-        </Button>
-      )}
-    </div>
-  );
-}
-
 /**
  * A finding, with its thread and optional evidence. Only mount a diagram when its row is open.
  */
@@ -422,118 +385,78 @@ export type ReviewRow = {
   evidence?: ReactNode;
   status: string;
   tone?: Tone | undefined;
-  opened: boolean;
   about: readonly { key: string; node: ReactNode }[];
   finding?: string | undefined;
   closes?: string | undefined;
   thread: readonly { by: string; say: string }[];
 };
 
-/** Whether a point has anything to say, opened. */
-const says = (point: ReviewRow): boolean => point.about.length > 0 || point.finding !== undefined || point.closes !== undefined || point.thread.length > 0;
-
-/**
- * The points of the review of a change, in a section under its title, as the records a change
- * writes are: a row each in one panel, in the order given, that opens on what the point says, and
- * closes again; each open at first where it says so. Over the rows, where it is given, what stands
- * there, as the problems of the review's own file; and, where two rows or more open, at the end of
- * the line of the section's head, one quiet button that opens them all, or closes them all.
- */
-export function ReviewPoints({ title, points, above }: { title: string; points: readonly ReviewRow[]; above?: ReactNode }) {
-  const openable = points.filter(says).map((point) => point.key);
-  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(points.filter((point) => point.opened && says(point)).map((point) => point.key)));
-  const allOpen = openable.every((key) => open.has(key));
-  const toggle = (key: string) =>
-    setOpen((before) => {
-      const after = new Set(before);
-      if (!after.delete(key)) after.add(key);
-      return after;
-    });
-  const all =
-    openable.length > 1 ? (
-      <Button size="small" className="written-all" onClick={() => setOpen(new Set(allOpen ? [] : openable))}>
-        {allOpen ? 'Close all' : 'Open all'}
-      </Button>
-    ) : undefined;
+/** Findings expand independently. A closed finding does not mount its evidence. */
+export function ReviewPoints({ title, icon, points, above }: { title: string; icon?: ReactNode; points: readonly ReviewRow[]; above?: ReactNode }) {
   return (
-    <Section title={title} aside={all}>
-      <div className="points">
-        {above}
-        <Panel>
-          <ul>
-            {points.map((point) => (
-              <PointRow key={point.key} point={point} open={open.has(point.key)} onToggle={() => toggle(point.key)} />
-            ))}
-          </ul>
-        </Panel>
-      </div>
-    </Section>
+    <section className="points" aria-label={title}>
+      <h2>{icon}{title}</h2>
+      {above}
+      {points.map((point) => <PointRow key={point.key} point={point} />)}
+    </section>
   );
 }
 
-/**
- * One point of a review: a row of a chevron, where it has anything to say, its name, and at the
- * right the severity, Block in the amber of a warning, and its status in its tone, a dot between
- * them. The whole row is the button that opens it; a screen reader hears its name, its marks and
- * whether it is open. Opened, what it says stands under its name: where to look, each place after
- * a comma; the finding; what must hold for it to close; and its thread.
- */
-function PointRow({ point, open, onToggle }: { point: ReviewRow; open: boolean; onToggle: () => void }) {
+function PointRow({ point }: { point: ReviewRow }) {
   const id = useId();
-  const opens = says(point);
+  const { hash } = useLocation();
+  const linked = hash === '#point-' + point.key;
+  const [open, setOpen] = useEntryValue('point-' + point.key, linked);
+  const opens = !!(point.finding || point.closes || point.about.length || point.evidence || point.thread.length);
   const head = (
     <>
-      <ChevronRight className="point-chevron" aria-hidden="true" />
+      {opens && <ChevronRight className="point-chevron" aria-hidden="true" />}
       <span className="point-name">{point.name}</span>
       <Marks>
-        <Mark tone={point.severity === 'block' ? 'warning' : point.severity === 'question' ? 'info' : undefined}>{point.severity === 'block' ? 'Block' : point.severity === 'question' ? 'Question' : 'Note'}</Mark>
+        <Mark tone={point.severity === 'block' ? 'warning' : undefined}>
+          {{ block: 'Block', question: 'Question', note: 'Note' }[point.severity]}
+        </Mark>
         <Mark tone={point.tone}>{point.status}</Mark>
       </Marks>
     </>
   );
   return (
-    <li className={join('point-row', open && opens && 'point-open')}>
-      {opens ? (
-        <button type="button" className="point-toggle" aria-expanded={open} aria-controls={`${id}-body`} onClick={onToggle}>
-          {head}
-        </button>
-      ) : (
-        <p className="point-toggle">{head}</p>
-      )}
+    <article className="point-row">
+      <h3>
+        {opens ? (
+          <button type="button" className="point-toggle" data-arrival={linked || undefined} aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+            {head}
+          </button>
+        ) : <span className="point-toggle" data-arrival={linked || undefined} tabIndex={-1}>{head}</span>}
+      </h3>
       {opens && (
-        <div id={`${id}-body`} className="point point-body" hidden={!open}>
-          {point.about.length > 0 && (
-            <p className="point-about">
-              {point.about.map(({ key, node }, index) => (
-                <span key={key}>
-                  {index > 0 && ', '}
-                  {node}
-                </span>
-              ))}
-            </p>
-          )}
-          {point.finding !== undefined && (
-            <Text>
-              <Ticks text={point.finding} />
-            </Text>
-          )}
-          {point.closes !== undefined && (
-            <p className="point-line">
-              <span className="point-label">{point.severity === 'question' ? 'Question' : point.severity === 'note' ? 'Suggestion' : 'Closes when'}</span> <Ticks text={point.closes} />
-            </p>
-          )}
-          {open && point.evidence}
-          {point.thread.length > 0 && (
-            <ol className="point-thread">
-              {point.thread.map((comment, index) => (
-                <li key={index}>
-                  <Mark>{comment.by[0].toUpperCase() + comment.by.slice(1)}</Mark> <Ticks text={comment.say} />
-                </li>
-              ))}
-            </ol>
-          )}
+        <div id={id} className="point-body" hidden={!open}>
+          {open && <PointDetails point={point} />}
         </div>
       )}
-    </li>
+    </article>
+  );
+}
+
+function PointDetails({ point }: { point: ReviewRow }) {
+  const label = { block: 'Closes when', question: 'Question', note: 'Suggestion' }[point.severity];
+  return (
+    <>
+      {point.finding && <p className="point-line"><Ticks text={point.finding} /></p>}
+      {point.closes && <p className="point-line"><strong>{label}</strong><Ticks text={point.closes} /></p>}
+      {point.about.length > 0 && (
+        <ul className="point-about" aria-label="Related records">
+          {point.about.map(({ key, node }) => <li key={key}><Link2 aria-hidden="true" />{node}</li>)}
+        </ul>
+      )}
+      {point.evidence}
+      {point.thread.length > 0 && (
+        <ol className="point-thread">
+          {point.thread.map(({ by, say }, i) => (
+            <li key={i}><Mark>{by[0].toUpperCase() + by.slice(1)}</Mark> <Ticks text={say} /></li>
+          ))}
+        </ol>
+      )}
+    </>
   );
 }

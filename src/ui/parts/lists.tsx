@@ -1,6 +1,6 @@
 // Lists and rows: a list of rows in a panel, its heading row, a row that is a link and carries
 // cells, and facts: label and value rows, as a record's page and the side panel set them.
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { join } from './classes.ts';
 import { Panel } from './panels.tsx';
@@ -59,8 +59,8 @@ export function RowList({ label, children }: { label: string; children: ReactNod
  * A row of a list: its cells on a grid shared with the heading row, the first holding a small
  * tile, the name and its marks. The whole row is one link, and nothing in it is a link or a button
  * of its own: a row is one stop for the keys. A row with nowhere to lead, as that of a scenario a
- * change removes, is no link: it takes no stop and no click. Each level of depth indents it by a
- * tile.
+ * change removes, is no link: it takes no stop and no click. The name and its detail share
+ * the row's depth when the columns stack.
  */
 export function GridRow({
   to,
@@ -83,9 +83,9 @@ export function GridRow({
 }) {
   const inside = (
     <>
-      <span className="row-grid-name" style={depth > 0 ? { paddingLeft: `calc(${depth} * var(--indent-level))` } : undefined}>
+      <span className="row-grid-name">
         {tile}
-        <span className={join('row-name row-name-ellipsis', strong && 'row-name-strong')}>{name}</span>
+        <span className={join('row-name', strong && 'row-name-strong')}>{name}</span>
         {marks}
       </span>
       {cells.map((cell, index) => (
@@ -96,7 +96,7 @@ export function GridRow({
     </>
   );
   return (
-    <li className="row row-grid-item">
+    <li className="row row-grid-item" style={depth > 0 ? { '--row-depth': depth } as CSSProperties : undefined}>
       {to !== undefined ? (
         <Link to={to} className="row-grid" style={{ gridTemplateColumns: cols }}>
           {inside}
