@@ -32,7 +32,7 @@ const LONG = catalogue.nameOf('flow-refund-no-show');
 
 /** A part at the size the diagram gives it: React Flow sets the size of what holds it. */
 function Sized({ width, height, children }: { width: number; height: number; children: ReactNode }) {
-  return <div style={{ width, height }}>{children}</div>;
+  return <div className="demo-drawing"><div style={{ width, height }}>{children}</div></div>;
 }
 
 /** The box of a thing of the sample, at the least size of its kind, taller to hold its rows, as the layout makes it. */
@@ -130,9 +130,11 @@ export function DiagramPartsPage() {
       </Group>
       <Group title="LineHalo">
         <Example name="alone: the line over it and its heads are React Flow's, in the diagrams below" wide>
-          <svg width={ROOM.width} height={24} aria-hidden="true">
-            <LineHalo path={`M0,12 L${ROOM.width},12`} />
-          </svg>
+          <Sized width={ROOM.width} height={24}>
+            <svg width={ROOM.width} height={24} aria-hidden="true">
+              <LineHalo path={`M0,12 L${ROOM.width},12`} />
+            </svg>
+          </Sized>
         </Example>
       </Group>
       <Group title="MouseLabel">

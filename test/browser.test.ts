@@ -137,6 +137,11 @@ async function centreOf(send: Send, selector: string): Promise<Point> {
   const expression = `(() => {
     const found = document.querySelector(${JSON.stringify(selector)});
     if (found === null) return null;
+    // The middle of a bent line's bounding box can be empty. Click on the path itself.
+    if (found instanceof SVGPathElement) {
+      const point = found.getPointAtLength(found.getTotalLength() / 2).matrixTransform(found.getScreenCTM());
+      return { x: point.x, y: point.y };
+    }
     const box = found.getBoundingClientRect();
     return box.width > 0 ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : null;
   })()`;
@@ -190,8 +195,8 @@ async function clickField(send: Send) {
 }
 
 /** A key pressed and let go. */
-async function press(send: Send, key: 'ArrowLeft' | 'ArrowRight' | 'Escape') {
-  const code = { ArrowLeft: 37, ArrowRight: 39, Escape: 27 }[key];
+async function press(send: Send, key: 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown' | 'Home' | 'End' | 'Escape') {
+  const code = { ArrowLeft: 37, ArrowRight: 39, ArrowUp: 38, ArrowDown: 40, Home: 36, End: 35, Escape: 27 }[key];
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code: key, windowsVirtualKeyCode: code });
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code: key, windowsVirtualKeyCode: code });
 }
@@ -226,7 +231,7 @@ const ROW = (key: string) => `(() => { const row = document.querySelector('[data
 
 /** What the side panel says: its head, its facts as `label: value`, each section's title and its rows, a group of a Data's states as `group tag`. */
 const PANEL = `(() => {
-  const panel = document.querySelector('aside[aria-label="Details of what is picked"]');
+  const panel = document.querySelector('aside.side-panel');
   if (panel === null) return 'closed';
   const text = (node) => node?.textContent ?? '';
   return {
@@ -347,6 +352,53 @@ test.skipIf(SKIPPED).concurrent('Review marks an edited group when its only visi
     expect(await visibleText(send, '.review-evidence .react-flow__nodes')).toContain('Corporate crypto');
     expect(await visibleText(send, '.review-evidence')).toContain('~ Corporate crypto');
   }, { name: 'Signing', records });
+}, 60_000);
+
+test.skipIf(SKIPPED).concurrent('A silent or failed layout worker can be replaced without reloading the page', async () => {
+  await inChrome(async (send, address) => {
+    // Drop the first request, fail the replacement, then let the real worker run.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+      const RealWorker = window.Worker;
+      window.started = 0;
+      window.stopped = 0;
+      window.Worker = class {
+        constructor(url) {
+          window.started++;
+          if (started === 2) setTimeout(() => this.onerror(new ErrorEvent('error')), 0);
+          if (started > 2) return new RealWorker(url);
+        }
+        postMessage() {}
+        terminate() { window.stopped++; }
+      };` });
+    await send('Page.navigate', { url: address + '/?depth=containers' });
+    expect(await waitFor(send, 'window.started')).toBe(1);
+    await pause(1000);
+    for (const count of [1, 2]) {
+      expect(await waitFor(send, `window.stopped === ${count} && !!document.querySelector('[role=alert] .canvas-caption')`)).toBe(true);
+      await click(send, '.diagram-retry button');
+    }
+    expect(await waitFor(send, `window.started === 3 && !!document.querySelector('.react-flow__edge-path')`)).toBe(true);
+    expect(await waitFor(send, 'location.search')).toBe('?depth=containers');
+  });
+}, 60_000);
+
+test.skipIf(SKIPPED).concurrent('A connection at Fit keeps its pointer target in screen pixels', async () => {
+  await inChrome(async (send, address) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 680, deviceScaleFactor: 1, mobile: false });
+    await send('Page.navigate', { url: address + '/' });
+    const path = '.react-flow__edge-path';
+    const { x, y } = await centreOf(send, path);
+    const zoom = await waitFor(send, `document.querySelector('${path}').getScreenCTM().a`);
+    expect(Number(zoom) * 12).toBeLessThan(8);
+    for (const type of ['mousePressed', 'mouseReleased']) {
+      await send('Input.dispatchMouseEvent', { type, x, y: y + 8, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
+    }
+    expect(await waitFor(send, `document.querySelector('.panel-open')?.pathname`)).toBe('/connections/connection-order');
+  }, { name: 'Orders', records: {
+    'systems/system-shop.yaml': 'name: Shop',
+    'systems/system-courier.yaml': 'name: Courier\nexternal: true',
+    'connections/connection-order.yaml': 'from: system-shop\nto: system-courier',
+  } });
 }, 60_000);
 
 test.skipIf(SKIPPED).concurrent('Review shows the checked journey, real storage, and links to the correct side', async () => {

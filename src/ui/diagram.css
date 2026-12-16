@@ -5,8 +5,24 @@
    itself, by its own class names: the node it wraps each box in, its lines and their paths, the
    pane, its zoom column, and the points the lines hang on. */
 
-/* The bridge from the tokens to React Flow: the field shows through. */
+.diagram-retry {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-4);
+  text-align: center;
+}
+.canvas-empty:has(.diagram-retry) {
+  overflow: auto;
+  padding: var(--space-4);
+}
+/* Live diagrams use the page as their field. Match the halo at crossings to it. */
+.canvas-frame:has(> .react-flow) {
+  border-color: transparent;
+  border-radius: 0;
+  background: var(--surface-page);
+}
 .canvas-frame .react-flow {
+  --surface-canvas: var(--surface-page);
   --xy-background-color: transparent;
   --xy-node-background-color: var(--surface-raised);
   --xy-node-color: var(--text-body);
@@ -21,10 +37,10 @@
    here they are as wide as they are tall. */
 .pill-column {
   flex-direction: column;
-  box-shadow: var(--shadow-float);
 }
 .canvas-frame .react-flow__controls {
   margin: var(--space-6);
+  box-shadow: none;
 }
 /* While the sheet of a narrow window is open at the field's foot, the zoom column stands at the
    lower left of the half above it, which the sheet never reaches: SHEET_SHARE of
@@ -52,6 +68,76 @@
   fill-opacity: 1;
 }
 
+/* Keyboard focus is separate from the selection. Keep the line readable
+   even at Fit, where the normal strokes scale down with the drawing. */
+.canvas-frame .react-flow__node:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 3px;
+  border-radius: var(--radius-card);
+}
+.canvas-frame .react-flow__edge:focus-visible {
+  outline: none;
+  .react-flow__edge-path {
+    stroke: var(--focus-ring);
+    stroke-width: 3px;
+    vector-effect: non-scaling-stroke;
+  }
+}
+.canvas-frame .side-panel:focus-visible { outline-offset: -3px; }
+.diagram-keys {
+  position: absolute;
+  bottom: var(--space-6);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-5);
+  max-width: calc(100% - 132px);
+  width: max-content;
+  border: var(--divider);
+  background: var(--surface-panel);
+  border-radius: var(--radius-control);
+  padding: var(--space-4) var(--space-5);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  color: var(--text-quiet);
+  pointer-events: none;
+  strong {
+    min-width: 0;
+    font-weight: var(--fw-medium);
+    color: var(--text-strong);
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  > span { display: flex; gap: var(--space-5); white-space: nowrap; }
+}
+.canvas-frame:has(.side-panel-sheet) .diagram-keys { bottom: calc(50% + var(--space-4)); }
+.canvas-frame:has(.side-panel:not(.side-panel-sheet)) .diagram-keys {
+  left: calc(50% - 196px);
+  max-width: calc(100% - 524px);
+  @media (width < 1250px) {
+    > span { display: none; }
+  }
+}
+@media (width < 900px) {
+  .diagram-keys {
+    left: 66px;
+    max-width: calc(100% - 74px);
+    transform: none;
+    justify-content: flex-start;
+    strong { flex-basis: 100%; }
+  }
+}
+@media (width < 420px), (height < 650px) {
+  .diagram-keys span { display: none; }
+}
+
 /* An arrow hangs on these points; they are not shown and cannot be used. */
 .architecture-node .diagram-handle {
   opacity: 0;
@@ -73,24 +159,29 @@
   cursor: pointer;
 }
 .canvas-frame .react-flow__node.picked > .architecture-node {
-  border-color: var(--current);
+  border: 2px solid var(--current);
 }
-.canvas-frame .react-flow__edge.picked .react-flow__edge-path {
+.canvas-frame .react-flow__node.picked-instance > .architecture-node {
+  background: var(--surface-selected);
+}
+.canvas-frame .react-flow__edge:is(.lit, .picked):not(:focus-visible) .react-flow__edge-path {
   stroke: var(--current);
   stroke-width: var(--graph-line-width-picked);
 }
 
 /* While a box or a line is in focus, by the mouse or by a pick, and on the page of a scenario all
-   the time, what is not lit is faint, at once. Nothing fades as a whole, so every name can still
-   be read. A box that is not lit has a hairline border with no hue, and its name, its icon and
+   the time, what is not lit is faint, at once. A box that is not lit has a hairline border with no hue, and its name, its icon and
    its stack in the faint ink; the rows of a store's box have faint names, hairline borders and no
    fill. A frame has its outline a step weaker and its heading faint: the boxes inside it are
    nodes of their own. A line and its heads have the subdued colour of the theme; the heads take
    it in diagram.tsx. What is picked keeps its mark though it is not lit, and so does a row the
    step acts on, and a row the last result changed: its store is often not lit at the step after.
    A band never changes. */
-.canvas-frame .react-flow__edge.faded:not(.picked) .react-flow__edge-path {
+.canvas-frame .react-flow__edge.faded:not(.picked, :focus-visible) .react-flow__edge-path {
   stroke: var(--graph-edge-unlit);
+}
+.canvas-frame .react-flow__node.faded:not(.picked, :focus-visible, :has(:focus-visible)) {
+  opacity: var(--dim-context);
 }
 .canvas-frame .react-flow__node.faded:not(.picked) > .architecture-node {
   border-color: var(--border-hairline);
@@ -98,16 +189,16 @@
 .canvas-frame .react-flow__node.faded:not(.picked) > .architecture-boundary {
   border-color: var(--border-strong);
 }
-.canvas-frame .react-flow__node.faded .architecture-node-heading strong,
-.canvas-frame .react-flow__node.faded .architecture-node-heading > .tile,
-.canvas-frame .react-flow__node.faded .architecture-node > .diagram-inside {
+.canvas-frame .react-flow__node.faded:not(:focus-visible) .architecture-node-heading strong,
+.canvas-frame .react-flow__node.faded:not(:focus-visible) .architecture-node-heading > .tile,
+.canvas-frame .react-flow__node.faded:not(:focus-visible) .architecture-node > .diagram-inside {
   color: var(--text-disabled);
 }
-.canvas-frame .react-flow__node.faded .diagram-row:not(.is-lit, .is-changed, .is-picked) {
+.canvas-frame .react-flow__node.faded .diagram-row:not(.is-lit, .is-changed, .is-picked, :focus-visible) {
   border-color: var(--border-hairline);
   color: var(--text-disabled);
 }
-.canvas-frame .react-flow__node.faded .diagram-row:not(.is-lit, .is-changed, .is-picked) .diagram-row-note {
+.canvas-frame .react-flow__node.faded .diagram-row:not(.is-lit, .is-changed, .is-picked, :focus-visible) .diagram-row-note {
   color: var(--text-disabled);
 }
 .canvas-frame .react-flow__node.faded .diagram-row:not(.is-lit, .is-changed, .is-picked, :hover) {

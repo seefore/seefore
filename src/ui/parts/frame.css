@@ -271,7 +271,6 @@ main.page-content:focus-visible {
 }
 .sidebar-drawer {
   width: min(var(--sidebar-width), 100vw - 2 * var(--sidebar-inset) - 40px);
-  box-shadow: var(--shadow-float);
   animation: sidebar-in var(--duration-fast) var(--ease);
 }
 .sidebar-scrim {

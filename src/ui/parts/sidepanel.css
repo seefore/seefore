@@ -19,7 +19,6 @@
   border-radius: var(--radius-panel);
   background: var(--surface-raised);
   border: 1px solid var(--border-raised);
-  box-shadow: var(--shadow-float);
 }
 /* In a narrow window the panel is a sheet at the foot of the field: as wide as the field less its
    gap at each side, and with its gap at the most half as tall as the field, SHEET_SHARE of

@@ -34,7 +34,6 @@ const KINDS: readonly { title: string; takes: (named: Named) => boolean; draw: (
   { title: 'Fonts', takes: is(/^--font-/), draw: (name) => <p style={{ fontFamily: `var(${name})` }}>Hold the fare on the card</p> },
   { title: 'Spaces', takes: is(/^--(space|gap|indent)-/), draw: (name) => <span className="demo-space" style={{ width: `var(${name})` }} /> },
   { title: 'Corner radii', takes: is(/^--radius-/), draw: (name) => <span className="demo-shape" style={{ borderRadius: `var(${name})` }} /> },
-  { title: 'Shadows', takes: is(/shadow|glow/), draw: (name) => <span className="demo-shape" style={{ boxShadow: `var(${name})` }} /> },
   { title: 'Dimming', takes: is(/^--opacity-/), draw: (name) => <span className="demo-shape" style={{ opacity: `var(${name})` }} /> },
   { title: 'Other values', takes: () => true, draw: () => null },
 ];

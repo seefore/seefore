@@ -42,7 +42,6 @@
   border: 1px solid var(--border-raised);
   border-radius: var(--radius-card);
   background: var(--surface-raised);
-  box-shadow: var(--shadow-float);
 }
 .menu-list-wide {
   width: 460px;
