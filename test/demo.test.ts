@@ -119,6 +119,12 @@ test.skipIf(SKIPPED)(
           await page.until(SHOWS).catch(() => undefined);
           expect(await page.value<boolean>(SHOWS), `${entry} shows its page`).toBe(true);
           expect(page.errors(), `${entry} writes no error`).toEqual([]);
+          if (entry === '#/parts/states') {
+            // Several findings share a file and rule. The sample list keeps every message in order.
+            const lists = await page.value<string[][]>(`[...document.querySelectorAll('main .problems')].map(list =>
+              [...list.querySelectorAll('.problem-message')].map(row => row.textContent))`);
+            expect(lists).toContainEqual(SAMPLE.problems.map(problem => problem.message.replaceAll('`', '')));
+          }
         }
         for (const width of [390, 320]) {
           await page.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });

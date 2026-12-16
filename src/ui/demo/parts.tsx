@@ -574,8 +574,8 @@ export function StatesPage() {
       <Group title="ProblemList, under a head or in none">
         <Example name="in no section of their own: the problems of the sample, as the check says them of a change" wide>
           <ProblemList>
-            {SAMPLE.problems.map((problem) => (
-              <ModelProblem key={`${problem.rule} ${problem.file}`} problem={problem} />
+            {SAMPLE.problems.map((problem, index) => (
+              <ModelProblem key={index} problem={problem} />
             ))}
           </ProblemList>
         </Example>
