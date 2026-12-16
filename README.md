@@ -190,7 +190,9 @@ Run `seefore --help` for all commands (`init`, `check`, `trace`, `list`, `guide`
 
 ### Recovering an interrupted write
 
-`apply`, `rename` and `remove` lock one model from reading through publication. A second writer reports the host, PID and model lock. Editors do not take this lock. After a crash, verify on that host that the writer has stopped before removing `.seefore-write.lock` and any leftover `.seefore-*.tmp` files. Never decide from the age of the lock alone.
+`apply`, `rename` and `remove` lock one model from reading through publication. A second writer reports the host, PID and model lock. Editors do not take this lock. On Ctrl-C or a termination signal the writer finishes its pending edit and releases the lock before exiting. After a crash, verify on that host that the writer has stopped before removing `.seefore-write.lock` and any leftover `.seefore-*.tmp` files. Never decide from the age of the lock alone.
+
+A rename chain publishes the last move first. During a swap Seefore keeps the originals beside the records as `.seefore-<token>-<filename>.bak`. If a swap stops, **keep these backups**. Compare each original with its named file and the intended swap before restoring or finishing it. A clean check alone cannot tell whether values were lost. Remove the backups only after verifying the contents.
 
 Each file is published whole. A failed operation can leave some edits in place. Inspect the diff and run `seefore check`. If a rename only updated references, repeat it. If both filenames exist, reconcile them first. An apply marks its proposal applied last. Check for partial edits before retrying.
 

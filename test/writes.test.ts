@@ -355,7 +355,7 @@ test.each(['before', 'after'])('a killed writer leaves complete files and a reco
   expect(child.stdout).toBe('');
   const lock = join(folder, '.seefore-write.lock');
   const retry = () => runIn(folder, 'rename', 'app-api', 'app-web');
-  expect((await retry()).err.join()).toContain(`pid ${child.pid}`);
+  expect((await retry()).err.join()).toContain(`pid ${child.pid}) is no longer running`);
   expect(await readFile(join(folder, connection), 'utf8')).toBe(edge.replace('app-api', 'app-web'));
   const original = join(folder, 'apps/app-api.yaml');
   const target = join(folder, 'apps/app-web.yaml');
@@ -373,4 +373,67 @@ test.each(['before', 'after'])('a killed writer leaves complete files and a reco
     expect(await everything(folder)).toEqual(both);
   }
   expect(await readFile(target, 'utf8')).toBe(SHOP['apps/app-api.yaml']);
+});
+
+test('publish a rename chain from the free end, preserving the middle on collision', async () => {
+  const b = 'systems/system-b.yaml', z = 'systems/system-z.yaml', a = 'systems/system-a.yaml';
+  const original = { 'seefore.yaml': SHOP['seefore.yaml']!, [b]: 'name: B\n', [z]: 'name: Z\n' };
+  const batch = renameRecords(sources(original), [{ old: 'system-z', new: 'system-b' }, { old: 'system-b', new: 'system-a' }]);
+  if ('refusals' in batch) throw new Error(batch.refusals.join());
+  const collision = { ...original, [a]: 'name: Late arrival\n' };
+  const folder = await folderOf(collision);
+  await expect(writeRenamed(folder, batch.files, batch.account.files)).rejects.toMatchObject({ code: 'EEXIST' });
+  expect(await everything(folder)).toEqual(collision);
+  const clear = await folderOf(original);
+  await writeRenamed(clear, batch.files, batch.account.files);
+  expect(await everything(clear)).toEqual({ 'seefore.yaml': original['seefore.yaml'], [a]: original[b], [b]: original[z] });
+});
+
+test('a failed swap keeps the displaced record in a named recovery file', async () => {
+  const original = { 'seefore.yaml': SHOP['seefore.yaml']!, 'systems/system-a.yaml': 'name: A\n', 'systems/system-b.yaml': 'name: B\n' };
+  const folder = await folderOf(original);
+  const main = new URL('../src/server/main.ts', import.meta.url).href;
+  await writeFile(join(folder, 'swap.txt'), 'system-a system-b\nsystem-b system-a\n');
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import fs from 'node:fs/promises';
+    import { syncBuiltinESMExports } from 'node:module';
+    const rename = fs.rename;
+    let count = 0;
+    fs.rename = async (...args) => {
+      if (++count === 2) throw new Error('injected stop');
+      return rename(...args);
+    };
+    syncBuiltinESMExports();
+    process.argv = ['node', 'seefore', 'rename', '--list=swap.txt'];
+    await import('${main}');
+  `], { cwd: folder, encoding: 'utf8' });
+  expect(child.status).toBe(1);
+  expect(child.stderr).toContain('injected stop');
+  const files = await everything(folder);
+  for (const id of ['a','b']) {
+    const backup = Object.keys(files).find(key => key.endsWith(`-system-${id}.yaml.bak`));
+    expect(backup).toBeDefined();
+    expect(child.stderr).toContain(backup);
+    expect(files[backup!]).toBe(`name: ${id.toUpperCase()}\n`);
+  }
+  const clean = await folderOf({ ...original, 'swap.txt': 'system-a system-b\nsystem-b system-a\n' });
+  expect((await runIn(clean, 'rename', '--list=' + join(clean, 'swap.txt'))).code).toBe(0);
+  expect(Object.keys(await everything(clean)).filter(f => f.endsWith('.bak'))).toEqual([]);
+});
+
+test.each(['SIGINT', 'SIGTERM', 'SIGHUP'])('defer %s while writing and release the lock before exiting', async signal => {
+  const folder = await folderOf(SHOP);
+  const api = new URL('../src/server/files.ts', import.meta.url).href;
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import { withModelLock } from '${api}';
+    import { writeFile } from 'node:fs/promises';
+    await withModelLock('.', false, async () => {
+      process.kill(process.pid, '${signal}');
+      await new Promise(resolve => setTimeout(resolve, 40));
+      await writeFile('finished', 'yes');
+    });
+  `], { cwd: folder, encoding: 'utf8' });
+  expect(child.signal, child.stderr).toBe(signal);
+  expect(existsSync(join(folder, '.seefore-write.lock'))).toBe(false);
+  expect(await readFile(join(folder, 'finished'), 'utf8')).toBe('yes');
 });

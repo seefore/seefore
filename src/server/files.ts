@@ -108,6 +108,14 @@ export async function withModelLock<T>(folder: string, preview: boolean, work: (
   const lock = join(await realpath(folder), '.seefore-write.lock');
   const busy = async () => {
     const owner = await lstat(lock).then(s => s.isFile() && s.size < 256 ? readFile(lock, 'utf8') : '', () => '').catch(() => '');
+    const writer = /^(.*) pid ([1-9]\d*)$/.exec(owner.trim());
+    if (writer?.[1] === hostname()) {
+      try { process.kill(Number(writer[2]), 0); }
+      catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'ESRCH')
+          throw new Error(`The local writer (${owner.trim()}) is no longer running. Verify the interrupted edit before removing the stale lock: ${lock}`);
+      }
+    }
     throw new Error(`Model busy (${owner.trim() || 'unknown owner'}). Check the writer before removing a stale lock: ${lock}`);
   };
   if (preview) {
@@ -117,23 +125,36 @@ export async function withModelLock<T>(folder: string, preview: boolean, work: (
     if (held) await busy();
     return work();
   }
-  const owner = await open(lock, 'wx', 0o600).catch(async (err: NodeJS.ErrnoException) => {
-    if (err.code === 'EEXIST') await busy();
-    throw err;
-  });
+  // Finish in-flight publication before handing a termination signal back to the OS.
+  // Removing the lock in a signal handler could admit a writer while an I/O is pending.
+  const signals = (['SIGINT', 'SIGTERM', 'SIGHUP'] as const).filter(s => !process.listenerCount(s));
+  let pending: NodeJS.Signals | undefined;
+  const defer = (signal: NodeJS.Signals) => { pending ??= signal; };
+  for (const signal of signals) process.on(signal, defer);
   try {
-    await owner.writeFile(`${hostname()} pid ${process.pid}\n`);
-    return await work();
+    const owner = await open(lock, 'wx', 0o600).catch(async (err: NodeJS.ErrnoException) => {
+      if (err.code === 'EEXIST') await busy();
+      throw err;
+    });
+    try {
+      await owner.writeFile(`${hostname()} pid ${process.pid}\n`);
+      return await work();
+    } finally {
+      await owner.close();
+      await rm(lock);
+    }
   } finally {
-    await owner.close();
-    await rm(lock);
+    for (const signal of signals) process.off(signal, defer);
+    if (pending) process.kill(process.pid, pending);
   }
 }
 
 /** Stage everything first. A link publishes a new file without replacing a late arrival.
  * Replacements are atomic per file. The change decision always comes after the removals. */
-async function publish(folder: string, written: readonly SourceFile[], gone: readonly string[], fresh: readonly string[], decision?: SourceFile) {
+async function publish(folder: string, written: readonly SourceFile[], gone: readonly string[], fresh: readonly string[], decision?: SourceFile, cycles: readonly string[] = []) {
   const staged = new Map<string, string>();
+  const backups: string[] = [];
+  let displaced = false;
   const files = decision ? [...written, decision] : written;
   const paths = [...written.map(f => f.path), ...gone, ...(decision ? [decision.path] : [])];
   let completed = 0;
@@ -152,6 +173,13 @@ async function publish(folder: string, written: readonly SourceFile[], gone: rea
         await file.close();
       }
     }
+    // A cycle has no free end. Keep every original until the entire swap has landed.
+    const save = new Set(cycles);
+    for (const path of cycles) {
+      const backup = join(dirname(path), `.seefore-${randomUUID()}-${basename(path)}.bak`);
+      await link(join(folder, path), join(folder, backup));
+      backups.push(backup);
+    }
     for (const path of paths) {
       const dest = join(folder, path);
       const tmp = staged.get(path);
@@ -160,14 +188,18 @@ async function publish(folder: string, written: readonly SourceFile[], gone: rea
       else {
         await rename(tmp, dest);
         staged.delete(path);
+        if (save.has(path)) displaced = true;
       }
       completed++;
     }
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    const message = `Write stopped. Completed: ${paths.slice(0, completed).join(', ') || 'none'}. Pending: ${paths.slice(completed).join(', ')}. ${reason}`;
+    const recovery = displaced ? ` Original files retained: ${backups.join(', ')}.` : '';
+    const message = `Write stopped. Completed: ${paths.slice(0, completed).join(', ') || 'none'}. Pending: ${paths.slice(completed).join(', ')}. ${reason}${recovery}`;
     throw Object.assign(new Error(message, { cause: error }), { code: (error as NodeJS.ErrnoException).code });
   } finally {
+    if (!displaced || completed === paths.length)
+      await Promise.all(backups.map(path => rm(join(folder, path), { force: true })));
     await Promise.all([...staged.values()].map(tmp => rm(tmp, { force: true })));
   }
 }
@@ -176,10 +208,23 @@ export async function writeRenamed(folder: string, files: readonly SourceFile[],
   const written = new Set(changed.map(file => file.to));
   const gone = changed.filter(file => !written.has(file.from)).map(file => file.from);
   const fresh = newOfRename(changed);
-  const edits = files.filter(file => written.has(file.path));
-  // Publish rewritten references before a new destination, so an interrupted rename can be resumed.
-  edits.sort((a, b) => Number(fresh.includes(a.path)) - Number(fresh.includes(b.path)));
-  await publish(folder, edits, gone, fresh);
+  const targets = new Map(files.map(file => [file.path, file]));
+  const moves = new Map(changed.filter(f => f.from !== f.to).map(f => [f.to, f.from]));
+  // References can be safely rewritten first. For Z → B → A, publish B at A
+  // before replacing B with Z. Whatever remains after the chains is cyclic.
+  const edits = files.filter(file => written.has(file.path) && !moves.has(file.path));
+  for (const end of fresh) {
+    let path = end;
+    while (moves.has(path)) {
+      edits.push(targets.get(path)!);
+      const source = moves.get(path)!;
+      moves.delete(path);
+      path = source;
+    }
+  }
+  const cycles = [...moves.keys()];
+  for (const path of cycles) edits.push(targets.get(path)!);
+  await publish(folder, edits, gone, fresh, undefined, cycles);
 }
 
 export async function writeApplied(folder: string, written: readonly SourceFile[], gone: readonly string[], change: SourceFile, fresh: readonly string[]): Promise<void> {
