@@ -405,6 +405,8 @@ export function walkCourse(c: Course, query?: Query): Walked | Route | undefined
       continue;
     }
     for (const { id: outcome, outcome: chosen } of offered) {
+      // Only end() can attribute an ending to evidence on this branch.
+      reachedEnd = undefined;
       noting = `${key}#${outcome}`;
       const onward = routed(c, index, outcome);
       moving = { step: index, outcome, ...(again ? { again: true as const } : {}), ...leaving(onward) };

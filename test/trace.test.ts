@@ -313,3 +313,25 @@ test('static verdicts, a skip and the following result keep their own meaning an
   expect(lines).toContain('    no answer arrived');
   expect(lines.some(line => line.includes('request failed · reply omitted'))).toBe(false);
 });
+
+test('an earlier terminal outcome cannot supply the ending or position of a rule example', () => {
+  const m = goldenModel();
+  m['scenario-pay'].steps = [{ flow: 'flow-verify', on: { ok: 'paid', expired: 'stopped' } }];
+  m['scenario-pay'].ends = { paid: { name: 'Paid.' }, stopped: { name: 'Stopped.' } };
+  const outcomes = Object.entries(m['flow-verify'].outcomes as Record<string, unknown>);
+  for (const order of [outcomes, [...outcomes].reverse()]) {
+    m['flow-verify'].outcomes = Object.fromEntries(order);
+    for (const covered of [false, true]) {
+      m['rule-expired'] = { name: 'Expire only an active card', kind: 'state', change: { 'data-card': 'status' },
+        to: 'expired', must: { 'data-card': { status: 'active' } }, ...(covered && { debt: ['flow-verify'] }) };
+      const model = read(m);
+      const example = covered ? model.rulings?.['rule-expired']?.debtSites?.[0]?.example
+        : model.problems.find(p => p.rule === 'rules/rule-expired')?.examples?.[0];
+      expect(example).toMatchObject({ case: 1, step: 'flow-verify', at: 1, took: ['expired'] });
+      expect(example).not.toHaveProperty('ending');
+      const path = verified(model, 'scenario-pay', { case: example!.case, took: example!.took });
+      expect(path.show.ending).toBe('stopped');
+      expect(path.steps[0]).toMatchObject({ id: example!.step, at: example!.at });
+    }
+  }
+});
