@@ -12,6 +12,9 @@ export type Place = {
   field?: string;
 };
 
+/** Exact replay selectors for one observation, with positions counted from one. */
+export type Replay = { kind: 'trace'; model: 'before' | 'after'; scenario: string; case: number; took: string[]; at: number; ending?: string; change?: string; step?: string };
+
 /** Something wrong in the files, said so that a person and an agent can both act on it. */
 export type Problem = Place & {
   /** The id of the rule that found it. */
@@ -34,6 +37,7 @@ export type Found = Place & {
    * for a scenario that no other enters.
    */
   shownIn?: string[];
+  examples?: Replay[];
 };
 
 /** One record: its kind (the folder it is in), its id (its file's name), its file and its fields. */

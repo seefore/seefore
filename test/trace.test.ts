@@ -258,3 +258,30 @@ test('a proposal can add or remove a root independently of another proposal and 
   expect(trace(model, added, {})).toHaveProperty('error');
   for (const id of [refund, added]) expect(trace(model, id, {}, 'change-drop')).toHaveProperty('error');
 });
+
+test('ending samples can pass while each failing starting case has an exact replay', () => {
+  const model = read({
+    'app-shop': { name: 'Shop', kind: 'service', in: 'system-shop' },
+    'system-shop': { name: 'Shop' },
+    'feature-shop': { name: 'Shop' },
+    'data-cart': { name: 'Cart', states: { status: ['tidy', 'messy'], source: ['a', 'b'] } },
+    'flow-finish': { name: 'Finish', at: 'app-shop', outcomes: {
+      ok: { name: 'Done', set: { 'data-cart': { status: 'tidy' } } },
+      failed: { name: 'Failed', set: { 'data-cart': { status: 'messy' } } },
+    } },
+    'scenario-shop': { name: 'Shop', feature: 'feature-shop', init: { 'data-cart': { source: ['a', 'b'] } },
+      steps: [{ flow: 'flow-finish', on: { ok: 'done', failed: 'done' } }], ends: { done: { name: 'Done', require: { 'data-cart': { status: 'tidy' } } } } },
+  });
+  const failure = model.problems.find(p => p.rule === 'run-ending');
+  expect(failure?.message, JSON.stringify(model.problems)).toContain('messy (needs tidy)');
+  expect(failure?.examples?.map(e => e.case)).toEqual([1, 2]);
+  for (const e of failure!.examples!) {
+    expect(e.took).toEqual(['failed']);
+    expect(reviewTrace(model, e)).not.toHaveProperty('problem');
+    expect(verified(model, e.scenario, { case: e.case, took: e.took }).show).toEqual(e);
+  }
+  const sample = verified(model, 'scenario-shop', { ending: 'done' });
+  expect(sample.show.took).toEqual(['ok']);
+  expect(sample.samples?.length).toBeGreaterThan(1);
+  for (const e of sample.samples!) expect(reviewTrace(model, e)).not.toHaveProperty('problem');
+});

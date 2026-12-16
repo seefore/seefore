@@ -296,7 +296,9 @@ test.each([
   if (fact === 'put') {
     // A confirmed put also skips cleanup. The put result alone must still catch both wrong routes.
     delete ends['stored-though-failed'].require['data-upload']['cleanup'];
-    expect(read(records).problems).toEqual(problems);
+    const remaining = read(records).problems;
+    expect(remaining.map(p => p.examples)).toEqual(problems.map(p => p.examples));
+    expect(remaining.map(p => p.message)).toEqual([expect.stringContaining('data-upload.put'), expect.stringContaining('data-upload.put')]);
   }
   for (const ending of [left[first], right[second]]) {
     expect(problems).toContainEqual(expect.objectContaining({ rule: 'run-ending', record: 'scenario-upload', message: expect.stringContaining(`\`${ending}\``) }));

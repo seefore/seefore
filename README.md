@@ -224,6 +224,8 @@ seefore check --workdir=architecture --against=../previous/architecture --fail-o
 
 The comparison reports lost starts, guards, failure exits, ending checks, operations, assignments and outcomes. It also flags new request Data, changed rule selectors or demands and added debt. It matches records by ID. A rename removes one ID and adds another, so the removal can fail strict checks. Keep the migration baseline and use a separate reviewed checkpoint for later comparisons. The two folders contribute their base records only. Current open changes still get their own checks. Comparison warnings invite review. Missing or stale base marks block apply.
 
+Check diagnostics from a walk include a replay command. In JSON, `problems[].examples` retains selectors by root and starting case. With `trace --ending` the chosen path is a sample. Its JSON `samples` lists the saved paths for this selection. Equivalent configurations are explored once and equal ending reasons and final facts count once. Extra examples can preserve a distinct rule break even if the ending count stays the same.
+
 ## Inspecting a journey
 
 Use `seefore trace` to see one path through a visible scenario. It prints the starting facts, each step and choice, changes to facts, payloads, replies and rule checks. The last two lines give a link to open in the local viewer and a `show:` line to paste into a review point.

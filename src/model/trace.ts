@@ -79,6 +79,7 @@ type Trace = {
   status: 'ended' | 'waiting' | 'stuck';
   change?: string;
   show: { kind: 'trace'; model: Side['model']; scenario: string; case: number; took: string[]; at: number; ending?: string };
+  samples?: Trace['show'][];
   url: string;
   last: number;
   start: NonNullable<Path['start']>;
@@ -167,6 +168,10 @@ export function trace(base: ModelRead, scenario: string, selectors: Selectors, c
   const waiting = checked.entered.at(-1)?.choices.some((choice) => choice.offered);
   return {
     status: path.end ? 'ended' : waiting ? 'waiting' : 'stuck', ...(change && { change }),
+    ...(ending && !selectors.took && { samples: walk.journeys.filter(j => matches(j, via, selectors)).map(j => {
+      const { taken } = journeyPlace(j);
+      return { kind: 'trace' as const, model: side.model, scenario, case: j.case + 1, took: taken, at: taken.length + 1, ending };
+    }) }),
     show, url, last: checked.last, start: path.start!, steps: rowsOf(course, path, events),
     end: path.end, broken: [...broken.keys()],
   };

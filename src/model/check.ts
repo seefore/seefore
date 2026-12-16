@@ -1372,7 +1372,11 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
     if (!force) walkSizes[entry.id] = { configs: walked.configurations, truncated: walked.tooLarge === true };
     for (const finding of walked.findings) {
       const key = `${finding.rule}\n${finding.home}\n${finding.path}\n${finding.message}`;
-      (found.get(key) ?? found.set(key, { finding, shown: new Set() }).get(key))?.shown.add(entry.id);
+      const existing = found.get(key);
+      if (existing) {
+        existing.shown.add(entry.id);
+        if (finding.examples) (existing.finding.examples ??= []).push(...finding.examples);
+      } else found.set(key, { finding, shown: new Set([entry.id]) });
       if (CUTS.has(finding.rule)) cut.add(entry.id);
     }
     // A scenario too large to walk has no walk: it is told so, and no rule noted a thing in it.
@@ -1397,6 +1401,7 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
     const whose = others.length > 0 ? ` It shows in the journeys of ${list([...shown].sort())}.` : '';
     model.fault(finding.rule, at, finding.path, `${finding.message}${whose}`, finding.fix);
     // In a scenario that another enters, they are named beside the message too, its own walk among them, so that a page that walks through it from one of them shows only what its journeys show.
+    if (finding.examples?.length) model.problems.at(-1)!.examples = finding.examples;
     if (entered.has(finding.home)) (model.problems.at(-1) as Problem).shownIn = [...shown].sort();
   }
   // A scenario whose file does not read enters nobody knows what: nothing is told then of what no walk reaches.
@@ -1482,6 +1487,8 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
         const which = misses.length > 0 ? ` It does not match ${list(misses)} of \`must\`.` : '';
         model.fault(`rules/${id}`, model.one(who) ?? entry, undefined, `${quote(who)} breaks ${said}.${which}`, `Mend the model, or list ${quote(who)} in \`debt\` for now.`, entry);
       }
+      const examples = noted.flatMap(root => root[id]?.examples?.get(who) ?? []);
+      if (examples.length) model.problems.at(-1)!.examples = examples;
     }
     // A way's break is told at the rule, once for each start: its nearest end, the connections of the shortest way there, and how many more ends ways from it reach.
     const ways = ruling.ways ?? {};

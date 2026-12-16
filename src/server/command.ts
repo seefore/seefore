@@ -758,7 +758,13 @@ export function renameLines(account: RenameAccount): string[] {
 
 /** A problem as the check prints it: where it is and what, then how to mend it. */
 function problemLines(problem: Problem): string[] {
-  return [`${problem.file}:${problem.line}:${problem.column}: ${problem.severity}: ${problem.message}`, `  Mend: ${problem.fix}`];
+  const lines = [`${problem.file}:${problem.line}:${problem.column}: ${problem.severity}: ${problem.message}`, `  Mend: ${problem.fix}`];
+  const [first, ...others] = problem.examples ?? [];
+  if (first) {
+    const change = first.change ? ` --change=${first.change}` : '';
+    lines.push(`  Replay${first.step ? ' at ' + first.step : ''}${others.length ? ' (+' + others.length + ' more)' : ''}: seefore trace ${first.scenario}${change} --case=${first.case} --took=${first.took.join('.')}`);
+  }
+  return lines;
 }
 
 /**

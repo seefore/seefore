@@ -1,3 +1,4 @@
+import type { Replay } from './answer.ts';
 import { componentHosts } from './containment.ts';
 import { VERBS } from './folders.ts';
 
@@ -12,7 +13,7 @@ import { VERBS } from './folders.ts';
 export type Records = ReadonlyMap<string, Readonly<Record<string, unknown>>>;
 
 /** What the walk of one scenario noted of one rule: how many times it looked, what broke it, what stood in debt, and whether its `after` was met. */
-export type Noted = { looked: number; breaks: Set<string>; owed: Set<string>; met: boolean };
+export type Noted = { examples?: Map<string, Replay[]>; looked: number; breaks: Set<string>; owed: Set<string>; met: boolean };
 
 /** What one rule came to, as the judge gives it: `answer.ts` says it to the reader as a `Ruling`. */
 export type Judged = {

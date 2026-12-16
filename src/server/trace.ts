@@ -33,6 +33,7 @@ export function traceLines(result: TraceResult): string[] {
   if (!('show' in result)) return [`${result.scenario} · ${side} · ${explain(result)}`];
   const { show, start, end } = result;
   const lines = [`${show.scenario} · ${side} · case ${show.case}`];
+  if (result.samples) lines.push(`Sample journey. ${result.samples.length} saved for this selection. Use --case and --took for an exact replay.`);
   const checks = (tests: RuleTest[] = []) => {
     for (const test of tests)
       lines.push(`    ${test.id} ${test.verdict} at ${test.moment}${test.asks.length ? ' · ' + asks(test.asks) : ''}`);

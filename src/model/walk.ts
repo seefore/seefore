@@ -1,6 +1,6 @@
 import { deliveryKey, emptyDelivery, enterOperation } from './delivery.ts';
 import type { Delivery } from './delivery.ts';
-import type { CourseStep, Journey, Move, StepPath } from './answer.ts';
+import type { Asked, Replay, CourseStep, Journey, Move, StepPath } from './answer.ts';
 import { EXHAUSTED, MOST_CONFIGURATIONS, OUTSIDE, applied, courseOf, endTests, factsAt, holds, into, isMet, keptAt, keptTo, leaveTests, noteChange, noteEnd, noteEntry, noteStored, optionsOf, owes, passed, placesAt, recall, routed, tested } from './course.ts';
 import type { Block, Course, Kept, Memory, Note, Onward, State, Step, Where } from './course.ts';
 import type { Noted, Records } from './judge.ts';
@@ -22,7 +22,7 @@ import type { Noted, Records } from './judge.ts';
  * What the walk found that a rule of `02-run.md` says, at a place of the file of its `home`: the
  * scenario walked, or one a step of it enters, in whose own words it is said.
  */
-export type Finding = { rule: string; home: string; path: string; message: string; fix: string };
+export type Finding = { examples?: Replay[]; rule: string; home: string; path: string; message: string; fix: string };
 
 /** How a mend names the recipe that shows it: by the command that prints the recipe. A test holds each name to a recipe that is there. */
 const recipe = (name: string): string => `\`seefore guide ${name}\``;
@@ -114,10 +114,29 @@ export function walkCourse(c: Course, query?: Query): Walked | Route | undefined
   if (c.tooLong) return tooLarge('steps', 0, true);
   if (c.tooMany) return tooLarge('init', 0);
   const findings = new Map<string, Finding>();
+  const captured = new Set<string>();
+  let reachedEnd: string | undefined;
+  // The graph already holds the first path to each configuration. Capture only
+  // a new observation, before equal messages or terminal states are merged.
+  function rememberExample(id: string, examples: Replay[]) {
+    if (!here) return;
+    const node = seen.get(here)!;
+    const step = steps[node.step]!.id;
+    const key = JSON.stringify([id, node.from, step, reachedEnd]);
+    if (captured.has(key)) return;
+    captured.add(key);
+    const took = pathTo(here).flatMap(({edge}) => edge.outcome ? [edge.outcome] : []);
+    const at = took.length + 1;
+    if (moving?.outcome) took.push(moving.outcome);
+    examples.push({ kind: 'trace', model: 'before', scenario: scenarioId, case: node.from + 1, took,
+      at: reachedEnd ? took.length + 1 : at, ...(reachedEnd ? { ending: reachedEnd } : { step }) });
+  }
+  const misses = (asks: Asked[]) => asks.filter(t => !t.holds).map(t => `${t.fact}=${t.is} (needs ${t.wants.join(' or ')})`).join(', ');
   /** A finding at a place of the file of `home`: the scenario walked, unless a step of it entered another. */
   const find = (rule: string, path: string, message: string, fix: string, home = scenarioId) => {
     const key = `${rule} ${home} ${path} ${message}`;
     if (!findings.has(key)) findings.set(key, { rule, home, path, message, fix });
+    if (here) rememberExample(key, findings.get(key)!.examples ??= []);
   };
   /** A finding at a step, at its place in the file of its own scenario. */
   const findAt = (rule: string, index: number, message: string, fix: string) => {
@@ -132,6 +151,10 @@ export function walkCourse(c: Course, query?: Query): Walked | Route | undefined
     const seen = (noted[id] ??= { looked: 0, breaks: new Set(), owed: new Set(), met: false });
     seen.looked++;
     if (!breaks) return false;
+    const samples = seen.examples ??= new Map<string, Replay[]>();
+    const examples = samples.get(who) ?? [];
+    rememberExample(`${id} ${who}`, examples);
+    samples.set(who, examples);
     if (owes(rule, key)) {
       seen.owed.add(key);
       return false;
@@ -203,8 +226,6 @@ export function walkCourse(c: Course, query?: Query): Walked | Route | undefined
   // By the ending's id, in a map of its own: a plain object answers `constructor` though no journey ended there.
   const endings = new Map<string, Set<string>>();
   const review: string[] = [];
-  /** Why the journeys that end at `review` end there, each once, in the order met: the step that says why, by its place, and why in the words of its own scenario. */
-  const causes = new Map<string, { step: number; said: string }>();
   /** The endings of the scenarios entered that a journey left at, as `block|ending`. */
   const leftAt = new Set<string>();
   let here: string | undefined;
@@ -245,16 +266,17 @@ export function walkCourse(c: Course, query?: Query): Walked | Route | undefined
         if (!witnesses.has(witness)) witnesses.set(witness, { ending, why, key: here, edge: moving, state, where, broken: new Set() });
       }
     }
+    reachedEnd = ending;
     endings.set(ending, (endings.get(ending) ?? new Set<string>()).add(way));
     if (ending === 'review') {
       review.push(why);
-      if (cause !== undefined && !causes.has(`${cause.step}|${cause.said}`)) causes.set(`${cause.step}|${cause.said}`, cause);
+      if (cause) incomplete(cause.step, cause.said);
       return;
     }
     noting = `end#${witness}`;
     if (anew) noteEnd(c, ending, state, now, note);
     const asks = endTests(c, ending, state, starts[from]?.facts ?? {});
-    if (!isMet(asks.require)) find('run-ending', `ends.${ending}`, `A journey reaches the ending ${quote(ending)} after ${quote(why)}, and its \`require\` does not hold there.`, 'Route that outcome elsewhere, or add the missing step.');
+    if (!isMet(asks.require)) find('run-ending', `ends.${ending}`, `A journey reaches the ending ${quote(ending)} after ${quote(why)}, and its \`require\` does not hold there. ${misses(asks.require)}.`, 'Route that outcome elsewhere, or add the missing step.');
     for (const { data, holds: same } of asks.unchanged)
       if (!same) find('run-changed', `ends.${ending}`, `A journey reaches the ending ${quote(ending)} after ${quote(why)} with ${quote(data)} changed from the start.`, `Route that outcome to another ending, or undo the change first. ${recipe('refused-and-nothing-changed')} shows it.`);
   };
@@ -270,7 +292,7 @@ export function walkCourse(c: Course, query?: Query): Walked | Route | undefined
       const scenario = (blocks[leave.block] as Block).scenario;
       const asks = leaveTests(c, at, leave, state, kept);
       const path = `ends.${leave.ending}`;
-      if (!isMet(asks.require)) find('run-ending', path, `A journey reaches the ending ${quote(leave.ending)} after ${quote(leave.why)}, and its \`require\` does not hold there.`, 'Route that outcome elsewhere, or add the missing step.', scenario);
+      if (!isMet(asks.require)) find('run-ending', path, `A journey reaches the ending ${quote(leave.ending)} after ${quote(leave.why)}, and its \`require\` does not hold there. ${misses(asks.require)}.`, 'Route that outcome elsewhere, or add the missing step.', scenario);
       for (const { data, holds: same } of asks.unchanged)
         if (!same) find('run-changed', path, `A journey reaches the ending ${quote(leave.ending)} after ${quote(leave.why)} with ${quote(data)} changed from the start.`, `Route that outcome to another ending, or undo the change first. ${recipe('refused-and-nothing-changed')} shows it.`, scenario);
     }
@@ -290,6 +312,8 @@ export function walkCourse(c: Course, query?: Query): Walked | Route | undefined
     const { step: index, state, from, where, delivery, key, again, memory: mem, kept } = queue[head] as Configuration;
     const step = steps[index] as Step;
     here = key;
+    moving = undefined;
+    reachedEnd = undefined;
     const absent = (data: string, w: Where, response?: { part: string; outcome: string }) => {
       // A Data that only a person outside has is at no place: no send of theirs that goes on brought it.
       const places = (w[data] ?? []).filter((place) => place !== OUTSIDE);
@@ -405,6 +429,9 @@ export function walkCourse(c: Course, query?: Query): Walked | Route | undefined
   const stuckAt = new Map<number, ReturnType<typeof stuckAfter>>();
   for (const [key, node] of seen) {
     if (canEnd.has(key) || node.dead) continue;
+    here = key;
+    moving = undefined;
+    reachedEnd = undefined;
     const step = steps[node.step] as Step;
     // A step that enters a scenario has no result, no `retry` and no `exhausted` of its own: the step where the journey is stuck is named.
     if (step.enters !== undefined) {
@@ -421,13 +448,14 @@ export function walkCourse(c: Course, query?: Query): Walked | Route | undefined
     }
     findAt('run-no-exit', node.step, `From the step ${quote(step.own)} a journey can reach no ending: what is possible there comes back to it.`, 'Route the step\'s `exhausted` to an ending or `next`, or give it a result that is possible there and goes on or ends.');
   }
-  for (const { step: at, said } of causes.values()) {
+  function incomplete(at: number, said: string) {
     const step = steps[at] as Step;
     // The tries at a step are used up, and its `on` names no `exhausted`.
     if (said === `${step.own}.${EXHAUSTED}` && !Object.hasOwn(step.on, EXHAUSTED))
       findAt('scenario-incomplete', at, `A journey ends at \`review\`: the tries at the step ${quote(step.own)} are used up, and nothing says what follows.`, `Give the step an \`exhausted\`: an ending, or \`next\`. ${recipe('a-retry-that-runs-out')} shows it.`);
     else findAt('scenario-incomplete', at, `A journey ends at \`review\`: ${said}.`, 'Decide what happens there: an ending, or `next`.');
   }
+  here = undefined;
   if (c.scenario['init'] !== undefined) find('scenario-assumes', 'init', 'The journey starts with facts that `init` sets: they are assumed, not confirmed by a flow.', `None, where the journey starts in the middle of a thing's life. ${recipe('starting-in-the-middle')} shows it.`);
   // What the walk reached of each scenario it laid in: a step of one that is entered twice is reached where either is entered.
   const reach: Reach = { [scenarioId]: { steps: [], ends: Object.fromEntries(Object.keys(ends).map((ending) => [ending, endings.has(ending)])) } };

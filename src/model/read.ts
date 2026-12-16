@@ -487,6 +487,9 @@ function layChanges(files: readonly SourceFile[], entries: readonly Entry[], bef
       ...kept.map((each) => ({ path: `${each.path}.yaml`, text: stringify(after.get(each.id), { lineWidth: 0, aliasDuplicateObjects: false }) })),
     ], markerProblems, cache);
     told.push(...proposalProblems(change, writesOfChange, before, read.declarations));
+    for (const problem of new Set([...read.problems, ...read.compared])) {
+      if (problem.examples) problem.examples = problem.examples.map(e => ({ ...e, model: 'after', change: change.id }));
+    }
     for (const found of read.compared) {
       if (found.rule === 'rule-not-judged' || found.rule === 'scenario-not-walked' || said.has(sameAs(found))) continue;
       // At the key at fault where the change writes it, else at the line that names the record in the change; what the change does not write is told at what it takes away, or at its body.
@@ -495,7 +498,7 @@ function layChanges(files: readonly SourceFile[], entries: readonly Entry[], bef
       const place = key !== undefined ? ((found.field !== undefined ? change.keys.get(`${key}.${found.field}`) : undefined) ?? change.keys.get(key)) : ['remove', 'update', 'add'].map((verb) => change.keys.get(verb)).find((at) => at !== undefined);
       const make = found.severity === 'error' ? error : found.severity === 'warning' ? warning : info;
       const field = record?.verb ?? ['remove', 'update', 'add'].find((verb) => change.fields[verb] !== undefined);
-      told.push({ ...make(change.file, place ?? START, found.rule, `With this change, ${quote(found.file.replace(/\.yaml$/, ''))}: ${found.message}`, found.fix), record: change.id, ...(field !== undefined ? { field } : {}) });
+      told.push({ ...make(change.file, place ?? START, found.rule, `With this change, ${quote(found.file.replace(/\.yaml$/, ''))}: ${found.message}`, found.fix), ...(found.examples && { examples: found.examples }), record: change.id, ...(field !== undefined ? { field } : {}) });
     }
     // What the change writes, as the check read it there, and what the check says of the model as it would be, for the pages under the change.
     const writes = new Set(kept.map((each) => `${each.path}.yaml`));

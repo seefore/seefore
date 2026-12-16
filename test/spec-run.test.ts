@@ -689,7 +689,7 @@ test('`stopped` with `require` a list, the voucher unset or released: PASS, each
   expect(walkVerdict(either)).toEqual(['PASS']);
   expect(read(either).walks?.['scenario-pay']?.endings).toEqual(read(goldenModel()).walks?.['scenario-pay']?.endings);
   expect(walkVerdict(stopped([unset]))).toEqual(['ERROR: run-ending']);
-  expect(toldOf(stopped([unset]), 'run-ending')).toEqual(['scenarios/scenario-pay.yaml ends: A journey reaches the ending `stopped` after `flow-restore.ok`, and its `require` does not hold there.']);
+  expect(toldOf(stopped([unset]), 'run-ending')).toEqual(['scenarios/scenario-pay.yaml ends: A journey reaches the ending `stopped` after `flow-restore.ok`, and its `require` does not hold there. data-voucher.status=released (needs unset).']);
 });
 
 test('the two maps of the list name different facts, the card expired or the voucher not locked: PASS; a map holds only whole, so the card active with the voucher released, or the card expired: run-ending, after `lock.duplicate`', () => {
@@ -870,7 +870,8 @@ test('a second scenario `cancel` enters `roll-back` too: PASS; a fault put into 
   expect(walkVerdict({ ...entering(), ...CANCEL })).toEqual(['PASS']);
   const faulty = { ...entering((m) => ((m['scenario-roll-back']['ends'] as Record<string, Record<string, unknown>>)['undone'] = { name: 'Released.', require: { 'data-hold': { status: 'held' } } })), ...CANCEL };
   expect(walkVerdict(faulty)).toEqual(['ERROR: run-ending']);
-  expect(toldOf(faulty, 'run-ending')).toEqual(['scenarios/scenario-roll-back.yaml ends: A journey reaches the ending `undone` after `flow-release.ok`, and its `require` does not hold there. It shows in the journeys of `scenario-cancel` and `scenario-refund`.']);
+  expect(read(faulty).problems.find(p => p.rule === 'run-ending')?.examples?.map(e => e.scenario).sort()).toEqual(['scenario-cancel', 'scenario-refund']);
+  expect(toldOf(faulty, 'run-ending')).toEqual(['scenarios/scenario-roll-back.yaml ends: A journey reaches the ending `undone` after `flow-release.ok`, and its `require` does not hold there. data-hold.status=freed (needs held). It shows in the journeys of `scenario-cancel` and `scenario-refund`.']);
 });
 
 test('the order `shipped` at the step, where no result of `release` is possible: run-no-outcome, at `release` of `roll-back`, in the journey of `refund`; run-no-exit before it, as before any step that is always stuck', () => {
