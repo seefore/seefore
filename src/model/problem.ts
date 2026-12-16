@@ -17,7 +17,7 @@ export const START: Position = { line: 1, column: 1 };
  * and where; these say what to do about it.
  */
 const FIXES: Record<string, string> = {
-  'yaml-empty': 'Write the record as a mapping of keys and values, as the other files of its folder are, or delete the file.',
+  'yaml-empty': 'Restore the record as a mapping of keys and values. Check the records that refer to it, including any calling scenarios.',
   'yaml-syntax': 'Correct the YAML at the line given, as the message says. When a text has a colon, a quote, a bracket or a # in it, put the whole text in double quotes.',
   'yaml-key-twice': 'Delete one of the two lines that write the key, or merge their values into one.',
   'yaml-directive': 'Delete the line that starts with %.',
@@ -25,7 +25,7 @@ const FIXES: Record<string, string> = {
   'yaml-alias': 'Replace the alias (the word that starts with *) by the value it stands for, written out.',
   'yaml-tag': 'Delete the tag (the word that starts with !), and write the plain value.',
   'yaml-comment': 'Delete the comment. If the # is part of a text value, put the whole value in double quotes. To keep a note, put it in the key `description`.',
-  'yaml-many-documents': 'Keep one YAML document: delete every line "---" after the first and what follows it, or move that into a file of its own.',
+  'yaml-many-documents': 'Keep the first document. Move the document starting at the indicated separator (---) into its own record file.',
   'yaml-not-mapping': 'Write the file as keys and values, one `key: value` to a line, not a list or a single value.',
   'yaml-key-not-text': 'Write each key as plain text, such as `name`.',
 };

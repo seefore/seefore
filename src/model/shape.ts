@@ -153,6 +153,13 @@ export function checkShape<T>(file: string, yaml: YamlFile, schema: z.ZodType<T>
       }
       case 'too_small': {
         if (issue.origin === 'array') {
+          if (path[0] === 'states' && issue.minimum === 2) {
+            const tags = doc.getIn(path);
+            const count = isSeq(tags) && tags.items.length ? 'one tag' : 'no tags';
+            problems.push(error(file, valuePosition(yaml, doc, path), rule,
+              `${quote(path.join('.'))} has ${count}. It needs at least two distinct tags.`, 'List two or more different tags for this fact.'));
+            break;
+          }
           const item = itemOf(path);
           const fix = `Give ${label(path)} at least one ${item}${optional(schema, path) ? ', or delete the key' : ''}.`;
           problems.push(error(file, valuePosition(yaml, doc, path), rule, `${capital(label(path))} is an empty list.`, fix));
@@ -189,7 +196,10 @@ export function checkShape<T>(file: string, yaml: YamlFile, schema: z.ZodType<T>
         const message = typeof twice === 'string' ? `${quote(twice)} is in ${label(path.slice(0, -1))} twice. Keep one.` : typeof says === 'string' ? `${capital(label(path))} ${says}` : issue.message;
         // A fault that has a mend of its own says it: a reserved word, by its fault; a name of another form than its field takes, by its field.
         const mend = typeof params?.['mend'] === 'string' ? params['mend'] : issue.code === 'invalid_format' ? mendOf(schemaAt(schema, path)) : undefined;
-        problems.push(error(file, valuePosition(yaml, doc, path), rule, message, mend ?? 'Change the value as the message says.'));
+        const route = path.at(-1) === 'on' && rule === 'list-unique' && !twice;
+        problems.push(error(file, valuePosition(yaml, doc, path), rule, message, mend ?? (route
+          ? 'Omit `on` to use default routing, or route an outcome, for example `on: {ok: next}`.'
+          : 'Change the value as the message says.')));
       }
     }
     // The field at fault is the first key of the path; a key that is not known names itself.

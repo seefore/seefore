@@ -93,7 +93,11 @@ function readAll(files: readonly SourceFile[], against?: Reference): { model: Mo
   }
   const markerYaml = readYaml(MARKER_FILE, marker.text, 'The marker file', { notesIn: null });
   if (markerYaml.problems.length > 0) {
-    const problems = markerYaml.problems.map((problem) => ({ ...problem, rule: 'marker-format' }));
+    const problems = markerYaml.problems.map(problem => ({
+      ...problem, rule: 'marker-format',
+      ...(problem.rule === 'yaml-empty' && { fix: 'Write `format: 3` and `name: Shop` on separate lines. Choose a name for your model.' }),
+      ...(problem.rule === 'yaml-comment' && { fix: 'Remove the comment or quote the whole name if # belongs to it.' }),
+    }));
     return { model: { records: [], problems }, compared: () => [] };
   }
   const marked = checkShape<unknown>(MARKER_FILE, markerYaml, MarkerSchema, 'the marker');
@@ -104,7 +108,9 @@ function readAll(files: readonly SourceFile[], against?: Reference): { model: Mo
   if (mismatch && atFormat) return { model: { ...named, records: [], problems: [{ ...atFormat, ...mismatch }] }, compared: () => [] };
   if (marked.problems.some((problem) => problem.rule === 'marker-format')) {
     const fix = 'Set `format: 3` and `name` of one line.';
-    const problems = marked.problems.map((problem) => problem.rule === 'marker-format' ? { ...problem, fix } : problem);
+    const problems = marked.problems.map(problem => problem.rule === 'marker-format' ? {
+      ...problem, fix, ...(problem.field === 'format' && markerYaml.map?.has('format') && { message: 'The marker requires numeric `format: 3` without quotes.' }),
+    } : problem);
     return { model: { ...named, records: [], problems }, compared: () => [] };
   }
 

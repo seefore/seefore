@@ -448,6 +448,10 @@ function flow(model: Model, entry: Entry, opening: boolean): void {
           model.fault('flow-verb', entry, `reply.${act.connection}`, `Only the receiving app can reply on ${quote(act.connection)} to an app, component or external system.`, 'Use the connection on which the request arrived.', undefined, true);
         continue;
       }
+      const required = act.verb === 'read' ? 'read' : 'write';
+      const access = c && ![required, 'read-write'].includes(String(c.access))
+        ? `\`${act.verb}\` needs \`access\` ${quote(required)} or \`read-write\`, and the connection says ${c.access === undefined ? 'none' : quote(String(c.access))}`
+        : undefined;
       const why =
         c === undefined
           ? model.kindOf(act.connection) === undefined
@@ -467,11 +471,11 @@ function flow(model: Model, entry: Entry, opening: boolean): void {
                       : undefined
               : !['stores', 'resources'].includes(model.kindOf(c['to']) ?? '')
                 ? `\`${act.verb}\` acts on a store or a resource, and it ends at ${quote(String(c['to']))}`
-                : !(act.verb === 'read' ? ['read', 'read-write'] : ['write', 'read-write']).includes(String(c['access']))
-                  ? `\`${act.verb}\` needs \`access\` ${act.verb === 'read' ? '`read` or `read-write`' : '`write` or `read-write`'}, and the connection says ${c['access'] === undefined ? 'none' : quote(String(c['access']))}`
-                  : undefined;
+                : access;
       if (why !== undefined) {
-        model.fault('flow-verb', entry, `${act.verb}.${act.connection}`, `\`${act.verb}\` names ${quote(act.connection)}, but ${why}.`, verbFix, undefined, true);
+        model.fault('flow-verb', entry, `${act.verb}.${act.connection}`, `\`${act.verb}\` names ${quote(act.connection)}, but ${why}.`, why === access
+          ? `Use a connection with ${required} access. Correct \`access\` on ${quote(act.connection)} only if the real permission allows ${act.verb}.`
+          : verbFix, undefined, true);
         break;
       }
     }
@@ -662,7 +666,7 @@ function scenario(model: Model, entry: Entry): void {
           : outsider(model, f['at'])
             ? `At ${theStep}, the flow ${quote(String(flowId))} is a flow of someone outside, who acts in no app of ours, so the step names none in \`in\`.`
             : `At ${theStep}, the flow ${quote(String(flowId))} acts in one app, so the step names none in \`in\`.`,
-        'Name the app that runs the shared component in this journey, and only there.',
+        shared ? 'Name the app that runs the shared component in this journey, and only there.' : 'Remove `in` from this step.',
       );
     else if (typeof host === 'string' && actsOf(model, f).some((act) => act.fields !== undefined && !endAt(model, act.fields[act.verb === 'reply' ? 'to' : 'from'], f['at'], host)))
       model.fault('step-host', entry, `${at}.in`, `At ${theStep}, a connection of ${quote(String(flowId))} does not start in ${quote(host)}.`, 'Name the app whose connection the flow uses there.');
@@ -685,7 +689,7 @@ function scenario(model: Model, entry: Entry): void {
     if (id === EXHAUSTED) model.fault('ending-form', entry, `ends.${id}`, 'An ending cannot be called `exhausted`: the word is the way out of a step whose tries are used up.', 'Give the ending a name of its own.');
     if (isMap(ending)) {
       strings(ending['unchanged']).forEach((data) => {
-        if (model.twice(data)) return;
+        if (model.twice(data) || model.faulty(data)) return;
         if (model.kindOf(data) !== 'data' || !isMap(model.fields(data)['states']))
           model.fault('ending-form', entry, `ends.${id}.unchanged`, `\`unchanged\` names ${quote(data)}, which is no Data with \`states\`.`, 'Name Data with states that must be as they were at the start.');
       });
@@ -1483,6 +1487,7 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
   for (const [id, ruling] of Object.entries(judged)) {
     const entry = model.one(id) as Entry;
     const said = saidOf(entry);
+    const sentence = /[.!?]”$/.test(said) ? said : said + '.';
     const waits = ruling.waits === undefined ? undefined : { ...ruling.waits, ...(ruling.waits.scenarios.length > 0 ? count : {}) };
     rulings[id] = { state: ruling.state, ...(ruling.looked !== undefined ? { looked: ruling.looked } : {}), breaks: ruling.breaks, debt: ruling.owed, ...(waits !== undefined ? { waits } : {}) };
     if (ruling.owed.length) {
@@ -1534,12 +1539,12 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
     for (const who of ruling.breaks) {
       const [scenario, ending] = who.split(' at ');
       if (who.includes(' -> ')) continue;
-      if (ending !== undefined) model.fault(`rules/${id}`, model.one(scenario as string) ?? entry, `ends.${ending}`, `A journey of ${quote(scenario)} that ends at ${quote(ending)} breaks ${said}.`, `Mend the journey, or list ${quote(scenario)} in \`debt\` for now. This covers all its endings.`, entry);
+      if (ending !== undefined) model.fault(`rules/${id}`, model.one(scenario as string) ?? entry, `ends.${ending}`, `A journey of ${quote(scenario)} that ends at ${quote(ending)} breaks ${sentence}`, `Mend the journey, or list ${quote(scenario)} in \`debt\` for now. This covers all its endings.`, entry);
       else {
         // A record that breaks `must` says which of its lines it does not match.
         const misses = ruling.misses?.[who] ?? [];
         const which = misses.length > 0 ? ` It does not match ${list(misses)} of \`must\`.` : '';
-        model.fault(`rules/${id}`, model.one(who) ?? entry, undefined, `${quote(who)} breaks ${said}.${which}`, `Mend the model, or list ${quote(who)} in \`debt\` for now. This covers every matching use of that record.`, entry);
+        model.fault(`rules/${id}`, model.one(who) ?? entry, undefined, `${quote(who)} breaks ${sentence}${which}`, `Mend the model, or list ${quote(who)} in \`debt\` for now. This covers every matching use of that record.`, entry);
       }
       const examples = noted.flatMap(root => root[id]?.examples?.get(who) ?? []);
       if (examples.length) model.problems.at(-1)!.examples = examples;
@@ -1556,7 +1561,7 @@ export function walkAndJudge(entries: readonly Entry[], problems: readonly Probl
         `rules/${id}`,
         entry,
         entry.fields['through'] !== undefined ? 'through' : 'never',
-        `A way from ${quote(from)} to ${quote(first.split(' -> ')[1] as string)} breaks ${said}. It goes by ${list(ways[first] ?? [])}.${rest}`,
+        `A way from ${quote(from)} to ${quote(first.split(' -> ')[1] as string)} breaks ${sentence} It goes by ${list(ways[first] ?? [])}.${rest}`,
         'Change a connection or the rule. A connection in `debt` exempts every route through it. Choose the narrowest applicable connection.',
       );
     }
