@@ -1,5 +1,5 @@
 import ELK from 'elkjs/lib/elk-api.js';
-import workerUrl from 'elkjs/lib/elk-worker.min.js?url';
+import { startWorker } from './elk-worker.ts';
 import type { Engine } from './layout.ts';
 
 const TIMEOUT = 5000;
@@ -8,7 +8,7 @@ let shared: ReturnType<typeof start> | undefined;
 /** Diagrams share the worker. If it stops responding, none of its callers
  * will see a reply. Reject them together so their layouts can be retried. */
 function start() {
-  const worker = new Worker(workerUrl);
+  const worker = startWorker();
   const elk = new ELK({ workerFactory: () => worker });
   const waiting = new Set<(reason: Error) => void>();
   function stop() {

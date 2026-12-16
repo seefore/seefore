@@ -37,6 +37,7 @@
     "build:demo": "vite build --config vite.demo.config.ts",
     "live": "vite --config vite.live.config.ts --open",
     "build:live": "vite build --config vite.live.config.ts",
+    "build:export": "vite build --config vite.export.config.ts",
     "package": "node scripts/package.ts",
     "check": "node scripts/check.ts",
     "skills": "node scripts/skills.ts",
@@ -67,6 +68,7 @@
     "skills": "1.11.0",
     "typescript": "7.0.2",
     "vite": "8.3.8",
+    "vite-plugin-singlefile": "2.3.4",
     "vitest": "5.1.1"
   }
 }

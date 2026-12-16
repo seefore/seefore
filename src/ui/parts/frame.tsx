@@ -3,7 +3,7 @@
 // icon, lit where one is on its page or under it, and the dot it may hold; the place a page takes
 // there in the place of the navigation, as a scenario with its steps, and the entries of a page
 // that has pages of its own, as a change, with the way back; the way out to a website, where the
-// page stands on one. The top row holds page controls or breadcrumbs. In a window narrower
+// page stands on one; a note at the foot, where the page is a copy. The top row holds page controls or breadcrumbs. In a window narrower
 // than FOLD the sidebar is folded away, and a button at the head of the top row opens it over the
 // page, as a drawer.
 import { useEffect, useId, useRef, useSyncExternalStore } from 'react';
@@ -268,6 +268,21 @@ export function SideOut({ to, title }: { to: string; title: string }) {
         <ChevronLeft />
         <span className="nav-text">{title}</span>
       </a>
+    </div>
+  );
+}
+
+/**
+ * A note at the foot of the navigation, over a hairline: a title and a few quiet lines, as what
+ * a page that is a copy says of when and from what it was made.
+ */
+export function SideNote({ title, lines }: { title: string; lines: readonly string[] }) {
+  return (
+    <div className="side-note">
+      <p className="side-note-title">{title}</p>
+      {lines.map((line) => (
+        <p key={line}>{line}</p>
+      ))}
     </div>
   );
 }

@@ -4,9 +4,9 @@ import { hostname } from 'node:os';
 import { link, lstat, mkdir, open, readFile, readdir, realpath, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { FOLDER_NAMES, idFits } from '../model/folders.ts';
-import { START, compareProblems, info } from '../model/problem.ts';
+import { START, info } from '../model/problem.ts';
 import type { ModelAnswer, Problem } from '../model/answer.ts';
-import { readModel } from '../model/read.ts';
+import { answerOf } from '../model/exported.ts';
 import type { Reference, SourceFile } from '../model/read.ts';
 
 /**
@@ -46,8 +46,8 @@ export async function readTexts(folder: string, skipped?: Problem[]): Promise<So
 /** Reads the folder anew: the text of each YAML file goes into the reader of `src/model/`. */
 export async function readFolder(folder: string, against?: Reference): Promise<ModelAnswer> {
   const skipped: Problem[] = [];
-  const model = readModel(await readTexts(folder, skipped), against);
-  return { folder: basename(resolve(folder)), ...model, problems: [...model.problems, ...skipped].sort(compareProblems) };
+  const files = await readTexts(folder, skipped);
+  return answerOf(basename(resolve(folder)), files, skipped, against);
 }
 
 /** Takes the files of removed records away. */
