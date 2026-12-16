@@ -1,8 +1,9 @@
 // What the commands that write may touch: `remove` takes records alone, never a change or a
 // review, and nothing while the marker does not read; and no command writes through a link, where
 // a name differs only by case, or where a file came after the look.
+import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, test } from 'vitest';
@@ -329,4 +330,47 @@ test('direct removal locations agree with rename, including repeated lists and m
   const locations = removal.refusals.filter(line => line.endsWith('names it'));
   expect(locations).toHaveLength(rename.account.files.reduce((sum, f) => sum + f.places, 0));
   expect(locations.map(line => line.split(' ')[2])).toEqual(['rules/rule-a.yaml:3:15', 'scenarios/scenario-test.yaml:7:16', 'scenarios/scenario-test.yaml:7:47', 'scenarios/scenario-test.yaml:8:16', 'scenarios/scenario-test.yaml:11:17']);
+});
+
+test.each(['before', 'after'])('a killed writer leaves complete files and a recoverable lock %s publishing a new ID', async phase => {
+  const { 'connections/connection-api-orders.yaml': edge, ...rest } = SHOP;
+  const connection = 'connections/connection-saves.yaml';
+  const folder = await folderOf({ ...rest, [connection]: edge });
+  const main = new URL('../src/server/main.ts', import.meta.url).href;
+  // Interrupt a real CLI process at the no-overwrite publication boundary.
+  // Limit the hook to this test child, keeping fault injection out of the writer.
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import fs from 'node:fs/promises';
+    import { syncBuiltinESMExports } from 'node:module';
+    const link = fs.link;
+    fs.link = async (...args) => {
+      if ('${phase}' === 'after') await link(...args);
+      process.kill(process.pid, 'SIGKILL');
+    };
+    syncBuiltinESMExports();
+    process.argv = ['node', 'seefore', 'rename', 'app-api', 'app-web'];
+    await import('${main}');
+  `], { cwd: folder, encoding: 'utf8' });
+  expect(child.signal, child.stderr).toBe('SIGKILL');
+  expect(child.stdout).toBe('');
+  const lock = join(folder, '.seefore-write.lock');
+  const retry = () => runIn(folder, 'rename', 'app-api', 'app-web');
+  expect((await retry()).err.join()).toContain(`pid ${child.pid}`);
+  expect(await readFile(join(folder, connection), 'utf8')).toBe(edge.replace('app-api', 'app-web'));
+  const original = join(folder, 'apps/app-api.yaml');
+  const target = join(folder, 'apps/app-web.yaml');
+  expect(await readFile(original, 'utf8')).toBe(SHOP['apps/app-api.yaml']);
+  expect(existsSync(target)).toBe(phase === 'after');
+  // The child has exited. The user can now remove its lock and inspect both paths.
+  await unlink(lock);
+  if (phase === 'before') {
+    expect((await retry()).code).toBe(0);
+    expect(existsSync(original)).toBe(false);
+    expect((await runIn(folder, 'check')).code).toBe(0);
+  } else {
+    const both = await everything(folder);
+    expect((await retry()).code).toBe(1);
+    expect(await everything(folder)).toEqual(both);
+  }
+  expect(await readFile(target, 'utf8')).toBe(SHOP['apps/app-api.yaml']);
 });
