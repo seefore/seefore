@@ -773,3 +773,44 @@ test.each(recipes)('the rules of the recipe %s come to the states it expects', (
   const got = Object.fromEntries(Object.keys(model.rulings ?? {}).map((id) => [id, stateOf(model, id)]));
   expect(got).toEqual(want);
 });
+
+test('lookup distinguishes an empty answer from a timeout and keeps the earlier result on a failed refresh', () => {
+  const { records } = recipe('a-lookup-that-finds-nothing.md');
+  const model = read(records);
+  for (const [id, paths] of [
+    ['scenario-choose-name', ['ok-found.ok-taken', 'ok-empty.ok-free', 'timeout']],
+    ['scenario-refresh-name', ['timeout', 'ok-found.timeout', 'ok-empty.timeout', 'ok-found.ok-empty', 'ok-empty.ok-found', 'ok-found.ok-found', 'ok-empty.ok-empty']],
+  ] as const) {
+    for (const path of paths) {
+      const run = follow(courseIn(model, id), 0, path.split('.'));
+      expect(run.end?.require.every(test => test.holds), path).toBe(true);
+      const stop = run.stops.at(-1)!;
+      if (!('taken' in stop) || !stop.taken) throw new Error(path);
+      expect(Boolean(stop.taken.where['data-lookup'])).toBe(path !== 'timeout');
+      if (path.endsWith('.timeout')) {
+        expect(run.end?.ending).toBe('stale');
+        expect(stop.taken.facts).toMatchObject({ 'data-lookup.match': path.split('.')[0].slice(3), 'data-attempt.status': 'failed' });
+      }
+    }
+  }
+});
+
+test.each(['rename', 'timeout', 'unchosen'])('lookup fails at the consumer after %s', edit => {
+  const { records } = recipe('a-lookup-that-finds-nothing.md');
+  delete records['scenario-refresh-name'];
+  const steps = records['scenario-choose-name'].steps as { on: Record<string, string> }[];
+  const on = steps[0].on;
+  if (edit === 'rename') {
+    for (const map of [on, records['flow-look-up-name'].outcomes as Record<string, unknown>]) {
+      map.empty = map['ok-empty'];
+      delete map['ok-empty'];
+    }
+  } else {
+    on.timeout = 'next';
+    if (edit === 'unchosen') {
+      (records['flow-use-answer'].outcomes as Record<string, unknown>)['ok-error'] = { name: 'Report the timeout', when: { 'data-attempt': { status: 'failed' } } };
+      steps[1].on['ok-error'] = 'unavailable';
+    }
+  }
+  expect(read(records).problems).toContainEqual(expect.objectContaining({ rule: 'run-absent', message: expect.stringContaining('flow-use-answer') }));
+});

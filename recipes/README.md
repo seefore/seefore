@@ -16,6 +16,7 @@ Some recipes hold a second scenario that makes the mistake the recipe guards aga
 
 | Recipe | Shows |
 | :--- | :--- |
+| [a-lookup-that-finds-nothing.md](a-lookup-that-finds-nothing.md) | Distinguish an empty result, a timeout and an earlier answer after a failed refresh |
 | [follow-a-download.md](follow-a-download.md) | Explicit requests, replies and a download that can break before the client saves it |
 | [start-three-then-wait.md](start-three-then-wait.md) | Work that is started side by side and joined, and what is undone when part of it fails |
 | [work-that-nobody-waits-for.md](work-that-nobody-waits-for.md) | Work that is started and not waited for, and what may lean on it |

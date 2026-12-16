@@ -38,7 +38,7 @@ export const RECIPES_OF: Readonly<Record<string, readonly string[]>> = {
   resources: ['two-tables-changed-together', 'a-store-and-its-cache'],
   connections: ['telling-the-caller', 'only-one-app-reaches-the-database'],
   data: ['many-of-one-kind', 'two-roles-of-one-kind', 'a-fork-by-kind', 'a-thing-that-expires', 'an-answer-that-comes-later', 'a-setting-that-switches-a-feature'],
-  flows: ['follow-a-download', 'a-lost-reply', 'work-done-and-the-answer-lost', 'work-that-nobody-waits-for', 'one-against-another', 'save-together-deliver-later'],
+  flows: ['a-lookup-that-finds-nothing', 'follow-a-download', 'a-lost-reply', 'work-done-and-the-answer-lost', 'work-that-nobody-waits-for', 'one-against-another', 'save-together-deliver-later'],
   scenarios: ['start-three-then-wait', 'a-retry-that-runs-out', 'a-job-that-runs-again-later', 'a-rollback-that-two-journeys-run', 'starting-in-the-middle', 'refused-and-nothing-changed', 'hold-across-an-outside-call', 'a-part-the-model-lacks'],
   rules: ['only-one-part-may-change-a-fact', 'only-one-app-reaches-the-database', 'one-boundary-in-two-apps', 'a-batch-tried-again-whole', 'a-fork-by-kind'],
 };
@@ -323,7 +323,10 @@ function folderGuide(folder: string, shared?: Map<string, string>): string {
   if (folder === 'rules') lines.push('',
     ...wrap('Place checks at a connection use entry, even for a failed send. An inline reply uses the successful result after set. A store receives a committed write after its own set. A rolled-back write never arrives. To check a prerequisite, ask about a separate fact or use a state rule before a change.', 0),
     ...wrap('A static state prohibition checks every flow. Only an outcome whose own when fixes that fact to the assigned tag in every alternative proves that assignment cannot change it.', 0));
-  if (folder === 'flows') lines.push('', 'A call and its immediate reply:', '  send: {connection-files: [data-query]}', '  outcomes:', '    ok: {name: File received, reply: [data-file]}', '    timeout: {name: No answer}',
+  if (folder === 'flows') lines.push('',
+    ...wrap('Only ok and ok-* commit a transaction or deliver a read. Use ok-empty for a successful negative answer. Renaming it empty turns it into a failed read even if the scenario routes it to next. Test a separate local observation on timeout, or use the route alone. A false step guard skips access. Even an unchosen outcome can need its input on entry. See seefore guide a-lookup-that-finds-nothing.', 0),
+    ...wrap('An empty init: {} is invalid. Use init: {data-lookup: {match: unset}} to start without an answer. Testing unset does not deliver a missing copy.', 0),
+    '', 'A call and its immediate reply:', '  send: {connection-files: [data-query]}', '  outcomes:', '    ok: {name: File received, reply: [data-file]}', '    timeout: {name: No answer}',
     ...wrap('A person cannot receive a reply. Describe what they see in an ending, or make the client app the caller.', 0),
     ...wrap('Omit reply for a one-way request. Use reply: [] to confirm an empty answer. For later work use reply: later.', 0),
     ...wrap('A reply stands alone. A combined update and reply is invalid. In the receiving app use two flows in order:', 0),
