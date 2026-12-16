@@ -389,3 +389,15 @@ test('lost assignments, reads, result classes and added outbound Data have disti
   expect(compareModels(before, after).map(d => d.message)).toMatchObject([expect.stringContaining('data-card'), expect.stringContaining('data-card.status'), expect.stringMatching(/lost.*ok-lost.*success class/)]);
   expect(compareModels(model({ read: { 'connection-a': ['data-id'] } }), model({ read: { 'connection-a': [] } }))).toMatchObject([{ message: expect.stringMatching(/read.*data-id/) }]);
 });
+
+test('two arrivals with identical inputs still count as two starts, independent of captions and order', () => {
+  const arrive = (name: string, data = ['data-order']) => ({ name, by: 'app-shop', data });
+  const scenario = (...trigger: ReturnType<typeof arrive>[]) => new Map([['scenario-pay', { trigger }]]);
+  const a = arrive('A counter sale');
+  const b = arrive('A phone sale');
+  const more = arrive('A delivery', ['data-order', 'data-address']);
+  expect(compareModels(scenario(a, b), scenario(a))).toMatchObject([{ rule: 'change-journey', message: expect.stringContaining(b.name) }]);
+  expect(compareModels(scenario(a, b), scenario(b))).toMatchObject([{ rule: 'change-journey', message: expect.stringContaining(a.name) }]);
+  expect(compareModels(scenario(a, b), scenario(b, arrive('New caption')))).toEqual([]);
+  expect(compareModels(scenario(a, more), scenario(more, a, b))).toEqual([]);
+});

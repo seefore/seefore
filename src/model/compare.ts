@@ -152,10 +152,23 @@ function journey(id: string, before: Fields, after: Fields, out: Difference[]) {
     if (start.size && !alternatives(after.init).some(now => now.size === start.size && preserves([now], [start])))
       report('init', `lost starting case ${demand([start])}`);
   }
-  for (const trigger of list(before.trigger).filter(isMap)) {
-    const matches = list(after.trigger).filter(isMap).filter(t => t.by === trigger.by && t.over === trigger.over);
-    if (!matches.some(t => strings(trigger.data).every(item => strings(t.data).includes(item))))
-      report('trigger', `lost trigger ${quote(String(trigger.name))}${trigger.data ? ` with ${names(strings(trigger.data))}` : ''}`);
+  // Match unchanged arrivals first, then allow caption edits and extra
+  // inputs. A single arrival cannot stand in for two different starts.
+  const available = list(after.trigger).filter(isMap);
+  const unmatched = list(before.trigger).filter(isMap).filter(t => {
+    const found = available.findIndex(a => normalized(a) === normalized(t));
+    if (found < 0) return true;
+    available.splice(found, 1);
+    return false;
+  });
+  const size = (t: Fields) => strings(t.data).length;
+  available.sort((a, b) => size(a) - size(b));
+  for (const trigger of unmatched.sort((a, b) => size(b) - size(a))) {
+    const data = strings(trigger.data);
+    const found = available.findIndex(t => t.by === trigger.by && t.over === trigger.over &&
+      data.every(item => strings(t.data).includes(item)));
+    if (found >= 0) available.splice(found, 1);
+    else report('trigger', `lost trigger ${quote(String(trigger.name))}${data.length ? ` with ${names(data)}` : ''}`);
   }
   const key = (step: Fields) => String(step.id ?? step.flow ?? step.scenario);
   const old = new Map(fileSteps(before.steps).map(({step}) => [key(step), step]));
